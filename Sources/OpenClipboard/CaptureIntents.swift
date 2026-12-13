@@ -46,6 +46,6 @@ struct OpenClipboardAppShortcuts: AppShortcutsProvider {
 private enum ClipboardCaptureIntentError: LocalizedError {
     case notReady
 
-    var errorDescription: String? { "Open Clipboard could not set its capture state." }
+    var errorDescription: String? { uiText("Open Clipboard could not set its capture state.") }
 }
 #endif

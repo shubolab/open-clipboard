@@ -2,7 +2,88 @@ import AppKit
 import Carbon
 
 @MainActor
-final class HotKey {
+protocol HotKeyRegistering: AnyObject {
+    func register(_ shortcut: ClipboardShortcut, handler: @escaping () -> Void) throws
+    func unregister(_ shortcut: ClipboardShortcut)
+    func removeAll()
+}
+
+/// Tracks failed bindings separately so recovering one shortcut never interrupts another.
+@MainActor
+struct GlobalShortcutBindings {
+    typealias Binding = (shortcut: ClipboardShortcut, handler: () -> Void)
+
+    private let history: Binding
+    private let fallbacks: [ClipboardShortcut]
+    private var pending: [Binding]
+    private(set) var activeHistory: ClipboardShortcut?
+    let suspended: [ClipboardShortcut]
+
+    init(history: Binding, other: [Binding], reserved: Set<ClipboardShortcut>,
+         candidateConflicts: Set<ClipboardShortcut> = [], menuConflicts: Set<ClipboardShortcut> = []) {
+        self.history = history
+        // Only a preference or layout change can release a protected key.
+        // Retrying an unrelated registration must never take that key.
+        let conflicts = candidateConflicts.union(menuConflicts)
+        var seen = Set<ClipboardShortcut>()
+        self.suspended = ([history.shortcut] + other.map(\.shortcut)).filter {
+            conflicts.contains($0) && seen.insert($0).inserted
+        }
+        self.pending = other.filter { !conflicts.contains($0.shortcut) }
+        let assigned = reserved.union(other.map(\.shortcut)).union(conflicts)
+        var choices = ClipboardShortcut.panelFallbacks
+        if conflicts.contains(history.shortcut) { choices.insert(.panelDefault, at: 0) }
+        self.fallbacks = choices.filter { $0 != history.shortcut && !assigned.contains($0) }
+    }
+
+    private var historySuspended: Bool { suspended.contains(history.shortcut) }
+
+    var needsRecovery: Bool {
+        if !pending.isEmpty { return true }
+        if historySuspended { return activeHistory == nil && !fallbacks.isEmpty }
+        return activeHistory != history.shortcut
+    }
+
+    var unavailable: [ClipboardShortcut] {
+        (activeHistory == nil && !historySuspended ? [history.shortcut] : []) + pending.map(\.shortcut)
+    }
+
+    private mutating func registerFallback(using keys: HotKeyRegistering) {
+        for shortcut in fallbacks {
+            if (try? keys.register(shortcut, handler: history.handler)) != nil {
+                activeHistory = shortcut
+                return
+            }
+        }
+    }
+
+    @discardableResult
+    mutating func registerMissing(using keys: HotKeyRegistering) -> Bool {
+        let previous = activeHistory
+        let count = pending.count
+        if historySuspended {
+            if activeHistory == nil { registerFallback(using: keys) }
+        } else if activeHistory != history.shortcut {
+            do {
+                try keys.register(history.shortcut, handler: history.handler)
+                // Hold the working fallback until macOS accepts the requested shortcut.
+                if let previous { keys.unregister(previous) }
+                activeHistory = history.shortcut
+            } catch HotKey.RegistrationError.conflict where activeHistory == nil {
+                registerFallback(using: keys)
+            } catch {
+                // Retain the current registration and keep trying the other commands.
+            }
+        }
+        pending.removeAll { binding in
+            (try? keys.register(binding.shortcut, handler: binding.handler)) != nil
+        }
+        return activeHistory != previous || count != pending.count
+    }
+}
+
+@MainActor
+final class HotKey: HotKeyRegistering {
     enum RegistrationError: LocalizedError {
         case conflict
         case invalidShortcut

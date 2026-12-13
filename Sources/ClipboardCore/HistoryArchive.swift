@@ -310,6 +310,7 @@ extension HistoryStore {
                         + [.integer(hasCustomTitle ? 1 : 0), .integer(Int64(encoded.count)), .integer(fingerprint)])
                 let entryID = sqlite3_last_insert_rowid(connection.handle)
                 try connection.run("INSERT INTO clip_payloads(clip_id, data) VALUES (?, ?)", [.integer(entryID), .blob(encoded)])
+                try indexPayloadLayout(payload, id: entryID)
                 if rawKind == ClipKind.file.rawValue { try indexFileSuffixes(payload, id: entryID) }
                 try updateMatchFields(id: entryID, excerpt: excerpt)
                 try updateMatchTypes(id: entryID)
@@ -318,6 +319,10 @@ extension HistoryStore {
                 ids[sourceID] = entryID
                 if pinned { newPinnedIDs.append(entryID) }
                 if clips.integer(19) != 0 { newHiddenIDs.append(entryID) }
+            }
+            // The one-time maintenance cursor may have already passed a merged row.
+            if kind == .link, let id = ids[sourceID], let text = groupedLinkTextProvider?(payload) {
+                try refreshGroupedLinkIndexes(text, id: id)
             }
         }
         try updatePinned(true, entryIDs: newPinnedIDs)

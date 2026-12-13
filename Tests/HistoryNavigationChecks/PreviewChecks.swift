@@ -4,7 +4,157 @@ import ClipboardCore
 @testable import OpenClipboard
 
 extension HistoryNavigationChecks {
+    static func checkLinkPreviewBrowsers() throws {
+        let link = URL(string: "https://example.invalid/page?q=one#two")!
+        let safari = URL(fileURLWithPath: "/Applications/Fixture-Safari.app", isDirectory: true)
+        var requests: [(URL, URL?)] = []
+        func make(_ url: URL, defaultID: String, safariURL: URL?) -> LinkClipPreview {
+            let browsers = LinkClipPreview.Browsers(defaultBundleID: defaultID, safariURL: safariURL) { url, app in
+                requests.append((url, app))
+            }
+            return LinkClipPreview(url: url, addressView: NSView(), frame: NSRect(x: 0, y: 0, width: 600, height: 320),
+                                   browsers: browsers)
+        }
+        func controls(_ preview: LinkClipPreview) throws -> (NSStackView, NSControl) {
+            guard let header = preview.subviews.compactMap({ $0 as? NSStackView }).first,
+                  let toolbar = header.arrangedSubviews.first as? NSStackView,
+                  let browser = toolbar.arrangedSubviews.last as? NSControl,
+                  browser.action == #selector(LinkClipPreview.openInBrowser) else {
+                throw Failure(message: "Missing browser control in the link preview")
+            }
+            return (toolbar, browser)
+        }
+
+        let preview = make(link, defaultID: "dev.example.browser", safariURL: safari)
+        let (toolbar, browser) = try controls(preview)
+        guard let split = browser as? NSComboButton, split.style == .split, let menu = browser.menu else {
+            throw Failure(message: "Safari should be available alongside the default browser")
+        }
+        func labels(_ control: NSAccessibilityProtocol) -> [String] {
+            let children = (control.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }
+            if children.isEmpty { return [control.accessibilityLabel()].compactMap { $0 } }
+            return children.flatMap(labels)
+        }
+        try expect(menu.items.map(\.title) == [uiText("Open in Safari")]
+                   && labels(split) == [uiText("Open in Browser"), uiText("Open in Safari")],
+                   "The default action and Safari alternative have distinct accessible names")
+        let narrow = toolbar.arrangedSubviews.map { $0.intrinsicContentSize.width }.max()! + 30
+        preview.setFrameSize(NSSize(width: narrow, height: 320))
+        preview.layoutSubtreeIfNeeded()
+        try expect(toolbar.orientation == .vertical, "The browser menu stays available in a narrow preview")
+        preview.setFrameSize(NSSize(width: 600, height: 320))
+        preview.layoutSubtreeIfNeeded()
+        try expect(toolbar.orientation == .horizontal && requests.isEmpty && preview.webView == nil
+                   && labels(split) == [uiText("Open in Browser"), uiText("Open in Safari")],
+                   "Opening and resizing a preview must not launch or load the link")
+        try expect(browser.sendAction(browser.action, to: browser.target), "Dispatch the default browser action")
+        menu.performActionForItem(at: 0)
+        try expect(requests.count == 2 && requests[0].0 == link && requests[0].1 == nil
+                   && requests[1].0 == link && requests[1].1 == safari,
+                   "Both user actions preserve the full URL and only the menu chooses Safari")
+        preview.close()
+        preview.openInBrowser()
+        menu.performActionForItem(at: 0)
+        try expect(requests.count == 2, "Stale preview actions cannot launch a browser")
+
+        let http = URL(string: "http://example.invalid/")!
+        for (defaultID, installed) in [("com.apple.Safari", true), ("dev.example.browser", false)] {
+            let single = make(http, defaultID: defaultID, safariURL: installed ? safari : nil)
+            let (_, control) = try controls(single)
+            try expect(control is NSButton && control.sendAction(control.action, to: control.target)
+                       && requests.last?.0 == http && requests.last?.1 == nil,
+                       "Use only the default action when Safari is the default or unavailable")
+            single.close()
+        }
+        for text in ["file:///tmp/a", "javascript:alert(1)", "mailto:a@example.invalid", "https:missing-host"] {
+            try expect(LinkClipPreview.pageURL(from: text) == nil, "Only web URLs with hosts support link previews")
+            guard let url = URL(string: text) else { continue }
+            let invalid = make(url, defaultID: "dev.example.browser", safariURL: safari)
+            let (_, control) = try controls(invalid)
+            invalid.openInBrowser()
+            control.menu?.performActionForItem(at: 0)
+            try expect(!control.isEnabled && requests.count == 4,
+                       "Both browser destinations reject non-web or hostless URLs")
+            invalid.close()
+        }
+        print("PASS link preview default and Safari actions, narrow layout, accessibility and URL validation")
+    }
+
+    static func mixedTextFixture() -> (payload: ClipboardPayload, body: String) {
+        let middle = String(repeating: "body", count: 1_500)
+        let payload = ClipboardPayload(items: [
+            .init(representations: [.init(type: "public.utf8-plain-text", data: Data("First".utf8))]),
+            .init(representations: [.init(type: "public.html", data: Data("<p>\(middle)</p>".utf8))]),
+            .init(representations: [.init(type: "public.html", data: Data("<b>Last</b>".utf8))])
+        ])
+        return (payload, "First\n\(middle)\nLast")
+    }
+
+    static func checkPreviewLoader() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
+        guard let canvas = CGContext(data: nil, width: 1920, height: 480, bitsPerComponent: 8, bytesPerRow: 7680,
+                                     space: CGColorSpaceCreateDeviceRGB(),
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let image = canvas.makeImage(),
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            throw Failure(message: "Missing test bitmap")
+        }
+        let id = try store.record(.init(kind: .image, title: "Wide image", payload: .init(items: [
+            .init(representations: [.init(type: NSPasteboard.PasteboardType.png.rawValue, data: png)])
+        ])))
+        let loader = ClipPreviewLoader()
+        guard let loaded = try await loader.load(id, in: store), let thumbnail = loaded.image else {
+            throw Failure(message: "Could not load the preview bitmap")
+        }
+        try expect(thumbnail.size == NSSize(width: 1600, height: 400) && loaded.payload.items.isEmpty,
+                   "Send only a bounded preview to the UI, releasing the original bitmap")
+        let pinned = ClipPreview(entry: loaded.entry, pinned: true)
+        pinned.update(loaded)
+        try expect(pinned.canUseContent && pinned.isPinned, "A pinned preview accepts the prepared image")
+        pinned.close()
+        try store.delete(id)
+        let removed = try await loader.load(id, in: store)
+        try expect(removed == nil && !pinned.canUseContent, "A removed preview cannot be reloaded or copied")
+        print("PASS background image preview sizing, payload release and removed item handling")
+    }
+
+    private static func checkTextExport() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try HistoryStore(url: directory.appendingPathComponent("export.sqlite"))
+        let mixed = mixedTextFixture()
+        let id = try store.record(.init(kind: .richText, title: "Mixed", text: mixed.body, payload: mixed.payload))
+        guard let mixedEntry = try store.entry(for: id) else { throw Failure(message: "Missing export fixture") }
+        let share = try PreviewShareItem.prepare(entry: mixedEntry, payload: mixed.payload, keeping: [],
+                                                stagingRoot: directory.appendingPathComponent("share"))
+        defer { share.discardStagedFile() }
+        try expect(share.urls.count == 1, "Multiple text items share one combined document")
+        let shared = try String(contentsOf: share.urls[0], encoding: .utf8)
+        try expect(shared == mixed.body, "Share every text item in clipboard order")
+        let incomplete = ClipboardPayload(items: [mixed.payload.items[0], .init(representations: [])])
+        let destination = directory.appendingPathComponent("snapshot.txt")
+        try EditableClipText.saveText(mixed.payload, kind: mixedEntry.kind, to: destination)
+        let exported = try String(contentsOf: destination, encoding: .utf8)
+        try expect(exported == mixed.body, "Save Text exports the full body of a mixed selection")
+        do {
+            try EditableClipText.saveText(incomplete, kind: mixedEntry.kind, to: destination)
+            throw Failure(message: "Incomplete text must not overwrite the destination")
+        } catch ClipEditError.incompleteText {}
+        let afterFailure = try String(contentsOf: destination, encoding: .utf8)
+        try expect(afterFailure == mixed.body, "On failed conversion the previous text file is unchanged")
+        do {
+            let partial = try PreviewShareItem.prepare(entry: mixedEntry, payload: incomplete, keeping: [],
+                                                       stagingRoot: directory.appendingPathComponent("share"))
+            partial.discardStagedFile()
+            throw Failure(message: "The share sheet must not export just the readable items")
+        } catch PreviewShareError.unavailable {}
+        print("PASS mixed plain text and HTML file export, share and refusal to overwrite with partial text")
+    }
+
     static func checkQuickPreview() throws {
+        try checkTextExport()
         let large = NSSize(width: 2000, height: 1000)
         try expect(QuickPreviewSize.fitted(to: large) == NSSize(width: 800, height: 600),
                    "Default quick preview uses 40% by 60%")
@@ -53,6 +203,10 @@ extension HistoryNavigationChecks {
                 payload: .init(items: [.init(representations: [.init(type: "public.utf8-plain-text", data: Data(value.utf8))])])))
         }
         let entries = try store.entries()
+        let mixed = mixedTextFixture()
+        let mixedID = try store.record(.init(kind: .richText, title: "Mixed", text: mixed.body, payload: mixed.payload))
+        guard let mixedEntry = try store.entry(for: mixedID) else { throw Failure(message: "Missing mixed text clip") }
+        try expect(mixedEntry.text != mixed.body, "Exercise a multi-item body longer than its list excerpt")
         let history = HistoryWindow()
         let parent = history.window!
         history.onFilter = { _, _, _, _ in entries }
@@ -90,13 +244,35 @@ extension HistoryNavigationChecks {
             var confirmed = 0
             preview?.onNavigate = { navigated += $0; return true }
             preview?.onConfirmSelection = { _ in confirmed += 1; return true }
-            @MainActor func key(_ code: Int) -> NSEvent {
-                NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                    windowNumber: sourceWindow.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
-                    isARepeat: false, keyCode: UInt16(code))!
+            @MainActor func key(_ code: Int, _ text: String = "", modifiers: NSEvent.ModifierFlags = [],
+                                repeating: Bool = false) -> NSEvent {
+                NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                    windowNumber: sourceWindow.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text,
+                    isARepeat: repeating, keyCode: UInt16(code))!
             }
             try expect(preview?.handlePreviewKey(key(kVK_DownArrow)) == true && navigated == 1 &&
                        preview?.handlePreviewKey(key(kVK_Return)) == true && confirmed == 1, "Preview forwards navigation and Return")
+            try expect(preview?.handlePreviewKey(key(kVK_Return, repeating: true)) == true && confirmed == 1,
+                       "Holding Return never submits the preview twice")
+            let j = key(kVK_ANSI_J, "j"), k = key(kVK_ANSI_K, "k")
+            preview?.isVimNavigationEnabled = { [weak history] in history?.vimNavigation == true }
+            try expect(preview?.handlePreviewKey(j) == false && navigated == 1,
+                       "Preview letters keep their native behavior by default")
+            history.vimNavigation = true
+            try expect(preview?.handlePreviewKey(j) == true && navigated == 2 &&
+                       preview?.handlePreviewKey(k) == true && navigated == 1 &&
+                       preview?.handlePreviewKey(key(kVK_ANSI_H, "h")) == false,
+                       "J and K navigate a read-only preview while H stays available outside image groups")
+            for modifier: NSEvent.ModifierFlags in [.command, .option, .control, .shift] {
+                try expect(preview?.handlePreviewKey(key(kVK_ANSI_J, "j", modifiers: modifier)) == false && navigated == 1,
+                           "Modified letters keep their native shortcuts")
+            }
+            let field = NSTextField(string: "")
+            body.addSubview(field)
+            try expect(sourceWindow.makeFirstResponder(field) && preview?.handlePreviewKey(j) == false && navigated == 1,
+                       "Editing controls retain letter input")
+            sourceWindow.makeFirstResponder(nil)
+            field.removeFromSuperview()
             let old = body.content
             preview?.update(entry: entries[1], payload: try store.payload(for: entries[1].id)!)
             preview?.reposition(at: next)
@@ -109,11 +285,28 @@ extension HistoryNavigationChecks {
             try expect(changes.count == 1 && changes[0] == pop.contentSize, "Persist the size on mouse up")
             preview?.resetQuickSize()
             try expect(changes.count == 2 && changes[1] == nil, "Reset removes the override")
+            let limit = ClipPreviewLoader.Content.textPreviewLimit
+            let largeText = ClipboardItem(representations: [
+                .init(type: "public.utf8-plain-text", data: Data(repeating: 65, count: limit + 32))
+            ])
+            let large = ClipPreviewLoader.Content(entry: mixedEntry, payload: .init(items: [mixed.payload.items[0], largeText]))
+            try expect(large.payload.items.isEmpty && large.combinedText?.utf8.count == limit + 1,
+                       "Keep only the preview text and its truncation marker")
+            preview?.update(large)
+            let capped = (body.content as? NSScrollView)?.documentView as? NSTextView
+            try expect(capped?.string.hasSuffix(NSLocalizedString("Preview truncated.", comment: "")) == true,
+                       "An oversized preview clearly indicates truncation")
+            preview?.update(entry: mixedEntry, payload: mixed.payload)
+            let text = (body.content as? NSScrollView)?.documentView as? NSTextView
+            try expect(text?.string == mixed.body, "Quick preview includes every plain and HTML-only item")
             let moved = body.content
             preview?.pin()
             settle()
             try expect(pins == 1 && !pop.isShown && preview?.isPinned == true && preview?.window?.isVisible == true
-                       && preview?.window?.contentView === moved, "Move the existing view into the pinned window")
+                       && preview?.window?.contentView === moved && text?.string == mixed.body,
+                       "Move the complete text into the pinned window")
+            try expect(preview?.isVimNavigationEnabled == nil && preview?.handlePreviewKey(j) == false && navigated == 1,
+                       "Pinning disconnects keyboard navigation from the history selection")
             preview?.close()
             preview?.close()
             preview = nil
@@ -134,5 +327,87 @@ extension HistoryNavigationChecks {
         try expect(dismissed.popover == nil && dismissed.window == nil && closes == 2,
                    "AppKit-driven dismissal releases the preview (closed \(closes), shown \(dismissed.popover?.isShown == true))")
         print("PASS live preview anchoring, selection, keyboard, resize, pinning, close and deallocation")
+    }
+
+    static func checkGroupedPreviewShare() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? manager.removeItem(at: root) }
+        let store = try HistoryStore(url: root.appendingPathComponent("history.sqlite"))
+        let staging = root.appendingPathComponent("share", isDirectory: true)
+        func entry(_ kind: ClipKind, _ items: [ClipboardItem]) throws -> ClipSummary {
+            let id = try store.record(.init(kind: kind, title: "../Album:Fixture", payload: .init(items: items)))
+            guard let summary = try store.entry(for: id) else { throw Failure(message: "Missing share fixture") }
+            return summary
+        }
+        func prepare(_ summary: ClipSummary, _ items: [ClipboardItem]) throws -> PreviewShareItem {
+            try PreviewShareItem.prepare(entry: summary, payload: .init(items: items), keeping: [], stagingRoot: staging)
+        }
+        func reference(_ file: URL) -> ClipboardRepresentation {
+            .init(type: NSPasteboard.PasteboardType.fileURL.rawValue, data: Data(file.absoluteString.utf8))
+        }
+        let first = root.appendingPathComponent("first.txt")
+        let second = root.appendingPathComponent("second.txt")
+        let lost = root.appendingPathComponent("lost.png")
+        try Data("first".utf8).write(to: first)
+        try Data("second".utf8).write(to: second)
+        let paths = try PropertyListSerialization.data(fromPropertyList: [second.path, first.path],
+                                                       format: .binary, options: 0)
+        let legacy = ClipboardItem(representations: [.init(type: ClipPresentation.legacyFileType, data: paths)])
+        let fileEntry = try entry(.file, [legacy])
+        let originals = try prepare(fileEntry, [legacy])
+        try expect(originals.urls == [second, first] && originals.stagingDirectory == nil,
+                   "A legacy file list shares each original URL in order without staging")
+
+        let jpeg = ClipboardRepresentation(type: "public.jpeg", data: Data([0xff, 0xd8, 1, 0xff, 0xd9]))
+        let png = ClipboardRepresentation(type: "public.png", data: Data([0x89, 0x50, 0x4e, 0x47]))
+        let pdf = ClipboardRepresentation(type: "com.adobe.pdf", data: Data("%PDF-1.7".utf8))
+        let images = [ClipboardItem(representations: [jpeg]), .init(representations: [jpeg, png]),
+                      .init(representations: [pdf]), .init(representations: [png])]
+        let imageEntry = try entry(.image, images)
+        let album = try prepare(imageEntry, images)
+        let bytes = try album.urls.map { try Data(contentsOf: $0) }
+        try expect(bytes == [jpeg.data, png.data, pdf.data, png.data] && album.urls[2].pathExtension == "pdf",
+                   "Each item contributes one preferred representation in clipboard order, including PDFs")
+        try expect(Set(album.urls).count == images.count && album.urls.allSatisfy {
+            $0.deletingLastPathComponent() == album.stagingDirectory
+        }, "All attachments have distinct names inside one private directory")
+        album.discardStagedFile()
+
+        let mixed = try prepare(fileEntry, [
+            .init(representations: [reference(lost), png]),
+            .init(representations: [reference(first), jpeg]),
+            .init(representations: [reference(root.appendingPathComponent("lost.jpg")), jpeg]),
+            legacy
+        ])
+        let mixedData = try mixed.urls.map { try Data(contentsOf: $0) }
+        try expect(mixedData == [png.data, Data("first".utf8), jpeg.data, Data("second".utf8), Data("first".utf8)]
+                   && mixed.urls[1] == first, "Missing files use only their own snapshots and existing originals win")
+        mixed.discardStagedFile()
+        try expect(manager.fileExists(atPath: first.path) && manager.fileExists(atPath: second.path),
+                   "Share cleanup preserves all originals")
+        let unavailable = ClipboardItem(representations: [reference(lost)])
+        let missingPath = try PropertyListSerialization.data(fromPropertyList: [second.path, lost.path],
+                                                             format: .binary, options: 0)
+        let ambiguous = ClipboardItem(representations: [
+            .init(type: ClipPresentation.legacyFileType, data: missingPath), png
+        ])
+        for items in [[images[0], unavailable, legacy], [images[0], ClipboardItem(representations: [])], [ambiguous]] {
+            do {
+                let partial = try prepare(fileEntry, items)
+                partial.discardStagedFile()
+                throw Failure(message: "A missing file or unsupported attachment must cancel the entire share")
+            } catch PreviewShareError.incomplete {}
+        }
+        let block = Data(repeating: 1, count: PreviewShareItem.maximumBytes / 256 + 1)
+        let repeated = ClipboardItem(representations: [.init(type: "public.png", data: block)])
+        do {
+            let oversized = try prepare(imageEntry, Array(repeating: repeated, count: 256))
+            oversized.discardStagedFile()
+            throw Failure(message: "The 32 MB limit applies to the entire group")
+        } catch PreviewShareError.tooLarge {}
+        let leftovers = try manager.contentsOfDirectory(atPath: staging.path)
+        try expect(leftovers.isEmpty, "Successful and failed sharing leave no staged directories after cleanup")
+        print("PASS grouped files, image and PDF sharing, snapshot matching, completeness, size limits and cleanup")
     }
 }

@@ -18,41 +18,51 @@ enum ImageMarkupError: LocalizedError {
     }
 }
 
-@MainActor
-final class ImageMarkupController: NSWindowController, NSWindowDelegate, NSSharingServiceDelegate {
-    private let service: NSSharingService
-    private let original: ImageMarkupRaster
+/// Prepared on the image reader queue. Cancelling an edit before AppKit
+/// presents it also removes its temporary directory.
+final class ImageMarkupInput: Sendable {
+    let url: URL
+    let maximumBytes: Int
+    fileprivate let original: ImageMarkupRaster
     private let directory: URL
-    private let input: URL
-    private let maximumBytes: Int
-    private var progress: Progress?
-    private var completion: ((Result<ClipboardRepresentation?, Error>) -> Void)?
+    static let maximumImageBytes = 24 * 1_024 * 1_024
 
     init(representation: ClipboardRepresentation, maximumBytes: Int) throws {
-        // Markup is the installed local macOS editor. Never substitute another share service.
-        guard let service = NSSharingService(named: .init("com.apple.MarkupUI.Markup")) else {
-            throw ImageMarkupError.unavailable
-        }
-        let limit = min(maximumBytes, 24 * 1_024 * 1_024)
-        guard representation.data.count <= limit, let original = ImageMarkupRaster(representation.data),
+        let limit = min(maximumBytes, Self.maximumImageBytes)
+        guard representation.data.count <= limit else { throw ImageMarkupError.tooLarge }
+        guard let original = ImageMarkupRaster(representation.data),
               let ext = original.type.preferredFilenameExtension else { throw ImageMarkupError.unsupportedImage }
-        self.service = service
         self.original = original
         self.maximumBytes = limit
-
-        let directory = FileManager.default.temporaryDirectory
+        directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("OpenClipboard-Markup-\(UUID().uuidString)", isDirectory: true)
-        self.directory = directory
-        self.input = directory.appendingPathComponent("Image").appendingPathExtension(ext)
+        url = directory.appendingPathComponent("Image").appendingPathExtension(ext)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
                                                     attributes: [.posixPermissions: 0o700])
-            try representation.data.write(to: input, options: .atomic)
-            guard service.canPerform(withItems: [input]) else { throw ImageMarkupError.unavailable }
+            try representation.data.write(to: url, options: .atomic)
         } catch {
             try? FileManager.default.removeItem(at: directory)
             throw error
         }
+    }
+
+    deinit { try? FileManager.default.removeItem(at: directory) }
+}
+
+@MainActor
+final class ImageMarkupController: NSWindowController, NSWindowDelegate, NSSharingServiceDelegate {
+    private let service: NSSharingService
+    private let input: ImageMarkupInput
+    private var progress: Progress?
+    private var completion: ((Result<ClipboardRepresentation?, Error>) -> Void)?
+
+    init(input: ImageMarkupInput) throws {
+        // Markup is the installed local macOS editor. Never substitute another share service.
+        guard let service = NSSharingService(named: .init("com.apple.MarkupUI.Markup")),
+              service.canPerform(withItems: [input.url]) else { throw ImageMarkupError.unavailable }
+        self.service = service
+        self.input = input
 
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 102),
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -88,7 +98,7 @@ final class ImageMarkupController: NSWindowController, NSWindowDelegate, NSShari
         window?.center()
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
-        service.perform(withItems: [input])
+        service.perform(withItems: [input.url])
     }
 
     func sharingService(_ sharingService: NSSharingService, sourceWindowForShareItems items: [Any],
@@ -103,8 +113,8 @@ final class ImageMarkupController: NSWindowController, NSWindowDelegate, NSShari
             finish(.failure(ImageMarkupError.unreadableResult))
             return
         }
-        let original = self.original
-        let limit = maximumBytes
+        let original = input.original
+        let limit = input.maximumBytes
         progress = provider.loadFileRepresentation(forTypeIdentifier: format) { [weak self] url, _ in
             // The provider owns this file and removes it when the callback returns.
             let result = Result<ClipboardRepresentation?, Error> {
@@ -146,7 +156,6 @@ final class ImageMarkupController: NSWindowController, NSWindowDelegate, NSShari
         progress = nil
         service.delegate = nil
         if closing { window?.close() }
-        try? FileManager.default.removeItem(at: directory)
         completion(result)
     }
 }

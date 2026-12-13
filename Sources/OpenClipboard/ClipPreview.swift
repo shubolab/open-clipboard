@@ -8,6 +8,57 @@ import WebKit
 
 enum ClipPresentation {
     static let legacyFileType = "NSFilenamesPboardType"
+    static let inlineImageLimit = 512 * 1024
+
+    static func imagePart(_ parts: [ClipboardImagePart]) -> ClipboardImagePart? {
+        parts.first { $0.type == NSPasteboard.PasteboardType.png.rawValue } ?? parts.first { isImageType($0.type) }
+    }
+
+    /// Let ImageIO seek within this one representation. A large secondary
+    /// format (or a sibling in the same clip) never enters the decode buffer.
+    static func thumbnail(_ part: ClipboardImagePart, maxPixelSize: Int, prefersHDR: Bool = false) -> NSImage? {
+        guard part.byteCount > 0, !Task.isCancelled else { return nil }
+        var callbacks = CGDataProviderDirectCallbacks(
+            version: 0, getBytePointer: nil, releaseBytePointer: nil,
+            getBytesAtPosition: { info, bytes, offset, count in
+                guard let info, !Task.isCancelled else { return 0 }
+                let part = Unmanaged<ClipboardImagePart>.fromOpaque(info).takeUnretainedValue()
+                return (try? part.read(at: Int(offset), into: .init(start: bytes, count: count))) ?? 0
+            },
+            releaseInfo: { info in
+                if let info { Unmanaged<ClipboardImagePart>.fromOpaque(info).release() }
+            })
+        let retained = Unmanaged.passRetained(part)
+        guard let provider = CGDataProvider(directInfo: retained.toOpaque(), size: off_t(part.byteCount),
+                                           callbacks: &callbacks) else {
+            retained.release()
+            return nil
+        }
+        let bound = min(max(1, maxPixelSize), 2048)
+        if part.type == NSPasteboard.PasteboardType.pdf.rawValue {
+            guard let document = CGPDFDocument(provider), let page = document.page(at: 1) else { return nil }
+            let box = page.getBoxRect(.cropBox)
+            guard box.width > 0, box.height > 0, box.width.isFinite, box.height.isFinite else { return nil }
+            let scale = CGFloat(bound) / max(box.width, box.height)
+            guard scale.isFinite else { return nil }
+            let rotated = page.rotationAngle % 180 != 0
+            let width = max(1, Int(((rotated ? box.height : box.width) * scale).rounded()))
+            let height = max(1, Int(((rotated ? box.width : box.height) * scale).rounded()))
+            guard let canvas = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return nil }
+            let rect = CGRect(x: 0, y: 0, width: width, height: height)
+            canvas.setFillColor(CGColor(gray: 1, alpha: 1))
+            canvas.fill(rect)
+            canvas.concatenate(page.getDrawingTransform(.cropBox, rect: rect, rotate: 0, preserveAspectRatio: true))
+            canvas.drawPDFPage(page)
+            guard let image = canvas.makeImage() else { return nil }
+            return NSImage(cgImage: image, size: rect.size)
+        }
+        guard let source = CGImageSourceCreateWithDataProvider(provider,
+            [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        return thumbnail(source, bound: bound, prefersHDR: prefersHDR)
+    }
 
     static func thumbnail(_ payload: ClipboardPayload, maxPixelSize: Int = 220, prefersHDR: Bool = false) -> NSImage? {
         guard let representation = imageRepresentation(payload) else { return nil }
@@ -82,6 +133,10 @@ enum ClipPresentation {
     static func plainText(_ payload: ClipboardPayload) -> String? {
         let text = payload.items.compactMap { item -> String? in
             let representations = item.representations
+            if representations.contains(where: { LinkTitles.webURLsWithTitles.contains($0.type) }),
+               let group = LinkTitles.webKitGroup(in: ClipboardPayload(items: [item])) {
+                return group.text
+            }
             if let plain = representations.first(where: { $0.type == NSPasteboard.PasteboardType.string.rawValue }) {
                 return decodeString(plain.data)
             }
@@ -103,7 +158,8 @@ enum ClipPresentation {
     }
 
     static func linkText(_ payload: ClipboardPayload) -> String? {
-        LinkTitles.destination(in: payload) ?? plainText(payload)
+        if let group = LinkTitles.webKitGroup(in: payload) { return group.text }
+        return LinkTitles.destination(in: payload) ?? plainText(payload)
     }
 
     /// Resolve the original target, never the editable title or truncated list excerpt.
@@ -112,7 +168,8 @@ enum ClipPresentation {
         case .file:
             return fileURLs(payload).first
         case .link:
-            guard let value = linkText(payload)?.trimmingCharacters(in: .whitespacesAndNewlines),
+            guard LinkTitles.webKitGroup(in: payload) == nil,
+                  let value = linkText(payload)?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !value.contains(where: \.isWhitespace), let url = URL(string: value),
                   let scheme = url.scheme?.lowercased(), !url.isFileURL else { return nil }
             if scheme == "http" || scheme == "https" {
@@ -145,8 +202,21 @@ enum ClipPresentation {
 
 @MainActor
 final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
-    private(set) var entryID: Int64
-    private(set) var title: String
+    private(set) var entry: ClipSummary
+    var entryID: Int64 { entry.id }
+    var title: String { entry.title }
+    private(set) var loadingEntry: ClipSummary?
+    private var loadTask: Task<Void, Never>? {
+        didSet {
+            for button in contentActions { button.isEnabled = !isLoading }
+        }
+    }
+    var isLoading: Bool { loadTask != nil }
+    private(set) var contentVersion: UInt64 = 0
+    var isCurrentSelection: ((Int64) -> Bool)?
+    var canUseContent: Bool {
+        !closed && !isLoading && previewContent != nil && (isCurrentSelection?(entryID) ?? true)
+    }
     private(set) var isPinned = false
     private(set) var popover: NSPopover?
     private var panel: ClipPreviewPanel?
@@ -157,14 +227,23 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     var onClose: ((ClipPreview) -> Void)?
     var onCopyClip: ((ClipPreview) -> Void)?
     var onShareClip: ((ClipPreview, NSView) -> Void)?
+    var onEditImage: ((ClipPreview) -> Void)? {
+        didSet { if let group = previewContent as? ImageGroupPreview { configureImageEdit(for: group) } }
+    }
+    var selectedImagePage: ImageEditPage? {
+        guard let group = previewContent as? ImageGroupPreview else { return nil }
+        return ImageEditPage(group: group.imageGroup, index: group.selectedIndex)
+    }
     var savedPinnedContentSize: NSSize?
     var onSavePinnedContentSize: ((NSSize) -> Void)?
     var savedQuickContentSize: NSSize?
     var onSaveQuickContentSize: ((NSSize?) -> Void)?
+    var isVimNavigationEnabled: (() -> Bool)?
     var onNavigate: ((Int) -> Bool)?
     var onConfirmSelection: ((NSEvent.ModifierFlags) -> Bool)?
 
     private let pinButton = NSButton()
+    private var contentActions: [NSButton] = []
     private weak var reference: NSWindow?
     private var previewContent: NSView?
     private var imageSize: NSSize?
@@ -174,34 +253,69 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     private var scheduledWebPageLoad: Task<Void, Never>?
     private var closed = false
 
-    init(entry: ClipSummary, payload: ClipboardPayload, adaptsRichTextInDarkMode: Bool = true,
-         loadsWebPagesAutomatically: Bool = true) {
-        entryID = entry.id
-        title = entry.title
+    init(entry: ClipSummary, payload: ClipboardPayload? = nil, pinned: Bool = false,
+         adaptsRichTextInDarkMode: Bool = true, loadsWebPagesAutomatically: Bool = true) {
+        self.entry = entry
+        isPinned = pinned
         self.adaptsRichTextInDarkMode = adaptsRichTextInDarkMode
         self.loadsWebPagesAutomatically = loadsWebPagesAutomatically
         super.init()
-        previewContent = content(for: entry, payload: payload, frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        if let payload { update(entry: entry, payload: payload) }
     }
 
     deinit {
+        loadTask?.cancel()
         scheduledWebPageLoad?.cancel()
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
     }
 
+    func load(_ requested: ClipSummary, in store: HistoryStore, using loader: ClipPreviewLoader,
+              completion: @escaping @MainActor (ClipPreview, Result<ClipPreviewLoader.Content?, Error>) -> Void) {
+        guard !closed, !isPinned || requested.id == entryID else { return }
+        loadTask?.cancel()
+        cancelScheduledWebPageLoad()
+        contentVersion &+= 1
+        loadingEntry = requested
+        loadTask = Task { [weak self] in
+            let result: Result<ClipPreviewLoader.Content?, Error>
+            do { result = .success(try await loader.load(requested.id, in: store)) }
+            catch { result = .failure(error) }
+            guard !Task.isCancelled, let self, !closed else { return }
+            loadTask = nil
+            loadingEntry = nil
+            completion(self, result)
+        }
+    }
+
     func update(entry: ClipSummary, payload: ClipboardPayload) {
-        guard (!isPinned || entryID == entry.id), let outgoing = previewContent else { return }
-        title = entry.title
+        update(ClipPreviewLoader.Content(entry: entry, payload: payload))
+    }
+
+    func update(_ loaded: ClipPreviewLoader.Content) {
+        guard !closed, !isPinned || entryID == loaded.entry.id else { return }
+        loadTask?.cancel()
+        loadTask = nil
+        loadingEntry = nil
+        contentVersion &+= 1
+        let sameEntry = entryID == loaded.entry.id
+        entry = loaded.entry
         panel?.title = title
-        if entryID == entry.id, entry.kind == .link, let linkPreview = outgoing as? LinkClipPreview,
-           ClipPresentation.linkText(payload).flatMap(LinkClipPreview.pageURL) == linkPreview.url { return }
+        guard let outgoing = previewContent else {
+            previewContent = content(for: loaded, frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+            return
+        }
+        if sameEntry, entry.kind == .link, let linkPreview = outgoing as? LinkClipPreview,
+           ClipPresentation.linkText(loaded.payload).flatMap(LinkClipPreview.pageURL) == linkPreview.url {
+            loadWebPageIfNeeded(after: .milliseconds(120))
+            return
+        }
         if let responder = window?.firstResponder as? NSView, responder.isDescendant(of: outgoing) {
             window?.makeFirstResponder(nil)
         }
+        let imageIndex = sameEntry ? selectedImagePage?.index ?? 0 : 0
         closeEmbeddedContent(outgoing)
-        entryID = entry.id
         imageSize = nil
-        let replacement = content(for: entry, payload: payload, frame: NSRect(origin: .zero, size: outgoing.bounds.size))
+        let replacement = content(for: loaded, frame: NSRect(origin: .zero, size: outgoing.bounds.size), imageIndex: imageIndex)
         previewContent = replacement
         if let surface {
             surface.installContent(replacement)
@@ -301,7 +415,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         applyQuickSize(nil)
     }
 
-    func popoverShouldDetach(_ popover: NSPopover) -> Bool { popover === self.popover && !closed }
+    func popoverShouldDetach(_ popover: NSPopover) -> Bool { popover === self.popover && canUseContent }
 
     func popoverDidDetach(_ popover: NSPopover) {
         // Let AppKit finish detaching before transferring the live view. This keeps
@@ -329,9 +443,12 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     }
 
     @objc func pin() {
-        guard !isPinned, !closed else { return }
+        guard !isPinned, canUseContent else { return }
         let detachedFrame = surface?.window?.frame
         isPinned = true
+        isCurrentSelection = nil
+        contentActions.removeAll()
+        isVimNavigationEnabled = nil
         onNavigate = nil
         onConfirmSelection = nil
         removePopover()
@@ -361,6 +478,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.fullScreenAuxiliary]
         panel.delegate = self
+        panel.editImage = { [weak self] event in self?.handleImageEditKey(event) == true }
         panel.contentView = previewContent
         panel.level = .floating
         installPreviewActions(on: panel)
@@ -402,20 +520,27 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     private func finishClosing() {
         guard !closed else { return }
         closed = true
+        loadTask?.cancel()
+        loadTask = nil
+        loadingEntry = nil
+        isCurrentSelection = nil
         cancelScheduledWebPageLoad()
         closeEmbeddedContent(previewContent)
         removePopover()
         previewContent = nil
+        contentActions.removeAll()
         panel?.delegate = nil
         panel?.contentView = nil
         panel = nil
         let didClose = onClose
         onClose = nil
         onPin = nil
+        isVimNavigationEnabled = nil
         onNavigate = nil
         onConfirmSelection = nil
         onCopyClip = nil
         onShareClip = nil
+        onEditImage = nil
         didClose?(self)
     }
 
@@ -443,13 +568,18 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     }
 
     private func closeEmbeddedContent(_ content: NSView?) {
+        (content as? ImageGroupPreview)?.close()
         (content as? FileClipPreview)?.close()
         (content as? LinkClipPreview)?.close()
     }
 
-    @objc private func copyClip() { onCopyClip?(self) }
+    @objc private func copyClip() {
+        if canUseContent { onCopyClip?(self) }
+    }
 
-    @objc private func shareClip(_ sender: NSButton) { onShareClip?(self, sender) }
+    @objc private func shareClip(_ sender: NSButton) {
+        if canUseContent { onShareClip?(self, sender) }
+    }
 
     private func monitorQuickKeys() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -467,13 +597,18 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         }
         let firstResponder = window.firstResponder
         if (firstResponder as? NSTextView)?.isFieldEditor == true { return false }
+        if handleImageEditKey(event) { return true }
+        if let group = previewContent as? ImageGroupPreview, group.handleArrow(event) { return true }
+        if modifiers == .command, event.characters?.lowercased() == "c", !canUseContent { return true }
         var view = firstResponder as? NSView
         while let candidate = view {
             if candidate is PDFView || candidate is QLPreviewView || candidate is WKWebView { return false }
             if candidate is NSControl && event.keyCode != 53 { return false }
             view = candidate.superview
         }
-        if event.keyCode == 36 || event.keyCode == 76 { return onConfirmSelection?(modifiers) == true }
+        if event.keyCode == 36 || event.keyCode == 76 {
+            return event.isARepeat || !canUseContent || onConfirmSelection?(modifiers) == true
+        }
         guard modifiers.isEmpty else { return false }
         switch event.keyCode {
         case 49, 53:
@@ -481,6 +616,20 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
             reference?.makeKey()
             return true
         case 125, 126: return onNavigate?(event.keyCode == 125 ? 1 : -1) == true
+        default:
+            guard (firstResponder as? NSTextView)?.isEditable != true, let key = event.characters else { return false }
+            return handleVimKey(key)
+        }
+    }
+
+    func handleVimKey(_ character: String) -> Bool {
+        guard !closed, !isPinned, isVimNavigationEnabled?() == true else { return false }
+        let key = character.lowercased()
+        switch key {
+        case "j", "k": return onNavigate?(key == "j" ? 1 : -1) == true
+        case "h", "l":
+            guard let group = previewContent as? ImageGroupPreview, canUseContent else { return false }
+            return group.handleVimKey(key)
         default: return false
         }
     }
@@ -491,6 +640,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         button.isBordered = false
         button.toolTip = label
         button.setAccessibilityLabel(label)
+        contentActions.append(button)
         return button
     }
 
@@ -515,7 +665,33 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         panel.addTitlebarAccessoryViewController(accessory)
     }
 
-    private func content(for entry: ClipSummary, payload: ClipboardPayload, frame: NSRect) -> NSView {
+    private func handleImageEditKey(_ event: NSEvent) -> Bool {
+        guard let onEditImage, entry.kind == .image, event.type == .keyDown,
+              event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+              event.charactersIgnoringModifiers?.lowercased() == "e" else { return false }
+        if !event.isARepeat, canUseContent, (previewContent as? ImageGroupPreview)?.canEditCurrentImage != false {
+            onEditImage(self)
+        }
+        return true
+    }
+
+    private func configureImageEdit(for group: ImageGroupPreview) {
+        guard onEditImage != nil else { group.onEditImage = nil; return }
+        group.onEditImage = { [weak self, weak group] in
+            guard let self, let group, previewContent === group, canUseContent, group.canEditCurrentImage else { return }
+            onEditImage?(self)
+        }
+    }
+
+    private func content(for loaded: ClipPreviewLoader.Content, frame: NSRect, imageIndex: Int = 0) -> NSView {
+        if let group = loaded.imageGroup {
+            let view = ImageGroupPreview(frame: frame, group: group, initialIndex: imageIndex)
+            configureImageEdit(for: view)
+            return view
+        }
+        if let text = loaded.combinedText { return textView(text, monospaced: false) }
+        let entry = loaded.entry
+        let payload = loaded.payload
         switch entry.kind {
         case .image:
             if let representation = ClipPresentation.imageRepresentation(payload),
@@ -526,7 +702,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
                 preview.autoScales = true
                 return preview
             }
-            if let image = ClipPresentation.thumbnail(payload, maxPixelSize: 1600, prefersHDR: true) {
+            if let image = loaded.image {
                 let imageView = NSImageView(frame: frame.insetBy(dx: 12, dy: 12))
                 imageView.imageScaling = .scaleProportionallyUpOrDown
                 imageView.preferredImageDynamicRange = .high
@@ -580,7 +756,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     private func textView(_ string: String, monospaced: Bool, link: URL? = nil) -> NSScrollView {
         let scrollView = NSTextView.scrollableTextView()
         guard let text = scrollView.documentView as? NSTextView else { return scrollView }
-        let previewLimit = 1_048_576
+        let previewLimit = ClipPreviewLoader.Content.textPreviewLimit
         if string.utf8.count > previewLimit {
             text.string = String(decoding: string.utf8.prefix(previewLimit), as: UTF8.self)
                 + "\n\n" + NSLocalizedString("Preview truncated.", comment: "Clipboard preview size limit")
@@ -603,10 +779,17 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
 }
 
 private final class ClipPreviewPanel: NSPanel {
+    var editImage: ((NSEvent) -> Bool)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
+    override func keyDown(with event: NSEvent) {
+        if let group = contentView as? ImageGroupPreview, group.handleArrow(event) { return }
+        super.keyDown(with: event)
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if isKeyWindow || event.windowNumber == windowNumber, editImage?(event) == true { return true }
         if event.type == .keyDown, isKeyWindow || event.windowNumber == windowNumber,
            event.characters?.lowercased() == "w",
            event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command {

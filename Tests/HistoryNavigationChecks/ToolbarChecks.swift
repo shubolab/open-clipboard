@@ -104,9 +104,16 @@ extension HistoryNavigationChecks {
         let down = key(kVK_DownArrow, "\u{f701}")
         for _ in 0..<80 { _ = history.handleKey(down) }
         try expect(history.selectedEntries().first == rows[80], "Keyboard selection reaches the second page")
-        layout.performActionForItem(at: 2)
         var requested: [ClipSummary] = []
         history.onAction = { _, selection in requested = selection }
+        let page = history.panelSnapshot()
+        layout.performActionForItem(at: 0)
+        try expect(page != nil && history.panelSnapshot() == page,
+                   "Choosing the current layout preserves the viewport and selection on the second page")
+        _ = history.handleKey(key(kVK_Return, "\r"))
+        try expect(requested == [rows[80]], "Choosing the same layout keeps the keyboard paste target")
+
+        layout.performActionForItem(at: 2)
         _ = history.handleKey(key(kVK_Return, "\r"))
         try expect(requested == [rows[0]] && requested == history.selectedEntries(),
                    "Return after changing layouts uses the first visible clip, not the previous offscreen target")

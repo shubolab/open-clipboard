@@ -4,7 +4,73 @@ import ClipboardCore
 @testable import OpenClipboard
 
 extension HistoryNavigationChecks {
+    static func checkPinnedPasteDestination() throws {
+        // Application handles are used only as identities. No event is posted to them.
+        let candidates = NSWorkspace.shared.runningApplications.filter {
+            $0.processIdentifier > 0 && $0.processIdentifier != getpid() && !$0.isTerminated
+        }.prefix(2)
+        guard let first = candidates.first, let second = candidates.last, first != second else {
+            throw Failure(message: "Need two running application identities for the destination check")
+        }
+        let panel = HistoryWindow()
+        let window = panel.window!
+        try expect(window.collectionBehavior.contains(.canJoinAllSpaces) && window.level == .popUpMenu &&
+                   !window.isMovableByWindowBackground, "The unpinned picker opens at menu level across Spaces")
+        panel.invocationTarget = first
+        var current: NSRunningApplication? = second
+        panel.currentPasteTarget = { current }
+        panel.pastesSelection = false
+        try expect(panel.pasteTarget == first, "Manual paste still prepares formats for the original app")
+        func pin() throws {
+            let menu = panel.historyToolsMenu()
+            let index = menu.indexOfItem(withTitle: uiText("Keep Window Open"))
+            try expect(index >= 0, "The picker has a pin command")
+            menu.performActionForItem(at: index)
+        }
+        try pin()
+        try expect(panel.isPinnedPanel && panel.pasteTarget == second && window.level == .floating,
+                   "A pinned picker follows the current application")
+        try pin()
+        current = first
+        try expect(!panel.isPinnedPanel && panel.pasteTarget == second && window.level == .modalPanel,
+                   "Unpinning freezes the current target instead of restoring the stale invocation")
+        try pin()
+        current = nil
+        try pin()
+        try expect(panel.invocationTarget == nil && panel.pasteTarget == nil, "An absent destination clears the old app")
+        panel.invocationTarget = .current
+        try expect(panel.pasteTarget == nil, "The picker cannot paste into its own process")
+        let separate = HistoryWindow(mode: .standalone)
+        separate.invocationTarget = second
+        try expect(separate.pasteTarget == nil, "A standalone window never has a paste target")
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        try pin()
+        panel.finishPasteConfirmation(manual: false)
+        try expect(panel.isPresented && panel.isPinnedPanel, "Automatic confirmation keeps the picker open")
+        panel.finishPasteConfirmation(manual: true)
+        try expect(panel.isPresented && panel.isPinnedPanel, "Manual confirmation keeps the picker open")
+        try pin()
+        panel.togglePresentedPanelFromShortcut()
+        try expect(!panel.isPresented, "The global shortcut closes an unpinned panel")
+        window.orderFront(nil)
+        panel.finishPasteConfirmation(manual: true)
+        try expect(!panel.isPresented, "Manual confirmation dismisses an unpinned panel")
+        print("PASS manual paste destination, window levels and target changes when unpinning")
+    }
+
     static func checkPasteAccess() throws {
+        let domain = "dev.openclipboard.paste-introduction.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let preferences = AppPreferences(defaults: defaults)
+        try expect(!preferences.hasOfferedPasteAccess, "A new installation introduces paste access once")
+        preferences.hasOfferedPasteAccess = true
+        let relaunched = AppPreferences(defaults: UserDefaults(suiteName: domain)!)
+        try expect(relaunched.hasOfferedPasteAccess && relaunched.pasteImmediately,
+                   "Remember the introduction after relaunch without changing paste preferences")
         let alert = PasteAccessGuide.permissionAlert()
         try expect(alert.messageText.contains(PasteAccessGuide.paneName) && alert.informativeText.contains("⌘V")
                    && alert.buttons.count == 2 && alert.buttons.last?.keyEquivalent == "\u{1b}",

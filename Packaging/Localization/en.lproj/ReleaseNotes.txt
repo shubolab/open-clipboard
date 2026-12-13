@@ -1,3 +1,163 @@
+0.19.36
+• Command-E loads text clips in the background. Select a different clip before the read completes to cancel opening the editor.
+• Right-click the editor toolbar to customize buttons and spacing. Pinch to zoom from 25% to 400%, or press Command-0 to reset.
+• Command-S saves in the background. The editor pauses input while saving, and quitting waits for the write. If another window has changed the clip, your draft and selection are preserved.
+
+0.19.35
+• The picker stays responsive when you press Return on a short clip during an image write or a history import. A status message appears if the read takes a moment.
+• Changing the selection or collection, or pressing Command-F, cancels a pending confirmation. Returning to the original clip requires a new confirmation.
+• Quick plain-text paste checks custom collections in the background when the picker is closed.
+
+0.19.34
+• Press Command-E on a clip with multiple images. Use the arrow keys to choose one and press Return to open Markup. In a preview, Command-E edits the displayed image directly.
+• Pinned previews stay on the edited page after saving. Other images, PDFs and list memberships are preserved. If the original clip changes or disappears during editing, the app cancels the write.
+
+0.19.33
+• After Home or End, use Command-T to rename the selected clip without losing your place. Open, save and edit commands verify off-page selections in the background.
+• Opening a collection context menu or starting a drag cancels a paste that is still loading.
+• The default clip limit is still 16 MiB. Enter 0 to turn off the custom limit. A clip too large for the available history space no longer displaces older clips that fit.
+
+0.19.32
+• Press ⇧⌘V right after copying to restore your search, scroll position and selection in the background. You can use the arrow keys, Return and number shortcuts while results load.
+• Press Command-F or click the search field to cancel a paste while large clips load. Copying again or switching the destination app also cancels a pending confirmation.
+• Use Shift-Up and Shift-Down to select text in a nonempty search field.
+
+0.19.31
+• Search results highlight matches in titles and show nearby text in long clips. Copy and paste still use the entire clip.
+• Switch collections or layouts and use the arrow keys and Return while the new results load in the background.
+• With Vim navigation enabled, use J and K to move between clips in Quick Preview and H and L to browse grouped images.
+
+0.19.30
+• Dragging a selection lifts the card under the pointer. Its place stays open until you drop it or cancel.
+• A queued Return or Copy now stops if restored clips have expired. Invoking the pointer shortcut during capture moves the picker without clearing your search.
+• Search and preview multiple bookmarks copied together from a browser. Press ⌘O to choose a page, or copy all links as Markdown.
+• Older shortcuts that conflict with standard commands such as ⌘C, ⌘V and ⌘W stay paused even if they include a Caps Lock flag. Reassign them in Settings → Shortcuts.
+
+0.19.29
+• Drag a rounded preview of your text or thumbnail. Selections across pages move together and keep their display order when added to a manually sorted list or Pinned.
+• When dragging grouped images, the app reads each image format as the destination requests it.
+• Choosing the current layout keeps your selection and scroll position. Opening a context menu cancels a pending Return action.
+• If another browser is your default, use the menu next to Open in Browser in a link preview to open the page in Safari.
+
+0.19.28
+• Choose Save Current Clipboard in the menu bar or the panel’s settings menu to save a copy made before launch. Pausing and privacy exclusions still apply.
+• Common Mac commands such as ⌘C, ⌘V and ⌘W stay available. Settings rejects new conflicts and pauses older assignments until you change them.
+• Large image cards and previews can now read a single format directly from storage. Grouped image exports write in small chunks.
+• Copy and paste now wait for all selected pages when you open history immediately after copying and choose Select All.
+
+0.19.27
+• The panel opens with your lists while history loads in the background. Move the selection right away. If you press Return and then choose Copy or Save while waiting, only your last command runs.
+• Browse every image or PDF in a single clip. Press ⌘S to save the group in order inside a new folder.
+• Share every file or image in a clip. If an original has moved, the app uses its own saved snapshot when available and warns you if the set is incomplete.
+
+0.19.26
+• Smart lists can search previously used source apps by name or bundle ID. Check multiple apps across searches or choose more in Finder.
+• Switching apps starts a read of the outgoing app’s latest copy when possible. RTF batches now decode in the background.
+• Preview, share and save every part of a clip that combines plain text and HTML. Review the full text before converting it for editing. Incomplete conversions cannot overwrite a clip or text file.
+
+0.19.25
+• Thumbnails stay visible alongside pins and number shortcuts as you scroll with ⌘ held down. List tabs are easier to read and the selection outline is smoother at the corners.
+• Rich text cards skip leading blank lines and keep code indentation. Renamed file clips still show the file name and a count for groups of files.
+• A brief message confirms how many clips you copied or that you copied a clip link.
+
+0.19.24
+• Scroll, jump to either end or select all while the picker loads clips in the background. The list and grid keep your place when you scroll up from the bottom.
+• Arrow keys, Shift selection and Space previews work across pages. Confirmed clips paste in display order. If a selected clip has expired, the picker asks you to choose again.
+• Shortcut settings show how to switch paste formats temporarily. The Undo button shows ⌘Z when results have focus. You can also quit the app from General settings.
+
+0.19.23
+• Press the arrow keys, Return or a number shortcut immediately after typing. The picker waits for the current results. Changing the query or leaving the picker cancels a pending paste.
+• Previous results cannot be dragged while a search is pending. If a search fails, press Return to retry and confirm again after the results appear. The status bar shows how many selected clips are on other pages.
+• New copies can be saved during searches and match counts. Results refresh in the background and keep the selection you made while waiting.
+
+0.19.22
+• List styles and collection membership load in the background when you expand a submenu. Changing the selection, collection or search makes actions from the previous menu unavailable.
+• Use the arrow keys in the sidebar to switch collections. Switching keeps typed searches and clears temporary clip link filters. Search for 📌 to find pinned clips.
+• Canceling shortcut recording clears the temporary error. Global shortcuts that conflict with number selection remain paused until you change the binding.
+
+0.19.21
+• Open the picker and type while the source app prepares clipboard data. Number shortcuts hide during input method composition.
+• Space previews read clips and prepare images in the background. Moving the selection or closing the preview cancels stale requests.
+• Switching back to the floating picker restores keyboard focus and the original paste destination.
+• Auto-paste permission is introduced once. Subsequent selections show a short ⌘V reminder until you grant access. You can reopen the guide in Settings.
+
+0.19.20
+• Number shortcuts stay visible as you resize or scroll the panel. A thin strip of a card no longer takes a number.
+• Rich lists and grids load excerpts in the background and retain code colors, monospaced fonts and backgrounds from the source.
+• Long file paths in rich lists show the file name first, followed by its enclosing folder. Hover for the full path.
+
+0.19.19
+• Open history and use the keyboard while a large clip is still being saved.
+• Numbered candidates take priority. Conflicting global shortcuts stay saved and appear as paused in Settings. Changing either shortcut to resolve the conflict restores the global action.
+• Click the search field or press ⌘F while waiting for a new clip to cancel earlier paste, preview and navigation requests.
+
+0.19.18
+• Open history from the clip editor to insert a clip at the cursor or replace selected text. Press ⌘Z to undo. With automatic paste off, the selection is copied to the clipboard.
+• Dragging large images and rich text loads data on demand. Holding Delete acts only on the current selection.
+• Reset the database in Settings → History. Confirming permanently removes all clips, custom lists and usage statistics. Default lists are restored and your preferences and exclusions are preserved.
+
+0.19.17
+• Dropping multiple files follows the setting in Settings → History. When files are recorded separately, exclusion rules apply to each file.
+• Drag all files or images from a merged clip in the list or grid. Moving the clip between collections keeps it together.
+• Drops into lists and pins preserve file order. A failed write rolls back the entire drop.
+
+0.19.16
+• Create a clip with ⌘N or edit one with ⌘E in a separate window. Switch between plain and rich text. Undo a conversion with ⌘Z to restore formatting and attachments.
+• Save, cancel, or discard edits when closing a window or quitting. The editor keeps your draft open if the original clip has changed or disappeared.
+• In Settings → History, check database size or reveal the active database file in Finder.
+
+0.19.15
+• Paging through a list or grid no longer repeats or skips a clip when a new copy arrives. Scrolling back to a selection restores its highlight and arrow-key navigation.
+• Copying multiple files keeps your selection in the pinned picker. If a selected clip expires during a refresh, the picker asks you to select again.
+• While a new copy loads, move into the results with the arrow keys and press ⌘V to confirm a single clip once it is ready. Returning to search cancels the confirmation.
+
+0.19.14
+• Using the shortcut to refocus a pinned picker checks for a new copy first. At the top, number keys follow the latest results. Farther down, the picker keeps your place and selection.
+• Before Return, a double-click, or Copy replaces the clipboard, the app checks for an incoming clip that has not yet been captured. A newer copy cancels the pending write. Pause and privacy exclusions still apply.
+
+0.19.13
+• Open the picker at launch and it aligns below the menu bar icon as soon as the icon settles. Moving or resizing the picker cancels this adjustment.
+• Hold ⌘ and scroll in a list or grid. When only the bottom of the first card remains visible, the next row starts at 1.
+• Quick paste uses the current results even when you press a digit immediately after jumping to either end, switching groups, or changing a search.
+
+0.19.12
+• Open Diagnostic Report in Settings → Privacy to check memory use, capture, shortcut registration, and auto-paste.
+• Reports are generated on demand. Text exports contain exactly the nine fields in the preview and exclude clipboard contents, file paths, and app lists.
+
+0.19.11
+• Paste totals in About update when the paste keystroke is sent. If focus changes or permission is missing, a successful clipboard write counts as a copy.
+• A batch counts once when its first paste is sent, even if the batch is interrupted.
+
+0.19.10
+• List cards keep their width and line breaks as you filter results or clear a search. The Space preview stays aligned with the selected card.
+• Quick paste numbers sit below two lines of plain text so holding the modifier no longer reflows the clip.
+• Grids and lists share the same outer margins. Changing the scroll bar style preserves column widths and spacing.
+
+0.19.9
+• Large clips and batches load in the background. A new copy or a change of selection cancels a pending paste.
+• When focus briefly disappears as the menu closes, paste waits for the original app. Switching to another app stops automatic delivery.
+• Plain text selections now join directly. Moving reused clips to the top updates the whole selection in one transaction.
+
+0.19.8
+• Quick paste, pause and other shortcuts recover independently when another app releases them on exit. The history shortcut stays available on its fallback during recovery.
+• Browse clipboard and dropped formats side by side with their previews. Inspect text, property lists and raw bytes, then copy the displayed excerpt.
+• Details collapse in narrow windows. The viewer requests data only when you inspect a format.
+
+0.19.7
+• Grid navigation and paste order now stay consistent when you open history immediately after copying. Holding a confirmation key submits a clip only once.
+• Image thumbnails load one at a time in the background. Previews stay centered, clear of timestamps and number hints, even as you scroll.
+• Rich lists show the path for individual files so you can distinguish files with the same name. Grouped files keep their count.
+
+0.19.6
+• Preview clipboard images in the compact list. Right-click a link or file to see its default app when available.
+• The standalone window has new File and Help menus and more editing commands. Use ⌘F to find, ⌥⌘F to replace and ⌘S to save in the clip editor.
+• Press ⌘S in history to export one text clip or image. The text editor keeps focus if validation fails.
+
+0.19.5
+• Press the history shortcut to return to a pinned panel without losing your search or selection. Unpinning now uses the current app as the paste destination.
+• Even when automatic paste is off, confirming mixed text and image selections in Word or Pages prepares a single document for manual paste.
+• Automatic paste follows your keyboard layout by default. You can now override it for Dvorak under Settings → Shortcuts.
+
 0.19.4
 • Scroll continuously through the database. Sort by Text, Timestamp, Text Length or List. Search by record ID, a phrase in the text, or keywords in content and source.
 • Phrase searches in long clips are faster. They match full-width and half-width forms and can find individual symbols in combined emoji.

@@ -328,8 +328,7 @@ private struct PasteNowItem: Decodable {
         if let secondaryUniformType { types.insert(secondaryUniformType) }
         let plainText = text ?? representations.lazy.compactMap(Self.readableText).first
         let kind = Self.kind(types, text: plainText)
-        let title = customTitle ?? plainText?.split(whereSeparator: \.isNewline).first.map { String($0.prefix(140)) }
-            ?? kind.rawValue.capitalized
+        let title = customTitle ?? plainText.flatMap(ClipDraft.suggestedTitle(for:)) ?? kind.rawValue.capitalized
         return ClipDraft(kind: kind, title: title, text: plainText, sourceApp: sourceApp.map { String($0.prefix(256)) },
                          sourceBundleID: appBundleID.map { String($0.prefix(512)) },
                          payload: .init(items: [.init(representations: representations)]),

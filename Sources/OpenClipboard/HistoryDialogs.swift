@@ -1,6 +1,5 @@
 import AppKit
 import ClipboardCore
-import UniformTypeIdentifiers
 
 @MainActor
 enum HistoryDialogs {
@@ -13,17 +12,35 @@ enum HistoryDialogs {
     }
 
     static func editText(title: String, initial: String, source: EditableClipText, isExistingClip: Bool,
-                         maximumBytes: Int, parent: NSWindow?,
-                         completion: @escaping (String, ClipboardRepresentation?) throws -> Void) {
+                         maximumBytes: Int,
+                         completion: @escaping @MainActor (String, ClipboardRepresentation?) async throws -> Void) {
         let dialog = makeTextDialog(title: title, initial: initial, source: source, isExistingClip: isExistingClip,
                                    maximumBytes: maximumBytes, completion: completion)
-        dialog.present(parent: isExistingClip ? parent : nil)
+        dialog.present(parent: nil)
     }
 
     static func makeTextDialog(title: String, initial: String, source: EditableClipText, isExistingClip: Bool,
                                maximumBytes: Int,
                                completion: @escaping (String, ClipboardRepresentation?) throws -> Void) -> ClipboardDialog {
-        let (editor, scroll) = textEditor(string: initial, height: isExistingClip ? 255 : nil, editable: true)
+        textDialog(title: title, initial: initial, source: source, isExistingClip: isExistingClip,
+                   maximumBytes: maximumBytes) { _, text, formatted in
+            try completion(text, formatted)
+        }
+    }
+
+    static func makeTextDialog(title: String, initial: String, source: EditableClipText, isExistingClip: Bool,
+                               maximumBytes: Int,
+                               completion: @escaping @MainActor (String, ClipboardRepresentation?) async throws -> Void) -> ClipboardDialog {
+        textDialog(title: title, initial: initial, source: source, isExistingClip: isExistingClip,
+                   maximumBytes: maximumBytes) { dialog, text, formatted in
+            dialog.beginEditorSave { try await completion(text, formatted) }
+        }
+    }
+
+    private static func textDialog(title: String, initial: String, source: EditableClipText, isExistingClip: Bool,
+                                   maximumBytes: Int,
+                                   submit: @escaping (ClipboardDialog, String, ClipboardRepresentation?) throws -> Void) -> ClipboardDialog {
+        let (editor, scroll) = textEditor(string: initial, height: nil, editable: true)
         editor.setAccessibilityLabel(settingsText("Clip text"))
         if let formatted = source.formattedText {
             editor.isRichText = true
@@ -32,79 +49,60 @@ enum HistoryDialogs {
         } else if source.requiresConversion {
             editor.isEditable = false
         }
-        let original = NSAttributedString(attributedString: editor.attributedString())
+        let requiresConversion = source.requiresConversion
         let wasRichText = editor.isRichText
+        let original = wasRichText ? NSAttributedString(attributedString: editor.attributedString()) : nil
         // Plain text has no saved font. Resizing it alone must not replace the original clipboard formats.
         let changed = {
+            if !isExistingClip, editor.string.isEmpty { return false }
             if editor.isRichText != wasRichText { return true }
-            return wasRichText ? !editor.attributedString().isEqual(to: original) : editor.string != original.string
+            if let original { return !editor.attributedString().isEqual(to: original) }
+            return editor.string != initial
         }
-        let dialog = ClipboardDialog(title: title, primary: settingsText("Save"), standalone: !isExistingClip) { dialog in
-            if isExistingClip && !changed() && !(source.requiresConversion && editor.isEditable) { return true }
-            let contents = editor.attributedString()
-            let text = editor.isRichText ? EditableClipText.plainText(contents) : editor.string
-            guard !contents.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let dialog = ClipboardDialog(title: title, primary: settingsText("Save"), standalone: true) { dialog in
+            if isExistingClip && !changed() && !(requiresConversion && editor.isEditable) { return true }
+            guard editor.string.contains(where: { !$0.isWhitespace }) else {
                 dialog.report(settingsText("Enter text to save the clip."))
                 return false
             }
-            let formatted = editor.isRichText ? EditableClipText.encode(contents) : nil
-            if editor.isRichText && formatted == nil {
-                dialog.report(settingsText("Could not encode the formatted text."))
-                return false
+            let text: String
+            let formatted: ClipboardRepresentation?
+            if editor.isRichText {
+                let contents = editor.attributedString()
+                guard let encoded = EditableClipText.encode(contents) else {
+                    dialog.report(settingsText("Could not encode the formatted text."))
+                    return false
+                }
+                text = EditableClipText.plainText(contents)
+                formatted = encoded
+            } else {
+                text = editor.string
+                formatted = nil
             }
             guard text.utf8.count <= maximumBytes - (formatted?.data.count ?? 0) else {
                 dialog.report(settingsText("The edited clip exceeds the configured size limit."))
                 return false
             }
             do {
-                try completion(text, formatted)
+                try submit(dialog, text, formatted)
                 return true
             } catch {
                 dialog.report(error.localizedDescription)
                 return false
             }
         }
-        dialog.confirmDiscard = { changed() || (source.requiresConversion && editor.isEditable) }
-        var content = [NSView]()
-        if wasRichText || source.requiresConversion {
-            let formatNotice = note(settingsText(source.usesHTMLFormatting
-                ? "Changes are saved as rich text (RTF). Web images and page layout may be lost."
-                : "Convert this clip to plain text to edit it."))
-            let fonts = DialogActionButton(settingsText("Fonts…")) { [weak editor] in
-                guard let editor else { return }
-                editor.window?.makeFirstResponder(editor)
-                NSFontManager.shared.orderFrontFontPanel(nil)
-            }
-            let controls = options(wasRichText ? [fonts] : [])
-            let convert = DialogActionButton(settingsText("Convert to Plain Text")) { [weak editor, weak controls] in
-                guard let editor else { return }
-                let value = EditableClipText.plainText(editor.attributedString())
-                editor.importsGraphics = false
-                editor.isRichText = false
-                editor.isEditable = true
-                editor.string = value
-                editor.font = .systemFont(ofSize: NSFont.systemFontSize)
-                editor.undoManager?.removeAllActions(withTarget: editor)
-                formatNotice.isHidden = true
-                controls?.isHidden = true
-                editor.window?.makeFirstResponder(editor)
-            }
-            controls.insertArrangedSubview(convert, at: wasRichText ? 1 : 0)
-            if source.usesHTMLFormatting || source.requiresConversion { content.append(formatNotice) }
-            content.append(controls)
-        }
-        content.append(scroll)
-        dialog.setContent(content, firstResponder: editor, resizable: !isExistingClip)
+        dialog.confirmDiscard = { changed() || (requiresConversion && editor.isEditable) }
+        dialog.setEditorContent(editor: editor, scroll: scroll, webSource: source.usesHTMLFormatting)
         return dialog
     }
 
     static func editList(
-        existingName: String?, smart: Bool, rule: SmartListRule?, parent: NSWindow?,
+        existingName: String?, smart: Bool, rule: SmartListRule?, parent: NSWindow?, store: HistoryStore? = nil,
         completion: @escaping (String, SmartListRule?) throws -> Void
     ) {
         let name = NSTextField(string: existingName ?? "")
         name.setAccessibilityLabel(settingsText("List name"))
-        let editor = smart ? SmartListEditor(rule: rule) : nil
+        let editor = smart ? SmartListEditor(rule: rule, store: store) : nil
         let title = existingName == nil ? (smart ? settingsText("New Smart List") : settingsText("New List"))
             : (smart ? settingsText("Edit Smart List") : settingsText("Edit List"))
         let dialog = ClipboardDialog(title: title, primary: existingName == nil ? settingsText("Create") : settingsText("Save")) { dialog in
@@ -150,6 +148,8 @@ enum HistoryDialogs {
         editor.isEditable = editable
         editor.isSelectable = true
         editor.allowsUndo = editable
+        editor.usesFindBar = true
+        editor.isIncrementalSearchingEnabled = true
         editor.isVerticallyResizable = true
         editor.autoresizingMask = .width
         editor.textContainer?.widthTracksTextView = true
@@ -163,8 +163,8 @@ enum HistoryDialogs {
         scroll.hasVerticalScroller = true
         if editable {
             scroll.allowsMagnification = true
-            scroll.minMagnification = 0.6
-            scroll.maxMagnification = 2.5
+            scroll.minMagnification = 0.25
+            scroll.maxMagnification = 4
         }
         scroll.documentView = editor
         if let height { scroll.heightAnchor.constraint(equalToConstant: height).isActive = true }
@@ -182,12 +182,6 @@ enum HistoryDialogs {
         return row
     }
 
-    private static func options(_ views: [NSView]) -> NSStackView {
-        let row = NSStackView(views: views + [NSView()])
-        row.alignment = .centerY
-        row.spacing = 13
-        return row
-    }
 }
 
 @MainActor
@@ -208,6 +202,14 @@ final class DialogActionButton: NSButton {
 }
 
 @MainActor
+private final class ClipEditorWindow: NSWindow {
+    // Hide the undo stack from the responder chain without clearing it on a failed write.
+    override var undoManager: UndoManager? {
+        (delegate as? ClipboardDialog)?.isSaving == true ? nil : super.undoManager
+    }
+}
+
+@MainActor
 final class ClipboardDialog: NSWindowController, NSWindowDelegate {
     private static var active: [ObjectIdentifier: ClipboardDialog] = [:]
 
@@ -217,6 +219,8 @@ final class ClipboardDialog: NSWindowController, NSWindowDelegate {
     private let heading: String
     private let status = NSTextField(wrappingLabelWithString: "")
     private(set) lazy var primaryButton = NSButton(title: primary, target: self, action: #selector(performSubmit))
+    private(set) var isSaving = false
+    private var afterSave: ((Bool) -> Void)?
 
     init(title: String, primary: String, standalone: Bool = false, submit: @escaping (ClipboardDialog) -> Bool) {
         heading = title
@@ -224,7 +228,7 @@ final class ClipboardDialog: NSWindowController, NSWindowDelegate {
         self.submit = submit
         let frame = NSRect(x: 0, y: 0, width: 580, height: 260)
         let window: NSWindow = standalone
-            ? NSWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
+            ? ClipEditorWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
             : NSPanel(contentRect: frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = title
         window.isReleasedWhenClosed = false
@@ -233,6 +237,38 @@ final class ClipboardDialog: NSWindowController, NSWindowDelegate {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    private var editorToolbar: ClipEditorToolbar?
+
+    func setEditorContent(editor: NSTextView, scroll: NSScrollView, webSource: Bool) {
+        guard let window else { return }
+        let notice = HistoryDialogs.note("")
+        status.textColor = .systemRed
+        status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        status.isHidden = true
+        scroll.borderType = .noBorder
+        scroll.autohidesScrollers = true
+        editor.textContainerInset = NSSize(width: 12, height: 12)
+        let stack = NSStackView(views: [scroll, notice, status])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 6
+        stack.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 8, right: 0)
+        for label in [status, notice] {
+            label.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24).isActive = true
+            label.setContentCompressionResistancePriority(.required, for: .vertical)
+        }
+        scroll.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        window.contentView = stack
+        window.contentMinSize = NSSize(width: 480, height: 270)
+        window.initialFirstResponder = editor
+        let toolbar = ClipEditorToolbar(editor: editor, save: primaryButton, notice: notice, webSource: webSource)
+        editorToolbar = toolbar
+        toolbar.install(in: window)
+        window.setContentSize(NSSize(width: 563, height: 301))
+        (editor as? ClipTextEditor)?.onSave = { [weak self] in self?.performSubmit() }
+        (editor as? ClipTextEditor)?.onCancel = { [weak self] in self?.performCancel() }
+    }
 
     func setContent(_ views: [NSView], firstResponder: NSView?, accessoryButton: NSButton? = nil,
                     resizable: Bool = false) {
@@ -308,43 +344,183 @@ final class ClipboardDialog: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func performSubmit() {
-        window?.makeFirstResponder(nil)
-        if submit(self) { finish() }
+        saveAndClose()
     }
 
-    @objc private func performCancel() {
-        guard let window else { return }
-        if confirmDiscard?() == true {
-            let alert = NSAlert()
-            alert.messageText = settingsText("Discard unsaved changes?")
-            alert.addButton(withTitle: settingsText("Keep Editing"))
-            alert.addButton(withTitle: settingsText("Discard Changes"))
-            alert.beginSheetModal(for: window) { [weak self] response in
-                if response == .alertSecondButtonReturn { self?.finish() }
-            }
+    private func saveAndClose(completion: ((Bool) -> Void)? = nil) {
+        guard !isSaving, let window, window.attachedSheet == nil else { completion?(false); return }
+        let responder = window.firstResponder
+        guard window.makeFirstResponder(nil) else { completion?(false); return }
+        guard submit(self) else {
+            window.makeFirstResponder(editorToolbar == nil ? responder : window.initialFirstResponder)
+            completion?(false)
+            return
+        }
+        if isSaving {
+            afterSave = completion
         } else {
             finish()
+            completion?(true)
         }
     }
 
+    fileprivate func beginEditorSave(_ save: @escaping @MainActor () async throws -> Void) {
+        let editor = window?.initialFirstResponder as? NSTextView
+        let selection = editor?.selectedRanges
+        let editable = editor?.isEditable == true
+        editor?.breakUndoCoalescing()
+        isSaving = true
+        status.isHidden = true
+        editorToolbar?.setSaving(true)
+        window?.standardWindowButton(.closeButton)?.isEnabled = false
+        editor?.isEditable = false
+        editor?.isSelectable = false
+        Task {
+            let saved: Bool
+            do {
+                try await save()
+                saved = true
+            } catch {
+                saved = false
+                report(error.localizedDescription)
+            }
+            isSaving = false
+            if saved {
+                finish()
+            } else {
+                editor?.isSelectable = true
+                editor?.isEditable = editable
+                if let selection { editor?.selectedRanges = selection }
+                editorToolbar?.setSaving(false)
+                window?.standardWindowButton(.closeButton)?.isEnabled = true
+                window?.makeFirstResponder(editor)
+            }
+            let reply = afterSave
+            afterSave = nil
+            reply?(saved)
+        }
+    }
+
+    @objc private func performCancel() {
+        requestClose()
+    }
+
+    private func requestClose(completion: ((Bool) -> Void)? = nil) {
+        if isSaving {
+            // A Quit received during a write must wait for that same write.
+            if let completion { afterSave = completion }
+            return
+        }
+        guard let window, window.attachedSheet == nil else { completion?(false); return }
+        guard confirmDiscard?() == true else {
+            finish()
+            completion?(true)
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = settingsText("Save changes before closing?")
+        alert.informativeText = settingsText("If you don’t save, your changes will be lost.")
+        alert.addButton(withTitle: settingsText("Save"))
+        alert.addButton(withTitle: settingsText("Cancel")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: settingsText("Don’t Save")).hasDestructiveAction = true
+        alert.beginSheetModal(for: window) { [weak self] response in
+            // AppKit still reports the sheet as attached during the callback.
+            // Allow it to return keyboard focus before validating the editor.
+            DispatchQueue.main.async {
+                guard let self else { completion?(true); return }
+                switch response {
+                case .alertFirstButtonReturn:
+                    self.saveAndClose(completion: completion)
+                case .alertThirdButtonReturn:
+                    self.finish()
+                    completion?(true)
+                default:
+                    window.makeFirstResponder(window.initialFirstResponder)
+                    completion?(false)
+                }
+            }
+        }
+    }
+
+    static func confirmEditorTermination(_ app: NSApplication) -> NSApplication.TerminateReply {
+        confirmEditorTermination { app.reply(toApplicationShouldTerminate: $0) }
+    }
+
+    static func confirmEditorTermination(reply: @escaping (Bool) -> Void) -> NSApplication.TerminateReply {
+        guard let dialog = active.values.first(where: { $0.isSaving || $0.confirmDiscard?() == true }) else {
+            return .terminateNow
+        }
+        guard dialog.window?.attachedSheet == nil else { return .terminateCancel }
+        dialog.window?.makeKeyAndOrderFront(nil)
+        dialog.requestClose { proceed in
+            if !proceed { reply(false); return }
+            let next = confirmEditorTermination(reply: reply)
+            if next != .terminateLater { reply(next == .terminateNow) }
+        }
+        return .terminateLater
+    }
+
     func finish() {
-        guard let window else { return }
+        guard !isSaving, let window else { return }
         if let parent = window.sheetParent { parent.endSheet(window) }
         window.close()
     }
 }
 
 @MainActor
+struct ClipEditorPaste {
+    private weak var editor: NSTextView?
+    private let selection: NSRange
+
+    static var current: Self? {
+        guard NSApp.isActive, let window = MacClipboard.localWindow, window.attachedSheet == nil,
+              let editor = window.firstResponder as? ClipTextEditor, editor.isEditable,
+              !editor.hasMarkedText(), editor.selectedRanges.count == 1 else { return nil }
+        return Self(editor: editor, selection: editor.selectedRange())
+    }
+
+    var isCurrent: Bool {
+        guard let editor, let current = Self.current else { return false }
+        return current.editor === editor && current.selection == selection
+    }
+
+    func insert(from board: NSPasteboard) -> Bool {
+        guard isCurrent, let editor, let window = editor.window else { return false }
+        window.makeKeyAndOrderFront(nil)
+        guard isCurrent, window.isKeyWindow else { return false }
+        editor.breakUndoCoalescing()
+        return editor.readSelection(from: board)
+    }
+}
+
+@MainActor
 private final class ClipTextEditor: NSTextView {
     private static let minimumSize: CGFloat = 8
+    var onSave: (() -> Void)?
+    var onCancel: (() -> Void)?
 
-    private var canResizeText: Bool {
+    override func cancelOperation(_ sender: Any?) {
+        if hasMarkedText() || enclosingScrollView?.isFindBarVisible == true || onCancel == nil {
+            super.cancelOperation(sender)
+        } else {
+            onCancel?()
+        }
+    }
+
+    private var hasEditingFocus: Bool {
         guard let window, window.firstResponder === self, window.attachedSheet == nil,
               NSApp.keyWindow == nil || window.isKeyWindow, isEditable, !hasMarkedText() else { return false }
-        return !isRichText || selectedRange().length > 0
+        return true
+    }
+
+    private var canResizeText: Bool { hasEditingFocus && (!isRichText || selectedRange().length > 0) }
+
+    @objc(save:) func saveEdits(_ sender: Any?) {
+        if hasEditingFocus { onSave?() }
     }
 
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(saveEdits(_:)) { return hasEditingFocus && onSave != nil }
         if menuItem.action == #selector(increaseClipFont(_:)) || menuItem.action == #selector(decreaseClipFont(_:)) {
             return canResizeText
         }
@@ -395,6 +571,8 @@ private final class ClipTextEditor: NSTextView {
             return super.performKeyEquivalent(with: event)
         }
         switch event.charactersIgnoringModifiers {
+        case "s" where onSave != nil && !event.modifierFlags.contains(.shift):
+            if !event.isARepeat { saveEdits(nil) }
         case "=", "+": increaseClipFont(nil)
         case "-": decreaseClipFont(nil)
         case "0":
@@ -403,247 +581,5 @@ private final class ClipTextEditor: NSTextView {
         default: return super.performKeyEquivalent(with: event)
         }
         return true
-    }
-}
-
-@MainActor
-private final class InspectorDropScrollView: NSScrollView {
-    var onDrop: ((NSPasteboard) -> Bool)?
-
-    func registerInspectorTypes() {
-        let standard: [NSPasteboard.PasteboardType] = [
-            .fileURL, .URL, .string, .rtf, .rtfd, .html, .tabularText, .png, .tiff, .pdf,
-            NSPasteboard.PasteboardType("NSFilenamesPboardType")
-        ]
-        let imageTypes = NSImage.imageTypes.map { NSPasteboard.PasteboardType($0) }
-        let filePromises = NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
-        registerForDraggedTypes(Array(Set(standard + imageTypes + filePromises)))
-    }
-
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        sender.draggingSourceOperationMask.contains(.copy) ? .copy : []
-    }
-
-    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        guard sender.draggingSourceOperationMask.contains(.copy) else { return false }
-        return onDrop?(sender.draggingPasteboard) ?? false
-    }
-}
-
-@MainActor
-final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
-    private static var active: PasteboardInspector?
-
-    // Reopening the viewer preserves the selected format and any dropped source.
-    static func controller(for pasteboard: NSPasteboard, autosaveName: String?) -> PasteboardInspector {
-        if let active, active.clipboard.name == pasteboard.name { return active }
-        active?.close()
-        let viewer = PasteboardInspector(pasteboard: pasteboard, autosaveName: autosaveName)
-        active = viewer
-        return viewer
-    }
-
-    private struct Entry {
-        let item: Int
-        let type: NSPasteboard.PasteboardType
-        var size: Int?
-    }
-
-    let table = NSTableView()
-    private let clipboard: NSPasteboard
-    private var droppedPasteboard: NSPasteboard?
-    private let itemScroll = InspectorDropScrollView()
-    private let status = HistoryDialogs.note("")
-    let details: NSTextView
-    private let detailScroll: NSScrollView
-    private var entries: [Entry] = []
-    private var generation: Int = -1
-    private let itemColumn = NSUserInterfaceItemIdentifier("item")
-    private let typeColumn = NSUserInterfaceItemIdentifier("type")
-    private let sizeColumn = NSUserInterfaceItemIdentifier("size")
-    private lazy var refreshButton = DialogActionButton(settingsText("Refresh")) { [weak self] in self?.showClipboard() }
-    private lazy var clipboardButton = DialogActionButton(settingsText("Back to Clipboard")) { [weak self] in self?.showClipboard() }
-    private lazy var inspectButton = DialogActionButton(settingsText("Inspect Selected")) { [weak self] in self?.inspectSelected() }
-
-    private init(pasteboard: NSPasteboard, autosaveName: String?) {
-        clipboard = pasteboard
-        let (editor, scroll) = HistoryDialogs.textEditor(string: "", height: nil, editable: false)
-        details = editor
-        detailScroll = scroll
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1200, height: 720),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered, defer: true
-        )
-        super.init(window: window)
-        window.isReleasedWhenClosed = false
-        window.title = uiText("Pasteboard Viewer")
-        window.delegate = self
-        window.contentMinSize = NSSize(width: 580, height: 360)
-
-        for (identifier, title, width) in [(itemColumn, settingsText("Item"), 56.0), (typeColumn, settingsText("Representation"), 337.0),
-                                           (sizeColumn, settingsText("Size"), 110.0)] {
-            let column = NSTableColumn(identifier: identifier)
-            column.title = title
-            column.width = width
-            if identifier != typeColumn { column.resizingMask = .userResizingMask }
-            table.addTableColumn(column)
-        }
-        table.usesAlternatingRowBackgroundColors = true
-        table.dataSource = self
-        table.delegate = self
-        table.target = self
-        table.doubleAction = #selector(inspectSelected)
-        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
-        table.autoresizingMask = .width
-        table.setAccessibilityLabel(settingsText("Clipboard Formats"))
-        itemScroll.documentView = table
-        itemScroll.hasVerticalScroller = true
-        itemScroll.borderType = .bezelBorder
-        itemScroll.registerInspectorTypes()
-        itemScroll.onDrop = { [weak self] in self?.showDrop($0) ?? false }
-        details.setAccessibilityLabel(settingsText("Selected clipboard representation"))
-        buildContent(in: window)
-        window.initialFirstResponder = table
-        if let autosaveName {
-            if !window.setFrameUsingName(autosaveName) { window.center() }
-            window.setFrameAutosaveName(autosaveName)
-        }
-        showClipboard()
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    func windowWillClose(_ notification: Notification) {
-        if Self.active === self { Self.active = nil }
-    }
-
-    private func buildContent(in window: NSWindow) {
-        guard let root = window.contentView else { return }
-        let buttons = NSStackView(views: [status, NSView(), refreshButton, clipboardButton, inspectButton])
-        buttons.alignment = .centerY
-        buttons.spacing = 8
-        let dropHint = HistoryDialogs.note(settingsText("Drop files, images, or text on the table to inspect their formats."))
-        let stack = NSStackView(views: [dropHint, itemScroll, buttons, detailScroll])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 12
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
-            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-            stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -18),
-            itemScroll.heightAnchor.constraint(equalTo: detailScroll.heightAnchor),
-        ])
-        for view in stack.arrangedSubviews {
-            view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        }
-    }
-
-    func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
-
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        details.string = ""
-        inspectButton.isEnabled = entries.indices.contains(table.selectedRow)
-    }
-
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard let column = tableColumn, entries.indices.contains(row) else { return nil }
-        let entry = entries[row]
-        let string: String
-        switch column.identifier {
-        case itemColumn: string = String(entry.item + 1)
-        case typeColumn: string = entry.type.rawValue
-        default: string = entry.size.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "—"
-        }
-        let cell = NSTextField(labelWithString: string)
-        cell.lineBreakMode = .byTruncatingMiddle
-        cell.toolTip = string
-        return cell
-    }
-
-    func showClipboard() {
-        droppedPasteboard = nil
-        display(entriesFrom: clipboard, dropped: false)
-    }
-
-    @discardableResult
-    func showDrop(_ pasteboard: NSPasteboard) -> Bool {
-        display(entriesFrom: pasteboard, dropped: true)
-    }
-
-    @discardableResult
-    private func display(entriesFrom pasteboard: NSPasteboard, dropped: Bool) -> Bool {
-        let changeCount = pasteboard.changeCount
-        let items = pasteboard.pasteboardItems ?? []
-        let formats = items.enumerated().flatMap { index, item in
-            item.types.map { Entry(item: index, type: $0) }
-        }
-        if dropped {
-            guard !formats.isEmpty, pasteboard.changeCount == changeCount else { return false }
-            droppedPasteboard = pasteboard
-        }
-        generation = changeCount
-        entries = formats
-        refreshButton.isHidden = dropped
-        clipboardButton.isHidden = !dropped
-        if dropped {
-            status.stringValue = settingsText("Dropped items: %lld  ·  Formats: %lld", Int64(items.count), Int64(entries.count))
-        } else {
-            status.stringValue = entries.isEmpty ? settingsText("No clipboard representations are available.")
-                : settingsText("Clipboard items: %lld  ·  Formats: %lld", Int64(items.count), Int64(entries.count))
-        }
-        details.string = ""
-        table.reloadData()
-        if !entries.isEmpty { table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
-        inspectButton.isEnabled = entries.indices.contains(table.selectedRow)
-        return true
-    }
-
-    @objc func inspectSelected() {
-        let row = table.selectedRow
-        guard entries.indices.contains(row) else { return }
-        let pasteboard = droppedPasteboard ?? clipboard
-        guard pasteboard.changeCount == generation else {
-            reportSourceChange()
-            return
-        }
-        let entry = entries[row]
-        let items = pasteboard.pasteboardItems ?? []
-        let value = items.indices.contains(entry.item) ? items[entry.item].data(forType: entry.type) : nil
-        guard pasteboard.changeCount == generation else {
-            reportSourceChange()
-            return
-        }
-        guard let data = value else {
-            details.string = settingsText("This representation is unavailable.")
-            return
-        }
-        entries[row].size = data.count
-        table.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 2))
-        let metadata = settingsText("%@\n%lld bytes", entry.type.rawValue, Int64(data.count))
-        let isText = entry.type == .URL || entry.type == .fileURL || UTType(entry.type.rawValue)?.conforms(to: .text) == true
-        guard isText else {
-            details.string = metadata
-            return
-        }
-        let excerpt = data.prefix(48_000)
-        let hasBOM = excerpt.starts(with: [0xff, 0xfe]) || excerpt.starts(with: [0xfe, 0xff])
-        let encoding: String.Encoding = hasBOM ? .utf16
-            : entry.type.rawValue.contains("utf16") ? .utf16LittleEndian : .utf8
-        let content = String(data: excerpt, encoding: encoding) ?? String(decoding: excerpt, as: UTF8.self)
-        details.string = metadata + "\n\n" + content
-        if excerpt.count < data.count { details.string += "\n\n" + settingsText("[Preview truncated]") }
-    }
-
-    private func reportSourceChange() {
-        if droppedPasteboard != nil {
-            details.string = settingsText("The dropped data is no longer available. Drop it again to inspect its formats.")
-        } else {
-            showClipboard()
-            details.string = settingsText("The clipboard changed. Select a format to inspect.")
-        }
     }
 }

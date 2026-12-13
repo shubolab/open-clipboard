@@ -1,0 +1,116 @@
+import CSQLite
+import Foundation
+
+extension HistoryStore {
+    /// Resolve one visible search hit off the UI thread. The folded search
+    /// index cannot supply either the original characters or their offsets.
+    package func searchContext(for entry: ClipSummary, term: String) throws -> String? {
+        try Task.checkCancellation()
+        guard [.text, .richText, .link].contains(entry.kind),
+              term.utf8.count <= 4_096, term.contains(where: { !$0.isWhitespace }) else { return nil }
+        do {
+            guard let reader = try ifAvailable({ try databaseReader(cancellation: nil) }),
+                  let version = try contextVersion(for: entry, on: reader) else { return nil }
+            try Task.checkCancellation()
+            let result = try originalContext(for: entry, term: term, on: reader)
+            try Task.checkCancellation()
+            guard let result else { return nil }
+            // A same-length edit in the middle of a large clip can leave both
+            // its summary and its sampled fingerprint unchanged.
+            return try ifAvailable {
+                guard try contextVersion(for: entry, on: connection) == version else { return nil }
+                try Task.checkCancellation()
+                return result
+            }
+        } catch HistoryStoreError.sqlite(let code, _) where code == SQLITE_BUSY || code == SQLITE_LOCKED {
+            return nil
+        } catch HistoryStoreError.unreadablePayload {
+            return nil
+        }
+    }
+
+    private struct ContextVersion: Equatable {
+        let fingerprint: Int64
+        let revision: String?
+    }
+
+    private func contextVersion(for entry: ClipSummary, on database: SQLiteConnection) throws -> ContextVersion? {
+        let row = try database.statement("""
+            SELECT \(Self.summaryColumns), c.fingerprint, l.revision FROM clips c
+            LEFT JOIN clip_payload_layouts l ON l.clip_id = c.id
+            WHERE c.id = ? AND \(Self.visible)
+            """, [.integer(entry.id)])
+        guard try row.next(), try summary(row) == entry else { return nil }
+        return ContextVersion(fingerprint: row.integer(11), revision: row.text(12))
+    }
+
+    private func originalContext(for entry: ClipSummary, term: String, on reader: SQLiteConnection) throws -> String? {
+        if entry.kind == .link {
+            // The local link-group parser supplies a bounded original body.
+            // Its plain-text fallback may contain only the first URL.
+            let fields = try reader.statement("""
+                SELECT body_mode, body FROM clip_pastenow_fields
+                WHERE clip_id = ? AND imported = 0 AND body_mode IN (1, 3)
+                """, [.integer(entry.id)])
+            if try fields.next(), let text = fields.integer(0) == PasteNowBodyMode.excerpt.rawValue
+                ? entry.text : fields.text(1) {
+                return Self.context(in: text, term: term, first: true, last: true)
+            }
+        }
+
+        let blob = try PayloadBlob(reader: reader, id: entry.id)
+        guard let items = try blob.formats() else { return nil }
+        for item in items {
+            guard let plain = item.first(where: { $0.type == "public.utf8-plain-text" }) else { continue }
+            if let result = try Self.context(in: blob, range: plain.range, term: term) { return result }
+        }
+        return nil
+    }
+
+    private static func context(in blob: PayloadBlob, range: Range<Int>, term: String) throws -> String? {
+        // Overlap includes room for width/diacritic variations, the match
+        // and its surrounding graphemes, even when a scalar straddles a read.
+        let overlap = 4_096 + 8 * term.utf8.count
+        var start = range.lowerBound
+        while start < range.upperBound {
+            try Task.checkCancellation()
+            let end = min(start + 65_536, range.upperBound)
+            let last = end == range.upperBound
+            let bytes = try blob.data(start..<(last ? end : end + 1))
+            var count = end - start
+            if !last {
+                while count > 0, bytes[count] & 0xc0 == 0x80 { count -= 1 }
+            }
+            guard let text = String(data: bytes.prefix(count), encoding: .utf8) else { return nil }
+            let first = start == range.lowerBound
+            #if canImport(Darwin)
+            let result = autoreleasepool { context(in: text, term: term, first: first, last: last) }
+            #else
+            let result = context(in: text, term: term, first: first, last: last)
+            #endif
+            if let result { return result }
+            guard !last, count > overlap else { break }
+            var next = count - overlap
+            while next < count, bytes[next] & 0xc0 == 0x80 { next += 1 }
+            start += next
+        }
+        return nil
+    }
+
+    private static func context(in text: String, term: String, first: Bool, last: Bool) -> String? {
+        let source = text as NSString
+        let hit = source.range(of: term, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+                               range: NSRange(location: 0, length: source.length), locale: Locale(identifier: "en_US_POSIX"))
+        guard hit.location != NSNotFound, hit.length > 0,
+              let match = Range(source.rangeOfComposedCharacterSequences(for: hit), in: text) else { return nil }
+        let lower = text.index(match.lowerBound, offsetBy: -6, limitedBy: text.startIndex) ?? text.startIndex
+        let upper = text.index(match.upperBound, offsetBy: 160, limitedBy: text.endIndex) ?? text.endIndex
+        // Retry near the boundary in the next window with its complete suffix.
+        guard first || lower > text.startIndex, last || upper < text.endIndex else { return nil }
+        let slice = text[lower..<upper]
+        guard slice.utf8.count <= 16_384 else { return nil }
+        let prefix = first && lower == text.startIndex ? "" : "…"
+        let suffix = last && upper == text.endIndex ? "" : "…"
+        return prefix + String(slice) + suffix
+    }
+}

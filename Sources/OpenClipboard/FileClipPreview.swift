@@ -2,6 +2,17 @@ import AppKit
 import ClipboardCore
 import QuickLookUI
 
+// A slow filesystem must not block the history panel or the image loader.
+private actor FilePreviewReader {
+    static let shared = FilePreviewReader()
+
+    func resolve(_ url: URL) -> (exists: Bool, icon: NSImage?) {
+        guard !Task.isCancelled, FileManager.default.fileExists(atPath: url.path),
+              !Task.isCancelled else { return (false, nil) }
+        return (true, autoreleasepool { ClipPresentation.iconPreview(at: url) })
+    }
+}
+
 @MainActor
 final class FileClipPreview: NSView {
     private struct Entry {
@@ -14,6 +25,8 @@ final class FileClipPreview: NSView {
     private let picker = NSPopUpButton(frame: .zero, pullsDown: false)
     private var preview: QLPreviewView?
     private var displayedView: NSView?
+    private var request: Task<Void, Never>?
+    private let spinner = NSProgressIndicator()
 
     init?(frame: NSRect, payload: ClipboardPayload) {
         entries = payload.items.flatMap { item -> [Entry] in
@@ -26,7 +39,15 @@ final class FileClipPreview: NSView {
 
         content.translatesAutoresizingMaskIntoConstraints = false
         addSubview(content)
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
+        spinner.sizeToFit()
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(spinner)
         NSLayoutConstraint.activate([
+            spinner.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: content.centerYAnchor),
             content.leadingAnchor.constraint(equalTo: leadingAnchor),
             content.trailingAnchor.constraint(equalTo: trailingAnchor),
             content.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -40,8 +61,12 @@ final class FileClipPreview: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
+    deinit { request?.cancel() }
 
     func close() {
+        request?.cancel()
+        request = nil
+        spinner.stopAnimation(nil)
         preview?.close()
         preview = nil
         displayedView?.removeFromSuperview()
@@ -80,25 +105,42 @@ final class FileClipPreview: NSView {
         guard entries.indices.contains(index) else { return }
         let entry = entries[index]
         picker.toolTip = entry.url.path
-        let exists = FileManager.default.fileExists(atPath: entry.url.path)
-        if exists {
-            if let icon = ClipPresentation.iconPreview(at: entry.url) {
-                showImage(icon, title: entry.url.lastPathComponent)
+        request?.cancel()
+        preview?.previewItem = nil
+        displayedView?.removeFromSuperview()
+        displayedView = nil
+        spinner.startAnimation(nil)
+        request = Task { [weak self] in
+            let result = await FilePreviewReader.shared.resolve(entry.url)
+            guard !Task.isCancelled, let self else { return }
+            defer {
+                if !Task.isCancelled {
+                    self.spinner.stopAnimation(nil)
+                    self.request = nil
+                }
+            }
+            if let icon = result.icon {
+                self.showImage(icon, title: entry.url.lastPathComponent)
                 return
             }
-            if let preview = quickLookView() {
-                show(preview)
+            if result.exists, let preview = self.quickLookView() {
+                self.show(preview)
                 preview.previewItem = LocalPreviewItem(url: entry.url)
                 return
             }
+            if let snapshot = entry.retainedImage {
+                let image = await ClipPreviewLoader.shared.thumbnail(for: snapshot)
+                guard !Task.isCancelled else { return }
+                if let image {
+                    self.showImage(image, title: entry.url.lastPathComponent)
+                    return
+                }
+            }
+            self.showUnavailable(entry, exists: result.exists)
         }
+    }
 
-        if let image = entry.retainedImage.flatMap({ ClipPresentation.thumbnail($0, maxPixelSize: 1600, prefersHDR: true) }) {
-            showImage(image, title: entry.url.lastPathComponent)
-            return
-        }
-
-        preview?.previewItem = nil
+    private func showUnavailable(_ entry: Entry, exists: Bool) {
         let fallback = NSTextView.scrollableTextView()
         if let text = fallback.documentView as? NSTextView {
             let message = exists ? uiText("Preview unavailable for this format.") : uiText("File is unavailable.")

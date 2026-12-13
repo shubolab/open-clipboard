@@ -47,7 +47,7 @@ enum DocumentBatchPaste {
 
     static func make(_ clips: [(kind: ClipKind, payload: ClipboardPayload)]) -> ClipboardPayload? {
         guard let first = clips.first, clips.count <= 16,
-              clips.count > 1 || first.kind == .file,
+              clips.count > 1 || first.kind == .file || first.kind == .image,
               (2...16).contains(clips.reduce(0) { $0 + $1.payload.items.count }),
               clips.contains(where: { clip in
             clip.kind == .image || clip.kind == .file || clip.payload.items.contains { item in
@@ -122,7 +122,7 @@ enum DocumentBatchPaste {
     private static func documentText(in payload: ClipboardPayload, limit: inout Int) -> NSAttributedString? {
         let formats = payload.items.first?.representations ?? []
         let source = [rtfd, rtf, html].lazy.compactMap { type in formats.first { $0.type == type } }.first
-        guard let source else {
+        guard let source, LinkTitles.webKitGroup(in: payload) == nil else {
             guard let string = ClipPresentation.plainText(payload), string.utf8.count <= limit else { return nil }
             limit -= string.utf8.count
             return NSAttributedString(string: string)

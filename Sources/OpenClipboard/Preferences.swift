@@ -10,6 +10,7 @@ func settingsText(_ english: String, _ arguments: CVarArg...) -> String {
 }
 
 struct KeyboardLayout {
+    static let dvorakPasteKeyCode = UInt16(kVK_ANSI_Period)
     private static let commandModifier = UInt32(cmdKey >> 8)
     private let data: CFData
     private let keyboardType: UInt32
@@ -33,7 +34,10 @@ struct KeyboardLayout {
 
     func displayLabel(for keyCode: UInt16, includesCommand: Bool) -> String? {
         withLayout { layout in
-            if includesCommand, let label = displayKey(keyCode, modifiers: Self.commandModifier, in: layout) {
+            // Dvorak and Dvorak-QWERTY ⌘ can send different commands from
+            // the same physical key. Use the key-down mapping used by Paste.
+            if includesCommand, let label = displayKey(keyCode, modifiers: Self.commandModifier,
+                                                        action: UInt16(kUCKeyActionDown), in: layout) {
                 return label
             }
             return displayKey(keyCode, modifiers: 0, in: layout)
@@ -55,11 +59,12 @@ struct KeyboardLayout {
         }
     }
 
-    private func displayKey(_ keyCode: UInt16, modifiers: UInt32, in layout: UnsafePointer<UCKeyboardLayout>) -> String? {
+    private func displayKey(_ keyCode: UInt16, modifiers: UInt32, action: UInt16 = UInt16(kUCKeyActionDisplay),
+                            in layout: UnsafePointer<UCKeyboardLayout>) -> String? {
         var deadKeyState: UInt32 = 0
         var length = 0
         var characters = [UniChar](repeating: 0, count: 8)
-        let status = UCKeyTranslate(layout, keyCode, UInt16(kUCKeyActionDisplay), modifiers,
+        let status = UCKeyTranslate(layout, keyCode, action, modifiers,
                                     keyboardType, OptionBits(kUCKeyTranslateNoDeadKeysMask),
                                     &deadKeyState, characters.count, &length, &characters)
         guard status == noErr, length > 0 else { return nil }
@@ -77,6 +82,13 @@ struct KeyboardLayout {
 struct ClipboardShortcut: Codable, Hashable {
     var keyCode: UInt16
     var modifiers: UInt
+
+    // Match the four modifiers Carbon registers, even if an older saved
+    // shortcut also contains caps lock, keypad or device-specific flags.
+    static let bindingModifiers: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
+    private var bindingFlags: NSEvent.ModifierFlags {
+        NSEvent.ModifierFlags(rawValue: modifiers).intersection(Self.bindingModifiers)
+    }
 
     static let panelDefault = Self(
         keyCode: UInt16(kVK_ANSI_V), modifiers: NSEvent.ModifierFlags([.command, .shift]).rawValue
@@ -108,21 +120,41 @@ struct ClipboardShortcut: Codable, Hashable {
         Self.specialKeys[Int(keyCode)]?.hasPrefix("F") ?? false
     }
 
+    var isCandidateDigit: Bool {
+        Self.candidateDigits[keyCode] != nil
+            || Int(keyLabel(includesCommand: false)).map { (0...9).contains($0) } == true
+    }
+
+    // Protect standard editing, file and window commands only. The physical
+    // ANSI positions are a fallback when no keyboard layout can be read.
+    private static let standardMenuKeys: [Int: String] = [
+        kVK_ANSI_C: "C", kVK_ANSI_V: "V", kVK_ANSI_X: "X", kVK_ANSI_A: "A", kVK_ANSI_Z: "Z",
+        kVK_ANSI_F: "F", kVK_ANSI_G: "G", kVK_ANSI_S: "S", kVK_ANSI_N: "N", kVK_ANSI_O: "O",
+        kVK_ANSI_W: "W", kVK_ANSI_Q: "Q", kVK_ANSI_H: "H", kVK_ANSI_M: "M", kVK_ANSI_Comma: ","
+    ]
+
+    var isStandardMenuShortcut: Bool {
+        conflictsWithStandardMenu(commandKey: KeyboardLayout.current?.displayLabel(for: keyCode, includesCommand: true))
+    }
+
+    func conflictsWithStandardMenu(commandKey: @autoclosure () -> String?) -> Bool {
+        guard bindingFlags == .command, Self.candidateDigits[keyCode] == nil else { return false }
+        if let key = commandKey() { return Self.standardMenuKeys.values.contains(key) }
+        return Self.standardMenuKeys[Int(keyCode)] != nil
+    }
+
     var isReservedInHistoryPanel: Bool {
         if [kVK_Return, kVK_ANSI_KeypadEnter, kVK_Escape].contains(Int(keyCode)) { return true }
-        let flags = NSEvent.ModifierFlags(rawValue: modifiers)
-        let modifierCount = modifiers.nonzeroBitCount
-        if (1...2).contains(modifierCount),
-           Self.candidateDigits[keyCode] != nil || Int(keyLabel(includesCommand: false)).map({ (0...9).contains($0) }) == true {
-            return true
-        }
+        let flags = bindingFlags
+        let modifierCount = flags.rawValue.nonzeroBitCount
+        if (1...2).contains(modifierCount), isCandidateDigit { return true }
         guard flags.contains(.command) else { return false }
         if flags == .command, [kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow].contains(Int(keyCode)) {
             return true
         }
-        let standardCommandKeys = ["X", "C", "V", "A", "Z", "F", "S", "E", "T", "O", "N", ",", "/"]
         let commandLabel = keyLabel(includesCommand: true)
-        if flags == .command, standardCommandKeys.contains(commandLabel) { return true }
+        if flags == .command, Self.standardMenuKeys.values.contains(commandLabel)
+            || ["E", "T", "/"].contains(commandLabel) { return true }
         return modifierCount <= 2 && commandLabel == "C"
     }
 
@@ -144,7 +176,7 @@ struct ClipboardShortcut: Codable, Hashable {
     ]
 
     static func recorded(from event: NSEvent) -> Self? {
-        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let flags = event.modifierFlags.intersection(bindingModifiers)
         let hasModifiers = !flags.intersection([.command, .control, .option]).isEmpty
         let shortcut = Self(keyCode: event.keyCode, modifiers: flags.rawValue)
         return hasModifiers || shortcut.isFunctionKey ? shortcut : nil
@@ -209,6 +241,11 @@ enum HistoryPanelStyle: String, CaseIterable {
 
 enum CandidatePasteModifier: String, CaseIterable {
     case command, option, control, shift
+
+    func matches(_ modifiers: NSEvent.ModifierFlags, switchingFormatWith temporary: TemporaryPlainTextModifier) -> Bool {
+        let chord = modifiers.intersection(ClipboardShortcut.bindingModifiers)
+        return chord == flags || chord == flags.union(temporary.flags)
+    }
 
     var flags: NSEvent.ModifierFlags {
         switch self {
@@ -325,6 +362,35 @@ enum ClipboardPollingInterval: String, CaseIterable {
     }
 }
 
+struct ClipSizeLimits {
+    static let maximumMiB = 512
+    private static let unit = 1_024 * 1_024
+    let configuredMiB: Int
+
+    init(_ value: Int) {
+        // Only an explicit zero disables the user's limit. Validate saved
+        // preferences before multiplying, including values from older builds.
+        configuredMiB = value == 0 ? 0 : min(max(value, 1), Self.maximumMiB)
+    }
+
+    var maximumBytes: Int { (configuredMiB == 0 ? Self.maximumMiB : configuredMiB) * Self.unit }
+    var textImportBytes: Int { min(maximumBytes, 16 * Self.unit) }
+
+    func pasteBytes(for count: Int) -> Int {
+        if count == 1 { return max(32 * Self.unit, maximumBytes) }
+        return max(32, configuredMiB) * Self.unit
+    }
+
+    func canQueue(bytes: Int, clipCount: Int, pendingWrites: Int, queuedBytes: Int) -> Bool {
+        guard bytes >= 0, clipCount > 0, (0..<8).contains(pendingWrites), queuedBytes >= 0 else { return false }
+        let budget = max(24, configuredMiB) * Self.unit
+        if bytes <= budget - queuedBytes { return true }
+        // A single large clip may use an idle writer. No further clips can
+        // enter the queue until its bytes have been released.
+        return configuredMiB == 0 && clipCount == 1 && pendingWrites == 0 && queuedBytes == 0 && bytes <= maximumBytes
+    }
+}
+
 @MainActor
 final class AppPreferences {
     static let shared = AppPreferences()
@@ -346,7 +412,7 @@ final class AppPreferences {
             "fetchLinkTitles": false, "adaptRichTextInDarkMode": true, "loadWebPagesInPreview": true,
             "recognizesHexColors": false,
             "pasteImmediately": true, "movePastedToTop": false,
-            "vimNavigation": false,
+            "vimNavigation": false, "useDvorakKeyboardLayout": false,
             "showMemoryPressureWarnings": false,
             "showMenuBarIcon": true, "showAtPointer": false
         ]
@@ -376,6 +442,13 @@ final class AppPreferences {
         set { defaults.set(newValue, forKey: "hasOpenedHistory") }
     }
 
+    // Remember the introduction independently from both the user's paste
+    // preference and the actual system grant. The latter can change at any time.
+    var hasOfferedPasteAccess: Bool {
+        get { defaults.bool(forKey: "hasOfferedPasteAccess") }
+        set { defaults.set(newValue, forKey: "hasOfferedPasteAccess") }
+    }
+
     var historyLimit: Int {
         get { defaults.integer(forKey: "historyLimit") }
         set { set(max(0, newValue), for: "historyLimit", previous: historyLimit) }
@@ -388,9 +461,10 @@ final class AppPreferences {
         get { defaults.integer(forKey: "historyStorageMB") }
         set { set(max(0, newValue), for: "historyStorageMB", previous: historyStorageMB) }
     }
+    var clipSizeLimits: ClipSizeLimits { ClipSizeLimits(defaults.integer(forKey: "maxClipMB")) }
     var maxClipMB: Int {
-        get { defaults.integer(forKey: "maxClipMB") }
-        set { set(max(1, newValue), for: "maxClipMB", previous: maxClipMB) }
+        get { clipSizeLimits.configuredMiB }
+        set { set(ClipSizeLimits(newValue).configuredMiB, for: "maxClipMB", previous: maxClipMB) }
     }
     var blockedBundleIDs: Set<String> {
         get { Set(defaults.stringArray(forKey: "blockedBundleIDs") ?? []) }
@@ -500,6 +574,10 @@ final class AppPreferences {
     var vimNavigation: Bool {
         get { defaults.bool(forKey: "vimNavigation") }
         set { set(newValue, for: "vimNavigation", previous: vimNavigation) }
+    }
+    var useDvorakKeyboardLayout: Bool {
+        get { defaults.bool(forKey: "useDvorakKeyboardLayout") }
+        set { set(newValue, for: "useDvorakKeyboardLayout", previous: useDvorakKeyboardLayout) }
     }
     var showMenuBarIcon: Bool {
         get { defaults.bool(forKey: "showMenuBarIcon") }
@@ -618,6 +696,18 @@ final class AppPreferences {
     }
 
     private(set) var defaultListIDs: [DefaultSmartList: Int64] = [:]
+
+    func applyHistoryReset(_ lists: [DefaultSmartList: Int64]) {
+        defaultListIDs = lists
+        showsAllCollection = true
+        pinnedCollectionName = "📌"
+        lastHistoryFilterKey = nil
+        sidebarOrder = []
+        // Keep layout preferences for persistent views, not deleted list IDs.
+        if let styles = defaults.dictionary(forKey: "panelStylesByFilter") as? [String: String] {
+            defaults.set(styles.filter { !$0.key.hasPrefix("list.") }, forKey: "panelStylesByFilter")
+        }
+    }
 
     /// Resolve the legacy filter keys once, keeping explicit per-list choices ahead of defaults.
     func installCollections(in store: HistoryStore, restoringMissing: Bool = false) throws {
@@ -758,6 +848,11 @@ final class AppPreferences {
         get { shortcut(for: "clearHistoryShortcut") }
         set { setShortcut(newValue, for: "clearHistoryShortcut", previous: clearHistoryShortcut) }
     }
+    func conflictsWithCandidatePaste(_ shortcut: ClipboardShortcut) -> Bool {
+        candidatePasteModifier.matches(.init(rawValue: shortcut.modifiers), switchingFormatWith: temporaryPlainTextModifier)
+            && shortcut.isCandidateDigit
+    }
+
     var candidatePasteModifier: CandidatePasteModifier {
         get { defaults.string(forKey: "candidatePasteModifier").flatMap(CandidatePasteModifier.init(rawValue:)) ?? .command }
         set { set(newValue.rawValue, for: "candidatePasteModifier", previous: candidatePasteModifier.rawValue) }
@@ -834,6 +929,15 @@ private final class ScrollingPreferencesPane: NSView {
     override var isFlipped: Bool { true }
 }
 
+private final class PreferencesTabs: NSTabViewController {
+    var onSelect: ((NSTabViewItem?) -> Void)?
+
+    override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+        super.tabView(tabView, didSelect: tabViewItem)
+        onSelect?(tabViewItem)
+    }
+}
+
 @MainActor
 final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private enum ShortcutAction: Hashable {
@@ -864,7 +968,9 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private weak var recoveryRetryButton: NSButton?
     private let recoveryStatus = NSTextField(wrappingLabelWithString: "")
     private var recoveryError: String?
-    private let tabs = NSTabViewController()
+    private let tabs = PreferencesTabs()
+    private let databaseSize = NSTextField(labelWithString: settingsText("Unavailable"))
+    private weak var revealDatabaseButton: NSButton?
     private var controlActions: [ObjectIdentifier: (NSControl) -> Void] = [:]
     private var refreshActions: [() -> Void] = []
     private var shortcutButtons: [ShortcutAction: NSButton] = [:]
@@ -874,6 +980,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private var shortcutStatusFooter: NSView?
     private var shortcutIssue = NSTextField(labelWithString: "")
     private var shortcutFallback = NSTextField(labelWithString: "")
+    private lazy var textPasteHint = help("")
     private var effectivePanelShortcut: ClipboardShortcut?
     private weak var loginToggle: NSButton?
     private weak var layoutControl: NSPopUpButton?
@@ -883,7 +990,13 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private var contentRulesWindow: ContentExclusionRulesWindowController?
 
     var onReleaseNotes: (() -> Void)?
+    var onQuit: (() -> Void)?
     var onPasteAccess: (() -> Void)?
+    var onDiagnosticReport: (() -> DiagnosticReport?)?
+    var historyDatabaseURL: URL?
+    var onResetDatabase: (() -> Void)?
+    private weak var resetDatabaseButton: NSButton?
+    var onRevealHistoryDatabase: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
     private weak var pasteAccessButton: NSButton?
     var onTestClipboard: (() -> ClipboardExclusionTestReport)? {
         didSet { contentRulesWindow?.onTestClipboard = onTestClipboard }
@@ -904,8 +1017,16 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         tabs.tabStyle = .toolbar
         tabs.addTabViewItem(tab(settingsText("General"), symbol: "gearshape", content: generalPane()))
         tabs.addTabViewItem(tab(settingsText("Shortcuts"), symbol: "keyboard", content: shortcutsPane()))
-        tabs.addTabViewItem(tab(settingsText("History"), symbol: "clock", content: historyPane()))
+        let history = tab(settingsText("History"), symbol: "clock", content: historyPane())
+        tabs.addTabViewItem(history)
         tabs.addTabViewItem(tab(settingsText("Privacy"), symbol: "lock.shield", content: privacyPane()))
+        tabs.onSelect = { [weak self, weak history] selected in
+            if selected === history { self?.refreshDatabaseSize() }
+        }
+        refreshActions.append { [weak self, weak history] in
+            guard let self, tabs.tabView.selectedTabViewItem === history else { return }
+            refreshDatabaseSize()
+        }
         window.center()
     }
 
@@ -1061,6 +1182,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         }
         let links = NSStackView(views: [accessibility, releaseNotes])
         links.spacing = 12
+        let quit = button(uiText("Quit Open Clipboard")) { [weak self] _ in self?.onQuit?() }
         let loadWebPages = checkBox(settingsText("Load web pages in link previews"), key: \.loadWebPagesInPreview)
         loadWebPages.toolTip = settingsText("Opening a link preview connects to the website.")
         var behavior: [NSView] = [login, loginStatus]
@@ -1082,7 +1204,9 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             checkBox(settingsText("Move reused clips to the top of history"), key: \.movePastedToTop),
             soundControls,
             help(settingsText("Direct paste requires “%@” permission. You can still copy and press ⌘V.", PasteAccessGuide.paneName)),
-            links
+            links,
+            separator(),
+            quit
         ])
     }
 
@@ -1190,7 +1314,10 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         views.append(candidatePasteModifierRow())
         views.append(defaultTextPasteFormatRow())
         views.append(textPasteFormatModifierRow())
+        refreshTextPasteHint()
+        views.append(textPasteHint)
         views.append(checkBox(settingsText("Use H, J, K, and L for navigation outside search"), key: \.vimNavigation))
+        views.append(dvorakCheckBox())
         refreshActions.append { [weak self] in self?.refreshShortcuts() }
         let scroll = makeScrollablePane(views, spacing: 9)
         let footer = NSView()
@@ -1233,6 +1360,23 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         return row(action.title, controls)
     }
 
+    private func refreshTextPasteHint() {
+        let modifier = preferences.temporaryPlainTextModifier
+        textPasteHint.isHidden = modifier == .off
+        guard modifier != .off else {
+            textPasteHint.stringValue = ""
+            return
+        }
+        let hint: String
+        switch preferences.defaultTextPasteFormat.toggled {
+        case .plainText: hint = settingsText("Hold %@ to paste as plain text.", modifier.title)
+        case .original: hint = settingsText("Hold %@ to paste with the original formatting.", modifier.title)
+        }
+        textPasteHint.stringValue = modifier.isHeld(in: preferences.candidatePasteModifier.flags)
+            ? settingsText("%@ Number shortcuts share this key and always use this format.", hint)
+            : hint
+    }
+
     private func candidatePasteModifierRow() -> NSView {
         let popup = NSPopUpButton()
         let choices = CandidatePasteModifier.allCases
@@ -1240,6 +1384,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         bind(popup) { [weak self] sender in
             guard let index = (sender as? NSPopUpButton)?.indexOfSelectedItem, choices.indices.contains(index) else { return }
             self?.preferences.candidatePasteModifier = choices[index]
+            self?.refreshTextPasteHint()
         }
         refreshActions.append { [weak self, weak popup] in
             guard let self, let index = choices.firstIndex(of: preferences.candidatePasteModifier) else { return }
@@ -1255,6 +1400,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         bind(popup) { [weak self] sender in
             guard let index = (sender as? NSPopUpButton)?.indexOfSelectedItem, choices.indices.contains(index) else { return }
             self?.preferences.defaultTextPasteFormat = choices[index]
+            self?.refreshTextPasteHint()
         }
         refreshActions.append { [weak self, weak popup] in
             guard let self, let index = choices.firstIndex(of: preferences.defaultTextPasteFormat) else { return }
@@ -1270,6 +1416,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         bind(popup) { [weak self] sender in
             guard let index = (sender as? NSPopUpButton)?.indexOfSelectedItem, choices.indices.contains(index) else { return }
             self?.preferences.temporaryPlainTextModifier = choices[index]
+            self?.refreshTextPasteHint()
         }
         refreshActions.append { [weak self, weak popup] in
             guard let self, let index = choices.firstIndex(of: preferences.temporaryPlainTextModifier) else { return }
@@ -1278,9 +1425,60 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         return row(settingsText("Hold to switch text format"), popup)
     }
 
+    private func dvorakCheckBox() -> NSButton {
+        let prefs = preferences
+        let checkbox = NSButton(checkboxWithTitle: settingsText("Always use the Dvorak layout for automatic paste"),
+                                target: nil, action: nil)
+        checkbox.toolTip = settingsText("When this is off, automatic paste follows the current keyboard layout.")
+        bind(checkbox) { control in
+            guard let button = control as? NSButton else { return }
+            Self.applyDvorakSelection(button, preferences: prefs, commandV: KeyboardLayout.current?.commandVKeyCode) {
+                $0.runModal()
+            }
+        }
+        refreshActions.append { [weak checkbox] in checkbox?.state = prefs.useDvorakKeyboardLayout ? .on : .off }
+        return checkbox
+    }
+
+    static func applyDvorakSelection(_ button: NSButton, preferences: AppPreferences, commandV: UInt16?,
+                                     confirm: (NSAlert) -> NSApplication.ModalResponse) {
+        // Some Dvorak variants revert to QWERTY when Command is held.
+        if button.state == .on, commandV != KeyboardLayout.dvorakPasteKeyCode {
+            button.state = .off
+            let alert = NSAlert()
+            alert.messageText = settingsText("Dvorak layout not detected")
+            alert.informativeText = settingsText("This forces automatic paste to use Command and the physical period key. Your current layout may send ⌘. and cancel an action in the destination app.")
+            alert.addButton(withTitle: settingsText("Continue"))
+            alert.addButton(withTitle: settingsText("Cancel")).keyEquivalent = "\u{1b}"
+            guard confirm(alert) == .alertFirstButtonReturn else { return }
+            button.state = .on
+        }
+        preferences.useDvorakKeyboardLayout = button.state == .on
+    }
+
     private func historyPane() -> NSView {
         let prefs = preferences
-        return makePane([
+        let refresh = button(settingsText("Refresh")) { [weak self] _ in self?.refreshDatabaseSize() }
+        let reveal = button(uiText("Show in Finder")) { [weak self] _ in
+            guard let self else { return }
+            guard let url = historyDatabaseURL, url.isFileURL,
+                  let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  attributes[.type] as? FileAttributeType == .typeRegular else {
+                databaseSize.stringValue = settingsText("Unavailable")
+                revealDatabaseButton?.isEnabled = false
+                return
+            }
+            onRevealHistoryDatabase(url)
+        }
+        reveal.isEnabled = false
+        revealDatabaseButton = reveal
+        let storage = NSStackView(views: [heading(settingsText("Database size")), databaseSize, NSView(), refresh, reveal])
+        storage.alignment = .centerY
+        storage.spacing = 10
+        storage.widthAnchor.constraint(equalToConstant: 508).isActive = true
+        let reset = button(settingsText("Reset Database…")) { [weak self] _ in self?.onResetDatabase?() }
+        resetDatabaseButton = reset
+        return makeScrollablePane([
             heading(settingsText("Retention limits")),
             row(settingsText("Maximum history clips"), NumberSetting(
                 range: 0...1_000_000, read: { prefs.historyLimit }, write: { prefs.historyLimit = $0 }
@@ -1295,14 +1493,54 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             separator(),
             heading(settingsText("Capture limit")),
             row(settingsText("Maximum new clip (MiB)"), NumberSetting(
-                range: 1...512, read: { prefs.maxClipMB }, write: { prefs.maxClipMB = $0 }
+                range: 0...ClipSizeLimits.maximumMiB, read: { prefs.maxClipMB }, write: { prefs.maxClipMB = $0 }
             )),
+            help(settingsText("Enter 0 to disable your limit. The 512 MiB safety cap still applies.")),
             checkBox(settingsText("Record copied files as separate clips"), key: \.splitCopiedFiles),
             separator(),
             checkBox(settingsText("Show reminders when system memory is low"), key: \.showMemoryPressureWarnings),
             checkBox(settingsText("Look up missing link titles online"), key: \.fetchLinkTitles),
-            help(settingsText("When enabled, the linked website receives an HTTPS request."))
+            help(settingsText("When enabled, the linked website receives an HTTPS request.")),
+            separator(),
+            storage,
+            help(settingsText("Includes the database and its SQLite WAL and shared memory files.")),
+            reset
         ])
+    }
+
+    func setDatabaseResetInProgress(_ pending: Bool) {
+        resetDatabaseButton?.isEnabled = !pending
+        resetDatabaseButton?.title = settingsText(pending ? "Resetting…" : "Reset Database…")
+        if !pending { refreshDatabaseSize() }
+    }
+
+    private func refreshDatabaseSize() {
+        let bytes = historyDatabaseURL.flatMap(Self.historyStorageBytes)
+        databaseSize.stringValue = bytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+            ?? settingsText("Unavailable")
+        revealDatabaseButton?.isEnabled = bytes != nil
+    }
+
+    // Only stat the active SQLite files. Old databases retained after recovery
+    // and unrelated files in Application Support do not count towards this size.
+    static func historyStorageBytes(at url: URL) -> Int64? {
+        guard url.isFileURL else { return nil }
+        var total: Int64 = 0
+        for suffix in ["", "-wal", "-shm"] {
+            do {
+                let attributes = try FileManager.default.attributesOfItem(atPath: url.path + suffix)
+                guard attributes[.type] as? FileAttributeType == .typeRegular,
+                      let size = (attributes[.size] as? NSNumber)?.int64Value, size >= 0,
+                      size <= Int64.max - total else { return nil }
+                total += size
+            } catch let error as CocoaError where !suffix.isEmpty &&
+                    (error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile) {
+                continue
+            } catch {
+                return nil
+            }
+        }
+        return total
     }
 
     private func historyReopenModeRow() -> NSView {
@@ -1339,6 +1577,12 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         let pickApp = button(settingsText("Choose Apps…")) { [weak self] _ in self?.pickBlockedApps() }
         let apply = button(settingsText("Apply Exclusions")) { [weak self] _ in self?.applyExclusions() }
         let rules = button(settingsText("Content Rules…")) { [weak self] _ in self?.presentContentRules() }
+        let report = button(settingsText("Diagnostic Report…")) { [weak self] _ in
+            guard let self, let window = self.window else { return }
+            onDiagnosticReport?()?.present(in: window)
+        }
+        let tools = NSStackView(views: [rules, NSView(), report])
+        tools.widthAnchor.constraint(equalToConstant: 508).isActive = true
         let capture = checkBox(settingsText("Record clipboard changes"), key: \.monitorEnabled)
         var views: [NSView] = [capture]
         if #available(macOS 15.4, *) {
@@ -1365,7 +1609,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             help(settingsText("Enter one app bundle ID per line.")),
             row("", apply), exclusionStatus,
             separator(),
-            rules
+            tools
         ]
         return makeScrollablePane(views)
     }
@@ -1525,6 +1769,10 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
     private func setShortcut(_ value: ClipboardShortcut?, for action: ShortcutAction) {
         if let value {
+            if value.isStandardMenuShortcut {
+                showShortcutStatus(settingsText("“%@” is a standard macOS shortcut. Choose another shortcut.", value.displayLabel))
+                return
+            }
             var proposed = [value]
             if case .local(let panelAction) = action, value == panelAction.defaultShortcut, let legacy = panelAction.legacyShortcut {
                 proposed.append(legacy)
@@ -1550,7 +1798,6 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         case .local(let action): preferences.setPanelShortcut(value, for: action)
         }
         endShortcutRecording()
-        showShortcutStatus("")
         refreshShortcuts()
     }
 
@@ -1569,10 +1816,18 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func refreshShortcuts() {
+        refreshTextPasteHint()
         let configuredPanel = preferences.panelShortcut
         for (action, control) in shortcutButtons {
             let assigned = shortcut(action)
-            control.title = recordedAction == action ? settingsText("Press keys…") : (assigned?.displayLabel ?? settingsText("Record…"))
+            if recordedAction == action {
+                control.title = settingsText("Press keys…")
+            } else if let assigned, assigned.isStandardMenuShortcut ||
+                        (ShortcutAction.globalCases.contains(action) && preferences.conflictsWithCandidatePaste(assigned)) {
+                control.title = settingsText("%@ (paused)", assigned.displayLabel)
+            } else {
+                control.title = assigned?.displayLabel ?? settingsText("Record…")
+            }
         }
         if let active = effectivePanelShortcut, active != configuredPanel {
             shortcutFallback.stringValue = uiText("Using %@ to open history because %@ is in use.",
@@ -1586,7 +1841,6 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private func startShortcutRecording(_ action: ShortcutAction) {
         endShortcutRecording()
         recordedAction = action
-        showShortcutStatus("")
         preferences.onShortcutRecordingChange?(true)
         keyMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.keyDown, .leftMouseDown, .rightMouseDown]
@@ -1609,6 +1863,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func endShortcutRecording() {
+        // Only the recording error expires here. Saved shortcut conflicts stay visible.
+        showShortcutStatus("")
         guard let keyMonitor else { return }
         NSEvent.removeMonitor(keyMonitor)
         self.keyMonitor = nil

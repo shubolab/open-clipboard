@@ -66,21 +66,28 @@ extension HistoryStore {
 
     /// Positions a pin relative to displayed neighbors while retaining the order of other pins.
     public func positionPinned(_ entryID: Int64, before nextID: Int64?, after previousID: Int64?) throws {
-        try transaction { try updatePinnedPosition(entryID, before: nextID, after: previousID) }
+        try positionPinned([entryID], before: nextID, after: previousID)
+    }
+
+    public func positionPinned(_ ids: [Int64], before nextID: Int64?, after previousID: Int64?) throws {
+        try transaction {
+            try updatePinnedPosition(ids, before: [nextID].compactMap { $0 }, after: [previousID].compactMap { $0 })
+        }
     }
 
     @discardableResult
     public func recordPinned(_ draft: ClipDraft, before nextID: Int64?, after previousID: Int64?) throws -> Int64 {
-        let payload = try Self.encodePayload(draft.payload)
-        return try transaction {
-            let id = try record(draft, encoded: payload)
-            try updatePinned(true, entryIDs: [id])
-            try updatePinnedPosition(id, before: nextID, after: previousID)
-            return id
-        }
+        let ids = try recordDropped([draft], pinned: true, before: [nextID].compactMap { $0 },
+                                    after: [previousID].compactMap { $0 })
+        guard let id = ids.first else { throw HistoryStoreError.emptyPayload }
+        return id
     }
 
     func storedPinnedSortMode() throws -> ClipListSortMode? {
+        try Self.storedPinnedSortMode(on: connection)
+    }
+
+    static func storedPinnedSortMode(on connection: SQLiteConnection) throws -> ClipListSortMode? {
         guard let value = try connection.scalar("SELECT sort_mode FROM pinned_collection_state WHERE id = 1") else { return nil }
         guard let mode = ClipListSortMode(rawValue: value) else { throw HistoryStoreError.invalidArchive }
         return mode
@@ -135,17 +142,11 @@ extension HistoryStore {
         if mode != .manual { try writePinnedSortMode(.manual) }
     }
 
-    private func updatePinnedPosition(_ entryID: Int64, before nextID: Int64?, after previousID: Int64?) throws {
-        guard nextID != nil || previousID != nil else { return }
+    func updatePinnedPosition(_ ids: [Int64], before next: [Int64], after previous: [Int64]) throws {
+        guard !next.isEmpty || !previous.isEmpty else { return }
         let mode = try storedPinnedSortMode() ?? .byTime
         let current = try orderedPinnedIDs(mode: mode)
-        guard let source = current.firstIndex(of: entryID) else { return }
-        var updated = current
-        updated.remove(at: source)
-        let destination = nextID.flatMap { updated.firstIndex(of: $0) }
-            ?? previousID.flatMap { updated.firstIndex(of: $0).map { $0 + 1 } }
-        guard let destination else { return }
-        updated.insert(entryID, at: destination)
+        let updated = Self.positioned(ids, in: current, before: next, after: previous)
         try saveReorderedPins(updated, from: current, mode: mode)
     }
 

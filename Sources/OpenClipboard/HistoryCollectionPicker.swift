@@ -140,6 +140,7 @@ final class HistoryCollectionPicker: NSViewController, NSSearchFieldDelegate, NS
         let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         matches = query.isEmpty ? sections : sections.filter {
             $0.title.localizedStandardContains(query)
+                || $0.compactTitle?.localizedStandardContains(query) == true
                 || ($0.filter == .all && uiText("History").localizedStandardContains(query))
         }
         results.reloadData()

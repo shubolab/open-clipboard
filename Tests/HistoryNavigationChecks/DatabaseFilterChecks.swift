@@ -88,9 +88,15 @@ extension HistoryNavigationChecks {
         try expect(scopes.selectedSegment == 0 && scopes.label(forSegment: 0) == uiText("Record ID"),
                    "Record ID is the default search scope")
         func waitFor(_ message: String, _ predicate: () -> Bool) throws {
-            let deadline = Date(timeIntervalSinceNow: 3)
-            while !predicate() && Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.015)) }
-            try expect(predicate(), message)
+            // The CLI can run at background priority on a busy desktop. Wait only
+            // until the requested table state appears, including its async cells.
+            let deadline = ContinuousClock.now + .seconds(12)
+            while !predicate() {
+                guard ContinuousClock.now < deadline else {
+                    throw Failure(message: "\(message) (timed out, rows=\(table.numberOfRows), selected=\(table.selectedRow))")
+                }
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.015))
+            }
         }
         func commit(_ value: String) {
             search.stringValue = value

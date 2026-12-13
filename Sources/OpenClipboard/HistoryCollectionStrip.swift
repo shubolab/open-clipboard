@@ -5,6 +5,7 @@ import AppKit
 final class HistoryCollectionStrip: NSScrollView, NSDraggingSource {
     static let collectionType = NSPasteboard.PasteboardType("dev.openclipboard.app.collection-id")
     weak var sidebar: NSTableView?
+    var onBeginMove: (() -> Void)?
     var onMove: ((String, Int) -> Bool)?
     var onChoose: ((HistoryFilter) -> Void)?
     var onMenu: ((HistoryFilter, Bool) -> NSMenu?)?
@@ -52,7 +53,7 @@ final class HistoryCollectionStrip: NSScrollView, NSDraggingSource {
             var x: CGFloat = 0
             frames = sections.map { section in
                 let width = ceil((section.tabTitle as NSString).size(withAttributes: [.font: CollectionTab.tabFont]).width)
-                let frame = NSRect(x: x, y: 0, width: min(146, width + 18), height: 26)
+                let frame = NSRect(x: x, y: 0, width: min(146, width + 16), height: 26)
                 x = frame.maxX + 3
                 return frame
             }
@@ -65,6 +66,13 @@ final class HistoryCollectionStrip: NSScrollView, NSDraggingSource {
         }
         needsLayout = true
         updateButtons()
+    }
+
+    // Explicit navigation can choose the current tab after a horizontal scroll.
+    // Ordinary updates leave the user's scroll position alone.
+    func revealSelection() {
+        revealCurrent = true
+        needsLayout = true
     }
 
     override func layout() {
@@ -158,6 +166,7 @@ final class HistoryCollectionStrip: NSScrollView, NSDraggingSource {
         item.setString(button.filter.preferenceKey, forType: Self.collectionType)
         let drag = NSDraggingItem(pasteboardWriter: item)
         drag.setDraggingFrame(button.convert(button.bounds, to: self), contents: image)
+        onBeginMove?()
         beginDraggingSession(with: [drag], event: event, source: self)
     }
 
@@ -261,7 +270,7 @@ final class HistoryCollectionStrip: NSScrollView, NSDraggingSource {
 }
 
 private final class CollectionTab: NSButton {
-    static let tabFont = NSFont.systemFont(ofSize: 12, weight: .medium)
+    static let tabFont = NSFont.systemFont(ofSize: 13)
     var makeMenu: ((Bool) -> NSMenu?)?
     let filter: HistoryFilter
     var beginMove: ((CollectionTab, NSEvent) -> Void)?

@@ -2,11 +2,12 @@ import AppKit
 import Carbon
 import ClipboardCore
 
-/// Scrolling the viewport leaves the paste target alone. Only a step changes the selection.
+/// Scroll commands preserve selection. Steps and Select All change it.
 enum HistoryResultNavigation {
-    case step(offset: Int, extending: Bool)
+    case step(offset: Int, byRow: Bool, extending: Bool)
     case boundary(fromEnd: Bool)
     case page(forward: Bool)
+    case selectAll
 
     static func scrollKey(_ code: UInt16) -> Self? {
         switch Int(code) {

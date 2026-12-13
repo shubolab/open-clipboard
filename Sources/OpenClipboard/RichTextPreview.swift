@@ -1,5 +1,6 @@
 import AppKit
 import ClipboardCore
+import libxml2
 
 @MainActor
 enum RichTextPreview {
@@ -34,10 +35,7 @@ enum RichTextPreview {
                 return result
             }
             if let web = item.representations.first(where: { $0.type == html }),
-               let result = ClipboardHTMLText.withBody(of: web.data, { body in
-                   var formatter = HTMLPreviewFormatter()
-                   return formatter.render(body)
-               }) {
+               let result = HTMLPreviewFormatter.render(web.data) {
                 return result
             }
         }
@@ -56,10 +54,7 @@ enum RichTextPreview {
                 case rtf:
                     attributed = decodeExcerptRTF(representation.data, removesAttachmentReferences: false)
                 default:
-                    attributed = ClipboardHTMLText.withBody(of: representation.data) { body in
-                        var formatter = HTMLPreviewFormatter(excerptLimit: excerptLength)
-                        return formatter.render(body)
-                    }
+                    attributed = HTMLPreviewFormatter.render(representation.data, excerptLimit: excerptLength)
                 }
                 if let attributed, let excerpt = cardText(attributed) { return excerpt }
             }
@@ -89,7 +84,18 @@ enum RichTextPreview {
             : source
         guard embeddedResource.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) == nil,
               let contents = text.data(using: .isoLatin1) else { return nil }
-        return NSAttributedString(rtf: contents, documentAttributes: nil)
+        var attributes: NSDictionary?
+        guard let document = NSAttributedString(rtf: contents, documentAttributes: &attributes) else { return nil }
+        // RTF can put the editor's canvas on the document instead of its runs.
+        // Fill only the excerpt, preserving any explicit inline highlights.
+        guard let canvas = attributes?[NSAttributedString.DocumentAttributeKey.backgroundColor] as? NSColor
+        else { return document }
+        let result = NSMutableAttributedString(attributedString: document)
+        let range = NSRange(location: 0, length: min(document.length, excerptLength))
+        document.enumerateAttribute(.backgroundColor, in: range) { color, span, _ in
+            if color == nil { result.addAttribute(.backgroundColor, value: canvas, range: span) }
+        }
+        return result
     }
 
     private static func cardText(_ source: NSAttributedString) -> NSAttributedString? {
@@ -108,8 +114,13 @@ enum RichTextPreview {
             let value = text.substring(with: range).replacingOccurrences(of: "\u{FFFC}", with: "")
             result.append(NSAttributedString(string: value, attributes: style))
         }
-        guard !result.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return result.copy() as? NSAttributedString
+        // A list card shows only two lines. Skip entirely blank leading lines
+        // while retaining the first code line's indentation and styling.
+        let rendered = result.string as NSString
+        let first = rendered.rangeOfCharacter(from: CharacterSet.whitespacesAndNewlines.inverted)
+        guard first.location != NSNotFound else { return nil }
+        let start = rendered.lineRange(for: first).location
+        return result.attributedSubstring(from: NSRange(location: start, length: result.length - start))
     }
 }
 
@@ -143,30 +154,47 @@ private struct HTMLPreviewFormatter {
     private let result = NSMutableAttributedString()
     private var fonts: [FontStyle: NSFont] = [:]
     private var atLineStart = true
-    private var pendingSpace = false
+    private var pendingSpace: Style?
+    private var preservedLength = 0
     private let excerptLimit: Int?
 
-    init(excerptLimit: Int? = nil) {
-        self.excerptLimit = excerptLimit
+    // Foundation's HTML tidy step collapses spaces before CSS is available.
+    // Walk the system HTML parser's tree directly. All node pointers are
+    // borrowed for this render only. No web view or external assets are used.
+    static func render(_ data: Data, excerptLimit: Int? = nil) -> NSAttributedString? {
+        guard data.count <= 256 * 1024,
+              let source = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16)
+        else { return nil }
+        let flags = HTML_PARSE_NONET.rawValue | HTML_PARSE_NODEFDTD.rawValue | HTML_PARSE_NOERROR.rawValue
+            | HTML_PARSE_NOWARNING.rawValue | HTML_PARSE_COMPACT.rawValue | HTML_PARSE_IGNORE_ENC.rawValue
+        let length = Int32(source.utf8.count)
+        guard let document = source.withCString({ htmlReadMemory($0, length, nil, "UTF-8", Int32(flags)) })
+        else { return nil }
+        defer { xmlFreeDoc(document) }
+        guard let root = xmlDocGetRootElement(document) else { return nil }
+        var formatter = HTMLPreviewFormatter(excerptLimit: excerptLimit)
+        formatter.visit(root, style: Style(), depth: 0)
+        return formatter.finishedText()
     }
 
-    mutating func render(_ body: XMLElement) -> NSAttributedString? {
-        visit(body, style: Style(), depth: 0)
+    private func finishedText() -> NSAttributedString? {
         let text = result.string as NSString
         var end = text.length
-        while end > 0, text.character(at: end - 1) == 10 { end -= 1 }
+        while end > preservedLength, text.character(at: end - 1) == 10 { end -= 1 }
         guard end > 0 else { return nil }
         return result.attributedSubstring(from: NSRange(location: 0, length: end))
     }
 
-    private mutating func visit(_ node: XMLNode, style: Style, depth: Int, listMarker: String? = nil) {
+    private mutating func visit(_ node: xmlNodePtr, style: Style, depth: Int, listMarker: String? = nil) {
         guard depth <= 64, result.length < (excerptLimit ?? Self.textLimit) else { return }
-        if node.kind == .text, let value = node.stringValue {
-            appendText(value, style: style)
+        if node.pointee.type == XML_TEXT_NODE, let content = node.pointee.content {
+            appendText(String(cString: content), style: style)
             return
         }
-        guard let element = node as? XMLElement, let name = element.localName?.lowercased(),
-              !Self.undisplayedElements.contains(name), element.attribute(forName: "hidden") == nil else { return }
+        guard node.pointee.type == XML_ELEMENT_NODE else { return }
+        let element = PreviewElement(node: node)
+        let name = String(cString: node.pointee.name)
+        guard !Self.undisplayedElements.contains(name), element.attribute("hidden") == nil else { return }
 
         let style = style.applying(element, named: name)
         if style.hidden { return }
@@ -175,7 +203,7 @@ private struct HTMLPreviewFormatter {
             return
         }
         if name == "img" {
-            if let alternative = element.attribute(forName: "alt")?.stringValue {
+            if let alternative = element.attribute("alt") {
                 appendText(alternative, style: style)
             }
             return
@@ -190,9 +218,12 @@ private struct HTMLPreviewFormatter {
         }
         var number = 1
         var firstCell = true
-        for child in element.children ?? [] {
-            if let excerptLimit, result.length >= excerptLimit { break }
-            let childName = child.localName?.lowercased()
+        var next = node.pointee.children
+        while let child = next {
+            if result.length >= (excerptLimit ?? Self.textLimit) { break }
+            next = child.pointee.next
+            let needsName = name == "ol" || name == "ul" || name == "tr"
+            let childName = needsName && child.pointee.type == XML_ELEMENT_NODE ? String(cString: child.pointee.name) : ""
             var marker: String?
             if childName == "li", name == "ol" || name == "ul" {
                 marker = name == "ol" ? "\(number). " : "• "
@@ -208,18 +239,24 @@ private struct HTMLPreviewFormatter {
     }
 
     private mutating func appendText(_ value: String, style: Style) {
+        guard !value.isEmpty else { return }
         if style.preformatted {
+            if let pendingSpace, !atLineStart, value.first?.isNewline != true { append(" ", style: pendingSpace) }
+            pendingSpace = nil
             append(value, style: style)
+            preservedLength = result.length
             return
         }
         let words = value.split(whereSeparator: Self.isHTMLSpace)
         guard !words.isEmpty else {
-            if !value.isEmpty { pendingSpace = true }
+            if pendingSpace == nil { pendingSpace = style }
             return
         }
-        if !atLineStart, pendingSpace || value.first.map(Self.isHTMLSpace) == true { append(" ", style: style) }
+        if !atLineStart, pendingSpace != nil || value.first.map(Self.isHTMLSpace) == true {
+            append(" ", style: pendingSpace ?? style)
+        }
         append(words.joined(separator: " "), style: style)
-        pendingSpace = value.last.map(Self.isHTMLSpace) == true
+        pendingSpace = value.last.map(Self.isHTMLSpace) == true ? style : nil
     }
 
     private static func isHTMLSpace(_ character: Character) -> Bool {
@@ -231,7 +268,8 @@ private struct HTMLPreviewFormatter {
 
     private mutating func lineBreak(_ style: Style, explicit: Bool = false) {
         if explicit || !atLineStart { append("\n", style: style) }
-        pendingSpace = false
+        if explicit && style.preformatted { preservedLength = result.length }
+        pendingSpace = nil
     }
 
     private mutating func append(_ value: String, style: Style) {
@@ -246,6 +284,16 @@ private struct HTMLPreviewFormatter {
         if style.struck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         result.append(NSAttributedString(string: contents, attributes: attributes))
         atLineStart = last.isNewline
+    }
+}
+
+private struct PreviewElement {
+    let node: xmlNodePtr
+
+    func attribute(_ name: String) -> String? {
+        guard let value = xmlGetProp(node, name) else { return nil }
+        defer { xmlFree(value) }
+        return String(cString: value)
     }
 }
 
@@ -274,8 +322,11 @@ private struct Style {
     var background: NSColor?
     var link: URL?
 
-    func applying(_ element: XMLElement, named name: String) -> Self {
+    func applying(_ element: PreviewElement, named name: String) -> Self {
         var result = self
+        // Resolve this element's background once, after all local declarations.
+        // A transparent child lets the ancestor's color show through.
+        result.background = nil
         switch name {
         case "b", "strong", "th": result.font.bold = true
         case "i", "em", "cite": result.font.italic = true
@@ -290,7 +341,7 @@ private struct Style {
             result.font.bold = true
             result.font.size = CGFloat(26 - 2 * (name.last?.wholeNumberValue ?? 1))
         case "a":
-            if let value = element.attribute(forName: "href")?.stringValue,
+            if let value = element.attribute("href"),
                let url = URL(string: value), let host = url.host, !host.isEmpty,
                let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" {
                 result.link = url
@@ -298,25 +349,62 @@ private struct Style {
             }
         default: break
         }
-        if let color = element.attribute(forName: "color")?.stringValue.flatMap(Self.cssColor) { result.color = color }
-        if let background = element.attribute(forName: "bgcolor")?.stringValue.flatMap(Self.cssColor) {
+        if let color = element.attribute("color").flatMap(Self.cssColor) { result.color = color }
+        if let background = element.attribute("bgcolor").flatMap(Self.cssColor) {
             result.background = background
         }
-        if let declarations = element.attribute(forName: "style")?.stringValue {
-            result.applyCSS(declarations)
+        if let declarations = element.attribute("style") {
+            result.applyCSS(declarations, inheriting: self)
         }
+        result.background = Self.visibleBackground(result.background, over: background)
         return result
     }
 
-    private mutating func applyCSS(_ declarations: String) {
-        for declaration in declarations.split(separator: ";") {
-            let parts = declaration.split(separator: ":", maxSplits: 1)
-            guard parts.count == 2 else { continue }
+    private static func visibleBackground(_ fill: NSColor?, over base: NSColor?) -> NSColor? {
+        guard let fill, fill.alphaComponent > 0 else { return base }
+        guard fill.alphaComponent < 1, let base = base?.usingColorSpace(.sRGB),
+              let top = fill.usingColorSpace(.sRGB) else { return fill }
+        let remaining = base.alphaComponent * (1 - top.alphaComponent)
+        let alpha = top.alphaComponent + remaining
+        func channel(_ front: CGFloat, _ back: CGFloat) -> CGFloat {
+            (front * top.alphaComponent + back * remaining) / alpha
+        }
+        return NSColor(srgbRed: channel(top.redComponent, base.redComponent),
+                       green: channel(top.greenComponent, base.greenComponent),
+                       blue: channel(top.blueComponent, base.blueComponent), alpha: alpha)
+    }
+
+    // Keep separators inside strings and functions (including data URLs) opaque.
+    private static func cssParts(_ source: String, separatedBy separator: Character) -> [Substring] {
+        var quote: Character?
+        var escaped = false
+        var depth = 0
+        return source.split(whereSeparator: { character in
+            if escaped { escaped = false }
+            else if character == "\\" { escaped = true }
+            else if let closing = quote {
+                if character == closing { quote = nil }
+            } else if character == "'" || character == "\"" { quote = character }
+            else if character == "(" { depth += 1 }
+            else if character == ")" { depth = max(0, depth - 1) }
+            else if depth == 0 && character == separator { return true }
+            return false
+        })
+    }
+
+    private mutating func applyCSS(_ declarations: String, inheriting parent: Self) {
+        guard declarations.utf8.count <= 8192 else { return }
+        for declaration in Self.cssParts(declarations, separatedBy: ";") {
+            let parts = declaration.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2, parts[0].utf8.count <= 64, parts[1].utf8.count <= 1024 else { continue }
             let key = parts[0].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let value = parts[1].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             switch key {
+            case "font-family":
+                if value == "inherit" { font.monospaced = parent.font.monospaced }
+                else if let fixed = Self.isMonospaced(value) { font.monospaced = fixed }
             case "font-weight":
-                if let weight = Int(value) { font.bold = weight >= 600 }
+                if let weight = Int(value), (1...1000).contains(weight) { font.bold = weight >= 600 }
                 else if value == "bold" || value == "bolder" { font.bold = true }
                 else if value == "normal" || value == "lighter" { font.bold = false }
             case "font-style":
@@ -326,44 +414,61 @@ private struct Style {
                 underlined = value.contains("underline")
                 struck = value.contains("line-through")
             case "font-size":
-                if let amount = Double(value.dropLast(2)), amount.isFinite, value.hasSuffix("px") || value.hasSuffix("pt") {
+                if let amount = Double(value.dropLast(2)), amount.isFinite, amount > 0,
+                   value.hasSuffix("px") || value.hasSuffix("pt") {
                     let points = value.hasSuffix("px") ? amount * 0.75 : amount
                     font.size = min(48, max(6, CGFloat((points * 2).rounded() / 2)))
                 }
-            case "color": color = Self.cssColor(value) ?? color
-            case "background-color": background = Self.cssColor(value) ?? background
-            case "white-space": preformatted = ["pre", "pre-wrap", "break-spaces"].contains(value)
+            case "color": color = value == "inherit" ? parent.color : Self.cssColor(value) ?? color
+            case "background", "background-color":
+                if value == "inherit" || value == "none" && key == "background" { background = nil }
+                else if let fill = Self.cssColor(value) { background = fill }
+            case "white-space":
+                switch value {
+                case "pre", "pre-wrap", "break-spaces": preformatted = true
+                case "normal", "nowrap": preformatted = false
+                case "inherit": preformatted = parent.preformatted
+                default: break
+                }
             case "display": hidden = value == "none"
             default: break
             }
         }
     }
 
-    private static func cssColor(_ raw: String) -> NSColor? {
-        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if value.hasPrefix("#") {
-            let hex = value.dropFirst()
-            guard let number = UInt32(hex, radix: 16) else { return nil }
-            if hex.count == 3 {
-                return NSColor(srgbRed: CGFloat(number >> 8) / 15, green: CGFloat((number >> 4) & 15) / 15,
-                               blue: CGFloat(number & 15) / 15, alpha: 1)
+    // Use system fonts only. Never resolve CSS font names or fetch font resources.
+    private static func isMonospaced(_ value: String) -> Bool? {
+        guard !value.contains("(") else { return nil }
+        for family in cssParts(value, separatedBy: ",") {
+            var name = family.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let quote = name.first, quote == "'" || quote == "\"", name.last == quote {
+                name = String(name.dropFirst().dropLast())
             }
-            if hex.count == 6 {
-                return NSColor(srgbRed: CGFloat(number >> 16) / 255, green: CGFloat((number >> 8) & 255) / 255,
-                               blue: CGFloat(number & 255) / 255, alpha: 1)
+            switch name {
+            case "monospace", "ui-monospace", "sfmono-regular", "sf mono", "menlo", "monaco", "consolas",
+                 "courier", "courier new", "andale mono", "liberation mono", "dejavu sans mono", "source code pro",
+                 "fira code", "jetbrains mono", "cascadia code", "cascadia mono", "inconsolata", "roboto mono":
+                return true
+            case "serif", "sans-serif", "system-ui", "-apple-system", "ui-sans-serif", "ui-serif",
+                 "helvetica", "helvetica neue", "arial", "times", "times new roman":
+                return false
+            default: continue
             }
         }
-        if value.hasPrefix("rgb("), value.hasSuffix(")") {
-            let components = value.dropFirst(4).dropLast().split(separator: ",", omittingEmptySubsequences: false)
-            let channels = components.compactMap {
-                UInt8($0.trimmingCharacters(in: .whitespaces))
-            }
-            if components.count == 3, channels.count == 3 {
-                return NSColor(srgbRed: CGFloat(channels[0]) / 255, green: CGFloat(channels[1]) / 255,
-                               blue: CGFloat(channels[2]) / 255, alpha: 1)
-            }
+        return nil
+    }
+
+    private static func cssColor(_ raw: String) -> NSColor? {
+        guard raw.utf8.count <= 128 else { return nil }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if value.hasPrefix("#"), let hex = ClipboardHexColor(text: value) {
+            return ColorClipPresentation.color(hex)
+        }
+        if value.hasPrefix("rgb(") || value.hasPrefix("rgba("), value.hasSuffix(")") {
+            return rgb(value.dropFirst(value.hasPrefix("rgb(") ? 4 : 5).dropLast())
         }
         switch value {
+        case "transparent": return .clear
         case "black": return .black
         case "white": return .white
         case "red": return .red
@@ -373,5 +478,31 @@ private struct Style {
         case "gray", "grey": return .gray
         default: return nil
         }
+    }
+
+    private static func rgb(_ source: Substring) -> NSColor? {
+        guard !source.isEmpty else { return nil }
+        var channels: [Substring]
+        var opacity: Substring = "1"
+        if source.contains(",") {
+            channels = source.split(separator: ",", maxSplits: 4, omittingEmptySubsequences: false)
+            if channels.count == 4 { opacity = channels.removeLast() }
+        } else {
+            let parts = source.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+            if parts.count == 2 { opacity = parts[1] }
+            channels = parts[0].split(maxSplits: 3, whereSeparator: \.isWhitespace)
+        }
+        func component(_ token: Substring, scale: Double) -> CGFloat? {
+            let text = token.trimmingCharacters(in: .whitespacesAndNewlines)
+            let percent = text.hasSuffix("%")
+            let number = text.dropLast(percent ? 1 : 0)
+            guard !number.contains("x"), let value = Double(number), value.isFinite else { return nil }
+            let fraction = value / (percent ? 100 : scale)
+            return (0...1).contains(fraction) ? CGFloat(fraction) : nil
+        }
+        guard channels.count == 3, let red = component(channels[0], scale: 255),
+              let green = component(channels[1], scale: 255), let blue = component(channels[2], scale: 255),
+              let alpha = component(opacity, scale: 1) else { return nil }
+        return NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
     }
 }

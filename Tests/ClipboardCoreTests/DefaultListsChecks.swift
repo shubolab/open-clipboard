@@ -65,4 +65,81 @@ extension ClipboardCoreChecks {
         let adopted = try reopened.installDefaultSmartLists(named: names, restoringMissing: true)
         try check(adopted[.link] == candidate && adopted[.today] == ids[.today])
     }
+
+    func testResetHistory(_ directory: URL) throws {
+        struct Failure: Error { let line: Int }
+        func check(_ condition: Bool, line: Int = #line) throws {
+            guard condition else { throw Failure(line: line) }
+        }
+        func draft(_ text: String) -> ClipDraft {
+            let format = ClipboardRepresentation(type: "public.utf8-plain-text", data: Data(text.utf8))
+            return .init(kind: .text, title: String(text.prefix(32)), text: text,
+                         payload: .init(items: [.init(representations: [format])]))
+        }
+        let names: [DefaultSmartList: String] = [.today: "Today", .text: "Text", .image: "Image", .link: "Link"]
+        let url = directory.appendingPathComponent("history.sqlite")
+        let store = try HistoryStore(url: url)
+        // Reset also works before the default list and migration tables have been installed.
+        let initial = try store.resetHistory(defaultLists: names)
+        try check(initial.count == names.count)
+        guard let textList = initial[.text] else { throw Failure(line: #line) }
+        try store.deleteList(textList)
+        let list = try store.createList(name: "Old collection")
+        _ = try store.createList(name: "Old smart list", rule: .init(search: "hidden"))
+        let imported = directory.appendingPathComponent("lists.json")
+        try Data(#"{"items":[],"lists":[{"name":"Legacy","listType":0}],"applications":[],"excludeRules":[]}"#.utf8)
+            .write(to: imported)
+        try store.importPasteNowExport(from: imported)
+        let clips = try store.recordCaptured([draft("hidden"), draft("pinned"), draft("pending"),
+                                              draft("broken"), draft(String(repeating: "z", count: 150_000))],
+                                             exclusionTypes: ["com.example.private"])
+        try store.setMembership(true, entryID: clips[0], listID: list)
+        try store.setHiddenFromHistory(true, entryIDs: [clips[0]])
+        try store.setPinned(true, id: clips[1])
+        try store.setPinnedSortMode(.manual)
+        try store.stageDeletion([clips[2]])
+        try store.recordReuse(.paste)
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        try check(sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+        try check(sqlite3_exec(db, "INSERT INTO quarantined_payloads VALUES (\(clips[3]))", nil, nil, nil) == SQLITE_OK)
+        let lists = try store.lists()
+        let statistics = try store.usageStatistics()
+
+        // Invalid last name fails after deletion and the first three default-list inserts.
+        var invalid = names
+        invalid[.link] = " "
+        do {
+            _ = try store.resetHistory(defaultLists: invalid)
+            throw Failure(line: #line)
+        } catch HistoryStoreError.invalidListName {}
+        try check(try store.lists() == lists)
+        try check(try store.pendingDeletionBatch().deletedIDs == [clips[2]])
+        try check(try store.entries(listID: list).first?.isHiddenFromHistory == true)
+        try check(try store.pinnedSortMode() == .manual)
+        try check(try store.entries(pinnedOnly: true).map(\.id) == [clips[1]])
+        try check(try store.usageStatistics() == statistics)
+
+        let restored = try store.resetHistory(defaultLists: names)
+        try check(try !store.undoDeletion())
+        let reopened = try HistoryStore(url: url)
+        try check(try reopened.installDefaultSmartLists(named: names) == restored)
+        try check(try reopened.lists().map(\.name) == ["Today", "Text", "Image", "Link"])
+        try check(try reopened.entries().isEmpty)
+        try check(try reopened.pinnedSortMode() == .byTime)
+        try check(try reopened.usageStatistics() == HistoryUsageStatistics())
+        try check((restored.values.min() ?? 0) > (lists.map(\.id).max() ?? 0))
+        for table in ["clips", "clip_payloads", "hidden_from_history", "quarantined_payloads", "memberships",
+                      "pinned_order", "pinned_collection_state", "clip_exclusion_types", "clip_search_overflow",
+                      "clip_pastenow_fields", "clip_pastenow_types", "pastenow_migration_lists"] {
+            var statement: OpaquePointer?
+            defer { sqlite3_finalize(statement) }
+            try check(sqlite3_prepare_v2(db, "SELECT 1 FROM \(table) LIMIT 1", -1, &statement, nil) == SQLITE_OK)
+            try check(sqlite3_step(statement) == SQLITE_DONE)
+        }
+        let fresh = try reopened.record(draft("pinned"))
+        try check(fresh > (clips.max() ?? 0))
+        try check(try store.entry(for: clips[1]) == nil)
+        try check(try store.entries(listID: restored[.text]).map(\.id) == [fresh])
+    }
 }

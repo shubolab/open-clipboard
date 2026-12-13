@@ -5,6 +5,22 @@ import OSLog
 import ServiceManagement
 import UniformTypeIdentifiers
 
+// Keep scrolling from queuing simultaneous payload reads. AppKit parses the
+// bounded result on the main actor only while the requesting cell is current.
+private actor HistoryExcerptReader {
+    func context(_ entry: ClipSummary, term: String, in store: HistoryStore) -> String? {
+        autoreleasepool { try? store.searchContext(for: entry, term: term) }
+    }
+
+    func read(_ id: Int64, maximumEncodedBytes limit: Int, in store: HistoryStore) -> ClipboardPayload? {
+        autoreleasepool {
+            guard !Task.isCancelled, let payload = try? store.payload(for: id, maximumEncodedBytes: limit),
+                  !Task.isCancelled else { return nil }
+            return payload
+        }
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let preferences: AppPreferences
@@ -16,19 +32,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let searchQueue = DispatchQueue(label: "dev.openclipboard.search", qos: .userInitiated)
     private lazy var originalDataExportQueue = DispatchQueue(label: "dev.openclipboard.original-data-export", qos: .utility)
     private var store: HistoryStore?
+    private var resettingDatabase = false
     private var recovery: BackgroundRecovery?
     private var startupFinished = false
     private var pendingReopen = false
     private var pendingClipLinkID: Int64?
     private var board: MacClipboard?
     private var statusItem: NSStatusItem?
+    private var statusItemCreatedAt: TimeInterval = 0
     private var navigationItems: [HistoryNavigationItem] = []
-    private var hotKeys: HotKey?
+    private var hotKeys: (any HotKeyRegistering)?
     private var registeredShortcuts: [ClipboardShortcut?] = []
     private var reservedPanelFallbacks: Set<ClipboardShortcut> = []
     private var isRecordingShortcut = false
-    private var panelShortcutRecoveryObservation: NSKeyValueObservation?
+    private var shortcutRecoveryObservation: NSKeyValueObservation?
     private var browser: HistoryWindow?
+    private var returningToMenuBar: (window: Int, target: pid_t, until: ContinuousClock.Instant)?
+    // Keep just the collection metadata when dismissing the picker. Reading it
+    // from SQLite while a new capture is being saved would delay the first frame.
+    private var cachedLists: [ClipList] = []
+    private var cachedPinnedSortMode: ClipListSortMode = .byTime
+    private var openingCollections: HistorySearchCancellation?
     private var previousPanel: (state: HistoryPanelSnapshot, captureCount: UInt64)?
     private var captureCount: UInt64 = 0
     private var lastRecordedClipboard: (version: Int, firstEntryID: Int64)?
@@ -37,26 +61,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pasteAccessGuide: PasteAccessGuide?
     private var offeringPasteAccess = false
     private var database: DatabaseWindowController?
+    private lazy var previewLoader = ClipPreviewLoader.shared
     private var preview: ClipPreview?
-    private var imageEditor: ImageMarkupController?
+    private var textEditRead: HistorySearchCancellation?
+    private var imageEditSession: ImageEditSession?
     private var pinnedPreviews: [Int64: ClipPreview] = [:]
     private var previewShares: [UUID: PreviewShare] = [:]
     private var retentionTimer: Timer?
     private var captureRules: [NSRegularExpression] = []
     private var contentExclusions = ClipboardExclusionMatcher([])
     private let thumbnails = NSCache<NSNumber, NSImage>()
+    private let thumbnailDecoder = HistoryThumbnailDecoder()
+    private var thumbnailGeneration: UInt64 = 0
     private let richTextExcerpts = NSCache<NSNumber, NSAttributedString>()
+    private lazy var excerptReader = HistoryExcerptReader()
+    private var excerptGeneration: UInt64 = 0
     private var titleRequests: [Int64: (task: Task<Void, Never>, destination: URL, capturedAt: Date)] = [:]
     private var pendingWrites = 0
     private var latestQueuedCaptureVersion: Int?
+    private var manualCaptureVersion: Int?
     private var queuedPayloadBytes = 0
     private var quickPasteTask: Task<Void, Never>?
+    private let pasteLoader = PasteSelectionLoader()
+    private let pasteEvents: (any PasteEvents)?
     private var singlePasteTask: Task<Void, Never>?
     private var openingCaptureTask: Task<Void, Never>?
     private var openingCaptureDestination: (version: Int, application: NSRunningApplication?)?
     private var documentPaste: (id: UUID, task: Task<Void, Never>)?
-    private var unavailableSecondaryShortcuts: [ClipboardShortcut] = []
-    private(set) var effectivePanelShortcut: ClipboardShortcut?
+
+    #if DEBUG
+    var isLoadingTextEditorForTesting: Bool { testing && textEditRead != nil }
+    var isEditingImageForTesting: Bool { testing && imageEditSession != nil }
+    var onTestImageMarkup: ((ImageMarkupInput, @escaping ImageEditSession.Completion) throws -> Void)?
+    var panelTestPreview: ClipPreview? { testing ? preview : nil }
+    var pendingQuickPasteForTesting: Task<Void, Never>? { testing ? quickPasteTask : nil }
+    var isLoadingPasteForTesting: Bool { testing && pasteLoader.isPending }
+    func waitForPanelWritesForTesting() async {
+        guard testing else { return }
+        await Self.waitForCaptureWrites(on: work)
+    }
+    var onTestPasteAccessAlert: ((NSAlert) -> Void)?
+
+    var panelTestSession: (HistoryStore, MacClipboard, AppPreferences, NSStatusBarButton)? {
+        guard testing, startupFinished, let store, let board, let button = statusItem?.button,
+              board.inspectionPasteboard.name != .general else { return nil }
+        return (store, board, preferences, button)
+    }
+    #endif
+    private var bindings: GlobalShortcutBindings?
+    var effectivePanelShortcut: ClipboardShortcut? { bindings?.activeHistory }
     private var captureHUD: CaptureStatusHUD?
     private var memorySource: (any DispatchSourceMemoryPressure)?
     private var memoryPressure: DispatchSource.MemoryPressureEvent = .normal
@@ -67,11 +120,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var keyboardLayoutObserver: NSObjectProtocol?
     private var calendarObservers: [NSObjectProtocol] = []
 
-    init(arguments: [String] = ProcessInfo.processInfo.arguments) {
+    init(arguments: [String] = ProcessInfo.processInfo.arguments, testPasteEvents: (any PasteEvents)? = nil,
+         testHotKeys: (any HotKeyRegistering)? = nil) {
         testing = arguments.contains("--test-mode")
+        pasteEvents = testing ? testPasteEvents : SystemPasteEvents()
         simulation = arguments.contains("--demo")
-        registersGlobalShortcuts = !testing || arguments.contains("--test-global-shortcuts")
+        registersGlobalShortcuts = !testing || testHotKeys != nil || arguments.contains("--test-global-shortcuts")
         if testing {
+            hotKeys = testHotKeys
             let name = "dev.openclipboard.test.\(UUID().uuidString)"
             preferences = AppPreferences(defaults: UserDefaults(suiteName: name) ?? .standard)
         } else {
@@ -102,8 +158,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
                 return
             }
+            history.setGroupedLinkTextProvider { LinkTitles.webKitGroup(in: $0)?.text }
             try preferences.installCollections(in: history)
             store = history
+            reloadCollectionMetadata()
         } catch {
             errorAlert(uiText("Open Clipboard could not open its history"), error)
             NSApp.terminate(nil)
@@ -131,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if recording {
                 self.hotKeys?.removeAll()
                 self.registeredShortcuts = []
-                self.stopMonitoringPanelShortcutRecovery()
+                self.stopMonitoringShortcutRecovery()
             } else {
                 self.updateShortcuts()
             }
@@ -142,14 +200,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         keyboardLayoutObserver = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateShortcutPresentation() }
+            MainActor.assumeIsolated {
+                // A new input source can put digits on different physical keys.
+                self?.updateShortcuts()
+                self?.updateShortcutPresentation()
+            }
         }
         boardAccessObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.applyPreferences()
-                self?.recoverHistoryShortcut()
+                self?.recoverShortcuts()
             }
         }
         observeCalendarChanges()
@@ -209,24 +271,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browser?.setMonitoring(preferences.monitorEnabled, needsAccess: board?.accessStatus == .denied)
         browser?.automaticPasteAvailable = MacClipboard.canPostEvents
         settings?.refreshPasteAccess()
-        recoverHistoryShortcut()
+        recoverShortcuts()
     }
 
-    func applicationDidResignActive(_ notification: Notification) { browser?.applicationDidDeactivate() }
+    func applicationDidResignActive(_ notification: Notification) {
+        // Leaving the Dock can deactivate us *after* the new nonactivating
+        // panel became key. Consume only that handoff to the same destination.
+        let transition = returningToMenuBar
+        returningToMenuBar = nil
+        if let transition, ContinuousClock.now < transition.until, let browser, browser.mode == .panel,
+           let window = browser.window, window.windowNumber == transition.window, window.isVisible,
+           window.attachedSheet == nil, NSApp.modalWindow == nil, NSApp.keyWindow == nil,
+           browser.pasteTarget?.processIdentifier == transition.target,
+           NSWorkspace.shared.frontmostApplication?.processIdentifier == transition.target {
+            browser.reveal()
+            return
+        }
+        browser?.applicationDidDeactivate()
+    }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         browser?.repositionAfterDisplayChange()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        ClipboardDialog.confirmEditorTermination(sender)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         browser?.savePanelLocation()
         quickPasteTask?.cancel()
         cancelOpeningCapture()
+        cancelTextEditRead()
+        imageEditSession?.cancel()
+        imageEditSession = nil
         cancelPasteDelivery()
         if let boardAccessObserver { NSWorkspace.shared.notificationCenter.removeObserver(boardAccessObserver) }
         if let keyboardLayoutObserver { DistributedNotificationCenter.default().removeObserver(keyboardLayoutObserver) }
         for observer in calendarObservers { NotificationCenter.default.removeObserver(observer) }
-        stopMonitoringPanelShortcutRecovery()
+        stopMonitoringShortcutRecovery()
         retentionTimer?.invalidate()
         cancelTitleRequests()
         memorySource?.cancel()
@@ -280,6 +363,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return directory
     }
 
+    private func reloadCollectionMetadata() {
+        openingCollections?.cancel()
+        openingCollections = nil
+        guard let store else { return }
+        if let lists = try? store.lists() { cachedLists = lists }
+        if let sortMode = try? store.pinnedSortMode() { cachedPinnedSortMode = sortMode }
+    }
+
+    private struct OpeningMetadata: Sendable {
+        let lists: [ClipList]?
+        let sortMode: ClipListSortMode?
+        let latestExists: Bool
+    }
+
+    // Use the same serial reader as the first page. Even a cancelled request
+    // must notify its caller, since the capture task may be awaiting it.
+    private func readOpeningMetadata(latestID: Int64? = nil,
+                                     completion: @escaping @MainActor (OpeningMetadata?) -> Void) {
+        openingCollections?.cancel()
+        let request = HistorySearchCancellation()
+        openingCollections = request
+        searchQueue.async { [weak self, store] in
+            let lists = request.isCancelled ? nil : try? store?.lists()
+            let sortMode = request.isCancelled ? nil : try? store?.pinnedSortMode()
+            let exists = latestID.map { !request.isCancelled && (try? store?.entry(for: $0)) != nil } ?? false
+            DispatchQueue.main.async { [weak self] in
+                guard let self, openingCollections === request, !request.isCancelled else {
+                    completion(nil)
+                    return
+                }
+                openingCollections = nil
+                completion(OpeningMetadata(lists: lists, sortMode: sortMode, latestExists: exists))
+            }
+        }
+    }
+
+    private func refreshOpeningCollections(in history: HistoryWindow) {
+        // Queue this before the first page so a removed collection invalidates
+        // its query before replay.
+        readOpeningMetadata { [weak self, weak history] metadata in
+            guard let self, let metadata, let history, browser === history, history.isPresented else { return }
+            let filter = history.filter
+            applyCollectionMetadata(to: history, updating: metadata)
+            if history.filter != filter { history.refreshAfterStorageChange() }
+        }
+    }
+
+    private func applyCollectionMetadata(to history: HistoryWindow, updating metadata: OpeningMetadata? = nil) {
+        if let lists = metadata?.lists { cachedLists = lists }
+        if let sortMode = metadata?.sortMode { cachedPinnedSortMode = sortMode }
+        history.pinnedSortMode = cachedPinnedSortMode
+        history.setLists(cachedLists, layout: preferences.collectionLayout, order: preferences.sidebarOrder)
+    }
+
     private func makeBrowser(mode: HistoryWindow.Mode) -> HistoryWindow {
         let history = HistoryWindow(mode: mode)
         history.showsPinButton = preferences.showsPinButton
@@ -293,7 +430,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         history.defaultTextPasteFormat = preferences.defaultTextPasteFormat
         history.pastesSelection = preferences.pasteImmediately
         history.currentPasteTarget = { [weak self] in self?.board?.currentTarget() }
-        history.pinnedSortMode = (try? store?.pinnedSortMode()) ?? .byTime
+        history.clipboardVersion = { [weak self] in self?.board?.changeCount }
+        history.onInvalidatePaste = { [weak self] history in
+            if self?.browser === history { self?.cancelTextEditRead() }
+            self?.pasteLoader.cancel(in: history)
+        }
+        history.onPinnedPanelFocus = { [weak self, weak history] in
+            guard let self, let history, self.browser === history else { return }
+            // A click or shortcut starts a new interaction, even if the last
+            // destination hasn't finished activating or consuming a batch.
+            self.cancelPasteDelivery()
+            if history.isWaitingForOpeningCapture, let board = self.board {
+                self.rebindOpeningCapture(history, version: board.changeCount, target: board.currentTarget())
+            }
+        }
         history.savedSize = { [weak self] key in self?.preferences.historyPanelSize(for: key) }
         history.onSaveSize = { [weak self] key, size in self?.preferences.setHistoryPanelSize(size, for: key) }
         history.onSaveLocation = { [weak self] location in self?.preferences.lastHistoryPanelLocation = location }
@@ -313,10 +463,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         history.onEndingPage = { [store] filter, text, offset, limit in
             Self.query(filter, search: text, offset: offset, limit: limit, fromEnd: true, store: store)
         }
-        history.onResolveEntry = { [store] id in try? store?.entry(for: id) }
-        history.onSearch = { [store, searchQueue] filter, text, cancellation, completion in
+        history.onResolveOpenApplication = { [store] entry, completion in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let name = Self.openApplicationName(for: entry, in: store)
+                DispatchQueue.main.async { completion(name) }
+            }
+        }
+        history.onSearch = { [store, searchQueue] query, offset, limit, fromEnd, cancellation, completion in
             searchQueue.async {
-                let results = Self.query(filter, search: text, offset: 0, store: store, cancellation: cancellation)
+                let results = Self.searchPage(query.filter, search: query.text, offset: offset, limit: limit,
+                                              fromEnd: fromEnd, store: store, cancellation: cancellation)
                 guard !cancellation.isCancelled else { return }
                 DispatchQueue.main.async { completion(results) }
             }
@@ -333,20 +489,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.async { completion(count) }
             }
         }
-        history.onQueryAll = { [store] filter, text in
-            Self.query(filter, search: text, offset: 0, limit: HistoryWindow.maximumBatchSelection + 1, store: store)
-        }
         history.onFilterChanged = { [weak self] filter in self?.preferences.lastHistoryFilterKey = filter.preferenceKey }
         history.onAction = { [weak self] action, entries in self?.perform(action, entries: entries) }
         history.makeActionsMenu = { [weak self] tools in self?.makeActionsMenu(historyTools: tools) ?? tools }
-        history.onMemberships = { [store] ids in (try? store?.membershipCounts(for: ids)) ?? [:] }
-        history.onTextListStyles = { [store] entry in
-            guard entry.kind.canEditText || (entry.kind == .other && entry.text?.isEmpty == false),
-                  let payload = try? store?.payload(for: entry.id) else { return [] }
-            return BatchPaste.textListStyles(for: payload)
+        if let store {
+            let loader = HistoryMenuLoader(store: store)
+            history.onLoadSelection = loader.selection
+            history.onMemberships = loader.memberships
+            history.onTextListStyles = loader.listStyles
         }
-        history.onThumbnail = { [weak self] entry in self?.thumbnail(for: entry) }
-        history.onRichTextExcerpt = { [weak self] entry in self?.richTextExcerpt(for: entry) }
+        history.onThumbnail = { [weak self] entry in self?.thumbnails.object(forKey: NSNumber(value: entry.id)) }
+        history.onLoadThumbnail = { [weak self] id in await self?.loadThumbnail(id) }
+        history.onRichTextExcerpt = { [weak self] entry in self?.richTextExcerpts.object(forKey: NSNumber(value: entry.id)) }
+        history.onLoadSearchContext = { [weak self, weak history] entry, term in
+            guard let self, let history, self.browser === history, let store = self.store,
+                  self.memoryPressure == .normal, !Task.isCancelled else { return nil }
+            let generation = self.excerptGeneration
+            let context = await self.excerptReader.context(entry, term: term, in: store)
+            guard !Task.isCancelled, self.browser === history, history.isPresented,
+                  self.memoryPressure == .normal, generation == self.excerptGeneration else { return nil }
+            return context
+        }
+        configureExcerptLoading(in: history)
         history.adaptsRichTextInDarkMode = preferences.adaptRichTextInDarkMode
         history.resolveStyle = { [weak self] filter in self?.preferences.style(for: filter) ?? .rich }
         history.onStyleChange = { [weak self, weak history] style in
@@ -355,12 +519,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if history.filter == .all { settings?.refreshLayoutControl() }
         }
         history.onDrag = { [weak self] entry in self?.dragItem(entry) }
-        history.onReorderEntries = { [weak self] filter, ordered in
+        history.onDragSelection = { [weak self] ids in
+            guard let self, let store else { return nil }
+            guard let writer = HistoryDragGroup.selection(ids, in: store) else {
+                showStatus(uiText("Could not drag the whole selection. Try again."), symbol: "exclamationmark.circle")
+                return nil
+            }
+            return writer
+        }
+        history.onMoveEntries = { [weak self] filter, ids, next, previous in
             guard let self, let store else { return false }
             do {
                 switch filter {
-                case .pinned: try store.reorderPinned(ordered)
-                case .list(let id): try store.reorderMemberships(ordered, listID: id)
+                case .pinned: try store.positionPinned(ids, before: next, after: previous)
+                case .list(let id): try store.positionMemberships(ids, before: next, after: previous, listID: id)
                 default: return false
                 }
                 refreshBrowser()
@@ -373,7 +545,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         history.onSaveCollectionOrder = { [weak self] keys, changedListIDs in
             guard let self, let store else { return false }
             do {
-                if let changedListIDs { try store.reorderLists(changedListIDs) }
+                if let changedListIDs {
+                    try store.reorderLists(changedListIDs)
+                    reloadCollectionMetadata()
+                }
                 preferences.sidebarOrder = keys
                 return true
             } catch {
@@ -387,9 +562,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         history.onAddEntriesToList = { [weak self] entryIDs, filter in
             guard let self, let store else { return false }
             do {
+                // Manual collections prepend each new member.
+                let incoming = Array(entryIDs.reversed())
                 switch filter {
-                case .pinned: try store.setPinned(true, entryIDs: entryIDs)
-                case .list(let id): try store.setMembership(true, entryIDs: entryIDs, listID: id)
+                case .pinned: try store.setPinned(true, entryIDs: incoming)
+                case .list(let id): try store.setMembership(true, entryIDs: incoming, listID: id)
                 default: return false
                 }
                 refreshBrowser()
@@ -400,16 +577,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         history.onDismiss = { [weak self, weak history] state in
+            self?.returningToMenuBar = nil
             self?.cancelOpeningCapture()
+            if self?.browser === history { self?.cancelTextEditRead() }
+            if let history { self?.pasteLoader.cancel(in: history) }
             self?.rememberHistoryPanel(state)
             self?.statusItem?.button?.highlight(false)
             self?.preview?.close()
+            if self?.browser === history { self?.invalidateRichTextExcerpts() }
             if history?.mode == .standalone { self?.setHistoryActivationPolicy(for: .panel) }
             DispatchQueue.main.async { [weak self, weak history] in
                 if self?.browser === history, history?.isPresented == false {
                     self?.browser = nil
+                    self?.thumbnailGeneration &+= 1
                     self?.thumbnails.removeAllObjects()
-                    self?.richTextExcerpts.removeAllObjects()
                 }
             }
         }
@@ -421,7 +602,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setHistoryActivationPolicy(for mode: HistoryWindow.Mode) {
-        guard !testing else { return }
+        // The two-process panel check exercises the actual window transition.
+        guard !testing || pasteEvents != nil else { return }
         let policy: NSApplication.ActivationPolicy = mode == .standalone ? .regular : .accessory
         if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
     }
@@ -430,11 +612,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let history = browser, history.isPresented, history.mode != mode {
             quickPasteTask?.cancel()
             cancelPasteDelivery()
-            let target = mode == .panel ? board?.currentTarget() : nil
+            let leavingDock = mode == .panel && NSApp.activationPolicy() == .regular && NSApp.isActive
+            returningToMenuBar = nil
             if history.switchMode(to: mode, anchor: preferredHistoryPanelAnchor) {
-                history.invocationTarget = target
-                statusItem?.button?.highlight(mode == .panel && history.isPresented)
                 preview?.close()
+                // Resolve the destination after removing the standalone window.
+                // Otherwise currentTarget sees our departing window as a local editor.
+                let target = mode == .panel ? board?.currentTarget() : nil
+                history.invocationTarget = target
+                history.invocationEditor = mode == .panel ? ClipEditorPaste.current : nil
+                if leavingDock, let window = history.window, let pid = target?.processIdentifier, pid != getpid() {
+                    returningToMenuBar = (window.windowNumber, pid, .now + .milliseconds(500))
+                }
+                if history.isWaitingForOpeningCapture, let version = openingCaptureDestination?.version {
+                    rebindOpeningCapture(history, version: version, target: target)
+                }
+                statusItem?.button?.highlight(mode == .panel && history.isPresented)
             }
         } else {
             showHistory(newWindowMode: mode)
@@ -443,10 +636,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showHistory(anchor: HistoryPanelAnchor? = nil, targetClipID: Int64? = nil,
                              newWindowMode: HistoryWindow.Mode = .panel) {
+        guard !resettingDatabase else { return }
         quickPasteTask?.cancel()
         cancelPasteDelivery()
         // Remember the frontmost app before the picker takes keyboard focus.
         let target = board?.currentTarget()
+        let editor = ClipEditorPaste.current
         let countAtOpen = captureCount
         let clipboard = board?.refreshForHistoryOpening()
         let waitsForCapture = targetClipID == nil && clipboard.map {
@@ -455,8 +650,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if let history = browser, targetClipID == nil, history.isWaitingForOpeningCapture, let clipboard {
             history.invocationTarget = history.mode == .panel ? target : nil
+            history.invocationEditor = history.mode == .panel ? editor : nil
             rebindOpeningCapture(history, version: clipboard.version, target: target)
-            history.reveal()
+            history.reveal(at: anchor)
             return
         }
         if let history = browser, history.isPresented, history.mode == .standalone, targetClipID == nil, !waitsForCapture {
@@ -467,14 +663,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ?? makeBrowser(mode: newWindowMode)
         browser = history
         history.invocationTarget = history.mode == .panel ? target : nil
+        history.invocationEditor = history.mode == .panel ? editor : nil
         cancelOpeningCapture()
         let wasPresented = history.isPresented
         history.setMonitoring(preferences.monitorEnabled, needsAccess: board?.accessStatus == .denied)
         history.automaticPasteAvailable = MacClipboard.canPostEvents
         history.setUndoCount(deletedCount, includesHiddenClips: undoIncludesHiddenClips)
-        let lists = (try? store?.lists()) ?? []
+        if !waitsForCapture { refreshOpeningCollections(in: history) }
+        let lists = cachedLists
         if targetClipID != nil { preferences.showsAllCollection = true }
-        history.setLists(lists, layout: preferences.collectionLayout, order: preferences.sidebarOrder)
+        applyCollectionMetadata(to: history)
         let reopen = preferences.historyReopenMode
         var startIn: HistoryFilter?
         var resume: HistoryPanelSnapshot?
@@ -498,7 +696,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         history.present(anchor: anchor ?? preferredHistoryPanelAnchor, lists: lists,
                         startIn: startIn, targetClipID: targetClipID, resume: resume,
                         capturedWhileClosed: closedCaptures,
-                        waitsForOpeningCapture: waitsForCapture)
+                        waitsForOpeningCapture: waitsForCapture, loadsInitialPageAsynchronously: true)
         statusItem?.button?.highlight(history.mode == .panel && history.isPresented)
         if waitsForCapture, let board, let clipboard {
             openingCaptureDestination = (clipboard.version, target)
@@ -512,6 +710,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func cancelOpeningCapture() {
+        openingCollections?.cancel()
+        openingCollections = nil
         openingCaptureTask?.cancel()
         openingCaptureTask = nil
         openingCaptureDestination = nil
@@ -534,36 +734,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard !Task.isCancelled else { return }
                 await Self.waitForCaptureWrites(on: work)
                 guard !Task.isCancelled, let self, let history, self.browser === history else { return }
-                guard let destination = self.openingCaptureDestination else { return }
+                let latest = self.lastRecordedClipboard
+                let latestID = latest?.version == clipboardVersion ? latest?.firstEntryID : nil
+                let metadata = await withCheckedContinuation { continuation in
+                    self.readOpeningMetadata(latestID: latestID) { continuation.resume(returning: $0) }
+                }
+                guard !Task.isCancelled, self.browser === history, history.isWaitingForOpeningCapture,
+                      let destination = self.openingCaptureDestination else { return }
                 let currentVersion = board.changeCount
                 if currentVersion != clipboardVersion {
                     self.rebindOpeningCapture(history, version: currentVersion, target: destination.application)
                     clipboardVersion = currentVersion
                     continue
                 }
+                // A collection edit may have superseded this read. Keep waiting
+                // for a consistent snapshot instead of replaying on the old list.
+                guard let metadata else { continue }
                 self.openingCaptureTask = nil
                 self.openingCaptureDestination = nil
-                let target = destination.application
+                self.applyCollectionMetadata(to: history, updating: metadata)
                 let newCaptures = Int(min(self.captureCount &- countAtOpen, UInt64(HistoryWindow.maximumBatchSelection)))
-                let copiesSelection = history.mode == .standalone
-                let latest = self.lastRecordedClipboard
-                let canPaste = isCurrentCopy && !board.isPaused
-                    && (copiesSelection || board.currentTarget()?.processIdentifier == target?.processIdentifier)
-                    && latest.map { recorded in
-                        recorded.version == clipboardVersion && (try? self.store?.entry(for: recorded.firstEntryID)) != nil
-                    } == true
-                if let paste = history.finishOpeningCapture(
+                let canPaste = isCurrentCopy && metadata.latestExists && !board.isPaused
+                    && (history.mode == .standalone ||
+                        board.currentTarget()?.processIdentifier == destination.application?.processIdentifier)
+                history.finishOpeningCapture(
                     newCaptures: newCaptures, resetsHistory: resetsHistory, canPaste: canPaste,
-                    requiresLatestSelection: checksRestoredSelection ? latest?.firstEntryID : nil,
-                    onSuppressedPaste: {
-                        self.showStatus(uiText("History is ready. Choose a clip again."), symbol: "info.circle")
+                    requiresLatestSelection: checksRestoredSelection ? latestID : nil,
+                    onSuppressedPaste: { [weak self] in
+                        self?.showStatus(uiText("History is ready. Choose a clip again."), symbol: "info.circle")
                     }
-                ) {
-                    self.quickPasteTask?.cancel()
-                    self.pasteOrCopy(paste.action, entries: paste.entries, into: copiesSelection ? nil : target,
-                                     expectingChangeCount: clipboardVersion,
-                                     copiesSelection: copiesSelection)
-                }
+                )
                 return
             }
         }
@@ -586,10 +786,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var statusButtonAnchor: HistoryPanelAnchor {
-        guard statusItem?.isVisible == true, let button = statusItem?.button,
-              let window = button.window, window.isVisible else { return .menuBar(nil) }
-        let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let frame = statusButtonFrame
+        // A freshly inserted status item can still report its placeholder
+        // position when the first launch or a shortcut opens the panel.
+        if statusItem != nil, ProcessInfo.processInfo.systemUptime - statusItemCreatedAt < 2 {
+            return .menuBar(frame, whileStarting: { [weak self] in self?.statusButtonFrame })
+        }
         return .menuBar(frame)
+    }
+
+    private var statusButtonFrame: NSRect? {
+        guard statusItem?.isVisible == true, let button = statusItem?.button,
+              let window = button.window, window.isVisible else { return nil }
+        return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
     private func observeCalendarChanges() {
@@ -627,10 +836,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private nonisolated static func query(_ filter: HistoryFilter, search: String, offset: Int, limit: Int = 81,
-                                          fromEnd: Bool = false,
-                                          store: HistoryStore?, cancellation: HistorySearchCancellation? = nil) -> [ClipSummary] {
-        guard cancellation?.isCancelled != true, let store else { return [] }
+    nonisolated static func query(_ filter: HistoryFilter, search: String, offset: Int, limit: Int = 81,
+                                  fromEnd: Bool = false,
+                                  store: HistoryStore?, cancellation: HistorySearchCancellation? = nil) -> [ClipSummary] {
+        searchPage(filter, search: search, offset: offset, limit: limit, fromEnd: fromEnd,
+                   store: store, cancellation: cancellation) ?? []
+    }
+
+    // A failed search must never look like a successful search with zero matches.
+    nonisolated private static func searchPage(_ filter: HistoryFilter, search: String, offset: Int, limit: Int = 81,
+                                              fromEnd: Bool = false, store: HistoryStore?,
+                                              cancellation: HistorySearchCancellation? = nil) -> [ClipSummary]? {
+        guard cancellation?.isCancelled != true, let store else { return nil }
         do {
             if filter == .all, let id = ClipLink.id(fromQuery: search) {
                 guard offset == 0, limit > 0, let entry = try store.entry(for: id) else { return [] }
@@ -643,10 +860,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                      limit: limit, offset: offset, fromEnd: fromEnd,
                                      excludingHiddenFromHistory: match.excludesHidden, cancellation: cancellation)
         } catch is CancellationError {
-            return []
+            return nil
         } catch {
             Logger(subsystem: "dev.openclipboard.app", category: "Application").error("Unable to query clipboard history")
-            return []
+            return nil
         }
     }
 
@@ -655,7 +872,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let age: TimeInterval?
         let bytes: Int?
 
-        func apply(to store: HistoryStore) throws {
+        func apply(to store: HistoryStore) throws -> Bool {
             try store.prune(maxCount: count, maxAge: age, maxBytes: bytes)
         }
     }
@@ -672,17 +889,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let retention = retention
         guard let store else { return }
         work.async { [weak self, logger] in
-            var appliedRetention = false
+            var changed = false
             do {
-                try retention.apply(to: store)
-                appliedRetention = true
+                changed = try retention.apply(to: store)
                 try store.maintainStorage()
+                changed = try store.maintainGroupedLinkIndexes() || changed
             } catch {
                 logger.error("Unable to prune clipboard history")
             }
-            DispatchQueue.main.async { [appliedRetention] in
-                if appliedRetention { self?.closeUnavailablePinnedPreviews(in: store) }
-                self?.browser?.refresh()
+            guard changed else { return }
+            DispatchQueue.main.async {
+                self?.closeUnavailablePinnedPreviews(in: store)
+                self?.browser?.refreshAfterStorageChange()
                 if self?.database?.window?.isVisible == true { self?.database?.refresh() }
             }
         }
@@ -711,7 +929,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         board?.skipAutomaticallyGenerated = preferences.skipAutomaticallyGenerated
         board?.savePlainTextForExcelContentOver100K = preferences.savePlainTextForExcelContentOver100K
         board?.recognizesHexColors = preferences.recognizesHexColors
-        board?.maximumBytes = preferences.maxClipMB * 1024 * 1024
+        board?.useDvorakKeyboardLayout = preferences.useDvorakKeyboardLayout
+        board?.maximumBytes = preferences.clipSizeLimits.maximumBytes
         captureRules = preferences.blockedPatterns.compactMap { try? NSRegularExpression(pattern: $0) }
         contentExclusions = ClipboardExclusionMatcher(preferences.contentExclusionRules)
         board?.contentExclusions = contentExclusions
@@ -730,7 +949,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var panelNavigationShortcuts: [PanelShortcutAction: ClipboardShortcut] {
         Dictionary(uniqueKeysWithValues: PanelShortcutAction.allCases.compactMap { action in
-            preferences.panelShortcut(for: action).map { (action, $0) }
+            guard let shortcut = preferences.panelShortcut(for: action), !shortcut.isStandardMenuShortcut else { return nil }
+            return (action, shortcut)
         })
     }
 
@@ -746,17 +966,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let otherShortcuts = [preferences.pointerShortcut, preferences.quickPasteShortcut, preferences.pauseShortcut,
                               preferences.clearClipboardShortcut, preferences.clearHistoryShortcut]
         let shortcuts: [ClipboardShortcut?] = [panelShortcut] + otherShortcuts
-        let reservedFallbacks = Set(panelNavigationShortcuts.values).intersection(ClipboardShortcut.panelFallbacks)
-        guard shortcuts != registeredShortcuts || reservedFallbacks != reservedPanelFallbacks else { return }
+        let candidates = [ClipboardShortcut.panelDefault] + ClipboardShortcut.panelFallbacks
+        let reservedFallbacks = Set(panelNavigationShortcuts.values).intersection(candidates)
+        let assigned = shortcuts.compactMap { $0 }
+        let conflicts = Set(assigned.filter(preferences.conflictsWithCandidatePaste))
+        let menuConflicts = Set(assigned.filter(\.isStandardMenuShortcut))
+        guard shortcuts != registeredShortcuts || reservedFallbacks != reservedPanelFallbacks
+                || conflicts.union(menuConflicts) != Set(bindings?.suspended ?? []) else {
+            // Reassigning only a panel shortcut can clear a warning without
+            // changing any global registrations.
+            if settings?.window?.isVisible == true {
+                settings?.setShortcutIssue(shortcutIssue, effectivePanelShortcut: effectivePanelShortcut)
+            }
+            return
+        }
         registeredShortcuts = shortcuts
         reservedPanelFallbacks = reservedFallbacks
         let hotKeys = self.hotKeys ?? HotKey()
         self.hotKeys = hotKeys
         hotKeys.removeAll()
         let panelAction: () -> Void = { [weak self] in self?.toggleHistory() }
-        let assigned = Set(otherShortcuts.compactMap { $0 }).union(reservedFallbacks)
-        effectivePanelShortcut = registerPanelShortcut(panelShortcut, excluding: assigned, using: hotKeys,
-                                                      action: panelAction)
         let actions: [() -> Void] = [
             { [weak self] in self?.showHistory(anchor: .pointer(NSEvent.mouseLocation)) },
             { [weak self] in self?.quickPaste() },
@@ -764,27 +993,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             { [weak self] in self?.clearCurrentClipboard() },
             { [weak self] in self?.confirmClearHistory() },
         ]
-        unavailableSecondaryShortcuts.removeAll()
-        for (shortcut, action) in zip(otherShortcuts, actions) {
-            guard let shortcut else { continue }
-            do { try hotKeys.register(shortcut, handler: action) }
-            catch { unavailableSecondaryShortcuts.append(shortcut) }
+        let other = zip(otherShortcuts, actions).compactMap { shortcut, action in
+            shortcut.map { (shortcut: $0, handler: action) }
         }
+        var next = GlobalShortcutBindings(history: (panelShortcut, panelAction), other: other, reserved: reservedFallbacks,
+                                          candidateConflicts: conflicts, menuConflicts: menuConflicts)
+        next.registerMissing(using: hotKeys)
+        bindings = next
         updateShortcutPresentation()
-        if effectivePanelShortcut != panelShortcut {
-            monitorPanelShortcutRecovery()
+        if next.needsRecovery {
+            monitorShortcutRecovery()
         } else {
-            stopMonitoringPanelShortcutRecovery()
+            stopMonitoringShortcutRecovery()
         }
     }
 
     private var shortcutIssue: String? {
-        var unavailable = unavailableSecondaryShortcuts
-        if registersGlobalShortcuts, effectivePanelShortcut == nil {
-            unavailable.insert(preferences.panelShortcut, at: 0)
+        var lines = [String]()
+        let suspended = bindings?.suspended ?? []
+        let panel = PanelShortcutAction.allCases.compactMap { preferences.panelShortcut(for: $0) }
+        var seen = Set<ClipboardShortcut>()
+        let menu = (suspended + panel).filter { $0.isStandardMenuShortcut && seen.insert($0).inserted }
+        if !menu.isEmpty {
+            lines.append(uiText("Paused %@ to keep standard macOS shortcuts available. Choose different shortcuts to resume.",
+                                menu.map(\.displayLabel).joined(separator: ", ")))
         }
-        guard !unavailable.isEmpty else { return nil }
-        return uiText("Shortcut unavailable · %@", unavailable.map(\.displayLabel).joined(separator: ", "))
+        let digits = suspended.filter { !seen.contains($0) }
+        if !digits.isEmpty {
+            lines.append(uiText("Paused for candidate selection: %@. Change the shortcut or the candidate modifiers to resume.",
+                                digits.map(\.displayLabel).joined(separator: ", ")))
+        }
+        if bindings?.activeHistory == nil, suspended.contains(preferences.panelShortcut) {
+            lines.append(uiText("History shortcut unavailable"))
+        }
+        if let bindings, !bindings.unavailable.isEmpty {
+            lines.append(uiText("Shortcut unavailable · %@", bindings.unavailable.map(\.displayLabel).joined(separator: ", ")))
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     private func updateShortcutPresentation() {
@@ -794,51 +1039,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateStatusTooltip()
     }
 
-    private func monitorPanelShortcutRecovery() {
-        guard panelShortcutRecoveryObservation == nil else { return }
+    private func monitorShortcutRecovery() {
+        guard shortcutRecoveryObservation == nil else { return }
         // Workspace termination notifications omit menu bar and background apps.
-        panelShortcutRecoveryObservation = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, change in
+        shortcutRecoveryObservation = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, change in
             guard change.kind != .insertion else { return }
-            DispatchQueue.main.async { [weak self] in self?.recoverHistoryShortcut() }
+            DispatchQueue.main.async { [weak self] in self?.recoverShortcuts() }
         }
     }
 
-    private func stopMonitoringPanelShortcutRecovery() {
-        panelShortcutRecoveryObservation?.invalidate()
-        panelShortcutRecoveryObservation = nil
+    private func stopMonitoringShortcutRecovery() {
+        shortcutRecoveryObservation?.invalidate()
+        shortcutRecoveryObservation = nil
     }
 
-    private func recoverHistoryShortcut() {
-        let preferred = preferences.panelShortcut
-        guard !isRecordingShortcut, effectivePanelShortcut != preferred, let hotKeys else { return }
-        let open: () -> Void = { [weak self] in self?.toggleHistory() }
-        if let fallback = effectivePanelShortcut {
-            guard (try? hotKeys.register(preferred, handler: open)) != nil else { return }
-            hotKeys.unregister(fallback)
-            effectivePanelShortcut = preferred
-        } else {
-            let assigned = Set(registeredShortcuts.dropFirst().compactMap { $0 }).union(reservedPanelFallbacks)
-            guard let recovered = registerPanelShortcut(preferred, excluding: assigned, using: hotKeys, action: open)
-            else { return }
-            effectivePanelShortcut = recovered
-        }
-        if effectivePanelShortcut == preferred { stopMonitoringPanelShortcutRecovery() }
-        updateShortcutPresentation()
-    }
-
-    private func registerPanelShortcut(_ shortcut: ClipboardShortcut, excluding assigned: Set<ClipboardShortcut>,
-                                       using hotKeys: HotKey, action: @escaping () -> Void) -> ClipboardShortcut? {
-        do {
-            try hotKeys.register(shortcut, handler: action)
-            return shortcut
-        } catch HotKey.RegistrationError.conflict {
-            for alternative in ClipboardShortcut.panelFallbacks where alternative != shortcut && !assigned.contains(alternative) {
-                if (try? hotKeys.register(alternative, handler: action)) != nil { return alternative }
-            }
-            return nil
-        } catch {
-            return nil
-        }
+    private func recoverShortcuts() {
+        guard !isRecordingShortcut, bindings?.needsRecovery == true, let hotKeys else { return }
+        if bindings?.registerMissing(using: hotKeys) == true { updateShortcutPresentation() }
+        if bindings?.needsRecovery == false { stopMonitoringShortcutRecovery() }
     }
 
     private func updateStatusTooltip() {
@@ -868,6 +1086,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.button?.action = #selector(statusClicked)
             item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
             statusItem = item
+            statusItemCreatedAt = ProcessInfo.processInfo.systemUptime
         }
         let status = preferences.monitorEnabled ? uiText("Capture active") : uiText("Capture paused")
         let icon = NSImage(systemSymbolName: preferences.monitorEnabled ? "list.clipboard" : "pause.circle",
@@ -901,7 +1120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func statusClicked() {
         let event = NSApp.currentEvent
         guard let action = Self.statusAction(event: event?.type, flags: event?.modifierFlags ?? []) else { return }
-        recoverHistoryShortcut()
+        recoverShortcuts()
         if action == .menu, let button = statusItem?.button {
             makeActionsMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 3), in: button)
         } else if browser?.hideStandaloneIfVisible() == true {
@@ -922,6 +1141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(makeItem(uiText("Database View"), #selector(openDatabase)))
         menu.addItem(makeItem(uiText("Pasteboard Viewer"), #selector(inspectPasteboard)))
+        menu.addItem(makeItem(uiText("Save Current Clipboard"), #selector(saveCurrentClipboard)))
         let tools = historyTools ?? NSMenu()
         if historyTools == nil {
             let title = effectivePanelShortcut.map { uiText("Open History (%@)", $0.displayLabel) }
@@ -966,28 +1186,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         app.submenu?.addItem(makeItem(uiText("Settings…"), #selector(openSettings), key: ","))
         app.submenu?.addItem(makeItem(uiText("Release Notes…"), #selector(openReleaseNotes)))
         app.submenu?.addItem(.separator())
+        let services = NSMenu(title: uiText("Services"))
+        app.submenu?.addItem(withTitle: services.title, action: nil, keyEquivalent: "").submenu = services
+        NSApp.servicesMenu = services
+        app.submenu?.addItem(.separator())
+        app.submenu?.addItem(withTitle: uiText("Hide Open Clipboard"), action: #selector(NSApplication.hide(_:)),
+                             keyEquivalent: "h")
+        app.submenu?.addItem(withTitle: uiText("Hide Others"), action: #selector(NSApplication.hideOtherApplications(_:)),
+                             keyEquivalent: "h").keyEquivalentModifierMask = [.command, .option]
+        app.submenu?.addItem(withTitle: uiText("Show All"), action: #selector(NSApplication.unhideAllApplications(_:)),
+                             keyEquivalent: "")
+        app.submenu?.addItem(.separator())
         app.submenu?.addItem(makeItem(uiText("Quit Open Clipboard"), #selector(quit), key: "q"))
         main.addItem(app)
-        let edit = NSMenuItem()
-        edit.submenu = NSMenu(title: uiText("Edit"))
-        for (name, action, key) in [(uiText("Undo"), "undo:", "z"), (uiText("Redo"), "redo:", "Z"),
-                                    (uiText("Cut"), "cut:", "x"), (uiText("Copy"), "copy:", "c"),
-                                    (uiText("Paste"), "paste:", "v"), (uiText("Select All"), "selectAll:", "a")] {
-            edit.submenu?.addItem(NSMenuItem(title: name, action: Selector(action), keyEquivalent: key))
+        for menu in [EditingMenus.file(), EditingMenus.edit()] {
+            main.addItem(withTitle: menu.title, action: nil, keyEquivalent: "").submenu = menu
         }
-        if let menu = edit.submenu { HistoryDialogs.installEditorFontMenu(in: menu) }
-        main.addItem(edit)
         navigationItems = HistoryNavigationItem.install(in: main)
         let windowMenu = NSMenu(title: uiText("Window"))
-        windowMenu.addItem(NSMenuItem(title: uiText("Close Window"),
-                                       action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         windowMenu.addItem(NSMenuItem(title: uiText("Minimize"),
                                        action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
         let windowItem = NSMenuItem(title: windowMenu.title, action: nil, keyEquivalent: "")
         windowItem.submenu = windowMenu
         main.addItem(windowItem)
+        let help = NSMenu(title: uiText("Help"))
+        help.addItem(makeItem(uiText("Open Clipboard Help"), #selector(openHelp), key: "?"))
+        main.addItem(withTitle: help.title, action: nil, keyEquivalent: "").submenu = help
         NSApp.mainMenu = main
         NSApp.windowsMenu = windowMenu
+        NSApp.helpMenu = help
     }
 
     private func makeItem(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
@@ -1055,19 +1282,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func toggleHistory(anchor: HistoryPanelAnchor? = nil) {
         if let browser, browser.mode == .panel, browser.isPresented {
-            guard !browser.isPinnedPanel, browser.window?.attachedSheet == nil else { return }
-            browser.dismiss()
+            browser.togglePresentedPanelFromShortcut {
+                preparePinnedShortcut(browser)
+            }
         } else {
             showHistory(anchor: anchor)
         }
     }
 
+    private func preparePinnedShortcut(_ history: HistoryWindow) {
+        guard let board else { return }
+        quickPasteTask?.cancel()
+        cancelPasteDelivery()
+        let count = captureCount
+        let target = board.currentTarget()
+        let copy = board.refreshForHistoryOpening()
+        if history.isWaitingForOpeningCapture {
+            rebindOpeningCapture(history, version: copy.version, target: target)
+            return
+        }
+        guard copy.capturePending || latestQueuedCaptureVersion == copy.version else { return }
+        history.waitForPinnedCapture()
+        openingCaptureDestination = (copy.version, target)
+        finishOpeningHistory(history, board: board, version: copy.version, countAtOpen: count,
+                             resetsHistory: false, checksRestoredSelection: false)
+    }
+
+    // The menu-level picker would otherwise cover a normal window owned by
+    // this process. Sheets and explicitly pinned panels manage their own focus.
+    private func dismissTransientPicker() {
+        guard let browser, browser.mode == .panel, !browser.isPinnedPanel,
+              browser.window?.attachedSheet == nil else { return }
+        browser.dismiss()
+    }
+
     @objc private func openSettings() {
-        recoverHistoryShortcut()
+        dismissTransientPicker()
+        recoverShortcuts()
         settingsController().present()
     }
 
     @objc private func openAbout() {
+        dismissTransientPicker()
         let controller = about ?? AboutWindowController()
         controller.onClose = { [weak self] in self?.about = nil }
         about = controller
@@ -1106,8 +1362,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openAccessibilitySettings() {
+        dismissTransientPicker()
         if !testing { PreferencesWindowController.openAccessibilityPrivacySettings() }
         guard !MacClipboard.canPostEvents else { return }
+        preferences.hasOfferedPasteAccess = true
         let guide = pasteAccessGuide ?? PasteAccessGuide()
         pasteAccessGuide = guide
         guide.onGrant = { [weak self] in
@@ -1118,29 +1376,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guide.present(followSystemSettings: !testing)
     }
 
-    private func offerPasteAccess(returningTo target: NSRunningApplication?) {
-        guard !testing, !offeringPasteAccess, !MacClipboard.canPostEvents else { return }
-        if pasteAccessGuide != nil {
-            openAccessibilitySettings()
-            return
+    private func offerPasteAccessIfNeeded(returningTo target: NSRunningApplication?) -> Bool {
+        guard !preferences.hasOfferedPasteAccess, !offeringPasteAccess, pasteAccessGuide == nil,
+              NSApp.modalWindow == nil, let target, !target.isTerminated,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier else { return false }
+        let alert = PasteAccessGuide.permissionAlert()
+        if testing {
+            #if DEBUG
+            guard let onTestPasteAccessAlert else { return false }
+            onTestPasteAccessAlert(alert)
+            #else
+            return false
+            #endif
+        } else if MacClipboard.canPostEvents {
+            return false
         }
+        preferences.hasOfferedPasteAccess = true
         offeringPasteAccess = true
         defer { offeringPasteAccess = false }
         NSApp.activate()
-        if PasteAccessGuide.permissionAlert().runModal() == .alertFirstButtonReturn {
+        if alert.runModal() == .alertFirstButtonReturn {
             openAccessibilitySettings()
-        } else if let target, !target.isTerminated, NSApp.isActive {
+        } else if !target.isTerminated, NSApp.isActive {
             NSApp.yieldActivation(to: target)
             target.activate()
         }
+        return true
     }
 
     private func settingsController() -> PreferencesWindowController {
         let settings = self.settings ?? PreferencesWindowController(preferences: preferences, recovery: recovery)
         self.settings = settings
+        settings.historyDatabaseURL = store?.url
+        settings.onResetDatabase = { [weak self] in self?.confirmDatabaseReset() }
         settings.setShortcutIssue(shortcutIssue, effectivePanelShortcut: effectivePanelShortcut)
         settings.onReleaseNotes = { [weak self] in self?.openReleaseNotes() }
+        settings.onQuit = { [weak self] in self?.quit() }
         settings.onPasteAccess = { [weak self] in self?.openAccessibilitySettings() }
+        settings.onDiagnosticReport = { [weak self] in
+            guard let self, let board = self.board else { return nil }
+            return DiagnosticReport(board: board, preferences: preferences, activeShortcut: effectivePanelShortcut,
+                                    recovery: recovery?.state ?? .unavailable)
+        }
         settings.onTestClipboard = { [weak self] in self?.board?.testContentExclusions() ?? .init(.unavailable) }
         return settings
     }
@@ -1149,6 +1426,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let parent = [NSApp.keyWindow, browser?.window, settings?.window, database?.window, about?.window]
             .compactMap { $0 }.first { $0.isVisible && $0.attachedSheet == nil }
         ReleaseNotes.present(relativeTo: parent)
+    }
+
+    @objc private func openHelp() {
+        let alert = NSAlert()
+        alert.messageText = uiText("Open Clipboard Help")
+        let open = effectivePanelShortcut.map { uiText("Press %@ to show clipboard history.", $0.displayLabel) }
+            ?? uiText("Choose a history shortcut in Settings.")
+        let confirm = browser?.mode == .standalone || !preferences.pasteImmediately || !MacClipboard.canPostEvents
+            ? uiText("Press Return to copy the selection, then press ⌘V in your app.")
+            : uiText("Press Return to paste into your previous app.")
+        alert.informativeText = [
+            open, uiText("Type to search. Use ↑ and ↓ to select a clip and Space to preview it."), confirm,
+            uiText("Use %@1 through %@0 to choose a visible clip.", preferences.candidatePasteModifier.symbol,
+                   preferences.candidatePasteModifier.symbol),
+            uiText("In the text editor, use ⌘F to find, ⌥⌘F to replace and ⌘S to save.")
+        ].joined(separator: "\n\n")
+        alert.addButton(withTitle: uiText("Done"))
+        if let parent = NSApp.keyWindow, parent.attachedSheet == nil {
+            alert.beginSheetModal(for: parent)
+        } else {
+            alert.runModal()
+        }
     }
 
     @objc private func toggleCapture() {
@@ -1163,6 +1462,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hud.show(title: title, symbolName: symbol) { [weak self, weak hud] in
             if self?.captureHUD === hud { self?.captureHUD = nil }
         }
+    }
+
+    static func copyConfirmation(for action: ClipAction, count: Int, on board: MacClipboard,
+                                 reportSingle: Bool = false) -> String? {
+        guard count > 0, let owner = board.writtenChangeCount else { return nil }
+        let message: String
+        switch action {
+        case .copyLink: message = uiText("Clip link copied")
+        case .copyTextList: message = uiText("Copied to Clipboard")
+        default:
+            guard count > 1 || reportSingle else { return nil }
+            message = count > 1 ? uiText("Copied %lld items", Int64(count)) : uiText("Copied to Clipboard")
+        }
+        return board.changeCount == owner ? message : nil
+    }
+
+    private func showCopyConfirmation(for action: ClipAction, count: Int, reportSingle: Bool = false) {
+        guard let board, let message = Self.copyConfirmation(for: action, count: count, on: board,
+                                                             reportSingle: reportSingle) else { return }
+        showStatus(message, symbol: "doc.on.clipboard")
     }
 
     private func clearCurrentClipboard() {
@@ -1191,6 +1510,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func confirmDatabaseReset() {
+        guard !resettingDatabase, let parent = settings?.window, parent.isVisible,
+              parent.attachedSheet == nil, NSApp.modalWindow == nil else { return }
+        confirm(uiText("Reset the local database?"),
+                detail: uiText("This permanently deletes all clips, including pinned and hidden clips, custom lists and usage statistics. Default lists will be recreated. Settings, exclusions and the system clipboard will stay unchanged. This cannot be undone."),
+                confirmTitle: uiText("Reset Database"), defaultToCancel: true, parent: parent) { [weak self] in
+            self?.resetDatabase()
+        }
+    }
+
+    private func resetDatabase() {
+        guard !resettingDatabase, let store else { return }
+        resettingDatabase = true
+        settings?.setDatabaseResetInProgress(true)
+        quickPasteTask?.cancel()
+        cancelOpeningCapture()
+        cancelTextEditRead()
+        imageEditSession?.cancel()
+        imageEditSession = nil
+        cancelPasteDelivery()
+        cancelTitleRequests()
+        board?.discardPendingCapture()
+        browser?.dismiss()
+        database?.close()
+        preview?.close()
+        let names = Dictionary(uniqueKeysWithValues: DefaultSmartList.allCases.map { ($0, $0.title) })
+        // Previously accepted captures and imports must finish before clearing.
+        // New copies queue behind the reset on the same serial writer.
+        work.async { [weak self] in
+            let result = Result {
+                let installed = try store.resetHistory(defaultLists: names)
+                return (installed, (try? store.lists()) ?? [])
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.resettingDatabase = false
+                self.settings?.setDatabaseResetInProgress(false)
+                switch result {
+                case .success(let (installed, lists)):
+                    self.preferences.applyHistoryReset(installed)
+                    self.cachedLists = lists
+                    self.cachedPinnedSortMode = .byTime
+                    self.cancelTitleRequests()
+                    self.previousPanel = nil
+                    self.captureCount = 0
+                    self.lastRecordedClipboard = nil
+                    self.setPendingRemovalStatus(0)
+                    self.thumbnailGeneration &+= 1
+                    self.thumbnails.removeAllObjects()
+                    self.invalidateRichTextExcerpts()
+                    for preview in self.pinnedPreviews.values { preview.close() }
+                    self.refreshUsageIfVisible()
+                    self.showStatus(uiText("Database reset"), symbol: "checkmark.circle")
+                case .failure(let error):
+                    self.errorAlert(uiText("Could not reset the database"), error, parent: self.settings?.window)
+                }
+            }
+        }
+    }
+
     func setCaptureEnabled(_ enabled: Bool) {
         preferences.monitorEnabled = enabled
     }
@@ -1200,7 +1579,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showDatabase(collection: HistorySection?) {
-        guard let store else { return }
+        guard !resettingDatabase, let store else { return }
         let viewer = database ?? DatabaseWindowController(store: store, frameName: "OpenClipboard Database")
         database = viewer
         if browser?.mode == .panel { browser?.dismiss() }
@@ -1260,20 +1639,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard level != memoryPressure else { return }
         memoryPressure = level
         if level != .normal {
+            thumbnailGeneration &+= 1
             thumbnails.removeAllObjects()
-            richTextExcerpts.removeAllObjects()
+            invalidateRichTextExcerpts()
             if let store { work.async { store.releaseCachedPages() } }
             if preferences.showMemoryPressureWarnings {
                 let title = level == .critical ? uiText("System memory is critically low") : uiText("System memory is low")
                 showStatus(title, symbol: "memorychip")
             }
         }
-        browser?.reloadVisiblePreviews()
+        if let browser {
+            configureExcerptLoading(in: browser)
+            browser.reloadVisiblePreviews()
+        }
     }
 
     @objc private func inspectPasteboard() {
         guard let board else { return }
+        dismissTransientPicker()
         HistoryDialogs.inspect(board.inspectionPasteboard)
+    }
+
+    @objc private func saveCurrentClipboard() {
+        guard !resettingDatabase, let board else { return }
+        let version = board.changeCount
+        guard manualCaptureVersion != version else { return }
+        manualCaptureVersion = version
+        // If monitoring has submitted this generation, the existing write
+        // completion will report its outcome. Do not submit it a second time.
+        guard latestQueuedCaptureVersion != version else { return }
+        Task { @MainActor [weak self] in
+            let result = await board.captureManually(expectedChangeCount: version)
+            guard let self, manualCaptureVersion == version, latestQueuedCaptureVersion != version else { return }
+            switch result {
+            case .submitted: break // The writer reports the actual result.
+            case .unchanged: finishManualCapture(version, uiText("No new clipboard content to save"))
+            case .unknownSource: finishManualCapture(version, uiText("Unknown source. App exclusions are active."))
+            case .paused: finishManualCapture(version, uiText("Clipboard capture paused"), symbol: "pause.circle")
+            case .denied: finishManualCapture(version, uiText("Clipboard access blocked"), symbol: "exclamationmark.circle")
+            case .cancelled: manualCaptureVersion = nil
+            }
+        }
+    }
+
+    private func finishManualCapture(_ version: Int, _ title: @autoclosure () -> String, symbol: String = "info.circle") {
+        guard manualCaptureVersion == version else { return }
+        manualCaptureVersion = nil
+        guard !resettingDatabase, board?.changeCount == version else { return }
+        showStatus(title(), symbol: symbol)
     }
 
     private func recordEarlyExclusion(_ ruleID: UUID, clipboardVersion: Int) {
@@ -1291,9 +1704,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func capture(_ draft: ClipDraft, fromFinder: Bool, clipboardVersion: Int) {
         let drafts = preferences.splitCopiedFiles ? MacClipboard.splitFileDraft(draft) : [draft]
         let bytes = drafts.reduce(0) { $0 + $1.payload.byteCount }
-        let maximumBytes = preferences.maxClipMB * 1024 * 1024
-        let budget = max(24 * 1024 * 1024, maximumBytes)
-        guard let store, pendingWrites < 8, bytes <= budget - queuedPayloadBytes else { return }
+        let limits = preferences.clipSizeLimits
+        let maximumBytes = limits.maximumBytes
+        guard let store, limits.canQueue(bytes: bytes, clipCount: drafts.count,
+                                         pendingWrites: pendingWrites, queuedBytes: queuedPayloadBytes) else {
+            finishManualCapture(clipboardVersion, uiText("Could not update clipboard history"), symbol: "exclamationmark.circle")
+            return
+        }
         let rules = captureRules
         let contentExclusions = contentExclusions
         let hits = contentExclusions.hasEnabledRules ? preferences.contentExclusionHits : nil
@@ -1306,11 +1723,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         work.async { [weak self, logger] in
             var savedCount = 0
             var firstRecordedID: Int64?
+            var writeFailed = false
             var linkRecord: (id: Int64, draft: ClipDraft)?
-            var appliedRetention = false
+            var retentionChangedHistory = false
+            var removedByRetention = false
             var recordedHit: UUID?
             defer {
-                DispatchQueue.main.async { [savedCount, firstRecordedID, linkRecord, appliedRetention, recordedHit] in
+                DispatchQueue.main.async { [savedCount, firstRecordedID, linkRecord, retentionChangedHistory,
+                                            removedByRetention, recordedHit, writeFailed] in
                     guard let self else { return }
                     self.pendingWrites -= 1
                     if self.pendingWrites == 0 { self.latestQueuedCaptureVersion = nil }
@@ -1318,7 +1738,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.captureCount &+= UInt64(savedCount)
                     if let recordedHit { self.settings?.refreshVisibleContentRuleStatistics(for: [recordedHit]) }
                     if let firstRecordedID { self.lastRecordedClipboard = (clipboardVersion, firstRecordedID) }
-                    if appliedRetention { self.closeUnavailablePinnedPreviews(in: store) }
+                    if self.manualCaptureVersion == clipboardVersion {
+                        if firstRecordedID != nil {
+                            self.finishManualCapture(clipboardVersion, uiText("Saved to clipboard history"), symbol: "checkmark.circle")
+                        } else if removedByRetention {
+                            self.finishManualCapture(clipboardVersion, uiText("Clip exceeds available history space"), symbol: "exclamationmark.circle")
+                        } else if writeFailed {
+                            self.finishManualCapture(clipboardVersion, uiText("Could not update clipboard history"), symbol: "exclamationmark.circle")
+                        } else {
+                            self.finishManualCapture(clipboardVersion, uiText("No new clipboard content to save"))
+                        }
+                    }
+                    if retentionChangedHistory { self.closeUnavailablePinnedPreviews(in: store) }
                     if savedCount > 0, !self.testing, self.preferences.playCaptureSound {
                         PasteFeedback.playCaptureSound(self.preferences.captureTone)
                     }
@@ -1327,10 +1758,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         self.refreshPendingRemovalStatus()
                     }
                     if let linkRecord { self.scheduleLinkTitle(for: linkRecord.draft, id: linkRecord.id) }
-                    if self.pendingWrites == 0 {
-                        self.browser?.refresh()
-                        if self.database?.window?.isVisible == true { self.database?.refresh() }
-                    }
+                    self.browser?.didCapture(savedCount, hasPendingWrites: self.pendingWrites > 0)
+                    if self.pendingWrites == 0, self.database?.window?.isVisible == true { self.database?.refresh() }
                 }
             }
             var firstExcludedRule: UUID?
@@ -1367,9 +1796,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     linkRecord = (id, allowed[0])
                 }
                 savedCount = allowed.count
-                try retention.apply(to: store)
-                appliedRetention = true
+                retentionChangedHistory = try retention.apply(to: store)
+                // A large clip may have passed the capture filter but have no
+                // room beside pinned and saved clips. Don't signal a usable copy.
+                if retentionChangedHistory, allowed.count == 1, let id = firstRecordedID,
+                   try store.entry(for: id) == nil {
+                    savedCount = 0
+                    firstRecordedID = nil
+                    linkRecord = nil
+                    removedByRetention = true
+                }
             } catch {
+                writeFailed = true
                 logger.error("Unable to save clipboard history")
             }
         }
@@ -1416,26 +1854,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         titleRequests.removeAll()
     }
 
-    private func refreshBrowser() {
+    private func refreshBrowser(collectionsChanged: Bool = false) {
         refreshPendingRemovalStatus()
         if preferences.pinnedCollectionName == nil, (try? store?.hasPinnedClips()) == true {
             preferences.pinnedCollectionName = "📌"
         }
-        if browser != nil || database?.window?.isVisible == true, let lists = try? store?.lists() {
-            let layout = preferences.collectionLayout
-            browser?.setLists(lists, layout: layout, order: preferences.sidebarOrder)
-            if let database, database.window?.isVisible == true {
-                database.pinnedListName = layout.pinnedName ?? "📌"
-                database.updateCollection(browser?.sections ?? layout.sections(lists: lists, extras: false, order: []))
-                database.refresh()
-            }
+        if collectionsChanged || browser != nil || database?.window?.isVisible == true {
+            reloadCollectionMetadata()
         }
-        browser?.pinnedSortMode = (try? store?.pinnedSortMode()) ?? .byTime
+        if let browser { applyCollectionMetadata(to: browser) }
+        if let database, database.window?.isVisible == true {
+            let layout = preferences.collectionLayout
+            database.pinnedListName = layout.pinnedName ?? "📌"
+            database.updateCollection(browser?.sections ?? layout.sections(lists: cachedLists, extras: false, order: []))
+            database.refresh()
+        }
         browser?.refresh()
     }
 
     private func perform(_ action: ClipAction, entries: [ClipSummary]) {
         guard let store else { return }
+        cancelTextEditRead()
+        pasteLoader.cancel()
         let first = entries.first
         do {
             switch action {
@@ -1446,7 +1886,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let target: NSRunningApplication?
                 if action.isPaste, let browser, !copiesSelection {
                     // The floating picker can keep focus while macOS changes the frontmost app.
-                    target = browser.pasteTarget
+                    target = browser.pasteDestination
                 } else {
                     target = nil
                 }
@@ -1454,37 +1894,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .preview:
                 if let preview {
                     preview.close()
-                } else if let first, let payload = try store.payload(for: first.id) {
-                    presentPreview(for: first, payload: payload, pinned: false)
+                } else if let first {
+                    presentPreview(for: first, pinned: false)
                 }
             case .pinnedPreview:
                 guard let first else { break }
                 if let existing = pinnedPreviews[first.id] {
-                    if preview?.entryID == first.id { preview?.close() }
+                    if (preview?.loadingEntry ?? preview?.entry)?.id == first.id { preview?.close() }
                     existing.present(relativeTo: browser?.window)
-                } else if let preview, preview.entryID == first.id {
+                } else if let preview, preview.entryID == first.id, preview.canUseContent {
                     preview.pin()
                     pinnedPreviews[first.id]?.present(relativeTo: browser?.window)
-                } else if let payload = try store.payload(for: first.id) {
-                    presentPreview(for: first, payload: payload, pinned: true)
+                } else {
+                    if (preview?.loadingEntry ?? preview?.entry)?.id == first.id { preview?.close() }
+                    presentPreview(for: first, pinned: true)
                 }
             case .newText:
-                try editText(listID: browser?.newTextListID)
+                let limit = preferences.clipSizeLimits.maximumBytes
+                presentTextEditor(.new(listID: browser?.newTextListID), initial: "",
+                                  source: EditableClipText(payload: nil, maximumBytes: limit),
+                                  maximumBytes: limit, in: store)
             case .importTextFile(let target):
                 importTextFile(into: target, store: store)
             case .edit:
-                if let first { try editText(entry: first) }
+                if let first { prepareTextEditor(for: first, in: store) }
             case .editImage:
-                if entries.count == 1, let first { try editImage(entry: first, in: store) }
+                if entries.count == 1, let first { editImage(entry: first, in: store) }
             case .rename:
                 if let first {
                     browser?.beginTitleEditing(first) { [weak self] title in
-                        self?.performStoreChange { try $0.rename(first.id, title: title) }
+                        self?.saveClipTitle(title, for: first.id, in: store)
                     }
                 }
             case .pin:
                 let pin = !entries.allSatisfy(\.isPinned)
-                try store.setPinned(pin, entryIDs: entries.map(\.id))
+                let ordered = browser?.orderedForDocumentPaste(entries) ?? entries
+                try store.setPinned(pin, entryIDs: ordered.reversed().map(\.id))
                 refreshBrowser()
             case .delete:
                 if entries.count > 1 {
@@ -1497,11 +1942,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .undoDelete:
                 undoDelete()
             case .saveFile:
-                if let first, let payload = try store.payload(for: first.id) { saveToFile(first, payload: payload) }
+                if let first, entries.count == 1 { prepareSave(first, in: store) }
             case .exportOriginalData:
                 if entries.count == 1, let first { exportOriginalData(for: first.id) }
             case .copyLink:
-                if let first { _ = board?.writeText(ClipLink.url(for: first.id).absoluteString) }
+                if let first, let board {
+                    let owner = board.changeCount
+                    pasteLoader.afterCapture(on: board, version: owner, in: browser) { [weak self] in
+                        guard board.writeText(ClipLink.url(for: first.id).absoluteString, expectingChangeCount: owner) else { return }
+                        self?.showCopyConfirmation(for: .copyLink, count: 1)
+                    }
+                }
             case .shareLink:
                 if let first { browser?.shareLink(ClipLink.url(for: first.id)) }
             case .share:
@@ -1533,7 +1984,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try store.clearMemberships(for: entries.map(\.id))
                 refreshBrowser()
             case .addToList(let list):
-                try store.setMembership(true, entryIDs: entries.map(\.id), listID: list)
+                let ordered = browser?.orderedForDocumentPaste(entries) ?? entries
+                try store.setMembership(true, entryIDs: ordered.reversed().map(\.id), listID: list)
                 refreshBrowser()
             case .removeFromList(let list):
                 try store.setMembership(false, entryIDs: entries.map(\.id), listID: list)
@@ -1551,7 +2003,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             case .restoreCollections:
                 try preferences.installCollections(in: store, restoringMissing: true)
-                refreshBrowser()
+                refreshBrowser(collectionsChanged: true)
             case .collectionDatabase(let section):
                 showDatabase(collection: section)
             case .sortListByTime(let filter):
@@ -1560,7 +2012,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case .list(let id): try store.setListSortMode(.byTime, listID: id)
                 default: return
                 }
-                refreshBrowser()
+                refreshBrowser(collectionsChanged: true)
             case .deleteList(let section):
                 confirmDeleteCollection(section)
             case .preferences: openSettings()
@@ -1634,7 +2086,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let suggestions = QuickExclusionCandidate.candidates(for: entry, payload: payload, advertisedTypes: types)
                 DispatchQueue.main.async { [weak self, weak history] in
                     guard let self, let history, history === self.browser, history.isPresented,
-                          history.selectedEntries().first?.id == entry.id else { return }
+                          history.pasteContext?.ids.first == entry.id else { return }
                     let dialog = QuickExclusionForm().makeDialog(
                         candidates: self.preferences.availableExclusions(suggestions), appName: entry.sourceApp,
                         manage: { [weak self] in self?.settingsController().presentContentRules() }
@@ -1656,23 +2108,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private nonisolated static func openApplicationName(for entry: ClipSummary, in store: HistoryStore?) -> String? {
+        // Keep the generic label for large Finder previews. Opening still uses the full payload.
+        guard let payload = try? store?.payload(for: entry.id, maximumEncodedBytes: 1024 * 1024),
+              let destination = ClipPresentation.openDestination(for: entry.kind, in: payload),
+              let app = NSWorkspace.shared.urlForApplication(toOpen: destination) else { return nil }
+        let name = FileManager.default.displayName(atPath: app.path)
+        return name.lowercased().hasSuffix(".app") ? String(name.dropLast(4)) : name
+    }
+
     private func openDestination(for entry: ClipSummary, in store: HistoryStore) {
         guard HistoryItemCommand.open.action(for: entry.kind) != nil else { return }
+        let context = browser?.pasteContext
         // File records can contain large Finder previews. Decode only on explicit
         // action and keep file system checks off the main thread.
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let url = (try? store.payload(for: entry.id)).flatMap {
-                ClipPresentation.openDestination(for: entry.kind, in: $0)
-            }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak history = browser] in
+            let payload = try? store.payload(for: entry.id)
+            let group = entry.kind == .link ? payload.flatMap(LinkTitles.webKitGroup(in:)) : nil
+            let url = group == nil ? payload.flatMap { ClipPresentation.openDestination(for: entry.kind, in: $0) } : nil
             let missing = url.map { $0.isFileURL && !FileManager.default.fileExists(atPath: $0.path) } ?? false
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async { [weak self, weak history] in
                 guard let self else { return }
                 if missing {
                     showStatus(uiText("The original files could not be found"), symbol: "exclamationmark.circle")
                     return
                 }
-                guard let url, NSWorkspace.shared.urlForApplication(toOpen: url) != nil,
-                      testing || NSWorkspace.shared.open(url) else {
+                let destination: URL?
+                if let group {
+                    guard let history, history === browser, let context, context == history.pasteContext else { return }
+                    guard let menu = HistoryLinkMenu(group: group) else {
+                        showStatus(uiText("Could not open this clip"), symbol: "exclamationmark.circle")
+                        return
+                    }
+                    guard let selected = history.chooseLink(in: menu, for: entry, context: context) else { return }
+                    destination = selected
+                } else {
+                    destination = url
+                }
+                guard let destination, NSWorkspace.shared.urlForApplication(toOpen: destination) != nil,
+                      testing || NSWorkspace.shared.open(destination) else {
                     showStatus(uiText("Could not open this clip"), symbol: "exclamationmark.circle")
                     return
                 }
@@ -1714,85 +2188,154 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func performStoreChange(_ change: (HistoryStore) throws -> Void) {
+    private func saveClipTitle(_ title: String, for id: Int64, in store: HistoryStore) {
+        work.async { [weak self] in
+            let result = Result {
+                try store.rename(id, title: title)
+                return try store.entry(for: id)
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.store === store else { return }
+                switch result {
+                case .success(let entry):
+                    browser?.refreshAfterStorageChange(updatedEntry: entry)
+                    database?.refresh()
+                    if entry == nil { showStatus(uiText("History is ready. Choose a clip again."), symbol: "info.circle") }
+                case .failure(let error):
+                    errorAlert(uiText("Could not update clipboard history"), error)
+                }
+            }
+        }
+    }
+
+    private func performStoreChange(collectionsChanged: Bool = false, _ change: (HistoryStore) throws -> Void) {
         guard let store else { return }
         do {
             try change(store)
-            refreshBrowser()
+            refreshBrowser(collectionsChanged: collectionsChanged)
         } catch {
             errorAlert(uiText("Could not update clipboard history"), error)
         }
     }
 
-    private func editText(entry: ClipSummary? = nil, listID: Int64? = nil) throws {
-        guard let store else { return }
-        let payload = try entry.flatMap { try store.payload(for: $0.id) }
-        if entry != nil && payload == nil { return }
-        let limit = preferences.maxClipMB * 1024 * 1024
-        let source = EditableClipText(payload: payload, maximumBytes: limit, allowsHTMLFormatting: true)
-        var previous = source.formattedText.map(EditableClipText.plainText)
-            ?? payload.flatMap(ClipPresentation.plainText) ?? entry?.text ?? ""
-        if previous.isEmpty, entry?.kind == .color, let color = payload.flatMap(ColorClipPresentation.nativeColor) {
-            previous = color.hexString
-        }
-        if previous.isEmpty, source.requiresConversion {
-            previous = payload?.items.compactMap(ClipboardHTMLText.inItem).joined(separator: "\n") ?? ""
-        }
-        HistoryDialogs.editText(title: entry == nil ? uiText("New Text Clip") : uiText("Edit Text Clip"), initial: previous,
-                                source: source, isExistingClip: entry != nil, maximumBytes: limit,
-                                parent: browser?.window) { [weak self] value, format in
-            let recognizesHexColors = self?.preferences.recognizesHexColors ?? false
-            if let entry {
-                try store.editText(value, id: entry.id, formatted: format, concealed: source.concealed,
-                                   recognizesHexColors: recognizesHexColors)
-                self?.richTextExcerpts.removeObject(forKey: NSNumber(value: entry.id))
-                self?.refreshEditedPreviews(for: entry.id, in: store)
-            } else {
-                try store.recordCaptured([Self.textDraft(value, recognizesHexColors: recognizesHexColors)], listID: listID)
-                self?.refreshUsageIfVisible()
+    private func cancelTextEditRead() {
+        textEditRead?.cancel()
+        textEditRead = nil
+    }
+
+    private func prepareTextEditor(for entry: ClipSummary, in store: HistoryStore) {
+        guard !resettingDatabase, let history = browser, let context = history.pasteContext,
+              context.ids.first == entry.id else { return }
+        let request = HistorySearchCancellation()
+        textEditRead = request
+        let limit = preferences.clipSizeLimits.maximumBytes
+        originalDataExportQueue.async { [weak self, weak history] in
+            let result = autoreleasepool {
+                Result { try TextEditInput(entry: entry, in: store, maximumBytes: limit, cancellation: request) }
             }
-            self?.refreshBrowser()
-            if entry != nil { self?.browser?.reloadVisiblePreviews() }
-            self?.schedulePrune()
+            DispatchQueue.main.async { [weak self, weak history] in
+                guard let self, textEditRead === request else { return }
+                textEditRead = nil
+                guard !resettingDatabase, self.store === store, let history, browser === history,
+                      history.pasteContext == context, NSApp.modalWindow == nil else { return }
+                do {
+                    let input = try result.get()
+                    let (initial, source) = try input.editorContents()
+                    presentTextEditor(input.target, initial: initial, source: source, maximumBytes: limit, in: store)
+                } catch {
+                    errorAlert(uiText("Open Clipboard could not complete the action"), error)
+                }
+            }
         }
     }
 
-    private func editImage(entry: ClipSummary, in store: HistoryStore) throws {
-        if let imageEditor {
-            imageEditor.showWindow(nil)
+    private func presentTextEditor(_ target: TextEditTarget, initial: String, source: EditableClipText,
+                                   maximumBytes: Int, in store: HistoryStore) {
+        let id = target.entryID
+        let concealed = source.concealed
+        dismissTransientPicker()
+        HistoryDialogs.editText(title: id == nil ? uiText("New Text Clip") : uiText("Edit Text Clip"), initial: initial,
+                                source: source, isExistingClip: id != nil, maximumBytes: maximumBytes) { [weak self] value, format in
+            guard let self, self.store === store, !resettingDatabase else { throw ClipEditError.changedClip }
+            let colors = preferences.recognizesHexColors
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                self.work.async {
+                    continuation.resume(with: Result {
+                        try target.save(value, formatted: format, concealed: concealed, recognizesHexColors: colors, in: store)
+                    })
+                }
+            }
+            if let id {
+                invalidateRichTextExcerpts(for: id)
+                refreshEditedPreviews(for: id)
+            } else {
+                refreshUsageIfVisible()
+            }
+            browser?.refreshAfterStorageChange()
+            if id != nil { browser?.reloadVisiblePreviews() }
+            database?.refresh()
+            schedulePrune()
+        }
+    }
+
+    private func editImage(entry: ClipSummary, in store: HistoryStore, from requested: ClipPreview? = nil) {
+        guard entry.kind == .image, !resettingDatabase else { return }
+        if let imageEditSession {
+            imageEditSession.reveal()
             return
         }
-        guard entry.kind == .image, let original = try store.payload(for: entry.id), original.items.count == 1,
-              let image = ClipPresentation.imageRepresentation(original) else { throw ImageMarkupError.unsupportedImage }
-        let editor = try ImageMarkupController(representation: image, maximumBytes: preferences.maxClipMB * 1_024 * 1_024)
-        imageEditor = editor
-        editor.present { [weak self] result in
-            guard let self else { return }
-            self.imageEditor = nil
+        let origin = requested ?? (preview?.entryID == entry.id ? preview : pinnedPreviews[entry.id])
+        guard origin?.canUseContent != false else { return }
+        let displayed = origin?.selectedImagePage
+        let version = origin?.contentVersion
+        let history = requested == nil ? browser : nil
+        let context = history?.pasteContext
+        let session = ImageEditSession(reader: originalDataExportQueue, writer: work,
+                                       maximumBytes: preferences.clipSizeLimits.maximumBytes)
+        #if DEBUG
+        if testing { session.testMarkup = onTestImageMarkup }
+        #endif
+        imageEditSession = session
+        session.begin(entry: entry, store: store, displayed: displayed, presentIfCurrent: { [weak self, weak history, weak origin] in
+            guard let self, self.store === store, !resettingDatabase else { return false }
+            if let version {
+                guard let origin, origin.canUseContent, origin.entryID == entry.id, origin.contentVersion == version,
+                      origin.selectedImagePage?.index == displayed?.index,
+                      (origin.isPinned ? pinnedPreviews[entry.id] === origin : preview === origin) else { return false }
+            }
+            if let context {
+                guard let history, browser === history, history.window?.isVisible == true,
+                      history.pasteContext == context else { return false }
+            }
+            if history != nil || origin?.isPinned == false { dismissTransientPicker() }
+            return true
+        }) { [weak self, weak session] result in
+            guard let self, let session, imageEditSession === session else { return }
+            imageEditSession = nil
             do {
-                guard let edited = try result.get() else { return }
-                guard try store.replaceImage(edited, id: entry.id, ifUnchanged: original) else {
-                    throw ImageMarkupError.changedClip
-                }
-                self.thumbnails.removeObject(forKey: NSNumber(value: entry.id))
-                self.refreshEditedPreviews(for: entry.id, in: store)
-                self.refreshBrowser()
-                self.browser?.reloadVisiblePreviews()
-                self.schedulePrune()
+                guard try result.get() else { return }
+                thumbnailGeneration &+= 1
+                thumbnails.removeObject(forKey: NSNumber(value: entry.id))
+                refreshEditedPreviews(for: entry.id)
+                browser?.refreshAfterStorageChange()
+                browser?.reloadVisiblePreviews()
+                database?.refresh()
+                schedulePrune()
             } catch {
-                self.errorAlert(uiText("Could not save image changes"), error)
+                errorAlert(uiText("Could not save image changes"), error)
             }
         }
     }
 
-    private nonisolated static func textDraft(_ value: String, recognizesHexColors: Bool = false,
-                                              createdAt: Date = .now) -> ClipDraft {
+    nonisolated static func textDraft(_ value: String, formatted: ClipboardRepresentation? = nil,
+                                      recognizesHexColors: Bool = false, createdAt: Date = .now) -> ClipDraft {
         let representation = ClipboardRepresentation(type: NSPasteboard.PasteboardType.string.rawValue, data: Data(value.utf8))
-        let color = recognizesHexColors ? ClipboardHexColor.recognized(in: value) : nil
-        let title = color?.hexString ?? value.split(whereSeparator: \.isNewline).first.map { String($0.prefix(140)) }
-            ?? uiText("Text")
-        let payload = ClipboardPayload(items: [ClipboardItem(representations: [representation])])
-        return ClipDraft(kind: color == nil ? .text : .color, title: title, text: value, sourceApp: "Open Clipboard",
+        let color = formatted == nil && recognizesHexColors ? ClipboardHexColor.recognized(in: value) : nil
+        let title = color?.hexString ?? ClipDraft.suggestedTitle(for: value) ?? uiText("Text")
+        let formats = formatted.map { [$0, representation] } ?? [representation]
+        let payload = ClipboardPayload(items: [ClipboardItem(representations: formats)])
+        let kind: ClipKind = formatted != nil ? .richText : (color == nil ? .text : .color)
+        return ClipDraft(kind: kind, title: title, text: value, sourceApp: "Open Clipboard",
                          sourceBundleID: "dev.openclipboard.app", payload: payload, createdAt: createdAt)
     }
 
@@ -1808,7 +2351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        let maximumBytes = min(preferences.maxClipMB, 16) * 1024 * 1024
+        let maximumBytes = preferences.clipSizeLimits.textImportBytes
         let recognizesHexColors = preferences.recognizesHexColors
         present(panel, parent: parent) { [weak self, weak parent] url in
             self?.work.async { [weak self, weak parent] in
@@ -1844,10 +2387,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func editList(_ existing: HistorySection? = nil, smart: Bool, rule: SmartListRule? = nil) {
         HistoryDialogs.editList(existingName: existing?.tabTitle, smart: smart, rule: rule,
-                                parent: browser?.window) { [weak self] name, rule in
+                                parent: browser?.window, store: store) { [weak self] name, rule in
             guard let self, let store else { return }
             let target = try preferences.saveCollection(in: store, editing: existing, name: name, rule: rule)
-            refreshBrowser()
+            refreshBrowser(collectionsChanged: true)
             if existing == nil { browser?.navigate(target) }
         }
     }
@@ -1862,23 +2405,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         confirm(uiText("Delete the list “%@”?", section.tabTitle), detail: detail, confirmTitle: uiText("Delete")) { [weak self] in
             guard let self else { return }
-            performStoreChange { store in
+            performStoreChange(collectionsChanged: true) { store in
                 try self.preferences.deleteCollection(section.filter, in: store)
                 if self.previousPanel?.state.filter == section.filter { self.previousPanel = nil }
             }
         }
     }
 
-    private func presentPreview(for entry: ClipSummary, payload: ClipboardPayload, pinned: Bool) {
-        let controller = ClipPreview(entry: entry, payload: payload,
+    private func presentPreview(for entry: ClipSummary, pinned: Bool) {
+        let controller = ClipPreview(entry: entry, pinned: pinned,
                                      adaptsRichTextInDarkMode: preferences.adaptRichTextInDarkMode,
                                      loadsWebPagesAutomatically: preferences.loadWebPagesInPreview)
         controller.savedPinnedContentSize = preferences.pinnedPreviewContentSize
         controller.savedQuickContentSize = preferences.quickPreviewContentSize
         controller.onSaveQuickContentSize = { [weak self] size in self?.preferences.quickPreviewContentSize = size }
         controller.onSavePinnedContentSize = { [weak self] size in self?.preferences.pinnedPreviewContentSize = size }
-        let cascade = pinnedPreviews.count
         let history = browser
+        controller.onEditImage = { [weak self] preview in
+            guard let self, let store, preview.canUseContent else { return }
+            editImage(entry: preview.entry, in: store, from: preview)
+        }
         controller.onCopyClip = { [weak self] preview in self?.copyPreviewedClip(preview) }
         controller.onShareClip = { [weak self] preview, anchor in self?.sharePreviewedClip(preview, from: anchor) }
         controller.onClose = { [weak self] preview in
@@ -1890,7 +2436,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if pinned {
             pinnedPreviews[entry.id] = controller
-            controller.pin()
+            loadPreview(entry, into: controller)
         } else {
             controller.onPin = { [weak self] preview in
                 guard let self else { return }
@@ -1902,19 +2448,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.pinnedPreviews[preview.entryID] = preview
                 }
             }
+            controller.isVimNavigationEnabled = { [weak history] in history?.vimNavigation == true }
             controller.onNavigate = { [weak history] offset in
                 history?.moveQuickPreviewSelection(by: offset) ?? false
             }
-            controller.onConfirmSelection = { [weak history] modifiers in
-                history?.confirmQuickPreviewSelection(modifiers: modifiers) ?? false
+            controller.onConfirmSelection = { [weak history, weak controller] modifiers in
+                guard controller?.canUseContent == true else { return false }
+                return history?.confirmQuickPreviewSelection(modifiers: modifiers) ?? false
             }
             history?.onPreviewSelectionChange = { [weak self] entry in
                 self?.updateQuickPreview(for: entry)
             }
             preview = controller
+            updateQuickPreview(for: entry)
         }
-        controller.present(relativeTo: history?.window, rect: pinned ? nil : history?.previewRect(for: entry.id),
-                           cascade: pinned ? cascade : 0)
+    }
+
+    private func loadPreview(_ entry: ClipSummary, into controller: ClipPreview) {
+        guard let store else { return }
+        controller.load(entry, in: store, using: previewLoader) { [weak self] controller, result in
+            guard let self else { return }
+            if controller.isPinned {
+                guard pinnedPreviews[entry.id] === controller else { return }
+            } else {
+                guard preview === controller, browser?.window?.isVisible == true else { controller.close(); return }
+                // Selection notifications are coalesced. A new key may have moved
+                // the selection before its notification reached this controller.
+                guard controller.isCurrentSelection?(entry.id) == true else {
+                    if browser?.quickPasteQuery == nil { controller.close() }
+                    return
+                }
+            }
+            do {
+                guard let content = try result.get() else { controller.close(); return }
+                controller.update(content)
+                if controller.window == nil {
+                    controller.present(relativeTo: browser?.window,
+                                       rect: controller.isPinned ? nil : browser?.previewRect(for: entry.id),
+                                       cascade: max(0, pinnedPreviews.count - 1))
+                } else if !controller.isPinned {
+                    controller.reposition(at: browser?.previewRect(for: entry.id))
+                }
+            } catch {
+                controller.close()
+                errorAlert(uiText("Could not retrieve the selected clips"), error)
+            }
+        }
     }
 
     private func closeUnavailablePinnedPreviews(in store: HistoryStore) {
@@ -1934,23 +2513,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func copyPreviewedClip(_ preview: ClipPreview) {
-        guard let store else { return }
-        do {
-            guard let entry = try store.entry(for: preview.entryID) else {
-                preview.close()
-                showStatus(uiText("Some selected clips are no longer in history"), symbol: "exclamationmark.circle")
-                return
-            }
-            pasteOrCopy(.copyUsingTextFormat(.original), entries: [entry], into: nil, reportsCopy: true)
-        } catch {
-            errorAlert(uiText("Could not retrieve the selected clips"), error)
-        }
+        guard preview.canUseContent else { return }
+        pasteOrCopy(.copyUsingTextFormat(.original), entries: [preview.entry], into: nil, reportsCopy: true,
+                    sourcePreview: preview)
     }
 
     private func sharePreviewedClip(_ preview: ClipPreview, from anchor: NSView) {
+        guard preview.canUseContent else { return }
         let entryID = preview.entryID
+        let version = preview.contentVersion
         prepareShare(entryID, anchor: { [weak preview, weak anchor] in
-            guard let preview, let anchor, preview.entryID == entryID,
+            guard let preview, let anchor, preview.canUseContent, preview.contentVersion == version,
                   anchor.window === preview.window, anchor.window?.isVisible == true else { return nil }
             return anchor
         }) { share, view in share.show(relativeTo: view) }
@@ -1993,55 +2566,89 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func refreshEditedPreviews(for id: Int64, in store: HistoryStore) {
-        let openPreviews = [preview, pinnedPreviews[id]].compactMap { $0 }.filter { $0.entryID == id }
-        guard !openPreviews.isEmpty, let entry = try? store.entry(for: id),
-              let payload = try? store.payload(for: id) else { return }
-        for controller in openPreviews { controller.update(entry: entry, payload: payload) }
+    private func refreshEditedPreviews(for id: Int64) {
+        for controller in [preview, pinnedPreviews[id]].compactMap({ $0 }) {
+            let requested = controller.loadingEntry ?? controller.entry
+            if requested.id == id { loadPreview(requested, into: controller) }
+        }
     }
 
     private func updateQuickPreview(for entry: ClipSummary?) {
         guard let preview else { return }
-        guard let entry else {
+        guard let entry, let history = browser, history.window?.isVisible == true else {
             preview.close()
             return
         }
-        preview.reposition(at: browser?.previewRect(for: entry.id))
-        guard preview.entryID != entry.id || preview.title != entry.title else { return }
-        guard let payload = try? store?.payload(for: entry.id) else {
-            preview.close()
-            return
+        guard let query = history.quickPasteQuery else { return }
+        preview.isCurrentSelection = { [weak history] id in
+            guard let history, history.window?.isVisible == true, !history.isWaitingForOpeningCapture, !history.isPagingPreview,
+                  let current = history.pasteContext else { return false }
+            return current.query == query && current.ids.first == id
         }
-        preview.update(entry: entry, payload: payload)
+        if preview.entryID == entry.id { preview.reposition(at: history.previewRect(for: entry.id)) }
+        let requested = preview.loadingEntry ?? preview.entry
+        if preview.isLoading || preview.window != nil, requested.id == entry.id, requested.title == entry.title,
+           requested.kind == entry.kind, requested.text == entry.text, requested.byteCount == entry.byteCount { return }
+        loadPreview(entry, into: preview)
     }
 
     private func pasteOrCopy(_ action: ClipAction, entries: [ClipSummary], into target: NSRunningApplication?,
                              expectingChangeCount expected: Int? = nil, copiesSelection: Bool = false,
-                             reportsCopy: Bool = false) {
+                             reportsCopy: Bool = false, quickEditor: ClipEditorPaste? = nil,
+                             sourcePreview: ClipPreview? = nil) {
         guard let board, let store, !entries.isEmpty else { return }
         cancelPasteDelivery()
         let automatically = preferences.pasteImmediately
         let format = textFormat(for: action)
+        // Snapshot before reading or converting any payload. A second copy during
+        // preparation belongs to the user, including when confirming a single row.
+        let submissionOwner = expected ?? board.changeCount
+        let picker = quickPasteHistory
+        let context = picker?.pasteContext
+        let editor: ClipEditorPaste?
+        if target?.processIdentifier != getpid() { editor = nil }
+        else if case .quickPastePlainText = action { editor = quickEditor }
+        else { editor = picker?.pasteEditor }
+        let limit = preferences.clipSizeLimits.pasteBytes(for: entries.count)
+        let previewVersion = sourcePreview?.contentVersion
+        let submit: @MainActor (PasteSelectionLoader.Output) -> Void = { [weak self, weak picker, weak sourcePreview] result in
+            guard let self, board.changeCount == submissionOwner,
+                  sourcePreview?.contentVersion == previewVersion, sourcePreview?.canUseContent != false else { return }
+            // A deferred copy from history is tied to that selection too.
+            // Pinned previews own their content independently of the picker.
+            if previewVersion == nil {
+                guard self.quickPasteHistory === picker, picker?.pasteContext == context else { return }
+            }
+            if action.isPaste {
+                guard self.preferences.pasteImmediately == automatically, NSApp.modalWindow == nil else { return }
+                if let editor, !editor.isCurrent { return }
+                if let target {
+                    guard !target.isTerminated else { return }
+                    if let current = board.currentTarget(), current.processIdentifier != target.processIdentifier { return }
+                }
+            }
+            self.submitPaste(action, entries: entries, loaded: result, into: target, format: format,
+                             automatically: automatically, copiesSelection: copiesSelection,
+                             reportsCopy: reportsCopy, submissionOwner: submissionOwner, editor: editor)
+        }
+        let origin = sourcePreview == nil ? picker : nil
+        pasteLoader.afterCapture(on: board, version: submissionOwner, in: origin) { [weak self, weak origin] in
+            self?.pasteLoader.load(entries, from: store, limit: limit, in: origin, completion: submit)
+        }
+    }
+
+    private func submitPaste(_ action: ClipAction, entries: [ClipSummary], loaded: PasteSelectionLoader.Output,
+                             into target: NSRunningApplication?, format: TextPasteFormat?, automatically: Bool,
+                             copiesSelection: Bool, reportsCopy: Bool, submissionOwner: Int, editor: ClipEditorPaste?) {
+        guard let store, let board else { return }
         let destinationBundleID = target?.bundleIdentifier?.lowercased()
         let word = destinationBundleID == "com.microsoft.word"
         let targetPID = target?.processIdentifier ?? -1
         let maySequence = !testing && entries.count > 1 && action.supportsDocumentSequence
             && targetPID > 0 && targetPID != getpid() && automatically
             && destinationBundleID != FinderImageSnapshot.finderBundleID
-        let sequenceOwner = maySequence ? (expected ?? board.changeCount) : nil
-        var submissionOwner = expected
         do {
-            let byteBudget = max(32 * 1024 * 1024, preferences.maxClipMB * 1024 * 1024)
-            guard entries.reduce(0, { $0 + $1.byteCount }) <= byteBudget else {
-                let alert = NSAlert()
-                alert.messageText = uiText("The selected clips are too large to copy together")
-                alert.informativeText = uiText("Select fewer clips and try again.")
-                if let window = browser?.window { alert.beginSheetModal(for: window) }
-                else { alert.runModal() }
-                return
-            }
-            let originals = try entries.compactMap { try store.payload(for: $0.id) }
-            guard originals.count == entries.count else {
+            guard let originals = try loaded.get() else {
                 showStatus(uiText("Some selected clips are no longer in history"), symbol: "exclamationmark.circle")
                 browser?.refresh()
                 return
@@ -2052,21 +2659,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
             let clips = Array(zip(entries, payloads))
-            if let target, let sequenceOwner,
+            if let target, maySequence,
                let mode = DocumentPasteSequence.mode(for: clips, targetBundleID: target.bundleIdentifier),
                MacClipboard.canPostEvents {
                 let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
-                guard board.changeCount == sequenceOwner, !target.isTerminated,
+                guard board.changeCount == submissionOwner, !target.isTerminated,
                       foreground == target.processIdentifier || foreground == getpid() || foreground == nil else { return }
                 let ranked = orderedDocumentClips(clips, entries: entries)
                 let prepared = mode == .images && !word ? ranked.map { entry, payload in
                     (entry, DocumentPasteSequence.withConcreteImageTypes(payload))
                 } : ranked
                 let steps = documentPasteSteps(for: prepared, action: action, format: format)
-                if beginDocumentPaste(steps, into: target, on: board, from: store, expecting: sequenceOwner,
+                guard steps.count == prepared.count else {
+                    showStatus(uiText("Could not format every link as Markdown"), symbol: "exclamationmark.circle")
+                    return
+                }
+                if beginDocumentPaste(steps, into: target, on: board, from: store, expecting: submissionOwner,
                                       insertsSeparators: mode == .withSeparators) { return }
-                guard board.changeCount == sequenceOwner else { return }
-                submissionOwner = sequenceOwner
+                guard board.changeCount == submissionOwner else { return }
             }
             let payload = ClipboardPayload(items: payloads.flatMap(\.items))
             let concealed = payload.items.contains { item in
@@ -2080,11 +2690,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                            expectingChangeCount: submissionOwner)
             case .copyMarkdown, .pasteMarkdown:
                 let links = zip(entries, payloads).compactMap { entry, value -> String? in
-                    guard let url = ClipPresentation.linkText(value) else { return nil }
-                    return ClipLink.markdown(title: entry.title, destination: url)
+                    LinkTitles.markdown(for: value, title: entry.title)
                 }
-                written = links.count == entries.count && board.writeText(links.joined(separator: "\n"), concealed: concealed,
-                                                                         expectingChangeCount: submissionOwner)
+                guard links.count == entries.count else {
+                    showStatus(uiText("Could not format every link as Markdown"), symbol: "exclamationmark.circle")
+                    return
+                }
+                written = board.writeText(links.joined(separator: "\n"), concealed: concealed, expectingChangeCount: submissionOwner)
             case .copyTextList(let style), .pasteTextList(let style):
                 guard payloads.count == 1, let source = payloads.first,
                       let text = BatchPaste.textList(source, style: style) else {
@@ -2121,50 +2733,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             guard written else {
-                if submissionOwner == nil || submissionOwner == board.changeCount { NSSound.beep() }
+                if submissionOwner == board.changeCount { NSSound.beep() }
                 return
             }
-            recordHistoryReuse(action.isPaste && !copiesSelection && automatically ? .paste : .copy, in: store)
+            if action.isPaste, !copiesSelection, targetPID == getpid() {
+                // Use the app's own text system and pasteboard. A local edit
+                // never needs a synthetic key event or Accessibility access.
+                browser?.finishPasteConfirmation(manual: true)
+                let inserted = automatically && board.writtenChangeCount == board.changeCount
+                    && editor?.insert(from: board.inspectionPasteboard) == true
+                recordHistoryReuse(inserted ? .paste : .copy, in: store)
+                if preferences.movePastedToTop { updateRecency(entries.map(\.id), in: store, at: .now) }
+                if !inserted { showCopyConfirmation(for: action, count: entries.count, reportSingle: true) }
+                return
+            }
+            // For an external app, count a paste only after posting the event.
+            if !action.isPaste || copiesSelection || !automatically || pasteEvents == nil {
+                recordHistoryReuse(.copy, in: store)
+            }
             if preferences.movePastedToTop {
-                let now = Date.now
-                for (index, entry) in entries.enumerated() {
-                    try store.touch(entry.id, at: now.addingTimeInterval(-Double(index) * 0.001))
-                }
-                browser?.refresh()
+                updateRecency(entries.map(\.id), in: store, at: .now)
             }
-            if case .copyTextList = action {
-                showStatus(uiText("Copied to Clipboard"), symbol: "doc.on.clipboard")
-                return
-            }
-            guard action.isPaste else {
-                if reportsCopy { showStatus(uiText("Copied to Clipboard"), symbol: "doc.on.clipboard") }
-                return
-            }
-            if copiesSelection {
-                showStatus(uiText("Copied to Clipboard"), symbol: "doc.on.clipboard")
+            guard action.isPaste, !copiesSelection else {
+                showCopyConfirmation(for: action, count: entries.count, reportSingle: reportsCopy || action.isPaste)
                 return
             }
             let picker = browser
-            let pickerFocusVersion = picker?.keyboardFocusVersion
-            picker?.dismissAfterPaste()
-            guard !testing, let owner = board.writtenChangeCount else { return }
+            let focusVersion = picker?.keyboardFocusVersion
+            picker?.finishPasteConfirmation(manual: !automatically)
+            guard let pasteEvents, let owner = board.writtenChangeCount else { return }
             singlePasteTask = Task { @MainActor [weak self, weak picker] in
                 defer { if !Task.isCancelled { self?.singlePasteTask = nil } }
                 let result = await board.completePaste(into: target, expectingChangeCount: owner,
-                                                       automatically: automatically)
+                                                       automatically: automatically, using: pasteEvents)
+                if automatically { self?.recordHistoryReuse(result == .eventSent ? .paste : .copy, in: store) }
                 guard !Task.isCancelled, board.changeCount == owner,
                       result == .readyForManualPaste || result == .needsPermission else { return }
-                if let picker, self?.browser === picker, picker.keyboardFocusVersion == pickerFocusVersion {
+                if automatically, let picker, self?.browser === picker, picker.keyboardFocusVersion == focusVersion {
                     picker.relinquishKeyboardForManualPaste()
                 }
-                if result == .needsPermission {
-                    self?.offerPasteAccess(returningTo: target)
-                    return
-                }
+                if result == .needsPermission, self?.offerPasteAccessIfNeeded(returningTo: target) == true { return }
                 self?.showStatus(uiText("Copied. Press ⌘V in the destination app."), symbol: "doc.on.clipboard")
             }
+        } catch HistoryStoreError.selectionTooLarge {
+            let alert = NSAlert()
+            alert.messageText = uiText("The selected clips are too large to copy together")
+            alert.informativeText = uiText("Select fewer clips and try again.")
+            if let window = browser?.window, window.isVisible { alert.beginSheetModal(for: window) }
+            else { alert.runModal() }
         } catch {
             errorAlert(uiText("Could not retrieve the selected clips"), error)
+        }
+    }
+
+    private func updateRecency(_ ids: [Int64], in store: HistoryStore, at date: Date) {
+        do {
+            try store.touch(ids, at: date)
+            browser?.refresh()
+        } catch {
+            // A sort-order failure must not interrupt delivery after a successful copy.
+            logger.error("Unable to update history order after clipboard reuse")
         }
     }
 
@@ -2180,14 +2808,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func documentPasteSteps(for clips: [(ClipSummary, ClipboardPayload)], action: ClipAction,
                                     format: TextPasteFormat?) -> [DocumentPasteSequence.Step] {
-        clips.map { entry, payload in
+        clips.compactMap { entry, payload in
             let contents: DocumentPasteSequence.Contents
             switch action {
             case .pasteMarkdown:
-                let markdown = ClipPresentation.linkText(payload).flatMap {
-                    ClipLink.markdown(title: entry.title, destination: $0)
-                }
-                let text = markdown ?? (entry.kind == .file ? "" : BatchPaste.plainText(payload, requiringEveryItem: false) ?? "")
+                guard let text = LinkTitles.markdown(for: payload, title: entry.title) else { return nil }
                 let concealed = payload.items.contains { item in
                     item.representations.contains { $0.type == MacClipboard.concealedType.rawValue }
                 }
@@ -2205,11 +2830,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                     insertsSeparators: Bool) -> Bool {
         guard !target.isTerminated, let first = steps.first,
               let owner = DocumentPasteSequence.write(first, to: board, expecting: version) else { return false }
-        recordHistoryReuse(.paste, in: store)
         let id = UUID()
         let picker = browser
         let focusVersion = picker?.keyboardFocusVersion
-        picker?.dismissAfterPaste()
+        picker?.finishPasteConfirmation(manual: false)
         let targetPID = target.processIdentifier
         let timestamp = Date.now
         let task = Task { @MainActor [weak self, weak picker] in
@@ -2235,19 +2859,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }, send: { version, requiresFrontmost in
                 await board.completePaste(into: target, expectingChangeCount: version, automatically: true,
                                           requiresFrontmost: requiresFrontmost)
+            }, onFirstDelivery: {
+                // Count a batch once when its first event goes out. A long
+                // sequence can still be active when the user quits.
+                self?.recordHistoryReuse(.paste, in: store)
             }, separate: insertsSeparators ? { version in
                 board.postPasteSeparator(into: target, expectingChangeCount: version)
             } : nil)
+            if outcome.sentCount == 0 { self?.recordHistoryReuse(.copy, in: store) }
             guard let self, documentPaste?.id == id else { return }
             if preferences.movePastedToTop && outcome.sentCount > 0 {
-                do {
-                    for (index, step) in steps.prefix(outcome.sentCount).enumerated() {
-                        try store.touch(step.entry.id, at: timestamp.addingTimeInterval(-Double(index) * 0.001))
-                    }
-                    browser?.refresh()
-                } catch {
-                    logger.error("Unable to update recency after document paste")
-                }
+                self.updateRecency(steps.prefix(outcome.sentCount).map { $0.entry.id }, in: store, at: timestamp)
             }
             guard !outcome.completed, NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else { return }
             if let picker, browser === picker, picker.keyboardFocusVersion == focusVersion {
@@ -2266,6 +2888,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func cancelPasteDelivery() {
+        pasteLoader.cancel()
         singlePasteTask?.cancel()
         singlePasteTask = nil
         cancelDocumentPaste()
@@ -2289,19 +2912,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return browser
     }
 
-    private var closedHistoryQuickPasteQuery: HistoryWindow.Query {
-        let reopen = preferences.historyReopenMode
-        if let previousPanel, reopen == .restore || (reopen == .unlessCopied && captureCount == previousPanel.captureCount) {
-            return HistoryWindow.Query(filter: previousPanel.state.filter, text: previousPanel.state.query)
+    private func quickPasteQuery(_ displayed: HistoryWindow.Query?, in store: HistoryStore) async -> HistoryWindow.Query? {
+        if let displayed { return displayed }
+        func resolve(lists: () -> [ClipList]) -> HistoryWindow.Query {
+            let reopen = preferences.historyReopenMode
+            if let previousPanel, reopen == .restore || (reopen == .unlessCopied && captureCount == previousPanel.captureCount) {
+                return HistoryWindow.Query(filter: previousPanel.state.filter, text: previousPanel.state.query)
+            }
+            let first = previousPanel == nil
+                ? preferences.initialCollection(in: lists(), hasNewCopies: captureCount > 0)
+                : preferences.firstCollection(in: lists())
+            return HistoryWindow.Query(filter: first, text: "")
         }
-        let first = previousPanel == nil
-            ? preferences.initialCollection(in: (try? store?.lists()) ?? [], hasNewCopies: captureCount > 0)
-            : preferences.firstCollection(in: (try? store?.lists()) ?? [])
-        return HistoryWindow.Query(filter: first, text: "")
+
+        // Built-in destinations and restored queries require no metadata.
+        // Only a list-dependent choice needs to wait for the latest list IDs.
+        var needsLists = false
+        let immediate = resolve { needsLists = true; return [] }
+        guard needsLists else { return immediate }
+        let lists: [ClipList]? = await withCheckedContinuation { continuation in
+            work.async { continuation.resume(returning: try? store.lists()) }
+        }
+        guard let lists, !Task.isCancelled else { return nil }
+        return resolve { lists }
     }
 
-    private func quickPaste() {
-        guard let store, let board else { return }
+    func quickPaste() {
+        guard !resettingDatabase, let store, let board else { return }
         quickPasteTask?.cancel()
         let history = quickPasteHistory
         let historyQuery = history?.quickPasteQuery
@@ -2310,12 +2947,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         history?.discardQueuedOpeningInput()
         let mode = history?.mode
         let focusVersion = history?.keyboardFocusVersion
+        let wasKey = history?.window?.isKeyWindow
         let pinnedPanel = history?.isPinnedPanel == true
         let copiesSelection = mode == .standalone
         let target: NSRunningApplication?
         if copiesSelection { target = nil }
         else if let history, !pinnedPanel { target = history.invocationTarget }
         else { target = board.currentTarget() }
+        let editor = history == nil ? ClipEditorPaste.current : history?.pasteEditor
         let version = board.changeCount
         quickPasteTask = Task { @MainActor [weak self, weak history, work] in
             defer { if !Task.isCancelled { self?.quickPasteTask = nil } }
@@ -2324,7 +2963,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 await Self.waitForCaptureWrites(on: work)
                 guard !Task.isCancelled, board.changeCount == version else { return }
             }
-            let query = historyQuery ?? closedHistoryQuickPasteQuery
+            guard let query = await quickPasteQuery(historyQuery, in: store),
+                  !Task.isCancelled, board.changeCount == version else { return }
             // Query the first row after the pending capture and independently of the loaded page.
             let entry: ClipSummary? = await withCheckedContinuation { continuation in
                 work.async {
@@ -2332,13 +2972,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                               limit: 1, store: store).first)
                 }
             }
-            guard !Task.isCancelled, let entry, board.changeCount == version, NSApp.modalWindow == nil,
+            guard !Task.isCancelled, let entry, board.changeCount == version,
+                  await quickPasteQuery(historyQuery, in: store) == query,
+                  !Task.isCancelled, board.changeCount == version, NSApp.modalWindow == nil,
                   quickPasteHistory === history, history?.mode == mode, history?.quickPasteQuery == historyQuery,
-                  history?.keyboardFocusVersion == focusVersion, (history?.isPinnedPanel == true) == pinnedPanel,
-                  historyQuery != nil || closedHistoryQuickPasteQuery == query,
+                  history?.keyboardFocusVersion == focusVersion, history?.window?.isKeyWindow == wasKey,
+                  (history?.isPinnedPanel == true) == pinnedPanel,
                   copiesSelection || target?.processIdentifier == board.currentTarget()?.processIdentifier else { return }
             pasteOrCopy(.quickPastePlainText, entries: [entry], into: target, expectingChangeCount: version,
-                        copiesSelection: copiesSelection)
+                        copiesSelection: copiesSelection, quickEditor: editor)
         }
     }
 
@@ -2360,7 +3002,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 do {
                     if importing { try store.importArchive(from: url) }
                     else { try store.exportArchive(to: url) }
-                    if importing { DispatchQueue.main.async { self?.refreshBrowser() } }
+                    if importing { DispatchQueue.main.async { self?.refreshBrowser(collectionsChanged: true) } }
                 } catch {
                     DispatchQueue.main.async { self?.errorAlert(importing ? uiText("Could not import archive") : uiText("Could not export archive"), error) }
                 }
@@ -2499,7 +3141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func finishPasteNowImport(_ result: PasteNowImportSummary, importsRules: Bool, parent: NSWindow?) {
-        refreshBrowser()
+        refreshBrowser(collectionsChanged: true)
         var parts: [String] = []
         if result.clipCount > 0 || result.smartListCount == 0 {
             parts.append(uiText("Imported %lld clips", Int64(result.clipCount)))
@@ -2544,8 +3186,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private enum SaveContent {
+        case images(ClipPreviewLoader.ImageGroup)
+        case clip(ClipboardPayload)
+    }
+
+    private func prepareSave(_ entry: ClipSummary, in store: HistoryStore) {
+        guard let history = browser else { return }
+        let focus = history.keyboardFocusVersion
+        originalDataExportQueue.async { [weak self, weak history] in
+            let result = Result<SaveContent, Error> {
+                if let group = try ClipPreviewLoader.ImageGroup.indexedGroup(for: entry, in: store) {
+                    return .images(group)
+                }
+                guard let payload = try store.payload(for: entry.id) else { throw HistoryStoreError.unreadablePayload }
+                if entry.kind == .image, payload.items.count > 1 {
+                    return .images(.embedded(ClipPreviewLoader.ImageGroup.images(in: payload)))
+                }
+                return .clip(payload)
+            }
+            DispatchQueue.main.async { [weak self, weak history] in
+                guard let self, let history, history === self.browser, self.store === store,
+                      history.window?.isVisible == true, history.window?.attachedSheet == nil,
+                      history.keyboardFocusVersion == focus, history.pasteContext?.ids == [entry.id] else { return }
+                switch result {
+                case .success(.images(let group)): self.saveImageGroup(group)
+                case .success(.clip(let payload)): self.saveToFile(entry, payload: payload)
+                case .failure(let error): self.errorAlert(uiText("Could not save the clip"), error)
+                }
+            }
+        }
+    }
+
+    private func saveImageGroup(_ group: ClipPreviewLoader.ImageGroup) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = uiText("Save Images")
+        panel.message = uiText("Save all %lld images in a new folder.", Int64(group.count))
+        present(panel) { [weak self] folder in
+            self?.originalDataExportQueue.async { [weak self] in
+                let result = Result { try ImageGroupExport.save(group, in: folder) }
+                DispatchQueue.main.async { [weak self] in
+                    switch result {
+                    case .success: self?.showStatus(uiText("Saved %lld images", Int64(group.count)), symbol: "folder")
+                    case .failure(let error): self?.errorAlert(uiText("Could not save the clip"), error)
+                    }
+                }
+            }
+        }
+    }
+
     private func saveToFile(_ entry: ClipSummary, payload: ClipboardPayload) {
         let panel = NSSavePanel()
+        if entry.kind.canEditText {
+            panel.nameFieldStringValue = uiText("Clipboard Text.txt")
+            present(panel) { [weak self] url in
+                self?.originalDataExportQueue.async { [weak self] in
+                    do { try EditableClipText.saveText(payload, kind: entry.kind, to: url) }
+                    catch {
+                        DispatchQueue.main.async { self?.errorAlert(uiText("Could not save the clip"), error) }
+                    }
+                }
+            }
+            return
+        }
         let data: Data
         if let image = ClipPresentation.imageRepresentation(payload) {
             data = image.data
@@ -2561,8 +3268,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         present(panel) { [weak self] url in
-            do { try data.write(to: url, options: .atomic) }
-            catch { self?.errorAlert(uiText("Could not save the clip"), error) }
+            self?.originalDataExportQueue.async { [weak self] in
+                do { try data.write(to: url, options: .atomic) }
+                catch { DispatchQueue.main.async { self?.errorAlert(uiText("Could not save the clip"), error) } }
+            }
         }
     }
 
@@ -2601,7 +3310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func confirm(_ title: String, detail: String = "", confirmTitle: String,
-                         defaultToCancel: Bool = false, action: @escaping () -> Void) {
+                         defaultToCancel: Bool = false, parent: NSWindow? = nil, action: @escaping () -> Void) {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = detail
@@ -2619,7 +3328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let complete: (NSApplication.ModalResponse) -> Void = { response in
             if response == confirmResponse { action() }
         }
-        if let parent = browser?.window, parent.isVisible {
+        if let parent = parent ?? browser?.window, parent.isVisible {
             guard parent.attachedSheet == nil else { return }
             alert.beginSheetModal(for: parent, completionHandler: complete)
             if defaultToCancel { setCancelAsDefault() }
@@ -2652,95 +3361,117 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func thumbnail(for entry: ClipSummary) -> NSImage? {
-        guard memoryPressure == .normal else { return nil }
-        let key = NSNumber(value: entry.id)
+    private func loadThumbnail(_ id: Int64) async -> NSImage? {
+        guard memoryPressure == .normal, let store, browser?.isPresented == true else { return nil }
+        let key = NSNumber(value: id)
         if let cached = thumbnails.object(forKey: key) { return cached }
-        guard let payload = try? store?.payload(for: entry.id),
-              let image = ClipPresentation.thumbnail(payload) else { return nil }
+        let generation = thumbnailGeneration
+        guard let image = await thumbnailDecoder.decode(id, in: store),
+              !Task.isCancelled, thumbnailGeneration == generation, browser?.isPresented == true else { return nil }
         thumbnails.setObject(image, forKey: key, cost: Int(image.size.width * image.size.height) * 4)
         return image
     }
 
-    private func richTextExcerpt(for entry: ClipSummary) -> NSAttributedString? {
+    private func configureExcerptLoading(in history: HistoryWindow) {
+        guard memoryPressure == .normal else {
+            history.onLoadRichTextExcerpt = nil
+            return
+        }
+        history.onLoadRichTextExcerpt = { [weak self, weak history] entry in
+            guard let self, let history, self.browser === history else { return nil }
+            return await self.loadRichTextExcerpt(for: entry)
+        }
+    }
+
+    private func invalidateRichTextExcerpts(for id: Int64? = nil) {
+        excerptGeneration &+= 1
+        if let id { richTextExcerpts.removeObject(forKey: NSNumber(value: id)) }
+        else { richTextExcerpts.removeAllObjects() }
+    }
+
+    private func loadRichTextExcerpt(for entry: ClipSummary) async -> NSAttributedString? {
         let limit = RichTextPreview.maximumExcerptPayloadBytes
-        guard memoryPressure == .normal, entry.byteCount <= limit else { return nil }
+        guard !Task.isCancelled, memoryPressure == .normal, let store, browser?.isPresented == true,
+              entry.kind == .richText || entry.kind == .link, entry.byteCount <= limit else { return nil }
         let key = NSNumber(value: entry.id)
         if let cached = richTextExcerpts.object(forKey: key) { return cached.length > 0 ? cached : nil }
-        let payload = try? store?.payload(for: entry.id, maximumEncodedBytes: limit)
-        let excerpt = payload.flatMap(RichTextPreview.excerpt) ?? NSAttributedString()
+        let generation = excerptGeneration
+        let payload = await excerptReader.read(entry.id, maximumEncodedBytes: limit, in: store)
+        guard !Task.isCancelled, generation == excerptGeneration, memoryPressure == .normal,
+              browser?.isPresented == true else { return nil }
+        let excerpt = autoreleasepool { payload.flatMap(RichTextPreview.excerpt) ?? NSAttributedString() }
         richTextExcerpts.setObject(excerpt, forKey: key, cost: excerpt.length * 24)
         return excerpt.length > 0 ? excerpt : nil
     }
 
     private func dragItem(_ entry: ClipSummary) -> NSPasteboardWriting? {
-        let item = NSPasteboardItem()
-        guard let payload = try? store?.payload(for: entry.id), let first = payload.items.first else { return nil }
-        let prepared = FinderImageSnapshot.forClipboard(first)
-        for representation in prepared.representations {
-            let type = NSPasteboard.PasteboardType(representation.type)
-            item.setData(representation.data, forType: type)
+        guard let store else { return nil }
+        let writer = store.ifAvailable {
+            HistoryDragGroup.writer(for: HistoryDrag.writers(for: entry, store: store))
         }
-        item.setString(String(entry.id), forType: HistoryWindow.historyEntryDragType)
-        if let image = (entry.kind == .image ? ClipPresentation.imageRepresentation(payload) : prepared.missingSourceImage) {
-            let type = NSPasteboard.PasteboardType(image.type)
-            if !item.types.contains(type) { item.setData(image.data, forType: type) }
-            if let promise = HistoryImageFilePromise(representation: image, clipID: entry.id, item: item) {
-                return promise
-            }
+        if writer == nil {
+            showStatus(uiText("Could not drag the whole selection. Try again."), symbol: "exclamationmark.circle")
         }
-        return item
+        return writer
     }
 
     private func drop(_ pasteboard: NSPasteboard, into filter: HistoryFilter, at row: Int) -> Bool {
-        guard let store,
-              let draft = MacClipboard.draft(from: pasteboard, maximumBytes: preferences.maxClipMB * 1024 * 1024,
-                                             skipConcealed: preferences.skipConcealed, skipBlank: preferences.skipBlank,
-                                             skipUniversalClipboard: preferences.skipUniversalClipboard,
-                                             skipAutomaticallyGenerated: preferences.skipAutomaticallyGenerated,
-                                             contentExclusions: contentExclusions,
-                                             recognizesHexColors: preferences.recognizesHexColors),
-              !contentExclusions.excludes(draft), !Self.matchesLegacyExclusion(draft, rules: captureRules)
-        else { return false }
+        guard let store, let draft = MacClipboard.draft(
+            from: pasteboard, maximumBytes: preferences.clipSizeLimits.maximumBytes,
+            skipConcealed: preferences.skipConcealed, skipBlank: preferences.skipBlank,
+            skipUniversalClipboard: preferences.skipUniversalClipboard,
+            skipAutomaticallyGenerated: preferences.skipAutomaticallyGenerated,
+            contentExclusions: contentExclusions, recognizesHexColors: preferences.recognizesHexColors
+        ) else { return false }
+        let drafts = preferences.splitCopiedFiles ? MacClipboard.splitFileDraft(draft) : [draft]
+        let contentExclusions = contentExclusions
+        let allowed = drafts.filter { !contentExclusions.excludes($0) && !Self.matchesLegacyExclusion($0, rules: captureRules) }
+        guard !allowed.isEmpty else { return false }
+
         let current = browser?.filter == filter ? browser?.visibleEntries ?? [] : []
         let insertsAtRow = (0...current.count).contains(row)
-        let next = insertsAtRow ? current.dropFirst(row).prefix(2).map(\.id) : []
-        let previous = insertsAtRow ? current.prefix(row).suffix(2).reversed().map(\.id) : []
+        // All the nearest neighbors could themselves be in the incoming batch.
+        let candidates = allowed.count + 1
+        let next = insertsAtRow ? current.dropFirst(row).prefix(candidates).map(\.id) : []
+        let previous = insertsAtRow ? current.prefix(row).suffix(candidates).reversed().map(\.id) : []
+        let listID: Int64?
+        // During an asynchronous opening the sidebar can predate a newly created
+        // list. Let recordDropped validate the target inside its write transaction.
+        // A drop onto a known smart list's results still goes to ordinary history.
+        if case .list(let id) = filter, !cachedLists.contains(where: { $0.id == id && $0.rule != nil }) {
+            listID = id
+        } else {
+            listID = nil
+        }
+        let save: @Sendable ([ClipDraft]) -> Result<Void, Error> = { clips in
+            Result {
+                _ = try store.recordDropped(clips, listID: listID, pinned: filter == .pinned,
+                                            before: next, after: previous)
+            }
+        }
         if draft.kind == .file {
-            let contentExclusions = contentExclusions
             work.async { [weak self] in
-                let annotated = Self.annotatedFileImage(draft) { type in
-                    !contentExclusions.excludesPasteboardTypes(CollectionOfOne(type))
+                // A drop can come from any application. Do not treat a file
+                // URL alone as proof that Finder supplied it for archival.
+                let annotated = allowed.map { clip in
+                    Self.annotatedFileImage(clip) { type in
+                        !contentExclusions.excludesPasteboardTypes(CollectionOfOne(type))
+                    }
                 }
-                let result = Result {
-                    try Self.storeDroppedClip(annotated, in: store, filter: filter, before: next, after: previous)
-                }
+                let result = save(annotated)
                 DispatchQueue.main.async { [weak self] in
                     if let self { _ = self.finishDrop(result) }
                 }
             }
             return true
         }
-        return finishDrop(Result { try Self.storeDroppedClip(draft, in: store, filter: filter, before: next, after: previous) })
-    }
-
-    private nonisolated static func storeDroppedClip(_ draft: ClipDraft, in store: HistoryStore, filter: HistoryFilter,
-                                                    before next: [Int64], after previous: [Int64]) throws {
-        if filter == .pinned {
-            try store.recordPinned(draft, before: next.first, after: previous.first)
-            return
-        }
-        let id = try store.record(draft)
-        if case .list(let list) = filter, try store.lists().contains(where: { $0.id == list && $0.rule == nil }) {
-            try store.setMembership(true, entryID: id, listID: list)
-            try store.positionMembership(id, before: next.first { $0 != id }, after: previous.first { $0 != id }, listID: list)
-        }
+        return finishDrop(save(allowed))
     }
 
     private func finishDrop(_ result: Result<Void, Error>) -> Bool {
         do {
             try result.get()
-            refreshBrowser()
+            refreshBrowser(collectionsChanged: true)
             schedulePrune()
             return true
         } catch {
@@ -2767,13 +3498,6 @@ private extension ClipAction {
     var supportsDocumentSequence: Bool {
         switch self {
         case .paste, .pasteUsingTextFormat, .pasteMarkdown: return true
-        default: return false
-        }
-    }
-
-    var isPaste: Bool {
-        switch self {
-        case .paste, .pasteUsingTextFormat, .quickPastePlainText, .pastePath, .pasteMarkdown, .pasteTextList: return true
         default: return false
         }
     }

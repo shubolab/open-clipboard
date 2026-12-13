@@ -1,6 +1,5 @@
 import AppKit
 import ClipboardCore
-import UniformTypeIdentifiers
 
 @MainActor
 final class SmartListEditor: NSView {
@@ -12,7 +11,10 @@ final class SmartListEditor: NSView {
     private let empty = HistoryDialogs.note(settingsText("All clips are included when there are no conditions."))
     private var conditions: [SmartConditionRow] = []
 
-    init(rule: SmartListRule?) {
+    private weak var store: HistoryStore?
+
+    init(rule: SmartListRule?, store: HistoryStore? = nil) {
+        self.store = store
         super.init(frame: .zero)
         let initial = rule ?? DefaultSmartList.today.rule
         matchMode.addItems(withTitles: [settingsText("All Conditions"), settingsText("Any Condition")])
@@ -96,6 +98,7 @@ final class SmartListEditor: NSView {
     @discardableResult
     private func append(_ condition: SmartListRule.Condition) -> SmartConditionRow {
         let row = SmartConditionRow(condition: condition)
+        row.store = store
         row.onRemove = { [weak self, weak row] in
             guard let self, let row, self.conditions.count > 1 else { return }
             self.conditions.removeAll { $0 === row }
@@ -185,6 +188,7 @@ private final class SmartConditionRow: NSView {
     }
 
     var onRemove: (() -> Void)?
+    weak var store: HistoryStore?
     private let kindPicker = NSPopUpButton(frame: .zero, pullsDown: false)
     private let removeButton = NSButton()
     private let input = NSStackView()
@@ -453,16 +457,10 @@ private final class SmartConditionRow: NSView {
     }
 
     @objc private func chooseApps() {
-        guard let window else { return }
-        let picker = NSOpenPanel()
-        picker.prompt = settingsText("Choose")
-        picker.allowedContentTypes = [.applicationBundle]
-        picker.allowsMultipleSelection = true
-        picker.directoryURL = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first
-        picker.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let self, let text = self.text else { return }
-            let additions = picker.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
-            text.stringValue = Set(self.appIdentifiers(text.stringValue)).union(additions).sorted().joined(separator: ", ")
+        guard let window, let text else { return }
+        let picker = SourceAppPicker(selectedIDs: appIdentifiers(text.stringValue))
+        picker.present(in: window, store: store) { [weak text] selected in
+            text?.stringValue = selected.joined(separator: ", ")
         }
     }
 

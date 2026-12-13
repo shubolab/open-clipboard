@@ -89,6 +89,13 @@ enum ClipAction {
     case restoreCollections, collectionDatabase(HistorySection?)
     case preferences, clipboardPermissions, clear, clearClipboard
     case export, exportPasteNow, importArchive, importPasteNow
+
+    var isPaste: Bool {
+        switch self {
+        case .paste, .pasteUsingTextFormat, .quickPastePlainText, .pastePath, .pasteMarkdown, .pasteTextList: return true
+        default: return false
+        }
+    }
 }
 
 struct HistorySection: Equatable {
@@ -105,8 +112,44 @@ private final class HistoryPanel: NSPanel {
     override var canBecomeMain: Bool { true }
 }
 
+private final class HistoryBackground: NSVisualEffectView {
+    override func mouseDown(with event: NSEvent) {
+        // Drag only from background left uncovered by the controls and clip views.
+        if let panel = window as? HistoryPanel {
+            panel.performDrag(with: event)
+        } else {
+            super.mouseDown(with: event)
+        }
+    }
+}
+
+@MainActor
+private final class EntryMenuContext {
+    let query: HistoryWindow.Query
+    let ids: [Int64]
+    let mode: HistoryWindow.Mode
+    let destination: pid_t?
+    let cancellation = HistorySearchCancellation()
+    var validatedSelection: UInt64?
+    var selection: [ClipSummary] = []
+
+    init(query: HistoryWindow.Query, ids: [Int64], mode: HistoryWindow.Mode, destination: pid_t?) {
+        self.query = query
+        self.ids = ids
+        self.mode = mode
+        self.destination = destination
+    }
+}
+
+private final class EntryDetailMenu: NSMenu {
+    var onExpand: (() -> Void)?
+    var stylePlaceholder: NSMenuItem?
+    var pasting = false
+}
+
 private final class ActionMenuItem: NSMenuItem {
     var clipAction: ClipAction?
+    var context: EntryMenuContext?
 }
 
 struct HistoryPanelSnapshot: Equatable {
@@ -119,8 +162,12 @@ struct HistoryPanelSnapshot: Equatable {
     let requiredRows: Int
     let loadedFromEnd: Bool
     let keepsUnloadedSelection: Bool
+    let offPageOrder: [Int64]
     let style: HistoryPanelStyle
     let focusesResults: Bool
+    // A bounded summary for menu labels when the selected card is off the
+    // loaded page. It must never serve as the source of an edit or paste.
+    var offPageEntry: ClipSummary?
 }
 
 @MainActor
@@ -153,38 +200,90 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let originalIDs: Set<Int64>
     }
 
+    private enum KeyboardPasteTarget {
+        case selection, singleSelection, candidate(Int)
+    }
+
+    private enum SearchCommand {
+        case navigate(HistoryResultNavigation)
+        case paste(ClipAction, KeyboardPasteTarget)
+        case copy(ClipAction)
+        case preview, save
+        case item(HistoryItemCommand)
+    }
+
+    private struct SearchInput {
+        var navigation: [HistoryResultNavigation] = []
+        var previewAnchor: Int64?
+        var previewSteps: [Int] = []
+        var command: SearchCommand?
+        var destination: pid_t?
+        var clipboardVersion: Int?
+        var capture: CaptureConfirmation?
+    }
+
+    private struct CaptureConfirmation {
+        let canPaste: Bool
+        let latestID: Int64?
+        let onSuppressedPaste: (() -> Void)?
+        var restoredIDs: [Int64]?
+    }
+
+    private struct OpeningPage {
+        let resume: HistoryPanelSnapshot?
+        let capturedWhileClosed: Int
+        var pinnedRefresh = false
+    }
+
+    private struct PageRead {
+        enum Purpose { case extend, reload, boundary, selectAll }
+        let purpose: Purpose
+        let fromEnd: Bool
+        let offset: Int
+        let limit: Int
+        var waiting: Bool
+        let token = HistorySearchCancellation()
+    }
+
     private struct OpeningCapture {
         let resume: HistoryPanelSnapshot?
         let capturedWhileClosed: Int
+        var pinnedRefresh = false
         var changedQuery = false
-        var requestsPreview = false
         var navigation: [HistoryResultNavigation] = []
-        var paste: (action: ClipAction, index: Int?)?
+        var command: SearchCommand?
     }
 
     var onFilter: ((HistoryFilter, String, Int, Int) -> [ClipSummary])?
     var onEndingPage: ((HistoryFilter, String, Int, Int) -> [ClipSummary])?
     var onResolveEntry: ((Int64) -> ClipSummary?)?
-    var onSearch: ((HistoryFilter, String, HistorySearchCancellation, @escaping ([ClipSummary]) -> Void) -> Void)?
+    var onResolveOpenApplication: ((ClipSummary, @escaping (String?) -> Void) -> Void)?
+    private weak var trackedOpenItem: ActionMenuItem?
+    var onSearch: ((Query, _ offset: Int, _ limit: Int, _ fromEnd: Bool, HistorySearchCancellation,
+                    @escaping ([ClipSummary]?) -> Void) -> Void)?
+    var clipboardVersion: (() -> Int?)?
     var onMatchCount: ((HistoryFilter, String, HistorySearchCancellation, @escaping (Int?) -> Void) -> Void)?
-    var onQueryAll: ((HistoryFilter, String) -> [ClipSummary])?
     var onAction: ((ClipAction, [ClipSummary]) -> Void)?
     var makeActionsMenu: ((NSMenu) -> NSMenu)?
     var onStatusBarChange: ((Bool) -> Void)?
     var hidesStatusBar = false {
         didSet { if hidesStatusBar != oldValue { updateFooter() } }
     }
-    var onPreviewSelectionChange: ((ClipSummary?) -> Void)?
+    var onPreviewSelectionChange: ((ClipSummary?) -> Void)? {
+        didSet { if isPagingPreview { cancelPageRead() } }
+    }
+    var isPagingPreview: Bool { searchInput.previewAnchor != nil }
     var onDismiss: ((HistoryPanelSnapshot?) -> Void)?
     var onSwitchMode: (() -> Void)?
     var onModeChange: ((Mode) -> Void)?
     var onFilterChanged: ((HistoryFilter) -> Void)?
     var onDrag: ((ClipSummary) -> NSPasteboardWriting?)?
+    var onDragSelection: (([Int64]) -> NSPasteboardWriting?)?
     var onDrop: ((NSPasteboard, HistoryFilter, Int) -> Bool)?
     var onAddEntriesToList: (([Int64], HistoryFilter) -> Bool)?
     var onSaveCollectionOrder: ((_ keys: [String], _ changedListIDs: [Int64]?) -> Bool)?
     var onShowExtraFilters: ((Bool) -> Void)?
-    var onReorderEntries: ((HistoryFilter, [Int64]) -> Bool)?
+    var onMoveEntries: ((HistoryFilter, [Int64], Int64?, Int64?) -> Bool)?
     var pinnedSortMode: ClipListSortMode = .byTime
     var savedSize: ((String) -> NSSize?)?
     var onSaveSize: ((String, NSSize) -> Void)?
@@ -220,9 +319,14 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         didSet { if oldValue != automaticPasteAvailable { updateFooter() } }
     }
     var onThumbnail: ((ClipSummary) -> NSImage?)?
+    var onLoadThumbnail: HistoryThumbnailRequest?
     var onRichTextExcerpt: ((ClipSummary) -> NSAttributedString?)?
-    var onMemberships: (([Int64]) -> [Int64: Int])?
-    var onTextListStyles: ((ClipSummary) -> [PlainTextListStyle])?
+    var onLoadRichTextExcerpt: HistoryExcerptRequest?
+    var onLoadSearchContext: HistoryContextRequest?
+    private var cardSearch: HistoryCardSearch?
+    var onLoadSelection: (([Int64], HistorySearchCancellation, @escaping ([ClipSummary]?) -> Void) -> Void)?
+    var onMemberships: (([Int64], HistorySearchCancellation, @escaping ([Int64: Int]?) -> Void) -> Void)?
+    var onTextListStyles: ((Int64, HistorySearchCancellation, @escaping ([PlainTextListStyle]) -> Void) -> Void)?
     var adaptsRichTextInDarkMode = true {
         didSet {
             if oldValue != adaptsRichTextInDarkMode { reloadVisiblePreviews() }
@@ -234,18 +338,27 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         }
     }
     var invocationTarget: NSRunningApplication?
+    var invocationEditor: ClipEditorPaste?
     var currentPasteTarget: (() -> NSRunningApplication?)?
-    var pasteTarget: NSRunningApplication? {
-        guard mode == .panel, pastesSelection,
+    var onPinnedPanelFocus: (() -> Void)?
+    // The destination also determines which formats to put on the pasteboard
+    // when the user prefers to press Command-V themselves.
+    var pasteDestination: NSRunningApplication? {
+        guard mode == .panel,
               let target = isPinnedPanel ? currentPasteTarget?() : invocationTarget,
-              !target.isTerminated, target.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+              !target.isTerminated else { return nil }
         return target
     }
+    var pasteTarget: NSRunningApplication? {
+        guard let target = pasteDestination, target.processIdentifier != getpid() else { return nil }
+        return target
+    }
+    var pasteEditor: ClipEditorPaste? { isPinnedPanel ? .current : invocationEditor }
     var isPinnedPanel: Bool { mode == .panel && staysVisible }
 
     private let sidebar = NSTableView()
-    private let timeline = NSTableView()
-    private let grid = NSCollectionView()
+    private let timeline = HistoryTableView()
+    private let grid = HistoryGridView()
     private let search = NSSearchField()
     private let empty = NSTextField(wrappingLabelWithString: "")
     private let footer = NSTextField(labelWithString: "")
@@ -261,6 +374,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private var deletedCount = 0
     private var undoIncludesHiddenClips = false
     private var titleEdit: TitleEdit?
+    private var titleSheet: NSAlert?
     private var titleEditNeedsRefresh = false
     private let collectionStrip = HistoryCollectionStrip(frame: .zero)
     private var totalMatches: Int?
@@ -277,8 +391,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private let modeButton = NSButton()
     private let collectionPickerButton = NSButton()
     private var collectionPopover: NSPopover?
-    private var activeCollectionMenu: NSMenu?
-    private var choosingCollection: Bool { activeCollectionMenu != nil || collectionPopover != nil }
+    private var activePickerMenu: NSMenu?
+    private var isChoosing: Bool { activePickerMenu != nil || collectionPopover != nil }
     private let contentArea = NSView()
     private let listScroll = NSScrollView()
     private var listTopInset: NSLayoutConstraint?
@@ -293,23 +407,50 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private var scrollObservers: [NSObjectProtocol] = []
     private var searchTask: DispatchWorkItem?
     private var searchRequest: HistorySearchCancellation?
+    private var openingPage: OpeningPage?
+    private var pageRead: PageRead?
+    private var isWaitingForPage: Bool { pageRead?.waiting == true }
+    private var searchInput = SearchInput()
+    private var searchFailed = false
+    private var showsSearchProgress = false
     private var searchGeneration = 0
     private var committedSearchText = ""
     private var renderedQuery: Query?
-    private var candidateRows: [Int] = []
+    private struct CandidateRow: Equatable {
+        let row: Int
+        let bottomInset: CGFloat
+    }
+    private var candidateRows: [CandidateRow] = []
     private var showsCandidateShortcuts = false
     private var candidateUpdatePending = false
     private var transientLinkQuery: String?
     private var openingCapture: OpeningCapture?
     var isWaitingForOpeningCapture: Bool { openingCapture != nil }
-    private(set) var keyboardFocusVersion: UInt64 = 0
+    var onInvalidatePaste: ((HistoryWindow) -> Void)?
+    private(set) var keyboardFocusVersion: UInt64 = 0 {
+        didSet { onInvalidatePaste?(self) }
+    }
+    var showsPasteProgress = false {
+        didSet { if oldValue != showsPasteProgress { updateFooter() } }
+    }
     private var needsMore = false
     private var loadedFromEnd = false
+    private var capturesSinceRender = 0
+    private var pageNeedsRefresh = false
     private var refreshing = false
     private var selectionRange: IndexSet = []
+    private weak var dragAnchorEvent: NSEvent?
+    private var dragAnchorRow: Int?
+    private var pressedClip: (row: Int, id: Int64)?
+    private var liftedClip: (sequence: Int, id: Int64)?
+    private var selectionRevision: UInt64 = 0
     private var selectionOrder: [Int] = []
     private var unloadedSelection: [Int64]?
+    private var offPageEntry: ClipSummary?
+    private var offPageOrder: [Int64] = []
+    private var selectionRead: HistorySearchCancellation?
     private var keyboardSelectionRange: KeyboardSelectionRange?
+    private var requiresReselection = false
     private var changingSelection = false
     private var previewSelectionUpdatePending = false
     private var staysVisible = false
@@ -317,6 +458,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private var standaloneHidden = false
     private var switchingWindow = false
     private var applyingDisplayFrame = false
+    private var initialPlacement: Task<Void, Never>?
     private var sharingPicker: NSSharingServicePicker?
     private var monitoring = true
     private var showAccessHint = false
@@ -333,8 +475,23 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     var quickPasteQuery: Query? {
         guard isPresented, window?.attachedSheet == nil, titleEdit == nil, pendingDeletion == nil,
-              !choosingCollection, sharingPicker == nil, !searchHasMarkedText else { return nil }
+              !isChoosing, sharingPicker == nil, !searchHasMarkedText else { return nil }
         return currentQuery
+    }
+
+    struct PasteContext: Equatable {
+        let query: Query
+        let ids: [Int64]
+        let focus: UInt64
+        let mode: Mode
+        let isPinned: Bool
+        let isKey: Bool
+    }
+
+    var pasteContext: PasteContext? {
+        guard let query = quickPasteQuery else { return nil }
+        return PasteContext(query: query, ids: selectedEntryIDs, focus: keyboardFocusVersion,
+                            mode: mode, isPinned: isPinnedPanel, isKey: window?.isKeyWindow == true)
     }
 
     var hasDateDependentFilter: Bool {
@@ -375,9 +532,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             window.isOpaque = false
             window.backgroundColor = .clear
             window.hasShadow = true
-            window.isMovableByWindowBackground = true
-            window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-            window.level = .floating
+            window.isMovableByWindowBackground = false
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            window.level = .popUpMenu
         case .standalone:
             window = NSWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: true)
@@ -393,8 +550,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     deinit {
+        initialPlacement?.cancel()
         searchTask?.cancel()
         searchRequest?.cancel()
+        pageRead?.token.cancel()
+        selectionRead?.cancel()
         countRequest?.cancel()
         for observer in scrollObservers { NotificationCenter.default.removeObserver(observer) }
         if let localEventMonitor { NSEvent.removeMonitor(localEventMonitor) }
@@ -402,7 +562,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     func present(anchor: HistoryPanelAnchor, lists: [ClipList], startIn requestedFilter: HistoryFilter? = nil,
                  targetClipID: Int64? = nil, resume candidate: HistoryPanelSnapshot? = nil,
-                 capturedWhileClosed: Int = 0, waitsForOpeningCapture: Bool = false) {
+                 capturedWhileClosed: Int = 0, waitsForOpeningCapture: Bool = false,
+                 loadsInitialPageAsynchronously: Bool = false) {
         guard let window else { return }
         let preservesMarkedSearch = targetClipID == nil && requestedFilter == nil && searchHasMarkedText
         openingCapture = nil
@@ -415,10 +576,25 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         } else if let requestedFilter {
             changeFilter(requestedFilter, query: "")
         }
+        let loadInBackground = loadsInitialPageAsynchronously && onSearch != nil
         if waitsForOpeningCapture {
             openingCapture = OpeningCapture(resume: resume, capturedWhileClosed: capturedWhileClosed)
             cancelSearch()
             render([], for: currentQuery)
+        } else if loadInBackground {
+            if isPresented, targetClipID == nil, requestedFilter == nil, resume == nil {
+                if hasReadyResults { refreshAfterStorageChange() }
+            } else {
+                // Resolve the layout before assigning keyboard focus. A picker
+                // reopened in the same run-loop turn can still hold old rows.
+                cancelSearch()
+                render([], for: currentQuery)
+                renderedQuery = nil
+                openingPage = OpeningPage(resume: targetClipID == nil ? resume : nil,
+                                          capturedWhileClosed: capturedWhileClosed)
+                startSearch()
+                updateFooter()
+            }
         } else if let resume, targetClipID == nil {
             let rows = resume.requiredRows + (resume.loadedFromEnd ? 0 : capturedWhileClosed)
             refresh(maximumVisible: min(Self.maximumBatchSelection, max(pageSize, rows)), fromEnd: resume.loadedFromEnd)
@@ -436,15 +612,21 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             else { firstResponder = search }
             window.makeFirstResponder(firstResponder)
         }
-        if !waitsForOpeningCapture, let resume, targetClipID == nil { restoreViewport(resume) }
+        if !waitsForOpeningCapture, !loadInBackground, let resume, targetClipID == nil { restoreViewport(resume) }
     }
 
-    func reveal() {
+    func reveal(at explicitAnchor: HistoryPanelAnchor? = nil) {
         guard let window else { return }
+        // A second invocation can explicitly request the pointer even while
+        // the original menu-bar invocation waits for the source application.
+        if mode == .panel, let explicitAnchor { placePanel(at: explicitAnchor, window: window) }
         if mode == .standalone {
             standaloneHidden = false
             if window.isMiniaturized { window.deminiaturize(nil) }
-            NSApp.activate()
+            // A nonactivating picker can own the keyboard while another app
+            // is frontmost. Explicitly bringing up the regular window must
+            // give its search field and navigation keys to that window.
+            NSApp.activate(ignoringOtherApps: true)
         }
         window.makeKeyAndOrderFront(nil)
         installKeyMonitor()
@@ -454,7 +636,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     func hideStandaloneIfVisible() -> Bool {
         guard mode == .standalone, let window, window.isVisible, !window.isMiniaturized,
               window.attachedSheet == nil, sharingPicker == nil, !window.styleMask.contains(.fullScreen) else { return false }
-        closeCollectionPicker()
+        closePicker()
         savePanelLocation()
         discardQueuedOpeningInput()
         standaloneHidden = true
@@ -475,7 +657,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             return true
         }
 
-        closeCollectionPicker()
+        closePicker()
         discardQueuedOpeningInput()
         let viewport = openingCapture == nil ? snapshot(forModeSwitch: true) : nil
         let focus: NSView
@@ -492,6 +674,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             editorRange = nil
         }
 
+        initialPlacement?.cancel()
         savePanelLocation()
         switchingWindow = true
         defer {
@@ -528,6 +711,14 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         return true
     }
 
+    func windowWillMove(_ notification: Notification) {
+        if !applyingDisplayFrame { initialPlacement?.cancel() }
+    }
+
+    func windowWillStartLiveResize(_ notification: Notification) {
+        initialPlacement?.cancel()
+    }
+
     func windowDidEndLiveResize(_ notification: Notification) {
         guard !applyingDisplayFrame, let window else { return }
         if mode == .standalone {
@@ -559,6 +750,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private func placePanel(at anchor: HistoryPanelAnchor, window: NSWindow) {
+        initialPlacement?.cancel()
+        initialPlacement = nil
         if case .last = anchor, window.isVisible { return }
         let screens = NSScreen.screens
         let pointer = NSEvent.mouseLocation
@@ -572,12 +765,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         case .pointer(let point):
             anchoredScreen = screens.first { $0.frame.contains(point) }
             missingAnchor = .centered
-        case .menuBar(let button):
-            let menuBarHeight = NSStatusBar.system.thickness
-            anchoredScreen = button.flatMap { frame in
-                screens.first { HistoryPanelPlacement.containsMenuBarButton(frame, screen: $0.frame,
-                                                                              menuBarHeight: menuBarHeight) }
-            }
+        case .menuBar(let button, _):
+            anchoredScreen = button.flatMap { Self.menuBarScreen(for: $0) }
             missingAnchor = .menuBar(nil)
         case .last(let location):
             anchoredScreen = screens.first { HistoryPanelPlacement.displayKey($0) == location.displayKey }
@@ -588,6 +777,40 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let size = HistoryPanelPlacement.displayKey(screen).flatMap { savedSize?($0) } ?? HistoryPanelPlacement.panelDefaultSize(visibleHeight: screen.visibleFrame.height)
         setDisplayFrame(HistoryPanelPlacement.frame(in: bounds, desired: size, minimum: window.minSize,
                                                   anchor: anchoredScreen == nil ? missingAnchor : anchor))
+        if case .menuBar(_, let readFrame?) = anchor {
+            settleInitialPlacement(of: window, readFrame: readFrame)
+        }
+    }
+
+    private static func menuBarScreen(for frame: NSRect) -> NSScreen? {
+        let height = NSStatusBar.system.thickness
+        return NSScreen.screens.first {
+            HistoryPanelPlacement.containsMenuBarButton(frame, screen: $0.frame, menuBarHeight: height)
+        }
+    }
+
+    private func settleInitialPlacement(of window: NSWindow, readFrame: @escaping @MainActor () -> NSRect?) {
+        // Keep the picker usable immediately. AppKit can briefly report a
+        // second, on-screen placeholder before assigning the actual slot.
+        let original = window.frame
+        initialPlacement = Task { [weak self, weak window] in
+            var previous: NSRect?
+            for _ in 0..<12 {
+                try? await Task.sleep(for: .milliseconds(80))
+                guard !Task.isCancelled, let self, let window, self.window === window,
+                      mode == .panel, window.isVisible, !window.inLiveResize,
+                      window.frame == original, window.attachedSheet == nil else { return }
+                guard let frame = readFrame(), Self.menuBarScreen(for: frame) != nil else {
+                    previous = nil
+                    continue
+                }
+                if previous == frame {
+                    placePanel(at: .menuBar(frame), window: window)
+                    return
+                }
+                previous = frame
+            }
+        }
     }
 
     private func placeStandalone(_ window: NSWindow) {
@@ -629,14 +852,31 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         applyingDisplayFrame = false
     }
 
-    func dismissAfterPaste() {
-        if mode == .panel, !staysVisible { dismiss() }
+    func togglePresentedPanelFromShortcut(onPinnedShortcut: () -> Void = {}) {
+        guard mode == .panel, let window, window.isVisible, window.attachedSheet == nil,
+              !isChoosing, sharingPicker == nil else { return }
+        guard staysVisible else { dismiss(); return }
+        if titleEdit == nil, pendingDeletion == nil, !searchHasMarkedText { onPinnedShortcut() }
+        if !window.isKeyWindow { reveal() }
+    }
+
+    func waitForPinnedCapture() {
+        let state = panelSnapshot()
+        openingCapture = OpeningCapture(resume: state, capturedWhileClosed: 0, pinnedRefresh: true)
+        cancelSearch()
+        render([], for: currentQuery)
+    }
+
+    func finishPasteConfirmation(manual: Bool) {
+        guard mode == .panel else { return }
+        guard staysVisible else { dismiss(); return }
+        if manual { relinquishKeyboardForManualPaste() }
     }
 
     func relinquishKeyboardForManualPaste() {
-        guard mode == .panel, staysVisible, let window, window.isKeyWindow, window.attachedSheet == nil else { return }
-        // Ordering out releases the nonactivating panel's keyboard focus. Showing it
-        // again without making it key keeps the pinned candidates available.
+        guard isPinnedPanel, let window, window.isVisible, window.isKeyWindow, window.attachedSheet == nil else { return }
+        // Automatic events go directly to the destination process. A physical
+        // Command-V needs the keyboard back from the nonactivating panel.
         window.orderOut(nil)
         window.orderFrontRegardless()
     }
@@ -677,8 +917,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     func dismiss() {
         guard isPresented, let window else { return }
+        pressedClip = nil
+        if let liftedClip { endClipDrag(sequence: liftedClip.sequence) }
+        initialPlacement?.cancel()
         sharingPicker?.close()
-        closeCollectionPicker()
+        closePicker()
         cancelDeletion()
         finishTitleEditing(save: true)
         let state = panelSnapshot()
@@ -704,6 +947,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     func windowDidBecomeKey(_ notification: Notification) {
         guard notification.object as? NSWindow === window else { return }
         keyboardFocusVersion &+= 1
+        if isPinnedPanel { onPinnedPanelFocus?() }
         updateCandidateModifiers(NSEvent.modifierFlags)
     }
 
@@ -723,7 +967,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         // Give another Open Clipboard window or sheet time to become key.
         DispatchQueue.main.async { [weak self, weak window] in
             guard let self, let window, self.window === window, self.mode == .panel,
-                  !self.choosingCollection, self.sharingPicker == nil, !self.staysVisible,
+                  !self.isChoosing, self.sharingPicker == nil, !self.staysVisible,
                   !NSApp.isActive, NSApp.keyWindow == nil else { return }
             self.dismiss()
         }
@@ -776,7 +1020,34 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     func navigate(_ target: HistoryFilter, search query: String = "") {
         changeFilter(target, query: query)
+        if openingCapture != nil {
+            // The new collection can have a different layout even before its entries arrive.
+            render([], for: currentQuery)
+            return
+        }
         refresh(maximumVisible: pageSize, fromEnd: false)
+    }
+
+    private func navigateFromPicker(_ target: HistoryFilter, search query: String = "") {
+        guard openingCapture == nil, onSearch != nil else {
+            navigate(target, search: query)
+            return
+        }
+        // Even with an empty search, a collection can need a type index
+        // or a smart rule scan. Keep the picker responsive while it loads.
+        cancelSearch()
+        changeFilter(target, query: query)
+        if pageNeedsRefresh { renderedQuery = nil }
+        if renderedQuery == currentQuery, !loadedFromEnd {
+            select(entries.isEmpty ? [] : IndexSet(integer: 0))
+            refreshMatchCount(for: currentQuery)
+            updateCandidateShortcuts()
+        } else {
+            if loadedFromEnd, renderedQuery == currentQuery { renderedQuery = nil }
+            startSearch()
+            updateFooter()
+            updateCandidateShortcuts()
+        }
     }
 
     private func changeFilter(_ target: HistoryFilter, query: String, isClipLink: Bool = false) {
@@ -789,6 +1060,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         if filter != updated {
             filter = updated
             updateCollectionSelection()
+        } else {
+            collectionStrip.revealSelection()
         }
         searchText = query
         resetViewport()
@@ -798,8 +1071,78 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         refresh(maximumVisible: nil)
     }
 
+    func didCapture(_ count: Int, hasPendingWrites: Bool) {
+        // A single Finder copy can produce several pages. Keep only a count
+        // while writes are coalesced or an inline title edit defers refresh.
+        capturesSinceRender = min(Self.maximumBatchSelection, capturesSinceRender + count)
+        if count > 0 { pageNeedsRefresh = true }
+        if hasPendingWrites {
+            cancelPageRead()
+            if hasReadyResults, searchRequest != nil { cancelSearch() }
+            return
+        }
+        refreshAfterStorageChange()
+    }
+
+    // Keep the settled results usable while a new copy is being indexed. The
+    // selection and scroll position can change while the reader is working.
+    func refreshAfterStorageChange(updatedEntry: ClipSummary? = nil) {
+        if let updatedEntry, unloadedSelection?.first == updatedEntry.id {
+            offPageEntry = updatedEntry
+        }
+        pageNeedsRefresh = true
+        cancelPageRead()
+        guard let onSearch, hasReadyResults, titleEdit == nil else { refresh(); return }
+        cancelSearch()
+        let query = currentQuery
+        let fromEnd = loadedFromEnd
+        let loadedCount = entries.count
+        let rows = min(Self.maximumBatchSelection, max(pageSize, loadedCount))
+        let capacity = fromEnd ? rows : min(Self.maximumBatchSelection, rows + capturesSinceRender)
+        let request = HistorySearchCancellation()
+        searchRequest = request
+        onSearch(query, 0, capacity + 1, fromEnd, request) { [weak self] page in
+            guard let self, searchRequest === request, !request.isCancelled else { return }
+            searchRequest = nil
+            guard hasReadyResults, currentQuery == query, loadedFromEnd == fromEnd else { return }
+            guard titleEdit == nil else { titleEditNeedsRefresh = true; return }
+            // Scrolling may have appended another page without replacing the query.
+            guard entries.count == loadedCount else { refreshAfterStorageChange(); return }
+            guard let page else { return }
+            let viewport = refreshViewport(fromEnd: fromEnd, keepPinnedPosition: true)
+            let grow = capacity > rows && needsExtraRows(page, rows: rows, viewport: viewport)
+            render(page, for: query, maximumVisible: grow ? capacity : rows, fromEnd: fromEnd)
+            if let viewport { restoreViewport(viewport, restoresSelection: false) }
+        }
+    }
+
+    private func refreshViewport(fromEnd: Bool, keepPinnedPosition: Bool) -> HistoryPanelSnapshot? {
+        let scroll = style == .grid ? gridScroll : listScroll
+        let preservePinnedPosition = keepPinnedPosition && isPinnedPanel && scroll.contentView.bounds.minY > 0
+        return (fromEnd && loadedFromEnd) || preservePinnedPosition ? panelSnapshot() : nil
+    }
+
+    private func needsExtraRows(_ page: [ClipSummary], rows: Int, viewport: HistoryPanelSnapshot?) -> Bool {
+        guard page.count > rows, rows < Self.maximumBatchSelection else { return false }
+        let lastVisible = viewport == nil ? nil : visibleRows?.last
+        let edge = max(selectionRange.last ?? -1, lastVisible ?? -1)
+        return entries.indices.contains(edge) && !page.prefix(rows).contains(where: { $0.id == entries[edge].id })
+    }
+
     private func refresh(maximumVisible: Int?, fromEnd requestedEnd: Bool? = nil, preservingUnloadedSelection: Bool = false) {
         guard openingCapture == nil else { return }
+        if maximumVisible == nil, onSearch != nil, renderedQuery != currentQuery,
+           searchTask != nil || searchRequest != nil || searchFailed {
+            // A capture or metadata refresh invalidates the old query snapshot.
+            // Esc or undoing a keystroke must not resurrect that page.
+            renderedQuery = nil
+            let opening = openingPage
+            cancelSearch()
+            openingPage = opening
+            startSearch()
+            updateFooter()
+            return
+        }
         if titleEdit != nil {
             let query = currentQuery
             if query == renderedQuery, (resolveStyle?(query.filter) ?? style) == style {
@@ -812,11 +1155,21 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let query = currentQuery
         let sameQuery = renderedQuery == query
         let fromEnd = requestedEnd ?? (sameQuery && loadedFromEnd)
-        let viewport = fromEnd && loadedFromEnd && sameQuery ? panelSnapshot() : nil
+        // A capture may also finish before the next shortcut. Keep a scrolled
+        // pinned panel on the same clip in both cases, while leaving the top live.
+        let viewport = sameQuery ? refreshViewport(fromEnd: fromEnd, keepPinnedPosition: maximumVisible == nil) : nil
         let loadedCount = sameQuery ? min(entries.count, Self.maximumBatchSelection) : 0
-        let rows = maximumVisible ?? max(pageSize, loadedCount)
+        var rows = maximumVisible ?? max(pageSize, loadedCount)
         let fetch = fromEnd ? onEndingPage : onFilter
-        render(fetch?(query.filter, query.text, 0, rows + 1) ?? [], for: query, maximumVisible: rows,
+        var page = fetch?(query.filter, query.text, 0, rows + 1) ?? []
+        // A new copy can push a selection (including part of a batch) or the
+        // bottom of the viewport past the old limit. Only grow the page when
+        // that actually happens, even if the user has scrolled back to the top.
+        if sameQuery, maximumVisible == nil, !fromEnd, needsExtraRows(page, rows: rows, viewport: viewport) {
+            rows = min(Self.maximumBatchSelection, rows + max(pageSize, capturesSinceRender))
+            page = fetch?(query.filter, query.text, 0, rows + 1) ?? []
+        }
+        render(page, for: query, maximumVisible: rows,
                fromEnd: fromEnd, preservingUnloadedSelection: preservingUnloadedSelection)
         if let viewport { restoreViewport(viewport, restoresSelection: false) }
     }
@@ -834,10 +1187,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private var currentQuery: Query { Query(filter: filter, text: searchText) }
-    private var hasReadyResults: Bool { openingCapture == nil && renderedQuery == currentQuery }
+    private var hasReadyResults: Bool { openingCapture == nil && renderedQuery == currentQuery && !isWaitingForPage }
 
     private func render(_ page: [ClipSummary], for query: Query, maximumVisible: Int? = nil, fromEnd: Bool = false,
-                        preservingUnloadedSelection: Bool = false) {
+                        preservingUnloadedSelection: Bool = false, keepMatchCount: Bool = false) {
         guard titleEdit == nil else {
             titleEditNeedsRefresh = true
             return
@@ -845,6 +1198,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let sameQuery = renderedQuery == query
         let priorIDs = sameQuery ? selectedEntryIDs : []
         let keepsSelection = sameQuery && (preservingUnloadedSelection || unloadedSelection != nil)
+        let previousFirst = keepsSelection ? firstSelectedEntry : nil
+        let protectsSelection = pageNeedsRefresh && isPinnedPanel && !priorIDs.isEmpty
+        capturesSinceRender = 0
+        pageNeedsRefresh = false
         let nextStyle = resolveStyle?(query.filter) ?? style
         let capacity = maximumVisible ?? pageSize
         let visiblePage = page.prefix(capacity)
@@ -852,11 +1209,13 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let hasMore = page.count > capacity
         let sameEdge = loadedFromEnd == fromEnd
         let mustReload = !sameQuery || !sameEdge || nextStyle != style || nextEntries != entries
+        let priorOrder = mustReload && keepsSelection && priorIDs.count > 1 ? displayOrder(priorIDs) : []
         let wasGrid = style == .grid
         refreshing = true
         if !sameQuery || !sameEdge { resetViewport() }
         if renderedQuery == nil || nextStyle != style { applyStyle(nextStyle) }
         renderedQuery = query
+        cardSearch = query.text == transientLinkQuery ? nil : HistoryCardSearch(query.text, load: onLoadSearchContext)
         loadedFromEnd = fromEnd
         needsMore = hasMore
         if mustReload {
@@ -866,12 +1225,20 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             if style == .grid || wasGrid { grid.reloadData() }
             changingSelection = false
             restoreSelection(priorIDs, keepsUnloaded: keepsSelection)
+            if unloadedSelection != nil {
+                offPageOrder = priorOrder
+                offPageEntry = previousFirst
+            }
         }
-        if !keepsSelection, selectionRange.isEmpty, !entries.isEmpty {
+        if protectsSelection, selectedEntryIDs.count != priorIDs.count {
+            // Retention may also have removed a selected clip during capture.
+            // Never submit a replacement or a partial batch on the next Return.
+            clearExpiredSelection()
+        } else if !keepsSelection, !requiresReselection, selectionRange.isEmpty, !entries.isEmpty {
             select(IndexSet(integer: fromEnd ? entries.count - 1 : 0))
         }
-        refreshing = false
-        refreshMatchCount(for: query)
+        finishRefreshing()
+        if !keepMatchCount || !needsMore || totalMatches == nil { refreshMatchCount(for: query) }
         updateFooter()
         scheduleCandidateShortcutsUpdate()
         schedulePreviewSelectionUpdate()
@@ -881,7 +1248,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         guard window?.isVisible == true else { return }
         if style == .grid {
             grid.reloadItems(at: grid.indexPathsForVisibleItems())
-        } else if style == .rich {
+        } else {
             let rows = NSIntersectionRange(timeline.rows(in: listScroll.contentView.bounds),
                                            NSRange(location: 0, length: entries.count))
             guard rows.length > 0 else { return }
@@ -898,29 +1265,35 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         }
         guard let unloadedSelection else { return visible }
         let summaries = Dictionary(uniqueKeysWithValues: visible.map { ($0.id, $0) })
-        return unloadedSelection.compactMap { summaries[$0] ?? onResolveEntry?($0) }
+        // An off-page clip may expire before the user presses Return. Resolve
+        // the entire selection or leave the clipboard untouched.
+        var resolved: [ClipSummary] = []
+        resolved.reserveCapacity(unloadedSelection.count)
+        for id in unloadedSelection {
+            guard let entry = summaries[id] ?? onResolveEntry?(id) else { return [] }
+            resolved.append(entry)
+        }
+        return resolved
     }
 
     func orderedForDocumentPaste(_ clips: [ClipSummary]) -> [ClipSummary] {
-        guard clips.count > 1, let renderedQuery, openingCapture == nil else { return clips }
-        var remaining = Dictionary(clips.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var loaded: [ClipSummary] = []
+        guard clips.count > 1, renderedQuery != nil, openingCapture == nil else { return clips }
+        let byID = Dictionary(clips.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return displayOrder(clips.map(\.id)).compactMap { byID[$0] }
+    }
+
+    // Remember only the selected IDs in their display order when jumping
+    // between ends. Never scan thousands of intervening clips to paste two.
+    private func displayOrder(_ ids: [Int64]) -> [Int64] {
+        var remaining = Set(ids)
+        var loaded: [Int64] = []
         for entry in entries {
-            if let clip = remaining.removeValue(forKey: entry.id) { loaded.append(clip) }
+            if remaining.remove(entry.id) != nil { loaded.append(entry.id) }
             if remaining.isEmpty { return loaded }
         }
-
-        // Carried selections can lie outside a contiguous page. Its direction determines their side.
-        let precedingPage = loadedFromEnd && needsMore
-        var offPage: [ClipSummary] = []
-        if needsMore, remaining.count > 1 {
-            let fetch = precedingPage ? onEndingPage : onFilter
-            let page = fetch?(renderedQuery.filter, renderedQuery.text, entries.count, Self.maximumBatchSelection) ?? []
-            offPage = page.compactMap { remaining.removeValue(forKey: $0.id) }
-            if precedingPage { offPage.reverse() }
-        }
-        offPage.append(contentsOf: clips.compactMap { remaining.removeValue(forKey: $0.id) })
-        return precedingPage ? offPage + loaded : loaded + offPage
+        var offPage = offPageOrder.filter { remaining.remove($0) != nil }
+        offPage.append(contentsOf: ids.filter { remaining.remove($0) != nil })
+        return loadedFromEnd ? offPage + loaded : loaded + offPage
     }
 
     private var selectedEntryIDs: [Int64] {
@@ -939,8 +1312,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             guard let attributes = grid.collectionViewLayout?.layoutAttributesForItem(at: path) else { return nil }
             frame = grid.convert(attributes.frame, to: root)
         } else {
-            frame = timeline.convert(timeline.rect(ofRow: row).insetBy(
-                dx: HistoryDetailRowView.horizontalInset, dy: HistoryDetailRowView.verticalInset), to: root)
+            let card = HistoryCardLayout.rowCard(in: timeline.rect(ofRow: row), scroll: listScroll)
+            frame = timeline.convert(card, to: root)
         }
         let visible = viewport.intersection(frame)
         if !visible.isEmpty { return visible }
@@ -965,26 +1338,24 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     private var firstSelectedEntry: ClipSummary? {
         let visible = selectionOrder.first.flatMap { entries.indices.contains($0) ? entries[$0] : nil }
-        if let unloadedSelection {
-            for id in unloadedSelection {
-                if let visible, visible.id == id { return visible }
-                if let entry = onResolveEntry?(id) { return entry }
-            }
-            return nil
-        }
-        return visible
+        guard let id = unloadedSelection?.first, visible?.id != id else { return visible }
+        return offPageEntry?.id == id ? offPageEntry : nil
     }
 
     private func applyStyle(_ value: HistoryPanelStyle) {
+        // A keyboard collection change can finish after the user has already
+        // entered the results. Keep focus in the newly visible result view.
+        let moveFocus = resultsHaveFocus && (style == .grid) != (value == .grid)
         let useGrid = value == .grid
         listScroll.isHidden = useGrid
         gridScroll.isHidden = !useGrid
-        listTopInset?.constant = HistoryDetailRowView.verticalInset
-        listBottomInset?.constant = -HistoryDetailRowView.verticalInset
+        listTopInset?.constant = HistoryCardLayout.rowInset
+        listBottomInset?.constant = -HistoryCardLayout.rowInset
         // Resolve the sidebar and scroller widths before exposing the first
         // nonempty grid to flow layout. A new window can still have a zero frame.
         if useGrid { window?.contentView?.layoutSubtreeIfNeeded() }
         style = value
+        if moveFocus { window?.makeFirstResponder(useGrid ? grid : timeline) }
         styleButton.image = glyph(value.symbol, uiText("Switch History View"))
             .withSymbolConfiguration(.init(pointSize: 16, weight: .regular))
         styleButton.toolTip = uiText("%@ View · Switch this collection’s layout", value.title)
@@ -992,7 +1363,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     private func buildUI() {
         guard let window else { return }
-        let root = NSVisualEffectView()
+        let root = HistoryBackground()
         root.material = .popover
         root.blendingMode = .behindWindow
         root.state = .active
@@ -1013,11 +1384,14 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
         collectionStrip.onChoose = { [weak self] target in self?.chooseCollection(target) }
         collectionStrip.onMenu = { [weak self] target, option in
+            guard let self else { return nil }
+            invalidatePendingPaste()
             let menu = NSMenu()
-            self?.populateCollectionMenu(menu, for: target, option: option)
+            populateCollectionMenu(menu, for: target, option: option)
             return menu
         }
         collectionStrip.sidebar = sidebar
+        collectionStrip.onBeginMove = { [weak self] in self?.invalidatePendingPaste() }
         collectionStrip.registerForDraggedTypes(dragTypes + [Self.listDragType])
         collectionStrip.onMove = { [weak self] key, row in self?.moveCollection(key, before: row) ?? false }
         collectionStrip.acceptsDrop = { [weak self] target in self?.acceptsCollectionEntries(target) ?? false }
@@ -1155,7 +1529,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
                 MainActor.assumeIsolated {
                     self?.updateTitleEditorPosition()
                     self?.loadMoreIfNeeded()
-                    self?.scheduleCandidateShortcutsUpdate()
+                    self?.refreshVisibleShortcuts()
                     self?.schedulePreviewSelectionUpdate()
                 }
             }
@@ -1228,7 +1602,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         timeline.style = .plain
         timeline.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         timeline.intercellSpacing = .zero
-        timeline.rowHeight = 90
+        timeline.rowHeight = HistoryCardLayout.listCardHeight + HistoryCardLayout.spacing
         timeline.backgroundColor = .clear
         listScroll.drawsBackground = false
         timeline.allowsMultipleSelection = true
@@ -1237,23 +1611,23 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         timeline.delegate = self
         timeline.target = self
         timeline.doubleAction = #selector(activateSelection)
-        timeline.menu = NSMenu()
-        timeline.menu?.delegate = self
+        timeline.onContextMenu = { [weak self] row, option in
+            self?.entryMenu(at: row, option: option)
+        }
         timeline.setAccessibilityLabel(uiText("Clipboard entries"))
         timeline.setDraggingSourceOperationMask(.copy, forLocal: false)
         timeline.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
         timeline.registerForDraggedTypes(dragTypes)
         listScroll.documentView = timeline
         listScroll.hasVerticalScroller = true
+        listScroll.verticalScroller?.controlSize = .small
         listScroll.autohidesScrollers = true
-        listScroll.scrollerStyle = .overlay
     }
 
     private func configureGrid() {
         let layout = HistoryGridLayout()
-        layout.minimumInteritemSpacing = 10
-        layout.minimumLineSpacing = 10
-        layout.sectionInset = NSEdgeInsets(top: 10, left: 15, bottom: 10, right: 15)
+        layout.minimumInteritemSpacing = HistoryCardLayout.spacing
+        layout.minimumLineSpacing = HistoryCardLayout.spacing
         grid.collectionViewLayout = layout
         grid.backgroundColors = [.clear]
         gridScroll.drawsBackground = false
@@ -1271,10 +1645,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         grid.addGestureRecognizer(doubleClick)
         gridScroll.documentView = grid
         gridScroll.hasVerticalScroller = true
-        // A legacy scroller must reserve its width before flow layout measures
-        // the first item. Otherwise its appearance pushes the second column out.
+        gridScroll.verticalScroller?.controlSize = .small
+        // Reserve a legacy scroller before the first flow layout pass so it
+        // can't push the second item onto a new row as the grid fills.
         gridScroll.autohidesScrollers = false
-        gridScroll.scrollerStyle = NSScroller.preferredScrollerStyle
     }
 
     func setSidebarOrder(_ order: [String]) {
@@ -1376,6 +1750,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     private func resetViewport() {
         keyboardSelectionRange = nil
+        requiresReselection = false
         listScroll.contentView.scroll(to: .zero)
         gridScroll.contentView.scroll(to: .zero)
         updateSelection([])
@@ -1387,6 +1762,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     private func snapshot(forModeSwitch: Bool) -> HistoryPanelSnapshot? {
         if let openingCapture, !openingCapture.changedQuery, let resume = openingCapture.resume { return resume }
+        if let resume = openingPage?.resume { return resume }
         let query = currentQuery
         guard forModeSwitch || query.text != transientLinkQuery else { return nil }
         let boundedText = String(decoding: query.text.utf8.prefix(4_096), as: UTF8.self)
@@ -1410,22 +1786,32 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             filter: query.filter, query: boundedText, selection: selection,
             firstVisibleID: firstVisibleID, visibleOffset: visibleOffset, scrollY: origin,
             requiredRows: requiredRows, loadedFromEnd: hasCurrentRows && loadedFromEnd,
-            keepsUnloadedSelection: hasCurrentRows && unloadedSelection != nil, style: style,
-            focusesResults: window?.firstResponder === timeline || window?.firstResponder === grid
+            keepsUnloadedSelection: hasCurrentRows && unloadedSelection != nil,
+            offPageOrder: hasCurrentRows ? offPageOrder : [], style: style,
+            focusesResults: window?.firstResponder === timeline || window?.firstResponder === grid,
+            offPageEntry: hasCurrentRows && unloadedSelection != nil ? firstSelectedEntry : nil
         )
     }
 
-    private func restoreViewport(_ state: HistoryPanelSnapshot, restoresSelection: Bool = true) {
+    private func restoreViewport(_ state: HistoryPanelSnapshot, restoresSelection: Bool = true, pinnedRefresh: Bool = false) {
         refreshing = true
-        defer { refreshing = false }
-        if restoresSelection, let previous = state.selection {
-            restoreSelection(previous, keepsUnloaded: state.keepsUnloadedSelection, leavesCurrentIfMissing: true)
+        defer { finishRefreshing() }
+        if restoresSelection, let previous = state.selection, !pinnedRefresh || !previous.isEmpty {
+            restoreSelection(previous, keepsUnloaded: state.keepsUnloadedSelection, leavesCurrentIfMissing: !pinnedRefresh)
+            if unloadedSelection != nil {
+                offPageOrder = state.offPageOrder
+                offPageEntry = state.offPageEntry
+            }
+            if pinnedRefresh, selectedEntryIDs.count != previous.count { clearExpiredSelection() }
         }
         window?.contentView?.layoutSubtreeIfNeeded()
         let scroll = style == .grid ? gridScroll : listScroll
         let clip = scroll.contentView
         let anchor = state.firstVisibleID.flatMap { id in entries.firstIndex { $0.id == id } }.flatMap(rowFrame)
-        let position = anchor.map { $0.minY + (style == state.style ? state.visibleOffset : 0) } ?? state.scrollY
+        // On a pinned picker the first slot follows new copies at the top.
+        // Farther down, keep the same partially visible row under the pointer.
+        let followsTop = pinnedRefresh && !state.loadedFromEnd && state.scrollY <= 0
+        let position = followsTop ? 0 : anchor.map { $0.minY + (style == state.style ? state.visibleOffset : 0) } ?? state.scrollY
         let desired = NSRect(x: 0, y: position, width: clip.bounds.width, height: clip.bounds.height)
         clip.scroll(to: clip.constrainBoundsRect(desired).origin)
         scroll.reflectScrolledClipView(clip)
@@ -1441,7 +1827,15 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     private var visibleRows: Range<Int>? {
         if style == .grid {
-            let indexes = grid.indexPathsForVisibleItems().map(\.item).filter { entries.indices.contains($0) }
+            // During bounds changes AppKit may still have cells from the previous
+            // viewport. Anchor scrolling to layout frames at the new position.
+            let viewport = gridScroll.documentVisibleRect
+            let attributes = grid.collectionViewLayout?.layoutAttributesForElements(in: viewport) ?? []
+            let indexes = attributes.compactMap { item -> Int? in
+                guard item.representedElementCategory == .item, item.frame.intersects(viewport),
+                      let row = item.indexPath?.item, entries.indices.contains(row) else { return nil }
+                return row
+            }
             guard let first = indexes.min(), let last = indexes.max() else { return nil }
             return first..<(last + 1)
         }
@@ -1449,100 +1843,246 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         return rows.length > 0 ? rows.location..<NSMaxRange(rows) : nil
     }
 
+    // A saved selection may have expired while opening. Never redirect a
+    // queued action to the fallback first row or to only part of a batch.
+    // Numbered shortcuts explicitly target a slot in the new viewport.
+    private func discardExpiredSelection(afterRestoring state: HistoryPanelSnapshot, for command: SearchCommand?) -> Bool {
+        guard let command, let ids = state.selection, !ids.isEmpty else { return false }
+        if case .paste(_, .candidate) = command { return false }
+        guard selectedEntryIDs != ids else { return false }
+        if !requiresReselection { clearExpiredSelection() }
+        return true
+    }
+
     func finishOpeningCapture(newCaptures: Int, resetsHistory: Bool, canPaste: Bool,
                               requiresLatestSelection: Int64? = nil,
-                              onSuppressedPaste: (() -> Void)? = nil)
-        -> (action: ClipAction, entries: [ClipSummary])? {
-        guard let openingCapture else { return nil }
-        self.openingCapture = nil
-        guard let window, isPresented else { return nil }
+                              onSuppressedPaste: (() -> Void)? = nil) {
+        guard let capture = openingCapture else { return }
+        openingCapture = nil
+        guard let window, isPresented else { return }
+        let hadResultsFocus = resultsHaveFocus
         let isComposing = searchHasMarkedText
-        if !openingCapture.changedQuery, !isComposing, resetsHistory, newCaptures > 0 {
+        var resume = capture.changedQuery ? nil : capture.resume
+        if !capture.changedQuery, !isComposing, resetsHistory, newCaptures > 0 {
             changeFilter(sections.first?.filter ?? .all, query: "")
-            refresh(maximumVisible: pageSize, fromEnd: false)
-            if !choosingCollection { window.makeFirstResponder(search) }
-        } else if !openingCapture.changedQuery, let resume = openingCapture.resume {
-            let newRows = resume.loadedFromEnd ? 0 : openingCapture.capturedWhileClosed + newCaptures
-            let rows = min(Self.maximumBatchSelection, resume.requiredRows + newRows)
-            refresh(maximumVisible: max(pageSize, rows), fromEnd: resume.loadedFromEnd)
-            restoreViewport(resume)
-        } else {
-            refresh(maximumVisible: pageSize, fromEnd: false)
+            resume = nil
+            if !isChoosing { window.makeFirstResponder(search) }
         }
-        guard !choosingCollection, !isComposing, !searchHasMarkedText, window.isKeyWindow, window.attachedSheet == nil else { return nil }
-        for step in openingCapture.navigation { performResultNavigation(step) }
-        if openingCapture.requestsPreview, window.isKeyWindow, window.attachedSheet == nil,
-           !selectedEntries().isEmpty {
-            perform(.preview)
-            return nil
+
+        // The empty placeholder is not a completed page. Hand over the pending
+        // keys before starting the read, so editing or dismissal can revoke them.
+        renderedQuery = nil
+        openingPage = OpeningPage(resume: resume, capturedWhileClosed: capture.capturedWhileClosed,
+                                  pinnedRefresh: capture.pinnedRefresh)
+        capturesSinceRender = max(capturesSinceRender, newCaptures)
+        if window.isKeyWindow, !isComposing, acceptsHistoryCommand {
+            searchInput = SearchInput(navigation: capture.navigation, command: capture.command,
+                                      destination: pasteDestination?.processIdentifier, clipboardVersion: clipboardVersion?(),
+                                      capture: CaptureConfirmation(canPaste: canPaste, latestID: requiresLatestSelection,
+                                                                   onSuppressedPaste: onSuppressedPaste))
+            // A queued arrow can take focus back from the field editor. Check
+            // Edit menu commands against the focus before replaying those keys.
+            if !hadResultsFocus {
+                switch capture.command {
+                case .paste(_, .singleSelection)?, .copy(_)?: searchInput.command = nil
+                default: break
+                }
+            }
         }
-        guard let paste = openingCapture.paste, window.isKeyWindow, window.attachedSheet == nil else { return nil }
-        guard canPaste else {
-            onSuppressedPaste?()
-            return nil
-        }
-        if let index = paste.index {
-            return candidateEntry(at: index).map { (paste.action, [$0]) }
-        }
-        let selection = selectedEntries()
-        if let requiresLatestSelection, openingCapture.navigation.isEmpty,
-           selection.count != 1 || selection.first?.id != requiresLatestSelection {
-            onSuppressedPaste?()
-            return nil
-        }
-        return selection.isEmpty ? nil : (paste.action, selection)
+        startSearch()
+        updateFooter()
     }
 
     private func openingQueryDidChange() {
+        keyboardFocusVersion &+= 1
+        openingPage = nil
         openingCapture?.changedQuery = true
         discardQueuedOpeningInput()
     }
 
     func discardQueuedOpeningInput() {
-        openingCapture?.requestsPreview = false
+        cancelSelectionRead()
+        if isWaitingForPage { cancelPageRead() }
+        searchInput = SearchInput()
         openingCapture?.navigation.removeAll()
-        openingCapture?.paste = nil
+        openingCapture?.command = nil
     }
 
-    private func loadMoreIfNeeded(atPageBoundary: Bool = false) {
-        let query = currentQuery
-        guard !switchingWindow, titleEdit == nil, needsMore, !refreshing, !entries.isEmpty, renderedQuery == query else { return }
-        if loadedFromEnd {
-            let nearStart = style == .grid ? gridScroll.contentView.bounds.minY < 360
-                : timeline.rows(in: listScroll.contentView.bounds).location < 10
-            guard atPageBoundary || nearStart else { return }
-            refresh(maximumVisible: entries.count + pageSize)
-            return
-        } else if !atPageBoundary, style == .grid {
-            let scrollEnd = gridScroll.contentView.bounds.maxY
-            guard scrollEnd > grid.frame.height - 360 else { return }
-        } else if !atPageBoundary {
-            let visible = timeline.rows(in: listScroll.contentView.bounds)
-            guard NSMaxRange(visible) >= entries.count - 10 else { return }
+    @discardableResult
+    private func loadMoreIfNeeded(atPageBoundary: Bool = false) -> Bool {
+        guard !switchingWindow, titleEdit == nil, needsMore, !refreshing, !entries.isEmpty,
+              hasReadyResults, !searchFailed else { return false }
+        if !atPageBoundary {
+            let scroll = style == .grid ? gridScroll : listScroll
+            if style == .grid {
+                let bounds = scroll.contentView.bounds
+                guard loadedFromEnd ? bounds.minY < 360 : bounds.maxY > grid.frame.height - 360 else { return false }
+            } else {
+                let visible = timeline.rows(in: scroll.contentView.bounds)
+                guard loadedFromEnd ? visible.location < 10 : NSMaxRange(visible) >= entries.count - 10 else { return false }
+            }
         }
-        refreshing = true
-        let page = onFilter?(query.filter, query.text, entries.count, pageSize + 1) ?? []
+        // Prefetching must not disable the rows already on screen. If a key
+        // crosses the seam, keep that request and wait for its result.
+        if let pageRead {
+            if atPageBoundary { waitForPage(pageRead.token) }
+            return isWaitingForPage
+        }
+        let fromEnd = loadedFromEnd
         let start = entries.count
-        entries.append(contentsOf: page.prefix(pageSize))
+        if onSearch != nil {
+            if searchRequest != nil || pageNeedsRefresh {
+                guard atPageBoundary || searchRequest == nil else { return false }
+                readPage(.reload, fromEnd: fromEnd, limit: start + pageSize + 1, waiting: atPageBoundary)
+            } else {
+                readPage(.extend, fromEnd: fromEnd, offset: start - 1, limit: pageSize + 2, waiting: atPageBoundary)
+            }
+            return isWaitingForPage
+        }
+        let fetch = fromEnd ? onEndingPage : onFilter
+        let page = fetch?(filter, searchText, start - 1, pageSize + 2) ?? []
+        if !extendPage(page, fromEnd: fromEnd) {
+            let viewport = panelSnapshot()
+            refresh(maximumVisible: start + pageSize)
+            if let viewport { restoreViewport(viewport, restoresSelection: false) }
+        }
+        return false
+    }
+
+    private func waitForPage(_ token: HistorySearchCancellation) {
+        guard pageRead?.token === token else { return }
+        pageRead?.waiting = true
+        updateCandidateShortcuts()
+        updateFooter()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self, weak token] in
+            guard let self, let token, pageRead?.token === token, !searchFailed else { return }
+            showsSearchProgress = true
+            updateFooter()
+        }
+    }
+
+    private func cancelPageRead() {
+        guard let read = pageRead else { return }
+        read.token.cancel()
+        pageRead = nil
+        if read.waiting {
+            searchFailed = false
+            showsSearchProgress = false
+            searchInput = SearchInput()
+            updateFooter()
+            updateCandidateShortcuts()
+        }
+    }
+
+    private func readPage(_ purpose: PageRead.Purpose, fromEnd: Bool, offset: Int = 0, limit: Int, waiting: Bool) {
+        guard let onSearch else { return }
+        let query = currentQuery
+        // Prioritize navigation over a full count on the same serial reader.
+        countRequest?.cancel()
+        countRequest = nil
+        // A jump can supersede an automatic refresh or a scroll prefetch.
+        if searchRequest != nil {
+            searchRequest?.cancel()
+            searchRequest = nil
+        }
+        pageRead?.token.cancel()
+        let read = PageRead(purpose: purpose, fromEnd: fromEnd, offset: offset, limit: limit, waiting: waiting)
+        pageRead = read
+        searchFailed = false
+        if waiting { waitForPage(read.token) }
+        onSearch(query, offset, limit, fromEnd, read.token) { [weak self] page in
+            guard let self, let active = pageRead, active.token === read.token, !read.token.isCancelled else { return }
+            guard currentQuery == query, renderedQuery == query, openingCapture == nil, titleEdit == nil else {
+                cancelPageRead()
+                return
+            }
+            showsSearchProgress = false
+            guard let page else {
+                // A preview handles Return itself. Let the next arrow retry
+                // from the same clip instead of trapping focus on a failed page.
+                if isPagingPreview { cancelPageRead(); return }
+                // A speculative read can be retried at the next scroll. A
+                // keyboard action needs an explicit retry, without submission.
+                if active.waiting {
+                    searchInput = SearchInput()
+                    searchFailed = true
+                    updateFooter()
+                } else { pageRead = nil }
+                return
+            }
+            pageRead = nil
+            switch purpose {
+            case .extend:
+                guard extendPage(page, fromEnd: fromEnd) else {
+                    // A capture can move the boundary before its UI notification.
+                    // Replace the affected range in one snapshot, keeping the anchor.
+                    readPage(.reload, fromEnd: fromEnd, limit: entries.count + pageSize + 1, waiting: active.waiting)
+                    return
+                }
+            case .reload:
+                let viewport = panelSnapshot()
+                let original = selectedEntryIDs
+                render(page, for: query, maximumVisible: limit - 1, fromEnd: fromEnd)
+                if let viewport { restoreViewport(viewport, restoresSelection: false) }
+                if !original.isEmpty, original != selectedEntryIDs {
+                    // A missing anchor must not turn Down + Return into a paste
+                    // relative to the first remaining result.
+                    searchInput = SearchInput()
+                    clearExpiredSelection()
+                    return
+                }
+            case .boundary:
+                render(page, for: query, fromEnd: fromEnd, preservingUnloadedSelection: true, keepMatchCount: !pageNeedsRefresh)
+                scrollToResultBoundary(fromEnd: fromEnd)
+            case .selectAll:
+                guard applySelectAll(page) else { searchInput = SearchInput(); updateFooter(); return }
+            }
+            guard active.waiting else { return }
+            updateCandidateShortcuts()
+            replaySearchInput(for: query)
+        }
+    }
+
+    // Both directions read exactly one overlapping row and one lookahead.
+    // This keeps the cost of paging from the bottom independent of scroll depth.
+    private func extendPage(_ overlap: [ClipSummary], fromEnd: Bool) -> Bool {
+        let edge = fromEnd ? entries.first : entries.last
+        guard fromEnd == loadedFromEnd, let edge, overlap.first?.id == edge.id else { return false }
+        let page = overlap.dropFirst()
+        let added = page.prefix(pageSize)
+        // A reorder can move an item across the seam without moving the
+        // overlapping row. Never insert a second copy of an existing ID.
+        let newIDs = Set(added.map(\.id))
+        guard newIDs.count == added.count, !entries.contains(where: { newIDs.contains($0.id) }) else { return false }
+        let viewport = fromEnd ? panelSnapshot() : nil
+        let prior = fromEnd ? selectedEntryIDs : unloadedSelection
+        refreshing = true
         needsMore = page.count > pageSize
-        if entries.count > start {
-            let indexes = start..<entries.count
+        if !added.isEmpty {
+            let start = fromEnd ? 0 : entries.count
+            if fromEnd { entries.insert(contentsOf: added.reversed(), at: 0) }
+            else { entries.append(contentsOf: added) }
+            let indexes = start..<(start + added.count)
+            changingSelection = true
             if style == .grid {
                 grid.insertItems(at: Set(indexes.map { IndexPath(item: $0, section: 0) }))
             } else {
                 timeline.insertRows(at: IndexSet(integersIn: indexes), withAnimation: [])
             }
+            changingSelection = false
+            if let prior { restoreSelection(prior, keepsUnloaded: true) }
         }
-        refreshing = false
-        if !needsMore { refreshMatchCount(for: query) }
+        finishRefreshing()
+        if let viewport { restoreViewport(viewport, restoresSelection: false) }
+        if !needsMore || totalMatches == nil { refreshMatchCount(for: currentQuery) }
         updateFooter()
         scheduleCandidateShortcutsUpdate()
+        return true
     }
 
     private func select(_ selected: IndexSet, scrollTo row: Int? = nil, unloadedIDs: [Int64]? = nil) {
         changingSelection = true
-        updateSelection(selected)
-        unloadedSelection = unloadedIDs
+        updateSelection(selected, unloadedIDs: unloadedIDs)
         if style == .grid {
             grid.selectionIndexPaths = Set(selected.map { IndexPath(item: $0, section: 0) })
         } else {
@@ -1573,12 +2113,29 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         gridScroll.reflectScrolledClipView(clip)
     }
 
-    private func updateSelection(_ selected: IndexSet) {
-        unloadedSelection = nil
+    private func updateSelection(_ selected: IndexSet, unloadedIDs: [Int64]? = nil) {
+        selectionRevision &+= 1
+        // Returning to the same row must not revive a pending confirmation.
+        // Background page reloads can move the same IDs to different rows.
+        if !refreshing, selected != selectionRange || unloadedIDs != unloadedSelection {
+            keyboardFocusVersion &+= 1
+        }
+        if !selected.isEmpty { requiresReselection = false }
+        if !refreshing, selectionRead != nil { cancelSelectionRead() }
+        unloadedSelection = unloadedIDs
+        if offPageEntry?.id != unloadedIDs?.first { offPageEntry = nil }
+        if unloadedIDs == nil { offPageOrder = [] }
         selectionOrder.removeAll(where: { !selected.contains($0) })
         let existing = Set(selectionOrder)
         selectionOrder.append(contentsOf: selected.filter { !existing.contains($0) })
         selectionRange = selected
+        dragAnchorEvent = nil
+    }
+
+    private func clearExpiredSelection() {
+        keyboardSelectionRange = nil
+        requiresReselection = true
+        select([])
     }
 
     private func restoreSelection(_ ids: [Int64], keepsUnloaded: Bool, leavesCurrentIfMissing: Bool = false) {
@@ -1614,12 +2171,15 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         guard needsMore, let onMatchCount else { return }
         let request = HistorySearchCancellation()
         countRequest = request
-        onMatchCount(query.filter, query.text, request) { [weak self] count in
-            guard let self, countRequest === request, !request.isCancelled,
-                  renderedQuery == query, currentQuery == query else { return }
-            countRequest = nil
-            totalMatches = count
-            updateFooter()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self, weak request] in
+            guard let self, let request, countRequest === request, currentQuery == query else { return }
+            onMatchCount(query.filter, query.text, request) { [weak self] count in
+                guard let self, countRequest === request, !request.isCancelled,
+                      renderedQuery == query, currentQuery == query else { return }
+                countRequest = nil
+                totalMatches = count
+                updateFooter()
+            }
         }
     }
 
@@ -1630,7 +2190,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private func updateFooter() {
-        let searching = renderedQuery != nil && renderedQuery != currentQuery
+        let searching = isWaitingForPage || ((renderedQuery != nil || searchRequest != nil || searchTask != nil)
+            && renderedQuery != currentQuery)
+        let progressText = isWaitingForPage || openingPage != nil ? uiText("Loading clips…") : uiText("Searching…")
         let accessBlocked = monitoring && showAccessHint
         if let request = pendingDeletion, !matchesDeletionSelection(request) {
             clearDeletionConfirmation()
@@ -1639,12 +2201,17 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         cancelDeletionButton.isHidden = !isConfirming
         confirmDeletionButton.isHidden = !isConfirming
         undoButton.isHidden = isConfirming || deletedCount == 0
+        if !undoButton.isHidden {
+            undoButton.title = resultsHaveFocus ? uiText("Undo ⌘Z") : uiText("Undo")
+        }
         clipboardPermissionButton.isHidden = isConfirming || deletedCount > 0 || !accessBlocked
         let selectionCount = unloadedSelection?.count ?? selectionRange.count
+        let offPageCount = hasReadyResults ? max(0, selectionCount - selectionRange.count) : 0
         let wantsAutoPaste = mode == .panel && pastesSelection
         let copiesSelection = !wantsAutoPaste || !automaticPasteAvailable
         // Confirmation, undo and blocked-access controls must always remain reachable.
         let collapsed = hidesStatusBar && !isConfirming && deletedCount == 0 && !accessBlocked
+            && !requiresReselection && offPageCount == 0
         if statusBar.isHidden != collapsed {
             statusBar.isHidden = collapsed
             statusBarBottom?.constant = collapsed ? Self.statusBarHeight : 0
@@ -1655,6 +2222,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             footer.stringValue = removesFromUnsearchedHistory
                 ? uiText("Remove %lld clips from History?", Int64(request.ids.count))
                 : uiText("Delete %lld clips?", Int64(request.ids.count))
+        } else if showsPasteProgress, deletedCount == 0, !accessBlocked, !searching {
+            footer.stringValue = uiText("Loading clips…")
+        } else if offPageCount > 0 {
+            footer.stringValue = uiText("%lld selected · %lld on other pages", Int64(selectionCount), Int64(offPageCount))
         } else if deletedCount > 0 {
             if undoIncludesHiddenClips {
                 footer.stringValue = deletedCount == 1 ? uiText("Clip removed from History")
@@ -1666,20 +2237,35 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             footer.stringValue = uiText("Capture paused")
         } else if accessBlocked {
             footer.stringValue = uiText("Clipboard access blocked")
+        } else if searchFailed {
+            footer.stringValue = uiText("Search failed")
         } else if searching {
-            footer.stringValue = uiText("Searching…")
+            footer.stringValue = progressText
         } else if selectionCount > 1 {
             footer.stringValue = copiesSelection
                 ? uiText("%lld selected   ·   Return to copy", Int64(selectionCount))
                 : uiText("%lld selected   ·   Return to paste", Int64(selectionCount))
         } else if openingCapture != nil {
             footer.stringValue = ""
+        } else if requiresReselection {
+            footer.stringValue = uiText("History is ready. Choose a clip again.")
         } else if let totalMatches {
             footer.stringValue = totalMatches == 1 ? uiText("1 item") : uiText("%lld items", Int64(totalMatches))
         } else {
             footer.stringValue = uiText("%lld+ items", Int64(entries.count))
         }
         footer.toolTip = uiText("↑ ↓ Choose   Space Preview")
+        // Keep scroll views in the responder chain for queued navigation.
+        // Hide obsolete results on slow searches even when the status bar is off.
+        let covered = searchFailed || showsSearchProgress
+        let opacity: CGFloat = covered ? 0 : searching && openingCapture == nil ? 0.45 : 1
+        listScroll.alphaValue = opacity
+        gridScroll.alphaValue = opacity
+        if covered {
+            empty.stringValue = searchFailed ? uiText("Could not search history. Press Return to retry.") : progressText
+            empty.isHidden = false
+            return
+        }
         if openingCapture != nil {
             empty.stringValue = uiText("Reading the latest copy…")
             empty.isHidden = false
@@ -1746,11 +2332,15 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let cell = (tableView.makeView(withIdentifier: identifier, owner: self) as? HistoryCell) ?? HistoryCell()
         cell.identifier = identifier
         let entry = entries[row]
-        let thumbnail = style == .rich && entry.kind == .image ? onThumbnail?(entry) : nil
-        let excerpt = style == .rich ? richTextExcerpt(for: entry) : nil
-        cell.update(entry, rich: style == .rich, thumbnail: thumbnail, excerpt: excerpt,
+        let thumbnail = entry.kind == .image ? onThumbnail?(entry) : nil
+        let excerpt = richTextExcerpt(for: entry, in: .rich)
+        cell.update(entry, rich: style == .rich, thumbnail: thumbnail, loadThumbnail: onLoadThumbnail,
+                    excerpt: excerpt.cached, loadExcerpt: excerpt.load,
+                    search: style == .grid ? nil : cardSearch,
                     adaptsRichTextInDarkMode: adaptsRichTextInDarkMode)
-        cell.setCandidateShortcut(candidateShortcut(at: row))
+        cell.setLifted(liftedClip?.id == entry.id)
+        let badge = candidateBadge(at: row)
+        cell.setCandidateShortcut(badge.hint, bottomInset: badge.bottomInset)
         return cell
     }
 
@@ -1760,14 +2350,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             guard sections.indices.contains(sidebar.selectedRow) else { return }
             let next = sections[sidebar.selectedRow].filter
             guard next != filter else { return }
-            openingQueryDidChange()
-            finishTitleEditing(save: true)
-            filter = next
-            transientLinkQuery = nil
-            onFilterChanged?(filter)
-            updateCollectionPicker()
-            resetViewport()
-            refresh()
+            guard !searchHasMarkedText else {
+                updateCollectionSelection()
+                return
+            }
+            chooseCollection(next, focusSearch: false)
         } else if style != .grid {
             keyboardSelectionRange = nil
             updateSelection(timeline.selectedRowIndexes)
@@ -1776,10 +2363,15 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         }
     }
 
+    func controlTextDidBeginEditing(_ notification: Notification) {
+        if !undoButton.isHidden { undoButton.title = uiText("Undo") }
+    }
+
     func controlTextDidChange(_ notification: Notification) {
         guard notification.object as? NSSearchField === search else { return }
         if searchHasMarkedText {
-            discardQueuedOpeningInput()
+            invalidatePendingPaste()
+            updateCandidateModifiers([])
             return
         }
         let previouslyReady = openingCapture == nil && renderedQuery == Query(filter: filter, text: committedSearchText)
@@ -1787,11 +2379,12 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         cancelSearch()
         openingQueryDidChange()
         let query = currentQuery
+        if pageNeedsRefresh { renderedQuery = nil }
         if let transientLinkQuery, transientLinkQuery != query.text {
             self.transientLinkQuery = nil
             onFilterChanged?(query.filter)
         }
-        updateFooter()
+        defer { updateFooter() }
         if previouslyReady != hasReadyResults { updateCandidateShortcuts() }
         if renderedQuery == query, needsMore, totalMatches == nil { refreshMatchCount(for: query) }
         guard openingCapture == nil, renderedQuery != query else { return }
@@ -1799,20 +2392,175 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let task = DispatchWorkItem { [weak self] in
             guard let self, searchGeneration == generation else { return }
             searchTask = nil
-            if let onSearch {
-                let request = HistorySearchCancellation()
-                searchRequest = request
-                onSearch(query.filter, query.text, request) { [weak self] results in
-                    guard let self, searchGeneration == generation, currentQuery == query else { return }
-                    searchRequest = nil
-                    render(results, for: query)
-                }
-            } else {
-                refresh()
-            }
+            startSearch()
         }
         searchTask = task
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.11, execute: task)
+    }
+
+    private func startSearch() {
+        guard openingCapture == nil, searchRequest == nil, !hasReadyResults else { return }
+        searchTask?.cancel()
+        searchTask = nil
+        let query = currentQuery
+        let request = HistorySearchCancellation()
+        searchRequest = request
+        if searchFailed {
+            searchFailed = false
+            showsSearchProgress = true
+            updateFooter()
+        } else {
+            // Most queries finish before the delay. Avoid flashing a progress
+            // screen on every keystroke while still exposing slow searches.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self, weak request] in
+                guard let self, let request, searchRequest === request else { return }
+                showsSearchProgress = true
+                updateFooter()
+            }
+        }
+        let resume = openingPage?.resume
+        let fromEnd = resume?.loadedFromEnd ?? false
+        let additional = fromEnd ? 0 : (openingPage?.capturedWhileClosed ?? 0) + capturesSinceRender
+        let rows = resume.map { min(Self.maximumBatchSelection, max(pageSize, $0.requiredRows + additional)) } ?? pageSize
+        let complete: ([ClipSummary]?) -> Void = { [weak self] results in
+            guard let self, searchRequest === request, !request.isCancelled, currentQuery == query else { return }
+            searchRequest = nil
+            showsSearchProgress = false
+            guard let results else {
+                searchInput = SearchInput()
+                searchFailed = true
+                updateFooter()
+                return
+            }
+            let pinnedRefresh = openingPage?.pinnedRefresh == true
+            openingPage = nil
+            render(results, for: query, maximumVisible: rows, fromEnd: fromEnd)
+            if let resume {
+                restoreViewport(resume, pinnedRefresh: pinnedRefresh)
+                if discardExpiredSelection(afterRestoring: resume, for: searchInput.command) {
+                    searchInput.command = nil
+                    searchInput.capture?.onSuppressedPaste?()
+                }
+            }
+            replaySearchInput(for: query)
+        }
+        if let onSearch {
+            onSearch(query, 0, rows + 1, fromEnd, request, complete)
+        } else {
+            let fetch = fromEnd ? onEndingPage : onFilter
+            complete(fetch?(query.filter, query.text, 0, rows + 1) ?? [])
+        }
+    }
+
+    private func replaySearchInput(for query: Query) {
+        var input = searchInput
+        searchInput = SearchInput()
+        guard let window, window.isVisible, acceptsHistoryCommand,
+              hasReadyResults, currentQuery == query, !searchHasMarkedText else { return }
+        if let anchor = input.previewAnchor {
+            // A quick preview can own the keyboard instead of the picker.
+            guard onPreviewSelectionChange != nil, selectedEntryIDs.first == anchor else { return }
+            for offset in input.previewSteps { _ = moveQuickPreviewSelection(by: offset) }
+            return
+        }
+        guard window.isKeyWindow else { return }
+        if input.capture?.latestID != nil, input.capture?.restoredIDs == nil {
+            input.capture?.restoredIDs = selectedEntryIDs
+        }
+        for step in input.navigation { performResultNavigation(step) }
+        guard window.isKeyWindow, acceptsHistoryCommand, currentQuery == query else { return }
+        // An earlier step may itself need another page. Keep the original
+        // clipboard version and destination, even across several page reads.
+        if isWaitingForPage {
+            searchInput.command = input.command
+            searchInput.destination = input.destination
+            searchInput.clipboardVersion = input.clipboardVersion
+            searchInput.capture = input.capture
+            return
+        }
+        guard let command = input.command, hasReadyResults else { return }
+        if let capture = input.capture {
+            switch command {
+            case .preview: break
+            default:
+                guard input.destination == pasteDestination?.processIdentifier,
+                      input.clipboardVersion == clipboardVersion?() else { return }
+                guard capture.canPaste else { capture.onSuppressedPaste?(); return }
+                // A number names a visible slot. Scrolling alone, or pressing
+                // Up at the top edge, doesn't select a different clip.
+                if case .paste(_, .candidate) = command { break }
+                if let latest = capture.latestID, let original = capture.restoredIDs,
+                   original != [latest], selectedEntryIDs == original {
+                    capture.onSuppressedPaste?()
+                    return
+                }
+            }
+        }
+        guard !entries.isEmpty else { return }
+        switch command {
+        case .paste(let action, let target):
+            guard input.destination == pasteDestination?.processIdentifier,
+                  input.clipboardVersion == clipboardVersion?() else { return }
+            if case .singleSelection = target, !canPasteSelectedClip { return }
+            submitKeyboardPaste(action, target: target, onExpired: input.capture?.onSuppressedPaste)
+        case .copy(let action):
+            if input.clipboardVersion == clipboardVersion?() {
+                perform(action, onExpired: input.capture?.onSuppressedPaste)
+            }
+        case .preview: perform(.preview)
+        case .item, .save: performSingleCommand(command, onExpired: input.capture?.onSuppressedPaste)
+        case .navigate: break
+        }
+    }
+
+    /// Skip the typing delay for an explicit command. Reuse the in-flight
+    /// query, keeping only the final confirmation and a bounded set of steps.
+    private func waitForSearch(_ command: SearchCommand) -> Bool {
+        if openingCapture != nil {
+            // Opening and searching both keep only the last explicit action.
+            // A later copy or edit must revoke even a numbered paste.
+            switch command {
+            case .navigate(let step): performResultNavigation(step)
+            case .preview:
+                if onPreviewSelectionChange != nil { openingCapture?.command = nil; return false }
+                if case .preview? = openingCapture?.command { openingCapture?.command = nil }
+                else { openingCapture?.command = command }
+            default: openingCapture?.command = command
+            }
+            return true
+        }
+        guard !hasReadyResults else { return false }
+        guard onSearch != nil else { refresh(); return false }
+        if searchFailed {
+            if case .paste(_, .selection) = command {
+                if let read = pageRead {
+                    readPage(read.purpose, fromEnd: read.fromEnd, offset: read.offset, limit: read.limit, waiting: true)
+                } else { startSearch() }
+            }
+            return true
+        }
+        switch command {
+        case .navigate(let step):
+            switch searchInput.command {
+            case .preview: break
+            default: searchInput.command = nil
+            }
+            if searchInput.navigation.count < pageSize { searchInput.navigation.append(step) }
+            if case .step = step { window?.makeFirstResponder(style == .grid ? grid : timeline) }
+        case .preview:
+            if case .preview? = searchInput.command { searchInput.command = nil }
+            else { searchInput.command = .preview }
+        case .paste, .copy:
+            if searchInput.capture == nil {
+                searchInput.destination = pasteDestination?.processIdentifier
+                searchInput.clipboardVersion = clipboardVersion?()
+            }
+            searchInput.command = command
+        case .item, .save:
+            searchInput.command = command
+        }
+        if !isWaitingForPage { startSearch() }
+        return true
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
@@ -1825,17 +2573,22 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         finishTitleEditing(save: true, restoreFocus: false)
     }
 
-    private var gridColumns: Int { gridScroll.contentSize.width < 260 ? 1 : 2 }
+    private var gridColumns: Int { gridScroll.bounds.width < 260 ? 1 : 2 }
+
+    func collectionView(_ collectionView: NSCollectionView, layout collectionViewLayout: NSCollectionViewLayout,
+                        insetForSectionAt section: Int) -> NSEdgeInsets {
+        HistoryCardLayout.insets(in: gridScroll)
+    }
 
     func collectionView(_ collectionView: NSCollectionView, layout collectionViewLayout: NSCollectionViewLayout,
                         sizeForItemAt indexPath: IndexPath) -> NSSize {
-        // During a resize the document and clip view can change width in
-        // different passes. A single column must fit inside both sets of bounds.
-        let width = min(gridScroll.contentSize.width, collectionView.bounds.width)
+        // The document width can lag behind a scroller style change. Measure
+        // from the outer edges, just as we do for the section insets.
+        let available = gridScroll.bounds.width - 2 * HistoryCardLayout.margin
         let columns = gridColumns
-        let available = width - 30 - (columns == 1 ? 1 : 10)
-        let side = max(1, floor(available / CGFloat(columns)))
-        return NSSize(width: side, height: max(1, floor((width - 30) / CGFloat(columns))))
+        let gap = columns == 1 ? 1 : HistoryCardLayout.spacing
+        return NSSize(width: max(1, floor((available - gap) / CGFloat(columns))),
+                      height: max(1, floor(available / CGFloat(columns))))
     }
 
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
@@ -1849,61 +2602,93 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let card = collectionView.makeItem(withIdentifier: HistoryCard.identifier, for: indexPath) as! HistoryCard
         let entry = entries[indexPath.item]
         let image = entry.kind == .image ? onThumbnail?(entry) : nil
-        let excerpt = richTextExcerpt(for: entry)
-        card.update(entry, image: image, excerpt: excerpt, adaptsRichTextInDarkMode: adaptsRichTextInDarkMode)
-        card.setCandidateShortcut(candidateShortcut(at: indexPath.item))
-        card.onMenu = { [weak self, weak card] in
-            guard let self, let card, let row = self.grid.indexPath(for: card)?.item,
-                  self.selectContextTarget(at: row) else { return nil }
-            return self.entryMenu()
+        let excerpt = richTextExcerpt(for: entry, in: .grid)
+        card.update(entry, image: image, loadThumbnail: onLoadThumbnail,
+                    excerpt: excerpt.cached, loadExcerpt: excerpt.load,
+                    search: cardSearch,
+                    adaptsRichTextInDarkMode: adaptsRichTextInDarkMode)
+        card.setLifted(liftedClip?.id == entry.id)
+        let badge = candidateBadge(at: indexPath.item)
+        card.setCandidateShortcut(badge.hint, bottomInset: badge.bottomInset)
+        card.onMenu = { [weak self, weak card] option in
+            guard let self, let card, let row = self.grid.indexPath(for: card)?.item else { return nil }
+            return self.entryMenu(at: row, option: option)
         }
         return card
     }
 
     private func matchesCandidateModifiers(_ flags: NSEvent.ModifierFlags) -> Bool {
-        let modifiers = flags.intersection([.command, .option, .shift, .control])
-        let base = candidatePasteModifier.flags
-        return modifiers == base || modifiers == base.union(temporaryPlainTextModifier.flags)
+        candidatePasteModifier.matches(flags, switchingFormatWith: temporaryPlainTextModifier)
     }
 
     func updateCandidateModifiers(_ flags: NSEvent.ModifierFlags, force: Bool = false) {
-        let shouldShow = matchesCandidateModifiers(flags) && titleEdit == nil && pendingDeletion == nil
+        // Marked text owns digit keys even while the previous results remain visible.
+        let composing = (window?.firstResponder as? NSTextView)?.hasMarkedText() == true
+        let shouldShow = !composing && matchesCandidateModifiers(flags) && titleEdit == nil && pendingDeletion == nil
         guard force || shouldShow != showsCandidateShortcuts else { return }
         showsCandidateShortcuts = shouldShow
-        updateCandidateShortcuts(force: true, animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        updateCandidateShortcuts(force: true, animated: !composing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
     func candidateShortcut(at row: Int) -> String? {
-        guard showsCandidateShortcuts, hasReadyResults, let slot = candidateRows.firstIndex(of: row) else { return nil }
-        return "\(candidatePasteModifier.symbol) \((slot + 1) % 10)"
+        candidateBadge(at: row).hint
     }
 
-    private func visibleCandidateRows() -> [Int] {
+    private func candidateBadge(at row: Int) -> (hint: String?, bottomInset: CGFloat) {
+        guard showsCandidateShortcuts, hasReadyResults,
+              let slot = candidateRows.firstIndex(where: { $0.row == row }) else { return (nil, 0) }
+        return ("\(candidatePasteModifier.symbol) \((slot + 1) % 10)", candidateRows[slot].bottomInset)
+    }
+
+    private func visibleCandidateRows() -> [CandidateRow] {
         guard hasReadyResults, !entries.isEmpty else { return [] }
-        if style == .grid {
-            let rect = gridScroll.documentVisibleRect
-            let attributes = grid.collectionViewLayout?.layoutAttributesForElements(in: rect) ?? []
-            let rows = attributes.compactMap { item -> Int? in
-                guard item.representedElementCategory == .item, item.frame.intersects(rect),
-                      let row = item.indexPath?.item, entries.indices.contains(row) else { return nil }
-                return row
-            }
-            return Array(rows.sorted().prefix(10))
+        let scroll = style == .grid ? gridScroll : listScroll
+        let viewport = scroll.documentVisibleRect
+        let rect = HistoryCardLayout.shortcutArea(in: viewport, grid: style == .grid)
+        guard !rect.isEmpty else { return [] }
+        // At minimum panel height, the list's two outer insets leave slightly
+        // less than two thresholds plus a gap. Keep one row reachable there.
+        let minimum = min(floor(HistoryCardLayout.listCardHeight * 2 / 3), rect.height - HistoryCardLayout.spacing)
+        func candidate(_ row: Int, frame: NSRect) -> CandidateRow? {
+            guard frame.intersects(rect), viewport.maxY - frame.minY >= minimum else { return nil }
+            return CandidateRow(row: row, bottomInset: max(0, frame.maxY - viewport.maxY))
         }
-        let rect = listScroll.documentVisibleRect
+        if style == .grid {
+            let attributes = grid.collectionViewLayout?.layoutAttributesForElements(in: rect) ?? []
+            let rows = attributes.compactMap { item -> CandidateRow? in
+                guard item.representedElementCategory == .item,
+                      let row = item.indexPath?.item, entries.indices.contains(row) else { return nil }
+                return candidate(row, frame: item.frame)
+            }
+            return Array(rows.sorted { $0.row < $1.row }.prefix(10))
+        }
         let rows = NSIntersectionRange(timeline.rows(in: rect), NSRange(0..<entries.count))
-        return Array((rows.location..<NSMaxRange(rows)).lazy.filter { [timeline] row in
-            let frame = timeline.rect(ofRow: row)
-            return frame.insetBy(dx: 0, dy: HistoryDetailRowView.verticalInset).intersects(rect)
+        return Array((rows.location..<NSMaxRange(rows)).lazy.compactMap { [timeline] row in
+            candidate(row, frame: timeline.rect(ofRow: row).insetBy(dx: 0, dy: HistoryCardLayout.rowInset))
         }.prefix(10))
     }
 
     private func candidateEntry(at slot: Int) -> ClipSummary? {
         window?.contentView?.layoutSubtreeIfNeeded()
+        // A search can settle in this key event. Publish the same rows we
+        // use for the action, even before the queued layout update runs.
+        if showsCandidateShortcuts { updateCandidateShortcuts() }
         // An opening capture may settle after the modifier has been released.
-        let rows = visibleCandidateRows()
+        let rows = showsCandidateShortcuts ? candidateRows : visibleCandidateRows()
         guard rows.indices.contains(slot) else { return nil }
-        return entries[rows[slot]]
+        return entries[rows[slot].row]
+    }
+
+    private func finishRefreshing() {
+        refreshing = false
+        refreshVisibleShortcuts()
+    }
+
+    private func refreshVisibleShortcuts() {
+        // A digit can arrive in the same event turn as scrolling. During a
+        // bulk update, wait for the final viewport and skip intermediate rows.
+        guard showsCandidateShortcuts, window?.isVisible == true, !refreshing, !switchingWindow else { return }
+        updateCandidateShortcuts()
     }
 
     private func scheduleCandidateShortcutsUpdate() {
@@ -1921,22 +2706,34 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private func updateCandidateShortcuts(force: Bool = false, animated: Bool = false) {
         let rows = showsCandidateShortcuts ? visibleCandidateRows() : []
         guard force || candidateRows != rows else { return }
-        let changedRows = Set(candidateRows).union(rows)
+        var changedRows = Set(candidateRows.map(\.row)).union(rows.map(\.row))
+        if !force {
+            // During a scroll only the clipped last row may have moved.
+            for (old, new) in zip(candidateRows, rows) where old == new { changedRows.remove(old.row) }
+        }
         candidateRows = rows
         for row in changedRows where entries.indices.contains(row) {
-            let hint = candidateShortcut(at: row)
+            let badge = candidateBadge(at: row)
             if style == .grid {
                 let path = IndexPath(item: row, section: 0)
-                (grid.item(at: path) as? HistoryCard)?.setCandidateShortcut(hint, animated: animated)
+                let card = grid.item(at: path) as? HistoryCard
+                card?.setCandidateShortcut(badge.hint, animated: animated, bottomInset: badge.bottomInset)
             } else {
-                (timeline.view(atColumn: 0, row: row, makeIfNecessary: false) as? HistoryCell)?.setCandidateShortcut(hint, animated: animated)
+                let cell = timeline.view(atColumn: 0, row: row, makeIfNecessary: false) as? HistoryCell
+                cell?.setCandidateShortcut(badge.hint, animated: animated, bottomInset: badge.bottomInset)
             }
         }
     }
 
-    private func richTextExcerpt(for entry: ClipSummary) -> NSAttributedString? {
-        guard entry.kind == .richText || entry.kind == .link else { return nil }
-        return onRichTextExcerpt?(entry)
+    private func richTextExcerpt(for entry: ClipSummary, in layout: HistoryPanelStyle)
+        -> (cached: NSAttributedString?, load: HistoryExcerptRequest?) {
+        guard style == layout, entry.kind == .richText || entry.kind == .link,
+              entry.byteCount <= RichTextPreview.maximumExcerptPayloadBytes else { return (nil, nil) }
+        if let cached = onRichTextExcerpt?(entry) {
+            // An empty result remembers formats that could not produce a preview.
+            return (cached.length > 0 ? cached : nil, nil)
+        }
+        return (nil, onLoadRichTextExcerpt)
     }
 
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {
@@ -1957,18 +2754,33 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     private func installKeyMonitor() {
         guard localEventMonitor == nil else { return }
-        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .leftMouseDown, .leftMouseUp]) { [weak self] event in
             var result: NSEvent? = event
             MainActor.assumeIsolated {
-                guard let self, let window = self.window else { return }
-                if event.type == .flagsChanged {
-                    if window.isKeyWindow { self.updateCandidateModifiers(event.modifierFlags) }
-                } else if event.window === window {
-                    result = self.handleKey(event)
-                }
+                if let self { result = self.handlePanelEvent(event) }
             }
             return result
         }
+    }
+
+    func handlePanelEvent(_ event: NSEvent) -> NSEvent? {
+        guard let window else { return event }
+        if event.type == .leftMouseUp { pressedClip = nil }
+        if event.type == .flagsChanged {
+            if window.isKeyWindow { updateCandidateModifiers(event.modifierFlags) }
+        } else if event.window === window {
+            if event.type == .keyDown { return handleKey(event) }
+            if event.type == .leftMouseDown {
+                recordDragOrigin(at: event.locationInWindow)
+                if search.bounds.contains(search.convert(event.locationInWindow, from: nil)) {
+                    // Leave caret placement in the field editor to AppKit.
+                    invalidatePendingPaste()
+                } else if openingCapture == nil {
+                    discardQueuedOpeningInput()
+                }
+            }
+        }
+        return event
     }
 
     private func removeKeyMonitor() {
@@ -1978,16 +2790,24 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     func beginTitleEditing(_ entry: ClipSummary, save: @escaping (String) -> Void) {
-        guard titleEdit == nil, let window, window.isVisible,
-              let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        guard titleEdit == nil, let window, window.isVisible, window.attachedSheet == nil else { return }
         cancelDeletion()
+        guard let index = entries.firstIndex(where: { $0.id == entry.id }) else {
+            // Home and End move the viewport without moving the selection.
+            // Keep that viewport and edit the selected clip in a small sheet.
+            if unloadedSelection == [entry.id] { showTitleSheet(for: entry, in: window, save: save) }
+            return
+        }
         if style == .grid {
             grid.scrollToItems(at: [IndexPath(item: index, section: 0)], scrollPosition: .nearestVerticalEdge)
         } else {
             timeline.scrollRowToVisible(index)
         }
         contentArea.layoutSubtreeIfNeeded()
-        guard let frame = titleEditorFrame(for: index) else { return }
+        guard let frame = titleEditorFrame(for: index) else {
+            showTitleSheet(for: entry, in: window, save: save)
+            return
+        }
         let field = NSTextField(string: entry.title)
         field.setAccessibilityLabel(settingsText("Clip title"))
         field.placeholderString = settingsText("Clip title")
@@ -2003,6 +2823,44 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         } else {
             finishTitleEditing(save: false, restoreFocus: false)
         }
+    }
+
+    private func showTitleSheet(for entry: ClipSummary, in parent: NSWindow, save: @escaping (String) -> Void) {
+        let query = currentQuery
+        let alert = NSAlert()
+        alert.messageText = entry.hasCustomTitle ? uiText("Edit Title") : uiText("Add Title")
+        let time = entry.createdAt.formatted(date: .abbreviated, time: .shortened)
+        alert.informativeText = [entry.sourceApp, time].compactMap { $0 }.joined(separator: " · ")
+        let field = NSTextField(string: entry.title)
+        field.setAccessibilityLabel(settingsText("Clip title"))
+        field.placeholderString = settingsText("Clip title")
+        field.cell?.usesSingleLineMode = true
+        field.delegate = self
+        field.frame.size = NSSize(width: 240, height: field.fittingSize.height)
+        alert.accessoryView = field
+        alert.addButton(withTitle: settingsText("Save")).keyEquivalent = "\r"
+        alert.addButton(withTitle: uiText("Cancel")).keyEquivalent = "\u{1b}"
+        alert.window.initialFirstResponder = field
+        titleSheet = alert
+        alert.beginSheetModal(for: parent) { [weak self, weak parent] response in
+            guard let self else { return }
+            titleSheet = nil
+            guard response == .alertFirstButtonReturn, let parent,
+                  window === parent, parent.isVisible, currentQuery == query, selectedEntryIDs == [entry.id] else { return }
+            let title = (field.currentEditor()?.string ?? field.stringValue).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !title.isEmpty, title != entry.title { save(title) }
+        }
+        field.selectText(nil)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard let titleSheet, control === titleSheet.accessoryView, !textView.hasMarkedText() else { return false }
+        switch selector {
+        case #selector(NSResponder.cancelOperation(_:)): titleSheet.buttons[1].performClick(nil)
+        case #selector(NSResponder.insertNewline(_:)): titleSheet.buttons[0].performClick(nil)
+        default: return false
+        }
+        return true
     }
 
     private func titleEditorFrame(for index: Int) -> NSRect? {
@@ -2069,8 +2927,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     func handleKey(_ event: NSEvent) -> NSEvent? {
-        guard !choosingCollection, sharingPicker == nil else { return event }
+        guard !isChoosing, sharingPicker == nil else { return event }
         if event.isARepeat, event.keyCode == consumedKey { return nil }
+        cancelSelectionRead()
         if !event.isARepeat { consumedKey = nil }
         let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
         let commandKey: String? = modifiers.contains(.command)
@@ -2134,13 +2993,15 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let pasteAction = ClipAction.pasteUsingTextFormat(format)
         if let number = candidate {
             let index = number == 0 ? 9 : number - 1
-            pasteFromKeyboard(pasteAction, index: index, keyCode: event.keyCode)
+            pasteFromKeyboard(pasteAction, target: .candidate(index), event: event)
             return nil
         }
         let copyModifiers = modifiers == .command || modifiers == NSEvent.ModifierFlags.command.union(formatModifier)
         if copyModifiers, editing == nil, commandKey == "c" {
-            flushSearch()
-            perform(.copyUsingTextFormat(format))
+            guard !event.isARepeat else { return nil }
+            consumedKey = event.keyCode
+            let copy = ClipAction.copyUsingTextFormat(format)
+            if !waitForSearch(.copy(copy)), hasReadyResults { perform(copy) }
             return nil
         }
         if let panelAction {
@@ -2150,7 +3011,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         }
         if modifiers == .command {
             if switchesTextFormat, event.keyCode == 36 || event.keyCode == 76 {
-                pasteFromKeyboard(pasteAction, keyCode: event.keyCode)
+                pasteFromKeyboard(pasteAction, event: event)
                 return nil
             }
             if let command = HistoryNavigation.arrow(event.keyCode) {
@@ -2169,15 +3030,13 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             case "/":
                 consumedKey = event.keyCode
                 toggleStatusBar()
-            case "f": window?.makeFirstResponder(search)
+            case "f": focusHistorySearch()
             case "a" where editing == nil: selectAllClips()
-            case "v" where canPasteSelectedClip:
-                consumedKey = event.keyCode
-                confirmSelection(returnPasteAction(modifiers: []))
+            case "v" where canPasteSelectedClip || (!hasReadyResults && acceptsResultPaste):
+                pasteFromKeyboard(returnPasteAction(modifiers: []), target: .singleSelection, event: event)
             case "n": perform(.newText)
             case "s":
-                flushSearch()
-                if selectedEntries().count == 1, selectedEntries().first?.kind != .file { perform(.saveFile) }
+                if !waitForSearch(.save) { performSingleCommand(.save) }
             case "z" where editing == nil && deletedCount > 0: undoDelete()
             case ",": perform(.preferences)
             default: return event
@@ -2198,40 +3057,41 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             return nil
         }
         if vim, key == "/" {
-            window?.makeFirstResponder(search)
+            focusHistorySearch()
             (search.currentEditor() as? NSTextView)?.moveToEndOfDocument(nil)
             return nil
         }
-        let gridFocus = style == .grid && !editingSearch && window?.firstResponder !== sidebar
+        let browsing = !editingSearch && window?.firstResponder !== sidebar
         let navigation: Int
+        var byRow = false
         if vim, key == "j" || key == "k" {
             navigation = key == "j" ? 1 : -1
         } else if modifiers.contains(.control), let character = event.charactersIgnoringModifiers {
             navigation = character == "n" ? 1 : character == "p" ? -1 : 0
         } else {
             switch Int(event.keyCode) {
-            case kVK_DownArrow: navigation = gridFocus ? gridColumns : 1
-            case kVK_UpArrow: navigation = gridFocus ? -gridColumns : -1
+            case kVK_DownArrow, kVK_UpArrow:
+                if editingSearch, !modifiers.isEmpty, !searchText.isEmpty { return event }
+                if window?.firstResponder === sidebar, modifiers.isEmpty { return event }
+                navigation = Int(event.keyCode) == kVK_DownArrow ? 1 : -1
+                byRow = browsing
             case kVK_LeftArrow, kVK_RightArrow:
-                guard gridFocus, modifiers.isEmpty || modifiers == .shift else { return event }
+                guard browsing, style == .grid, modifiers.isEmpty || modifiers == .shift else { return event }
                 navigation = Int(event.keyCode) == kVK_LeftArrow ? -1 : 1
             default: navigation = 0
             }
         }
         if navigation != 0 {
-            performResultNavigation(.step(offset: navigation, extending: modifiers.contains(.shift)))
+            performResultNavigation(.step(offset: navigation, byRow: byRow, extending: modifiers.contains(.shift)))
             return nil
         }
 
         switch event.keyCode {
         case 36, 76:
-            pasteFromKeyboard(returnPasteAction(modifiers: modifiers), keyCode: event.keyCode)
+            pasteFromKeyboard(returnPasteAction(modifiers: modifiers), event: event)
         case 53:
             if !searchText.isEmpty && editing != nil {
-                openingQueryDidChange()
-                searchText = ""
-                resetViewport()
-                refresh()
+                navigateFromPicker(filter)
             } else if mode == .panel {
                 dismiss()
             } else {
@@ -2240,23 +3100,17 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         case 49 where editing == nil,
              49 where modifiers.isEmpty && searchText.isEmpty && editing === search.currentEditor():
             consumedKey = event.keyCode
-            if openingCapture != nil, onPreviewSelectionChange == nil {
-                openingCapture?.paste = nil
-                openingCapture?.requestsPreview.toggle()
-            } else {
-                flushSearch()
-                perform(.preview)
-            }
-        case 51 where editing == nil, 117 where editing == nil:
-            flushSearch()
-            perform(.delete)
+            if !waitForSearch(.preview) { perform(.preview) }
+        case UInt16(kVK_Delete), UInt16(kVK_ForwardDelete):
+            guard resultsHaveFocus else { return event }
+            deleteSelectedClips(event)
         default:
             if editing == nil, window?.firstResponder !== sidebar,
                !modifiers.contains(.control), !modifiers.contains(.command),
                let characters = event.characters, !characters.isEmpty,
                characters.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0)
                    && !(0xf700...0xf747).contains($0.value) }) {
-                window?.makeFirstResponder(search)
+                focusHistorySearch()
                 if let editor = search.currentEditor() as? NSTextView { editor.keyDown(with: event); return nil }
             }
             return event
@@ -2269,13 +3123,84 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         performNavigation(sender.command)
     }
 
+    private func invalidatePendingPaste() {
+        // A search click, context menu or drag can leave the query, selection
+        // and key window intact even though the user has moved on.
+        keyboardFocusVersion &+= 1
+        discardQueuedOpeningInput()
+    }
+
+    private func focusHistorySearch() {
+        invalidatePendingPaste()
+        window?.makeFirstResponder(search)
+        if !undoButton.isHidden { undoButton.title = uiText("Undo") }
+    }
+
+    private var canFocusHistorySearch: Bool {
+        guard let window, window.attachedSheet == nil, !isChoosing, sharingPicker == nil,
+              titleEdit == nil, pendingDeletion == nil else { return false }
+        return (window.firstResponder as? NSTextView)?.hasMarkedText() != true
+    }
+
+    private var acceptsHistoryCommand: Bool { openingCapture == nil && canFocusHistorySearch }
+
+    private var canSaveSelection: Bool {
+        guard acceptsHistoryCommand, let entry = singleSelectedEntry else { return false }
+        return entry.kind != .file
+    }
+
+    private var resultsHaveFocus: Bool {
+        style == .grid ? window?.firstResponder === grid : window?.firstResponder === timeline
+    }
+
+    private var canEditResults: Bool {
+        window?.isKeyWindow == true && acceptsHistoryCommand && resultsHaveFocus && hasReadyResults && !entries.isEmpty
+    }
+
+    private var canEditSelection: Bool {
+        canEditResults && (unloadedSelection?.count ?? selectionRange.count) > 0
+    }
+
+    @objc(save:) func saveSelection(_ sender: Any?) {
+        guard window?.isKeyWindow == true, canSaveSelection else { return }
+        performSingleCommand(.save)
+    }
+
+    @objc(performFindPanelAction:) func findInHistory(_ sender: Any?) {
+        guard let item = sender as? NSMenuItem, item.action == #selector(findInHistory(_:)),
+              validateMenuItem(item) else { return }
+        focusHistorySearch()
+    }
+
+    @objc(delete:) func deleteSelectedClips(_ sender: Any?) {
+        guard canEditSelection else { return }
+        // Refresh can select a different clip. A repeated key must never
+        // delete that replacement and commit the previous undo batch.
+        if let event = (sender as? NSEvent) ?? NSApp.currentEvent,
+           event.type == .keyDown, event.isARepeat { return }
+        perform(.delete)
+    }
+
+    @objc(copy:) func copySelectedClips(_ sender: Any?) {
+        guard canEditSelection else { return }
+        perform(.copyUsingTextFormat(defaultTextPasteFormat))
+    }
+
+    @objc(selectAll:) func selectAllFromMenu(_ sender: Any?) {
+        guard canEditResults else { return }
+        selectAllClips()
+    }
+
     // The Edit menu's Paste command belongs to the field editor while typing.
+    private var acceptsResultPaste: Bool {
+        guard let window, window.attachedSheet == nil, !isChoosing, sharingPicker == nil,
+              titleEdit == nil, pendingDeletion == nil else { return false }
+        return resultsHaveFocus
+    }
+
     // Use the selection count here so menu validation never fetches off-page entries.
     private var canPasteSelectedClip: Bool {
-        guard let window, window.attachedSheet == nil, !choosingCollection, sharingPicker == nil,
-              titleEdit == nil, pendingDeletion == nil, hasReadyResults,
-              (unloadedSelection?.count ?? selectionRange.count) == 1 else { return false }
-        return style == .grid ? window.firstResponder === grid : window.firstResponder === timeline
+        acceptsResultPaste && hasReadyResults && (unloadedSelection?.count ?? selectionRange.count) == 1
     }
 
     @objc(paste:) func pasteSelectedClip(_ sender: Any?) {
@@ -2288,20 +3213,36 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         return firstSelectedEntry
     }
 
+    // Menu validation can use the carried summary, but a real command must
+    // resolve the original ID again. A reload can remove or reclassify a clip.
+    private func performSingleCommand(_ command: SearchCommand, onExpired: (() -> Void)? = nil) {
+        guard acceptsHistoryCommand, hasReadyResults, (unloadedSelection?.count ?? selectionRange.count) == 1 else { return }
+        withSelection(onExpired: onExpired) { history, selection in
+            guard history.acceptsHistoryCommand, let entry = selection.first else { return }
+            switch command {
+            case .item(let item):
+                guard let action = item.action(for: entry.kind) else { return }
+                history.onAction?(action, selection)
+            case .save where entry.kind != .file:
+                history.onAction?(.saveFile, selection)
+            default: return
+            }
+        }
+    }
+
     private func performNavigation(_ command: HistoryNavigation) {
         if case .item = command, pendingDeletion != nil { return }
         cancelDeletion()
         switch command {
         case .statusBar: toggleStatusBar()
         case .item(let item):
-            flushSearch()
-            guard let entry = singleSelectedEntry, let action = item.action(for: entry.kind) else { return }
-            onAction?(action, [entry])
+            guard !waitForSearch(.item(item)) else { return }
+            performSingleCommand(.item(item))
         case .panel(.nextCollection): stepCollection(by: 1)
         case .panel(.previousCollection): stepCollection(by: -1)
         case .panel(.jumpToCollection): showCollectionMenu()
         case .panel(.resetHistory):
-            navigate(sections.first?.filter ?? .all)
+            navigateFromPicker(sections.first?.filter ?? .all)
             sidebar.scrollRowToVisible(0)
             window?.makeFirstResponder(search)
         case .first, .last:
@@ -2314,22 +3255,36 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     private func performResultNavigation(_ command: HistoryResultNavigation) {
         if let count = openingCapture?.navigation.count {
-            openingCapture?.paste = nil
-            if count < pageSize { openingCapture?.navigation.append(command) }
+            switch openingCapture?.command {
+            case .preview: break
+            default: openingCapture?.command = nil
+            }
+            guard count < pageSize else { return }
+            openingCapture?.navigation.append(command)
+            // Hand off keyboard focus immediately so subsequent arrows, Space and
+            // Vim commands have the same meaning as they do with a populated list.
+            if case .step = command { window?.makeFirstResponder(style == .grid ? grid : timeline) }
             return
         }
+        if case .boundary = command, isWaitingForPage { cancelPageRead() }
+        guard !waitForSearch(.navigate(command)) else { return }
         switch command {
-        case .step(let offset, let extending): navigateResults(by: offset, extending: extending)
+        case .selectAll: selectAllClips()
+        case .step(let offset, let byRow, let extending):
+            let stride = byRow && style == .grid ? gridColumns : 1
+            navigateResults(by: offset * stride, extending: extending, command: command)
         case .boundary(let fromEnd): jumpToResultBoundary(fromEnd: fromEnd)
         case .page(let forward):
-            flushSearch()
             let scroll = style == .grid ? gridScroll : listScroll
             window?.contentView?.layoutSubtreeIfNeeded()
             // Load before scrolling if a page would cross the current data boundary.
             let viewport = scroll.documentVisibleRect
             if needsMore, loadedFromEnd != forward, let bounds = scroll.documentView?.bounds,
                forward ? bounds.maxY - viewport.maxY <= viewport.height : viewport.minY - bounds.minY <= viewport.height {
-                loadMoreIfNeeded(atPageBoundary: true)
+                if loadMoreIfNeeded(atPageBoundary: true) {
+                    _ = waitForSearch(.navigate(command))
+                    return
+                }
                 window?.contentView?.layoutSubtreeIfNeeded()
             }
             if forward { scroll.pageDown(nil) } else { scroll.pageUp(nil) }
@@ -2343,15 +3298,21 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private func jumpToResultBoundary(fromEnd: Bool) {
-        // Finish any pending search first so its selection follows ordinary search behavior.
-        flushSearch()
-        if fromEnd != loadedFromEnd, loadedFromEnd || needsMore {
+        if fromEnd != loadedFromEnd, needsMore {
+            if onSearch != nil {
+                readPage(.boundary, fromEnd: fromEnd, limit: pageSize + 1, waiting: true)
+                return
+            }
             refresh(maximumVisible: pageSize, fromEnd: fromEnd, preservingUnloadedSelection: true)
         }
+        scrollToResultBoundary(fromEnd: fromEnd)
+    }
+
+    private func scrollToResultBoundary(fromEnd: Bool) {
         let scroll = style == .grid ? gridScroll : listScroll
         let clip = scroll.contentView
         refreshing = true
-        defer { refreshing = false }
+        defer { finishRefreshing() }
         window?.contentView?.layoutSubtreeIfNeeded()
         guard let bounds = scroll.documentView?.bounds else { return }
         let y = fromEnd ? bounds.maxY - clip.bounds.height : bounds.minY
@@ -2362,20 +3323,24 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     func moveQuickPreviewSelection(by offset: Int) -> Bool {
         guard offset == -1 || offset == 1, window?.isVisible == true, window?.attachedSheet == nil,
-              openingCapture == nil, titleEdit == nil, pendingDeletion == nil else { return false }
+              titleEdit == nil, pendingDeletion == nil else { return false }
+        if isWaitingForPage {
+            if isPagingPreview, searchInput.previewSteps.count < pageSize { searchInput.previewSteps.append(offset) }
+            return true
+        }
+        guard hasReadyResults else { return false }
         return navigateResults(by: offset, extending: false, fromQuickPreview: true)
     }
 
     func confirmQuickPreviewSelection(modifiers: NSEvent.ModifierFlags) -> Bool {
-        guard let window, window.isVisible, window.attachedSheet == nil, let onAction,
-              openingCapture == nil, titleEdit == nil, pendingDeletion == nil,
+        if isWaitingForPage { return true }
+        guard let window, window.isVisible, window.attachedSheet == nil, onAction != nil,
+              hasReadyResults, titleEdit == nil, pendingDeletion == nil,
               modifiers != .command || temporaryPlainTextModifier.isHeld(in: modifiers) else { return false }
-        flushSearch()
-        let selected = selectedEntries()
-        guard !selected.isEmpty else { return false }
+        guard !selectedEntryIDs.isEmpty else { return false }
         // Restore the picker focus before using its ordinary paste and manual-handoff paths.
         window.makeKey()
-        onAction(returnPasteAction(modifiers: modifiers), orderedForDocumentPaste(selected))
+        confirmSelection(returnPasteAction(modifiers: modifiers))
         return true
     }
 
@@ -2386,9 +3351,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     @discardableResult
-    private func navigateResults(by offset: Int, extending: Bool, fromQuickPreview: Bool = false) -> Bool {
-        flushSearch()
-        let previewID = fromQuickPreview ? firstSelectedEntry?.id : nil
+    private func navigateResults(by offset: Int, extending: Bool, fromQuickPreview: Bool = false,
+                                 command: HistoryResultNavigation? = nil) -> Bool {
+        let previewID = fromQuickPreview ? selectedEntryIDs.first : nil
         func currentRow() -> Int? {
             if let id = previewID ?? keyboardSelectionRange?.leadID {
                 if let row = entries.firstIndex(where: { $0.id == id }) { return row }
@@ -2397,7 +3362,14 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             return selectionOrder.last
         }
         if let selected = currentRow(), loadedFromEnd == (offset < 0), !entries.indices.contains(selected + offset) {
-            loadMoreIfNeeded(atPageBoundary: true)
+            if loadMoreIfNeeded(atPageBoundary: true) {
+                if let command { _ = waitForSearch(.navigate(command)) }
+                else if let previewID {
+                    searchInput.previewAnchor = previewID
+                    searchInput.previewSteps = [offset]
+                }
+                return true
+            }
         }
         let current = currentRow()
         let row: Int
@@ -2451,46 +3423,59 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         select(extended, scrollTo: row, unloadedIDs: carried)
     }
 
-    private func pasteFromKeyboard(_ action: ClipAction, index: Int? = nil, keyCode: UInt16) {
-        if openingCapture != nil {
-            openingCapture?.requestsPreview = false
-            openingCapture?.paste = (action, index)
-            consumedKey = keyCode
-            return
-        }
-        flushSearch()
-        if let index {
+    private func pasteFromKeyboard(_ action: ClipAction, target: KeyboardPasteTarget = .selection, event: NSEvent) {
+        // A key held in the preview can begin repeating after focus returns to the picker.
+        guard !event.isARepeat else { return }
+        consumedKey = event.keyCode
+        guard !waitForSearch(.paste(action, target)) else { return }
+        submitKeyboardPaste(action, target: target)
+    }
+
+    private func submitKeyboardPaste(_ action: ClipAction, target: KeyboardPasteTarget,
+                                     onExpired: (() -> Void)? = nil) {
+        if case .candidate(let index) = target {
             if let entry = candidateEntry(at: index) { onAction?(action, [entry]) }
         } else {
-            confirmSelection(action)
+            confirmSelection(action, onExpired: onExpired)
         }
     }
 
     private func selectAllClips() {
-        flushSearch()
-        let matches = needsMore ? (onQueryAll?(filter, searchText) ?? entries) : entries
+        guard !waitForSearch(.navigate(.selectAll)), hasReadyResults else { return }
+        if needsMore, onSearch != nil {
+            readPage(.selectAll, fromEnd: false, limit: Self.maximumBatchSelection + 1, waiting: true)
+            return
+        }
+        let matches = needsMore ? (onFilter?(filter, searchText, 0, Self.maximumBatchSelection + 1) ?? []) : entries
+        _ = applySelectAll(matches)
+    }
+
+    @discardableResult
+    private func applySelectAll(_ matches: [ClipSummary]) -> Bool {
         if matches.count > Self.maximumBatchSelection {
-            guard let window else { return }
+            guard let window else { return false }
             let alert = NSAlert()
             alert.messageText = uiText("More than 10,000 clips match")
             alert.informativeText = uiText("Narrow your search or choose a smaller collection to select the entire result.")
             alert.beginSheetModal(for: window)
-            return
+            return false
         }
         if matches != entries || loadedFromEnd {
             render(matches, for: currentQuery, maximumVisible: matches.count)
         }
         keyboardSelectionRange = nil
         select(IndexSet(integersIn: entries.indices))
-    }
-
-    private func flushSearch() {
-        guard currentQuery != renderedQuery else { return }
-        refresh()
+        return true
     }
 
     private func cancelSearch() {
+        cancelSelectionRead()
+        cancelPageRead()
+        openingPage = nil
         searchGeneration &+= 1
+        searchInput = SearchInput()
+        showsSearchProgress = false
+        searchFailed = false
         searchTask?.cancel()
         searchRequest?.cancel()
         countRequest?.cancel()
@@ -2499,20 +3484,63 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         searchRequest = nil
     }
 
-    private func perform(_ action: ClipAction) {
-        if case .rename = action {
-            flushSearch()
-        } else {
-            finishTitleEditing(save: true)
+    private func perform(_ action: ClipAction, onExpired: (() -> Void)? = nil) {
+        finishTitleEditing(save: true)
+        switch action {
+        case .newText, .preferences, .clipboardPermissions, .undoDelete:
+            onAction?(action, [])
+            return
+        default: break
         }
-        onAction?(action, selectedEntries())
+        withSelection(onExpired: onExpired) { history, selection in
+            history.onAction?(action, selection)
+        }
     }
 
-    private func confirmSelection(_ action: ClipAction) {
+    private func cancelSelectionRead() {
+        selectionRead?.cancel()
+        selectionRead = nil
+    }
+
+    private func withSelection(onExpired: (() -> Void)?, submit: @escaping (HistoryWindow, [ClipSummary]) -> Void) {
+        guard let ids = unloadedSelection, let onLoadSelection else {
+            let selection = hasReadyResults ? selectedEntries() : []
+            if let unloadedSelection, selection.map(\.id) != unloadedSelection {
+                clearExpiredSelection()
+                onExpired?()
+                return
+            }
+            submit(self, selection)
+            return
+        }
+        guard hasReadyResults, let context = pasteContext, context.isKey else { return }
+        cancelSelectionRead()
+        let request = HistorySearchCancellation()
+        let target = pasteDestination?.processIdentifier
+        let version = clipboardVersion?()
+        selectionRead = request
+        onLoadSelection(ids, request) { [weak self] clips in
+            guard let self, selectionRead === request, !request.isCancelled else { return }
+            selectionRead = nil
+            guard hasReadyResults, pasteContext == context, clipboardVersion?() == version,
+                  pasteDestination?.processIdentifier == target else { return }
+            guard let clips, clips.map(\.id) == ids else {
+                clearExpiredSelection()
+                onExpired?()
+                return
+            }
+            if unloadedSelection != nil { offPageEntry = clips.first }
+            submit(self, clips)
+        }
+    }
+
+    private func confirmSelection(_ action: ClipAction, onExpired: (() -> Void)? = nil) {
         guard hasReadyResults else { return }
         finishTitleEditing(save: true)
-        let selected = orderedForDocumentPaste(selectedEntries())
-        if !selected.isEmpty { onAction?(action, selected) }
+        withSelection(onExpired: onExpired) { history, selection in
+            guard !selection.isEmpty else { return }
+            history.onAction?(action, history.orderedForDocumentPaste(selection))
+        }
     }
 
     @objc private func activateSelection() {
@@ -2544,9 +3572,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             cancelDeletion()
             return
         }
-        let selection = selectedEntries()
         cancelDeletion()
-        request.confirm(selection)
+        withSelection(onExpired: nil) { _, selection in
+            if selection.map(\.id) == request.ids { request.confirm(selection) }
+        }
     }
 
     @objc private func activateCard(_ gesture: NSClickGestureRecognizer) {
@@ -2612,11 +3641,20 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         modeButton.contentTintColor = pinned ? .controlAccentColor : nil
         modeButton.action = showPin ? #selector(togglePin) : #selector(requestModeChange)
         if isStandalone { window?.level = pinned ? .floating : .normal }
+        else if pinned { window?.level = .floating }
     }
 
     @objc private func togglePin() {
         if mode == .standalone { standaloneFloats.toggle() }
-        else { staysVisible.toggle() }
+        else {
+            discardQueuedOpeningInput()
+            staysVisible.toggle()
+            if !staysVisible { window?.level = .modalPanel }
+            // On unpin the destination may differ from the original invocation,
+            // including when the previously focused application has quit.
+            invocationTarget = staysVisible ? nil : currentPasteTarget?()
+            invocationEditor = staysVisible ? nil : .current
+        }
         updateWindowPin()
     }
 
@@ -2645,12 +3683,18 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         guard let key = sender.representedObject as? String, let layout = HistoryPanelStyle(rawValue: key) else { return }
         finishTitleEditing(save: true)
         onStyleChange?(layout)
+        guard layout != style else { return }
+        // Discard the old page and its confirmations before handing keyboard
+        // focus to the new layout. A pending capture still owns the first read.
+        cancelSearch()
+        openingQueryDidChange()
+        renderedQuery = nil
+        render([], for: currentQuery)
         guard openingCapture == nil else { return }
-        // A layout change returns to the first page. Do not keep a paste target
-        // from a page that is no longer visible.
-        resetViewport()
-        refresh(maximumVisible: pageSize, fromEnd: false)
-        jumpToResultBoundary(fromEnd: false)
+        renderedQuery = nil
+        openingPage = OpeningPage(resume: nil, capturedWhileClosed: 0)
+        startSearch()
+        updateFooter()
     }
 
     @objc private func showLayouts(_ sender: NSButton) {
@@ -2707,61 +3751,80 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private func popUpToolbarMenu(_ menu: NSMenu, from sender: NSButton) {
-        guard prepareCollectionPicker() else { return }
-        activeCollectionMenu = menu
+        guard preparePicker() else { return }
+        activePickerMenu = menu
         if let event = NSApp.currentEvent, event.window === sender.window,
            event.type == .leftMouseUp || event.type == .leftMouseDown {
             NSMenu.popUpContextMenu(menu, with: event, for: sender)
         } else {
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 3), in: sender)
         }
-        if activeCollectionMenu === menu { activeCollectionMenu = nil }
+        if activePickerMenu === menu { activePickerMenu = nil }
         dismissIfFocusLeft()
     }
 
     private func chooseCollection(_ target: HistoryFilter, focusSearch: Bool = true) {
         guard !searchHasMarkedText, let index = sections.firstIndex(where: { $0.filter == target }) else { return }
-        if target != filter { navigate(target, search: transientLinkQuery == nil ? searchText : "") }
+        if target != filter || transientLinkQuery != nil {
+            navigateFromPicker(target, search: transientLinkQuery == nil ? searchText : "")
+        } else {
+            collectionStrip.revealSelection()
+        }
         sidebar.scrollRowToVisible(index)
         if focusSearch { window?.makeFirstResponder(search) }
     }
 
-    private func closeCollectionPicker() {
-        activeCollectionMenu?.cancelTrackingWithoutAnimation()
-        activeCollectionMenu = nil
+    private func closePicker() {
+        activePickerMenu?.cancelTrackingWithoutAnimation()
+        activePickerMenu = nil
         collectionPopover?.close()
     }
 
-    private func prepareCollectionPicker() -> Bool {
-        guard let window, window.isVisible, window.attachedSheet == nil, !choosingCollection, sharingPicker == nil,
+    private func preparePicker() -> Bool {
+        guard let window, window.isVisible, window.attachedSheet == nil, !isChoosing, sharingPicker == nil,
               (window.firstResponder as? NSTextView)?.hasMarkedText() != true, !searchHasMarkedText else { return false }
         cancelDeletion()
         finishTitleEditing(save: true)
-        // Tracking a menu can leave the panel key. Invalidate an older quick
-        // paste even if it completes after the menu closes.
-        keyboardFocusVersion &+= 1
-        discardQueuedOpeningInput()
+        invalidatePendingPaste()
         return true
     }
 
     @objc private func showCollectionMenu() {
-        guard prepareCollectionPicker(), let window else { return }
+        guard preparePicker(), let window else { return }
         let menu = HistoryCollectionMenu(sections: sections)
-        activeCollectionMenu = menu
+        activePickerMenu = menu
         let point = NSPoint(x: collectionStrip.bounds.minX, y: collectionStrip.bounds.midY)
         menu.popUp(positioning: nil, at: point, in: collectionStrip)
-        guard activeCollectionMenu === menu else { return }
-        activeCollectionMenu = nil
+        guard activePickerMenu === menu else { return }
+        activePickerMenu = nil
         if let target = menu.selectedFilter, self.window === window, window.isVisible {
             chooseCollection(target)
         }
         dismissIfFocusLeft()
     }
 
+    func chooseLink(in menu: HistoryLinkMenu, for entry: ClipSummary, context: PasteContext,
+                    present: (HistoryLinkMenu, NSPoint, NSView) -> Void = { menu, point, view in
+                        menu.popUp(positioning: nil, at: point, in: view)
+                    }) -> URL? {
+        guard context == pasteContext, context.isKey, singleSelectedEntry == entry,
+              let window, let root = window.contentView, preparePicker() else { return nil }
+        let rect = previewRect(for: entry.id) ?? root.bounds
+        let point = NSPoint(x: rect.minX + 8, y: root.isFlipped ? rect.maxY : rect.minY)
+        activePickerMenu = menu
+        present(menu, point, root)
+        guard activePickerMenu === menu else { return nil }
+        activePickerMenu = nil
+        dismissIfFocusLeft()
+        guard self.window === window, window.isVisible, window.isKeyWindow, window.attachedSheet == nil,
+              singleSelectedEntry == entry, currentQuery == context.query else { return nil }
+        return menu.selectedURL
+    }
+
     @objc private func showCollectionPicker() {
         // A toolbar menu sends its action before popUpContextMenu returns.
-        activeCollectionMenu = nil
-        guard prepareCollectionPicker() else { return }
+        activePickerMenu = nil
+        guard preparePicker() else { return }
         let popover = NSPopover()
         let picker = HistoryCollectionPicker(sections: sections, current: filter)
         picker.onChoose = { [weak self, weak popover] target in
@@ -2830,13 +3893,58 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     @objc private func handleMenuItem(_ sender: ActionMenuItem) {
-        if let action = sender.clipAction { perform(action) }
+        guard let action = sender.clipAction else { return }
+        guard let context = sender.context else {
+            finishTitleEditing(save: true)
+            onAction?(action, [])
+            return
+        }
+        // A refresh can run between menu validation and AppKit dispatching the click.
+        guard accepts(context), !action.isPaste || context.destination == pasteDestination?.processIdentifier else { return }
+        // Reading off-page summaries a second time would wait on the database while dispatching the click.
+        onAction?(action, context.selection)
     }
 
-    private func entryMenu() -> NSMenu {
+    private func accepts(_ context: EntryMenuContext) -> Bool {
+        guard hasReadyResults, acceptsHistoryCommand, context.mode == mode, currentQuery == context.query else { return false }
+        // AppKit validates each command separately. Check a large batch only once per selection change.
+        if context.validatedSelection != selectionRevision {
+            guard selectedEntryIDs == context.ids else { return false }
+            context.validatedSelection = selectionRevision
+        }
+        return true
+    }
+
+    private func menuContext(for ids: [Int64]) -> EntryMenuContext {
+        EntryMenuContext(query: currentQuery, ids: ids, mode: mode, destination: pasteDestination?.processIdentifier)
+    }
+
+    func entryMenu(at row: Int, option: Bool) -> NSMenu? {
+        guard selectContextTarget(at: row) else { return nil }
+        invalidatePendingPaste()
         let menu = NSMenu()
-        populateEntryMenu(menu)
-        return menu
+        menu.delegate = self
+        let local = pasteDestination?.processIdentifier == getpid() && pasteEditor?.isCurrent == true
+        let target = local ? uiText("Clip Editor") : pasteTarget?.localizedName
+        if let ids = unloadedSelection, let load = onLoadSelection {
+            let context = menuContext(for: ids)
+            let placeholder = ActionMenuItem(title: uiText("Loading clips…"), action: nil, keyEquivalent: "")
+            placeholder.context = context
+            menu.addItem(placeholder)
+            load(ids, context.cancellation) { [weak self, weak menu, weak placeholder] selected in
+                guard let self, let menu, let placeholder, !context.cancellation.isCancelled else { return }
+                guard self.accepts(context), let selected, selected.map(\.id) == ids else {
+                    placeholder.title = uiText("History is ready. Choose a clip again.")
+                    if self.accepts(context) { self.clearExpiredSelection() }
+                    return
+                }
+                self.populateEntryMenu(menu, selected: selected, target: target, option: option, context: context)
+                menu.removeItem(placeholder)
+            }
+        } else {
+            populateEntryMenu(menu, selected: selectedEntries(), target: target, option: option)
+        }
+        return menu.items.isEmpty ? nil : menu
     }
 
     @discardableResult
@@ -2855,9 +3963,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         return parent
     }
 
-    private func formatMenu(pasting: Bool, single: Bool, paths: Bool, link: Bool,
-                            styles: [PlainTextListStyle]) -> NSMenuItem {
-        let menu = NSMenu()
+    private func formatMenu(pasting: Bool, single: Bool, paths: Bool, link: Bool) -> NSMenuItem {
+        let menu = EntryDetailMenu()
+        menu.pasting = pasting
         if single || pasting {
             let alternate = defaultTextPasteFormat.toggled
             let title = alternate == .plainText ? uiText("Plain Text") : uiText("Original Text")
@@ -2872,17 +3980,6 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         if paths { menu.addItem(item(uiText("Full Path"), pasting ? .pastePath : .copyPath)) }
         if single {
             if link { menu.addItem(item("Markdown", pasting ? .pasteMarkdown : .copyMarkdown)) }
-            if !styles.isEmpty { menu.addItem(.separator()) }
-            for style in styles {
-                let label: String
-                switch style {
-                case .withoutBullet: label = uiText("Remove List Markers")
-                case .dash: label = uiText("Plain Text with – Bullets")
-                case .star: label = uiText("Plain Text with * Bullets")
-                case .numbered: label = uiText("Plain Text with Numbering")
-                }
-                menu.addItem(item(label, pasting ? .pasteTextList(style) : .copyTextList(style)))
-            }
             if !pasting {
                 menu.addItem(.separator())
                 menu.addItem(item(uiText("Copy Link to Clip"), .copyLink))
@@ -2892,29 +3989,73 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         return submenu(pasting ? uiText("Paste As") : uiText("Copy As"), menu)
     }
 
-    private func populateEntryMenu(_ menu: NSMenu) {
-        guard hasReadyResults else { return }
-        populateEntryMenu(menu, selected: selectedEntries(), target: pasteTarget?.localizedName,
-                          option: NSEvent.modifierFlags.contains(.option))
+    private func bindActions(in menu: NSMenu, to context: EntryMenuContext) {
+        for item in menu.items {
+            (item as? ActionMenuItem)?.context = context
+            if let child = item.submenu { bindActions(in: child, to: context) }
+        }
+    }
+
+    private func deferListStyles(in menu: NSMenu, for entry: ClipSummary, context: EntryMenuContext) {
+        guard let load = onTextListStyles,
+              entry.kind.canEditText || (entry.kind == .other && entry.text?.isEmpty == false) else { return }
+        let expand = { [weak self, weak menu] in
+            guard let self, let menu, self.accepts(context), !context.cancellation.isCancelled else { return }
+            // Both format submenus share a single read and the same cancellation token.
+            for submenu in menu.items.compactMap({ $0.submenu as? EntryDetailMenu }) where submenu.stylePlaceholder != nil {
+                submenu.onExpand = nil
+            }
+            load(entry.id, context.cancellation) { [weak self, weak menu] styles in
+                guard let self, let menu, !context.cancellation.isCancelled, self.accepts(context) else { return }
+                for submenu in menu.items.compactMap({ $0.submenu as? EntryDetailMenu }) {
+                    guard let placeholder = submenu.stylePlaceholder else { continue }
+                    submenu.stylePlaceholder = nil
+                    submenu.removeItem(placeholder)
+                    if !styles.isEmpty { submenu.addItem(.separator()) }
+                    for style in styles {
+                        let label: String
+                        switch style {
+                        case .withoutBullet: label = uiText("Remove List Markers")
+                        case .dash: label = uiText("Plain Text with – Bullets")
+                        case .star: label = uiText("Plain Text with * Bullets")
+                        case .numbered: label = uiText("Plain Text with Numbering")
+                        }
+                        submenu.addItem(self.item(label, submenu.pasting ? .pasteTextList(style) : .copyTextList(style)))
+                    }
+                    self.bindActions(in: submenu, to: context)
+                }
+            }
+        }
+        for child in menu.items.compactMap({ $0.submenu as? EntryDetailMenu }) {
+            child.delegate = self
+            child.onExpand = expand
+            child.stylePlaceholder = child.addItem(withTitle: uiText("Loading list styles…"), action: nil, keyEquivalent: "")
+        }
     }
 
     func populateEntryMenu(_ menu: NSMenu, selected: [ClipSummary], target: String?, option: Bool) {
+        populateEntryMenu(menu, selected: selected, target: target, option: option, context: menuContext(for: selected.map(\.id)))
+    }
+
+    private func populateEntryMenu(_ menu: NSMenu, selected: [ClipSummary], target: String?, option: Bool,
+                                   context: EntryMenuContext) {
         guard let first = selected.first else { return }
+        context.selection = selected
         let single = selected.count == 1
         let paths = selected.allSatisfy { $0.kind == .file }
-        let styles = single ? onTextListStyles?(first) ?? [] : []
         let count = Int64(selected.count)
         if mode == .panel, pastesSelection, let target, !target.isEmpty {
             let title = single ? uiText("Paste to “%@”", target) : uiText("Paste %lld Items to “%@”", count, target)
             let paste = item(title, .paste, key: "\r")
             paste.keyEquivalentModifierMask = []
             menu.addItem(paste)
-            menu.addItem(formatMenu(pasting: true, single: single, paths: paths, link: first.kind == .link, styles: styles))
+            menu.addItem(formatMenu(pasting: true, single: single, paths: paths, link: first.kind == .link))
         }
         menu.addItem(item(single ? uiText("Copy") : uiText("Copy %lld Items", count), .copy, key: "c"))
         if single || paths {
-            menu.addItem(formatMenu(pasting: false, single: single, paths: paths, link: first.kind == .link, styles: styles))
+            menu.addItem(formatMenu(pasting: false, single: single, paths: paths, link: first.kind == .link))
         }
+        if single { deferListStyles(in: menu, for: first, context: context) }
         menu.addItem(.separator())
         if single {
             if first.kind == .image {
@@ -2924,9 +4065,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             }
             if HistoryItemCommand.open.action(for: first.kind) != nil {
                 if first.kind == .file { menu.addItem(item(uiText("Show in Finder"), .revealInFinder)) }
-                let open = HistoryNavigationItem(.item(.open))
-                open.target = self
-                menu.addItem(open)
+                menu.addItem(item(uiText("Open"), .open, key: "o"))
                 menu.addItem(.separator())
             }
             menu.addItem(item(first.hasCustomTitle ? uiText("Edit Title") : uiText("Add Title"), .rename, key: "t"))
@@ -2937,31 +4076,27 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
                 menu.addItem(item(uiText("Save to File…"), .saveFile, key: "s"))
             }
         }
-        let addTo = NSMenu()
-        let memberships = lists.contains { $0.rule == nil } ? onMemberships?(selected.map(\.id)) ?? [:] : [:]
-        let pins = selected.filter(\.isPinned).count
-        let none = item(uiText("None"), .clearMemberships)
-        none.state = memberships.isEmpty && pins == 0 ? .on : .off
-        none.toolTip = uiText("Unpin and remove from all regular collections. Keep the clips in history.")
-        addTo.addItem(none)
-        addTo.addItem(.separator())
-        let regular = Set(lists.lazy.filter { $0.rule == nil }.map(\.id))
-        for section in sections {
-            let entry: NSMenuItem
-            let included: Int
-            switch section.filter {
-            case .pinned:
-                included = pins
-                entry = item(section.tabTitle, .pin)
-                entry.setAccessibilityLabel(section.title)
-                entry.toolTip = section.title
-            case .list(let id) where regular.contains(id):
-                included = memberships[id] ?? 0
-                entry = item(section.title, included == selected.count ? .removeFromList(id) : .addToList(id))
-            default: continue
+        let addTo = EntryDetailMenu()
+        let pins = selected.lazy.filter(\.isPinned).count
+        if let load = onMemberships, lists.contains(where: { $0.rule == nil }) {
+            addTo.addItem(withTitle: uiText("Loading collections…"), action: nil, keyEquivalent: "")
+            addTo.delegate = self
+            addTo.onExpand = { [weak self, weak addTo] in
+                guard let self, let addTo, self.accepts(context), !context.cancellation.isCancelled else { return }
+                addTo.onExpand = nil
+                load(context.ids, context.cancellation) { [weak self, weak addTo] counts in
+                    guard let self, let addTo, !context.cancellation.isCancelled, self.accepts(context) else { return }
+                    addTo.removeAllItems()
+                    guard let counts else {
+                        addTo.addItem(withTitle: uiText("Could not load collections"), action: nil, keyEquivalent: "")
+                        return
+                    }
+                    self.populateMemberships(addTo, counts, pins: pins, count: context.ids.count)
+                    self.bindActions(in: addTo, to: context)
+                }
             }
-            entry.state = included == 0 ? .off : included == selected.count ? .on : .mixed
-            addTo.addItem(entry)
+        } else {
+            populateMemberships(addTo, [:], pins: pins, count: selected.count)
         }
         menu.addItem(submenu(uiText("Add to Collection"), addTo))
         if case .list(let id) = filter, lists.contains(where: { $0.id == id && $0.rule == nil }) {
@@ -2993,6 +4128,33 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             menu.addItem(option ? item(uiText("Export Original Data…"), .exportOriginalData)
                                 : item(uiText("Share…"), .share))
         }
+        bindActions(in: menu, to: context)
+    }
+
+    private func populateMemberships(_ addTo: NSMenu, _ memberships: [Int64: Int], pins: Int, count: Int) {
+        let none = item(uiText("None"), .clearMemberships)
+        none.state = memberships.isEmpty && pins == 0 ? .on : .off
+        none.toolTip = uiText("Unpin and remove from all regular collections. Keep the clips in history.")
+        addTo.addItem(none)
+        addTo.addItem(.separator())
+        let regular = Set(lists.lazy.filter { $0.rule == nil }.map(\.id))
+        for section in sections {
+            let entry: NSMenuItem
+            let included: Int
+            switch section.filter {
+            case .pinned:
+                included = pins
+                entry = item(section.tabTitle, .pin)
+                entry.setAccessibilityLabel(section.title)
+                entry.toolTip = section.title
+            case .list(let id) where regular.contains(id):
+                included = memberships[id] ?? 0
+                entry = item(section.title, included == count ? .removeFromList(id) : .addToList(id))
+            default: continue
+            }
+            entry.state = included == 0 ? .off : included == count ? .on : .mixed
+            addTo.addItem(entry)
+        }
     }
 
     private func exclusionOptions(for first: ClipSummary) -> NSMenuItem {
@@ -3023,7 +4185,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     var removesFromUnsearchedHistory: Bool { filter == .all && !hasSearchFilter }
 
-    private func acceptsCollectionEntries(_ destination: HistoryFilter) -> Bool {
+    func acceptsCollectionEntries(_ destination: HistoryFilter) -> Bool {
         switch destination {
         case .pinned: return true
         case .list(let id): return lists.contains { $0.id == id && $0.rule == nil }
@@ -3031,12 +4193,24 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         }
     }
 
+    // A merged clip supplies one pasteboard item per file when dragging out,
+    // but a drag within the app adds or moves the original clip only once.
+    static func draggedEntryIDs(in pasteboard: NSPasteboard) -> [Int64]? {
+        guard let items = pasteboard.pasteboardItems, !items.isEmpty else { return nil }
+        var seen = Set<Int64>()
+        var ids: [Int64] = []
+        for item in items {
+            guard let raw = item.string(forType: historyEntryDragType),
+                  let id = Int64(raw), id > 0 else { return nil }
+            if seen.insert(id).inserted { ids.append(id) }
+        }
+        return ids
+    }
+
     private func acceptCollectionDrop(_ info: NSDraggingInfo, into destination: HistoryFilter) -> Bool {
         guard acceptsCollectionEntries(destination) else { return false }
         if isEntryDrag(info) {
-            guard let items = info.draggingPasteboard.pasteboardItems else { return false }
-            let ids = items.compactMap { $0.string(forType: Self.historyEntryDragType).flatMap(Int64.init) }
-            guard !ids.isEmpty, ids.count == items.count, ids.allSatisfy({ $0 > 0 }) else { return false }
+            guard let ids = Self.draggedEntryIDs(in: info.draggingPasteboard) else { return false }
             return onAddEntriesToList?(ids, destination) ?? false
         }
         return onDrop?(info.draggingPasteboard, destination, -1) ?? false
@@ -3051,28 +4225,111 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         return source === timeline || source === grid
     }
 
-    static func movingEntries(_ dragged: Set<Int64>, before row: Int, in entries: [Int64]) -> [Int64]? {
-        guard !dragged.isEmpty, (0...entries.count).contains(row) else { return nil }
-        let moving = entries.filter { dragged.contains($0) }
-        guard moving.count == dragged.count else { return nil }
-        let preceding = entries.prefix(row).filter { !dragged.contains($0) }.count
-        var ordered = entries.filter { !dragged.contains($0) }
-        ordered.insert(contentsOf: moving, at: preceding)
-        return ordered
+    private func acceptEntryMove(_ info: NSDraggingInfo, before row: Int) -> Bool {
+        guard canReorderEntries, (0...entries.count).contains(row),
+              let ids = Self.draggedEntryIDs(in: info.draggingPasteboard) else { return false }
+        // Address the gap by its neighbors, even when part of the dragged block
+        // belongs to a different page and the full collection isn't loaded.
+        let moving = Set(ids)
+        let next = entries[row...].first { !moving.contains($0.id) }?.id
+        let previous = entries[..<row].last { !moving.contains($0.id) }?.id
+        guard next != nil || previous != nil else { return true }
+        return onMoveEntries?(filter, ids, next, previous) == true
     }
 
-    private func acceptEntryMove(_ info: NSDraggingInfo, before row: Int) -> Bool {
-        guard canReorderEntries, let items = info.draggingPasteboard.pasteboardItems else { return false }
-        let dragged = Set(items.compactMap { $0.string(forType: Self.historyEntryDragType).flatMap(Int64.init) })
-        let current = entries.map(\.id)
-        guard dragged.count == items.count,
-              let ordered = Self.movingEntries(dragged, before: row, in: current) else { return false }
-        return ordered == current || onReorderEntries?(filter, ordered) == true
+    private func recordDragOrigin(at point: NSPoint) {
+        pressedClip = nil
+        let view: NSView = style == .grid ? grid : timeline
+        let location = view.convert(point, from: nil)
+        guard view.visibleRect.contains(location) else { return }
+        let row = style == .grid ? grid.indexPathForItem(at: location)?.item : timeline.row(at: location)
+        guard let row, entries.indices.contains(row) else { return }
+        pressedClip = (row, entries[row].id)
+    }
+
+    private func dragWriter(at row: Int) -> NSPasteboardWriting? {
+        guard hasReadyResults, entries.indices.contains(row) else { return nil }
+        // If a new copy moved the card since mouse-down, never lift the
+        // replacement that happens to occupy the same screen position.
+        if let pressedClip, !entries.indices.contains(pressedClip.row) || entries[pressedClip.row].id != pressedClip.id {
+            return nil
+        }
+        if let onDragSelection, selectionRange.contains(row), (unloadedSelection?.count ?? selectionRange.count) > 1 {
+            // AppKit asks once per loaded row, in no guaranteed order. Let a
+            // single visible card carry the batch, including off-page IDs.
+            // AppKit can request thousands of writers for a single mouse event.
+            // Look up grid layout attributes only once for that gesture.
+            let event = NSApp.currentEvent
+            if let origin = pressedClip?.row, selectionRange.contains(origin) {
+                guard row == origin else { return nil }
+            } else {
+                if dragAnchorEvent == nil || dragAnchorEvent !== event {
+                    dragAnchorEvent = event
+                    dragAnchorRow = visibleRows.flatMap { visible in visible.first { selectionRange.contains($0) } }
+                        ?? selectionRange.first
+                }
+                guard row == dragAnchorRow else { return nil }
+            }
+            discardQueuedOpeningInput()
+            return onDragSelection(displayOrder(selectedEntryIDs))
+        }
+        discardQueuedOpeningInput()
+        return onDrag?(entries[row])
+    }
+
+    // Lift only once AppKit has accepted a writer. Keep the gap keyed by
+    // clip ID across scrolling, view reuse and inserts during the gesture.
+    func beginClipDrag(at row: Int, sequence: Int) {
+        guard entries.indices.contains(row) else { return }
+        invalidatePendingPaste()
+        let id = entries[row].id
+        if let liftedClip { endClipDrag(sequence: liftedClip.sequence) }
+        liftedClip = (sequence, id)
+        setLifted(true, at: row)
+    }
+
+    func endClipDrag(sequence: Int) {
+        guard let lifted = liftedClip, lifted.sequence == sequence else { return }
+        pressedClip = nil
+        liftedClip = nil
+        if let row = entries.firstIndex(where: { $0.id == lifted.id }) { setLifted(false, at: row) }
+    }
+
+    private func setLifted(_ lifted: Bool, at row: Int) {
+        if style == .grid {
+            (grid.item(at: IndexPath(item: row, section: 0)) as? HistoryCard)?.setLifted(lifted)
+        } else {
+            (timeline.view(atColumn: 0, row: row, makeIfNecessary: false) as? HistoryCell)?.setLifted(lifted)
+        }
+    }
+
+    func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession,
+                   willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet) {
+        if tableView === sidebar { invalidatePendingPaste(); return }
+        guard tableView === timeline, let row = rowIndexes.first else { return }
+        beginClipDrag(at: row, sequence: session.draggingSequenceNumber)
+    }
+
+    func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession,
+                   endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        if tableView === timeline { endClipDrag(sequence: session.draggingSequenceNumber) }
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession,
+                        willBeginAt screenPoint: NSPoint, forItemsAt indexPaths: Set<IndexPath>) {
+        guard let first = indexPaths.first else { return }
+        let origin = pressedClip.map { IndexPath(item: $0.row, section: 0) }
+        let path = origin.flatMap { indexPaths.contains($0) ? $0 : nil } ?? first
+        beginClipDrag(at: path.item, sequence: session.draggingSequenceNumber)
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession,
+                        endedAt screenPoint: NSPoint, dragOperation operation: NSDragOperation) {
+        endClipDrag(sequence: session.draggingSequenceNumber)
     }
 
     func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
-        guard entries.indices.contains(indexPath.item) else { return nil }
-        return onDrag?(entries[indexPath.item])
+        dragWriter(at: indexPath.item)
     }
 
     func collectionView(_ collectionView: NSCollectionView, validateDrop info: NSDraggingInfo,
@@ -3100,8 +4357,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             item.setString(sections[row].filter.preferenceKey, forType: Self.listDragType)
             return item
         }
-        guard entries.indices.contains(row) else { return nil }
-        return onDrag?(entries[row])
+        return dragWriter(at: row)
     }
 
     func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
@@ -3141,13 +4397,26 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
 extension HistoryWindow: NSMenuDelegate, NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if let context = (menuItem as? ActionMenuItem)?.context { return accepts(context) }
+        let focused = window?.isKeyWindow == true
+        switch menuItem.action {
+        case #selector(saveSelection(_:)):
+            return focused && canSaveSelection
+        case #selector(findInHistory(_:)):
+            return focused && canFocusHistorySearch && menuItem.tag == Int(NSTextFinder.Action.showFindInterface.rawValue)
+        case #selector(copySelectedClips(_:)), #selector(deleteSelectedClips(_:)):
+            return canEditSelection
+        case #selector(selectAllFromMenu(_:)):
+            return canEditResults
+        default: break
+        }
         if menuItem.action == #selector(pasteSelectedClip(_:)) {
             return window?.isKeyWindow == true && canPasteSelectedClip
         }
         guard let item = menuItem as? HistoryNavigationItem else { return true }
         if item.command == .statusBar { item.state = hidesStatusBar ? .off : .on }
         guard let window, window.isVisible, window.isKeyWindow, window.attachedSheet == nil,
-              !choosingCollection, sharingPicker == nil, titleEdit == nil, pendingDeletion == nil,
+              !isChoosing, sharingPicker == nil, titleEdit == nil, pendingDeletion == nil,
               (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
         if case .item(let command) = item.command {
             let selected = singleSelectedEntry
@@ -3163,14 +4432,37 @@ extension HistoryWindow: NSMenuDelegate, NSMenuItemValidation {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
-        if menu === timeline.menu {
-            selectContextTarget(at: timeline.clickedRow)
-            populateEntryMenu(menu)
+        if let detail = menu as? EntryDetailMenu {
+            detail.onExpand?()
         } else if menu === sidebar.menu {
+            menu.removeAllItems()
             let row = sidebar.clickedRow
             let option = (NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).contains(.option)
             populateCollectionMenu(menu, for: sections.indices.contains(row) ? sections[row].filter : nil, option: option)
+        }
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        if menu === sidebar.menu { invalidatePendingPaste(); return }
+        guard let open = menu.items.compactMap({ $0 as? ActionMenuItem }).first(where: {
+            if case .open? = $0.clipAction { return true }
+            return false
+        }), let context = open.context, accepts(context), let entry = singleSelectedEntry,
+           let resolve = onResolveOpenApplication else { return }
+        trackedOpenItem = open
+        resolve(entry) { [weak self, weak open] result in
+            guard let self, let open, self.trackedOpenItem === open, open.menu != nil,
+                  self.accepts(context), !context.cancellation.isCancelled,
+                  let name = result?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return }
+            open.title = entry.kind == .file ? uiText("Open File in “%@”", name) : uiText("Open in “%@”", name)
+        }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        if trackedOpenItem?.menu === menu { trackedOpenItem = nil }
+        // AppKit closes the menu before sending its action. Cancel reads only.
+        if !(menu is EntryDetailMenu) {
+            menu.items.compactMap { ($0 as? ActionMenuItem)?.context }.first?.cancellation.cancel()
         }
     }
 

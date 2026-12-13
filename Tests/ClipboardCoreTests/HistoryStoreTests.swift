@@ -13,15 +13,21 @@ struct ClipboardCoreChecks {
             ("long searches check every keyword and match content and metadata", suite.testLongSearchTerms),
             ("picker keywords match title and body within every search page", suite.testPickerSearchScope),
             ("history count matches filters across all pages", suite.testHistoryEntryCount),
+            ("cancellable history reads preserve sorting, visibility and a stable snapshot during capture", suite.testSearchSnapshots),
             ("database pages sort globally and track list membership, deletion and cancellation", suite.testDatabasePages),
+            ("smart list source apps keep the latest usable name and respect history visibility", suite.testSourceApplications),
             ("database text, character counts, titles and imported bodies", suite.testDatabaseText),
             ("database phrase matching across character boundaries", suite.testDatabasePhraseMatching),
             ("long bodies match across the preview index and overflow parts", suite.testLongSearchBodies),
+            ("search cards read bounded original text across UTF-8 and link group boundaries", suite.testSearchContext),
             ("long body indexes recover and follow adopted archive bodies", suite.testLongSearchBodyRecovery),
             ("copying rich text again fills missing searchable content", suite.testMissingRichTextSearchContent),
+            ("link group indexes follow exact recapture, archive restore and bounded maintenance", suite.testGroupedLinkIndexes),
             ("archive merges retain recovered rich search content", suite.testRichSearchContentFromArchive),
             ("sample collision compares exact bytes", suite.testSampledFingerprintCollision),
             ("capture batch is atomic and ordered", suite.testCaptureBatch),
+            ("drop batches preserve order and commit placement with membership and pins", suite.testDroppedBatch),
+            ("cross-page summaries and paste selections preserve order, limits, cancellation and atomic recency", suite.testPasteSelection),
             ("captured clips and manual list membership commit together", suite.testCapturedListMembership),
             ("capture exclusion types stay private, bounded and current", suite.testCapturedExclusionTypes),
             ("exclusion types follow archive recency and optional table migration", suite.testExclusionTypeArchives),
@@ -29,6 +35,10 @@ struct ClipboardCoreChecks {
             ("concurrent usage updates preserve counts and clip deduplication", suite.testConcurrentHistoryUsageStatistics),
             ("list ordering and smart filters", suite.testOrderedManualListsAndSmartFilters),
             ("persistent default smart lists and explicit restoration", suite.testDefaultSmartLists),
+            ("database reset is atomic and never reuses history or list IDs", suite.testResetHistory),
+            ("deferred payloads preserve format order and reject stale revisions", { _ in try payloadLayoutChecks() }),
+            ("binary clipboard format boundaries and malformed layouts", { _ in try suite.testBinaryPayloadRanges() }),
+            ("incremental image reads, snapshots and revision validation", suite.testImageParts),
             ("removing the pin collection preserves clips and ordinary memberships", suite.testPinCollectionRemoval),
             ("paging backward through filtered history", suite.testHistoryPagesFromEnd),
             ("collection sort modes, filtered order and relative positioning", suite.testCollectionSortModes),
@@ -39,8 +49,13 @@ struct ClipboardCoreChecks {
             ("smart file extension filters and archive compatibility", suite.testSmartFileExtensions),
             ("composed smart conditions, dates and archive compatibility", suite.testComposedSmartRules),
             ("retention, editing and stable IDs", suite.testPruningAndEditKeepSavedIdentity),
+            ("oversized clips do not displace retainable history", suite.testOversizedClipRetention),
+            ("clip titles skip empty lines and preserve creation, editing and import limits", suite.testClipTitles),
             ("hex color recognition, historical display and text editing", suite.testHexColors),
+            ("text edits preserve metadata and reject stale or expired selections", suite.testGuardedTextEdit),
+            ("selective text reads and revision-checked saves ignore unrelated large formats", suite.testIndexedTextEdit),
             ("image edits preserve identity and reject stale results", suite.testReplaceImage),
+            ("single-page image group edits, combined limits, privacy and revision conflicts", suite.testReplaceImagePage),
             ("reversible batch deletion", suite.testReversibleBatchDeletion),
             ("history removal, undo, search and recopy of collection members", suite.testHistoryVisibility),
             ("history cleanup preserves hidden clips and saves aged collection members", suite.testHistoryVisibilityRetention),
@@ -63,7 +78,12 @@ struct ClipboardCoreChecks {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: directory) }
-            try check(directory)
+            do {
+                try check(directory)
+            } catch {
+                FileHandle.standardError.write(Data("FAIL \(name): \(error)\n".utf8))
+                throw error
+            }
             print("PASS \(name)")
         }
     }
@@ -95,6 +115,71 @@ struct ClipboardCoreChecks {
         .init(kind: .text, title: String(text.prefix(32)), text: text, sourceApp: "Test Writer", sourceBundleID: source,
               payload: .init(items: [.init(representations: [.init(type: "public.utf8-plain-text", data: Data(text.utf8))])]),
               createdAt: date)
+    }
+
+    private func testPasteSelection(_ directory: URL) throws {
+        let url = directory.appendingPathComponent("history.sqlite")
+        let store = try HistoryStore(url: url)
+        let now = Date.now
+        let drafts = (0..<943).map { plain("selection-\($0)", date: now.addingTimeInterval(-Double($0 + 30))) }
+        let ids = try store.recordBatch(drafts)
+        let order = Array(ids.reversed())
+        let expected = drafts.reversed().map(\.payload)
+        let rows = try store.entries(limit: ids.count)
+        let limit = rows.reduce(0) { $0 + $1.byteCount }
+        let token = HistorySearchCancellation()
+        let repeated = [ids[13], ids[13]] + order + [ids[13]]
+        let selection = try unwrap(store.summaries(for: repeated, cancellation: token))
+        try expectEqual(selection.map(\.id), repeated)
+        try expectEqual(selection, [rows[13], rows[13]] + Array(rows.reversed()) + [rows[13]])
+        try expectEqual(try store.summaries(for: [], cancellation: token), [])
+        try expectEqual(try store.summaries(for: order + [Int64.max], cancellation: token), nil)
+        try expectEqual(try store.payloads(for: order, maximumEncodedBytes: limit), expected)
+        try expectEqual(try store.payloads(for: order, maximumEncodedBytes: limit,
+                                           cancellation: HistorySearchCancellation()), expected)
+        try expectEqual(try store.payloads(for: [], maximumEncodedBytes: 0), [])
+        try expectEqual(try store.payloads(for: [ids[0], -1], maximumEncodedBytes: limit), nil)
+        do {
+            _ = try store.payloads(for: order, maximumEncodedBytes: limit - 1)
+            throw CheckFailure(reason: "Oversized selections should not be silently truncated")
+        } catch HistoryStoreError.selectionTooLarge {}
+        let one = try unwrap(store.entry(for: ids[0])).byteCount
+        try expectError { _ = try store.payloads(for: [ids[0], ids[0]], maximumEncodedBytes: one) }
+        let cancellation = HistorySearchCancellation()
+        cancellation.cancel()
+        do {
+            _ = try store.summaries(for: repeated, cancellation: cancellation)
+            throw CheckFailure(reason: "A cancelled selection should not return any summaries")
+        } catch is CancellationError {}
+        do {
+            _ = try store.payloads(for: ids, maximumEncodedBytes: limit, cancellation: cancellation)
+            throw CheckFailure(reason: "A cancelled selection should not start a read")
+        } catch is CancellationError {}
+        try store.stageDeletion([ids[421]])
+        try expectEqual(try store.summaries(for: order, cancellation: token), nil)
+        try expectEqual(try store.payloads(for: ids, maximumEncodedBytes: limit, cancellation: HistorySearchCancellation()), nil)
+        try expect(try store.undoDeletion())
+        try expectEqual(try store.summaries(for: repeated, cancellation: token), selection)
+        let raw = try openFixtureConnection(url)
+        defer { sqlite3_close(raw) }
+        try fixtureSQL(raw, """
+            CREATE TRIGGER prevent_partial_reorder BEFORE UPDATE OF created_at ON clips
+            WHEN OLD.id = \(ids[87])
+            BEGIN SELECT RAISE(ABORT, 'Test interruption during reorder'); END
+            """)
+        let before = try store.entries(pinnedFirst: false, limit: ids.count)
+        try expectError { try store.touch(order, at: now) }
+        try expectEqual(try store.entries(pinnedFirst: false, limit: ids.count), before)
+        try fixtureSQL(raw, "DROP TRIGGER prevent_partial_reorder")
+        try store.touch(order + [order[0]], at: now)
+        try expectEqual(try store.entries(pinnedFirst: false, limit: ids.count).map(\.id), order)
+        try fixtureSQL(raw, "UPDATE clip_payloads SET data = X'FF' WHERE clip_id = \(ids[0])")
+        // Summary selection does not decode an invalid payload or quarantine it.
+        try expectEqual(try store.summaries(for: ids, cancellation: token)?.map(\.id), ids)
+        try expectError { _ = try store.payloads(for: ids, maximumEncodedBytes: limit, cancellation: HistorySearchCancellation()) }
+        try expectEqual(try store.summaries(for: ids, cancellation: token), nil)
+        try expect(try store.entry(for: ids[0]) == nil)
+        try expect(try store.entry(for: ids[1]) != nil)
     }
 
     private func testRepeatedSearchTerms(_ directory: URL) throws {
@@ -171,6 +256,8 @@ struct ClipboardCoreChecks {
         try store.rename(id, title: "RÉSUMÉ")
         let longQuery = (words + ["resume", "firstboundary", "cafe%_\0tail"]).joined(separator: " ")
         try expectEqual(try store.entries(search: longQuery, searchScope: .titleAndBody, fromEnd: true).map(\.id), [id])
+        try expectEqual(try store.countEntries(search: longQuery, searchScope: .titleAndBody,
+                                               cancellation: HistorySearchCancellation()), 1)
         try expectEqual(try store.entries(search: longQuery + " missing", searchScope: .titleAndBody).count, 0)
         try expectEqual(try store.entries(search: "cafe%_\0tail").map(\.id), [id])
         let list = try store.createList(name: "Across parts", rule: .init(matchMode: .all, conditions: [.containsText(phrase)]))
@@ -221,6 +308,134 @@ struct ClipboardCoreChecks {
             _ = try store.countEntries(search: "CAFE", cancellation: cancellation)
             throw CheckFailure(reason: "a cancelled count produced a result")
         } catch is CancellationError {}
+    }
+
+    private func testSearchSnapshots(_ directory: URL) throws {
+        let store = try HistoryStore(url: directory.appendingPathComponent("search.sqlite"))
+        let start = Date(timeIntervalSince1970: 1_750_000_000)
+        let ids = try store.recordBatch((0..<260).map { index in
+            plain("Snapshot sample \(index)", date: start.addingTimeInterval(Double(index)))
+        })
+        let manual = try store.createList(name: "Manual", sortMode: .manual)
+        let smart = try store.createList(name: "Sample", rule: .init(matchMode: .all, conditions: [
+            .pasteNowUniformType("public.text"), .pasteNowContainsText("SaMpLe")
+        ]))
+        let manualOrder = [ids[2], ids[0], ids[1]]
+        let pinOrder = [ids[1], ids[2], ids[0]]
+        try store.setMembership(true, entryIDs: manualOrder, listID: manual)
+        try store.reorderMemberships(manualOrder, listID: manual)
+        try store.setPinned(true, entryIDs: pinOrder)
+        try store.reorderPinned(pinOrder)
+        try store.rename(ids[1], title: "RÉSUMÉ")
+        try store.setHiddenFromHistory(true, entryIDs: [ids[0]])
+        // Span more than one TEMP copy batch, including both staged hides and deletions.
+        _ = try store.stageDeletion([ids[1]] + Array(ids.dropFirst(4)), hidingCollectionMembers: true)
+
+        let request = HistorySearchCancellation()
+        let matches = try store.entries(search: "resume SAMPLE", searchScope: .titleAndBody,
+                                        listID: smart, cancellation: request)
+        try expectEqual(matches.map(\.id), [ids[1]])
+        try expectEqual(matches.first?.isHiddenFromHistory, true)
+        try expectEqual(try store.countEntries(search: "RESUME", searchScope: .titleAndBody,
+                                               listID: smart, cancellation: request), 1)
+        try expectEqual(try store.countEntries(search: "test writer", searchScope: .titleAndBody, cancellation: request), 0)
+        try expectEqual(try store.countEntries(search: "test writer", cancellation: request), 4)
+        try expectEqual(try store.entries(listID: manual, cancellation: request).map(\.id), manualOrder)
+        try expectEqual(try store.entries(pinnedOnly: true, cancellation: request).map(\.id), pinOrder)
+        try expectEqual(try store.entries(pinnedOnly: true, limit: 1, offset: 1, fromEnd: true,
+                                          cancellation: request).map(\.id), [ids[2]])
+        try expectEqual(try store.entries(search: "sample", pinnedOnly: true,
+                                          cancellation: request).map(\.id), [ids[2], ids[1], ids[0]])
+        try expectEqual(try store.entries(pinnedFirst: false, excludingHiddenFromHistory: true,
+                                          cancellation: request).map(\.id), [ids[3], ids[2]])
+        try expectEqual(try store.countEntries(listID: smart, excludingHiddenFromHistory: true, cancellation: request), 2)
+        try expectEqual(try store.databasePage(listID: smart, cancellation: request).total, 4)
+        try expectEqual(try store.entries(listID: Int64.max, cancellation: request).count, 0)
+        try expect(try store.undoDeletion())
+        try expectEqual(try store.countEntries(excludingHiddenFromHistory: true, cancellation: request), ids.count - 1)
+        request.cancel()
+        do {
+            _ = try store.entries(search: "sample", cancellation: request)
+            throw CheckFailure(reason: "a cancelled search returned a page")
+        } catch is CancellationError {}
+
+        #if DEBUG
+        // Pause at an actual SQLite progress callback. The write must finish while the
+        // scan is paused, and only the next query should see its newly committed clip.
+        func checkWriteDuringScan(_ scan: (HistorySearchCancellation) throws -> Int) throws {
+            let before = try store.countEntries(search: "sample")
+            let draft = plain("Concurrent sample \(before)")
+            // Post one event for the first progress callback. The callback consumes it.
+            let first = DispatchSemaphore(value: 0)
+            first.signal()
+            let writer = DispatchGroup()
+            let completedDuringScan = DispatchSemaphore(value: 0)
+            let token = HistorySearchCancellation { _ in
+                guard first.wait(timeout: .now()) == .success else { return }
+                DispatchQueue.global().async(group: writer) { _ = try? store.record(draft) }
+                if writer.wait(timeout: .now() + 5) == .success { completedDuringScan.signal() }
+            }
+            defer { writer.wait() }
+            try expectEqual(try scan(token), before)
+            try expect(completedDuringScan.wait(timeout: .now()) == .success)
+            try expectEqual(try store.countEntries(search: "sample"), before + 1)
+        }
+        try checkWriteDuringScan { try store.entries(search: "sample", limit: 500, cancellation: $0).count }
+        try checkWriteDuringScan { try store.countEntries(search: "sample", cancellation: $0) }
+        let interrupt = HistorySearchCancellation { $0.cancel() }
+        do {
+            _ = try store.countEntries(search: "no matches", cancellation: interrupt)
+            throw CheckFailure(reason: "an interrupted SQLite scan returned a count")
+        } catch is CancellationError {}
+        try expectEqual(try store.countEntries(search: "sample", cancellation: HistorySearchCancellation()), ids.count + 2)
+        #endif
+    }
+
+    private func testSourceApplications(_ directory: URL) throws {
+        let url = directory.appendingPathComponent("history.sqlite")
+        let store = try HistoryStore(url: url)
+        @discardableResult
+        func record(_ text: String, _ bundle: String?, _ name: String?, at time: TimeInterval = 1) throws -> Int64 {
+            try store.record(.init(kind: .text, title: text, text: text, sourceApp: name, sourceBundleID: bundle,
+                                   payload: plain(text).payload, createdAt: Date(timeIntervalSince1970: time)))
+        }
+
+        let editor = "com.example.editor"
+        try record("tie first", editor, "Previous", at: 2)
+        try record("tie second", editor, "Shared Name", at: 2)
+        try record("older but inserted later", editor, "Older")
+        try record("empty name", editor, " \n\t", at: 3)
+        try record("missing name", editor, nil, at: 4)
+        let pending = try record("pending removal", editor, "Pending", at: 5)
+        let hidden = try record("saved", "com.example.saved", "Shared Name")
+        let unnamed = try record("no name available", "com.example.unknown", nil)
+        try record("no bundle", nil, "Missing")
+        try record("empty bundle", "", "Empty")
+        try record("blank bundle", " \t", "Blank")
+        let broken = try record("broken", "com.example.broken", "Broken")
+        let raw = try openFixtureConnection(url)
+        defer { sqlite3_close(raw) }
+        try fixtureSQL(raw, "INSERT INTO quarantined_payloads VALUES (\(broken))")
+        try store.setPinned(true, id: hidden)
+        try store.setHiddenFromHistory(true, entryIDs: [hidden])
+        let list = try store.createList(name: "Saved")
+        try store.setMembership(true, entryID: unnamed, listID: list)
+        let batch = try store.stageDeletion([pending, unnamed], hidingCollectionMembers: true)
+        try expectEqual(batch.deletedIDs, [pending])
+        try expectEqual(batch.hiddenIDs, [unnamed])
+
+        let apps = try store.sourceApplications().sorted { $0.bundleID < $1.bundleID }
+        try expectEqual(apps.map(\.bundleID), [editor, "com.example.saved", "com.example.unknown"])
+        try expectEqual(apps.map(\.name), ["Shared Name", "Shared Name", nil])
+        let cancelled = HistorySearchCancellation()
+        cancelled.cancel()
+        do {
+            _ = try store.sourceApplications(cancellation: cancelled)
+            throw CheckFailure(reason: "A cancelled source app query returned results")
+        } catch is CancellationError {}
+        try expect(try store.undoDeletion())
+        let restored = try store.sourceApplications(cancellation: HistorySearchCancellation())
+        try expectEqual(restored.first { $0.bundleID == editor }?.name, "Pending")
     }
 
     private func testDatabasePages(_ directory: URL) throws {
@@ -425,6 +640,94 @@ struct ClipboardCoreChecks {
         try expectEqual(try store.entry(for: id)?.text, body)
     }
 
+    private func testGroupedLinkIndexes(_ directory: URL) throws {
+        let url = directory.appendingPathComponent("links.sqlite")
+        let store = try HistoryStore(url: url)
+        let first = "https://example.invalid/first"
+        let second = "https://example.invalid/secondary-bookmark"
+        let longTitle = String(repeating: "a", count: 4_200)
+        let full = "First\n\(first)\n\(longTitle)\n\(second)"
+        let data = try PropertyListSerialization.data(fromPropertyList: [[first, second], ["First", longTitle]],
+                                                       format: .binary, options: 0)
+        let payload = ClipboardPayload(items: [.init(representations: [
+            .init(type: "WebURLsWithTitlesPboardType", data: data)
+        ])])
+        let id = try store.record(.init(kind: .link, title: "First", text: first, payload: payload))
+        try store.rename(id, title: "Saved bookmarks")
+        try store.setPinned(true, id: id)
+        let list = try store.createList(name: "Saved")
+        try store.setMembership(true, entryID: id, listID: list)
+        let smart = try store.createList(name: "Bookmarks", rule: .init(matchMode: .all, conditions: [
+            .pasteNowUniformType("public.url"), .pasteNowContainsText("secondary-bookmark")
+        ]))
+        let fixture = try openFixtureConnection(url)
+        defer { sqlite3_close(fixture) }
+        try fixtureSQL(fixture, "INSERT INTO clip_search_overflow VALUES (\(id), 0, 'staleoverflow')")
+        try expectEqual(try store.entries(search: "staleoverflow").map(\.id), [id])
+        try expectEqual(try store.entries(listID: smart), [])
+        let parser: @Sendable (ClipboardPayload) -> String? = { $0 == payload ? full : nil }
+        store.setGroupedLinkTextProvider(parser)
+        let recopy = ClipDraft(kind: .link, title: "First", text: full, sourceApp: "Browser", payload: payload)
+        try expectEqual(try store.recordCaptured([recopy]), [id])
+        let row = try unwrap(store.entries(search: "secondary-bookmark", searchScope: .titleAndBody, listID: list).first)
+        try expectEqual(row.id, id)
+        try expectEqual(row.title, "Saved bookmarks")
+        try expect(row.hasCustomTitle && row.isPinned)
+        try expectEqual(row.text, String(full.prefix(4_096)))
+        try expectEqual(try store.entries(search: "staleoverflow"), [])
+        try expectEqual(try store.entries(listID: smart).map(\.id), [id])
+        try expectEqual(try store.payload(for: id), payload)
+        try expect(!(try store.maintainGroupedLinkIndexes()))
+
+        let archive = directory.appendingPathComponent("links.ocarchive")
+        try store.exportArchive(to: archive)
+        let copy = try HistoryStore(url: directory.appendingPathComponent("copy.sqlite"))
+        copy.setGroupedLinkTextProvider(parser)
+        try expect(!(try copy.maintainGroupedLinkIndexes()))
+        try copy.importArchive(from: archive)
+        let restoredSmart = try unwrap(copy.lists().first { $0.name == "Bookmarks" })
+        try expectEqual(try copy.entries(listID: restoredSmart.id).map(\.title), ["Saved bookmarks"])
+
+        let legacyURL = directory.appendingPathComponent("legacy.sqlite")
+        let legacy = try HistoryStore(url: legacyURL)
+        func legacyDraft(_ key: String) -> ClipDraft {
+            .init(kind: .link, title: first, text: first, payload: .init(items: [.init(representations: [
+                .init(type: "fixture.bookmarks", data: Data(key.utf8))
+            ])]))
+        }
+        let ids = try legacy.recordBatch((0..<65).map { legacyDraft(String($0)) })
+        let imported = try legacy.record(legacyDraft("imported"))
+        let large = legacyDraft(String(repeating: "x", count: 131_072))
+        let largeID = try legacy.record(large)
+        let raw = try openFixtureConnection(legacyURL)
+        defer { sqlite3_close(raw) }
+        try fixtureSQL(raw, """
+            UPDATE clip_pastenow_fields SET body_mode = 1, imported = 1 WHERE clip_id = \(imported);
+            UPDATE clip_pastenow_types SET primary_type = 'public.text', imported = 1 WHERE clip_id = \(imported);
+            """)
+        let shortText = first + "\n" + second
+        let validGroup: @Sendable (ClipboardPayload) -> String? = { _ in shortText }
+        try expect(!(try legacy.maintainGroupedLinkIndexes()))
+        legacy.setGroupedLinkTextProvider(validGroup)
+        try expect(try legacy.maintainGroupedLinkIndexes())
+        try expectEqual(try legacy.entry(for: ids[64])?.text, shortText)
+        try expectEqual(try legacy.entry(for: ids[0])?.text, first)
+        let reopened = try HistoryStore(url: legacyURL)
+        reopened.setGroupedLinkTextProvider(validGroup)
+        try expect(try reopened.maintainGroupedLinkIndexes())
+        try expect(!(try reopened.maintainGroupedLinkIndexes()))
+        try expectEqual(try reopened.countEntries(search: "secondary-bookmark", pasteNowUniformType: "public.url"), ids.count)
+        try expectEqual(try reopened.entry(for: largeID)?.text, first)
+        try expectEqual(try reopened.record(large), largeID)
+        try expectEqual(try reopened.entry(for: largeID)?.text, shortText)
+        try expectEqual(try reopened.record(legacyDraft("imported")), imported)
+        try expectEqual(try reopened.entries(pasteNowUniformType: "public.text").map(\.id), [imported])
+        try expectEqual(try reopened.entry(for: imported)?.text, first)
+        let fresh = try reopened.record(legacyDraft("new"))
+        try expectEqual(try reopened.entry(for: fresh)?.text, shortText)
+        try expectEqual(try reopened.countEntries(search: "secondary-bookmark", pasteNowUniformType: "public.url"), ids.count + 2)
+    }
+
     private func testRichSearchContentFromArchive(_ directory: URL) throws {
         let body = "Recovered document body"
         let payload = ClipboardPayload(items: [.init(representations: [
@@ -505,6 +808,7 @@ struct ClipboardCoreChecks {
         let raw: OpaquePointer? = try openFixtureConnection(url)
         defer { sqlite3_close(raw) }
         try fixtureSQL(raw, "UPDATE clip_payloads SET data = X'000102' WHERE clip_id = \(affected)")
+        try expect(!(try store.editText("Conflict", id: affected, ifUnchanged: plain("Corrupt fixture").payload)))
         do {
             _ = try store.payload(for: affected)
             throw CheckFailure(reason: "Unreadable payload was returned as a normal clip")
@@ -513,6 +817,7 @@ struct ClipboardCoreChecks {
         }
         try expectEqual(try store.entries().map(\.id), [healthy])
         try expect(try store.payload(for: affected) == nil)
+        try expect(!(try store.editText("Quarantined", id: affected)))
 
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(raw, "SELECT hex(data) FROM clip_payloads WHERE clip_id = \(affected)", -1, &statement, nil) == SQLITE_OK
@@ -534,6 +839,25 @@ struct ClipboardCoreChecks {
         let recopied = try store.record(plain("Corrupt fixture"))
         try expect(recopied != affected)
         try expect(try store.entry(for: recopied) != nil)
+
+        // Reproduce an edit between the snapshot and the quarantine write.
+        // Both versions have the same ID and encoded length.
+        let repaired = try store.record(plain("Repaired fixture"))
+        let size = try unwrap(store.entry(for: repaired)).byteCount
+        try fixtureSQL(raw, "UPDATE clip_payloads SET data = zeroblob(\(size)) WHERE clip_id = \(repaired)")
+        try expect(try store.payload(for: repaired, maximumEncodedBytes: size) == nil)
+        try expect(try store.editText("Repaired fixture", id: repaired))
+        try expectEqual(try store.entry(for: repaired)?.byteCount, size)
+        try expect(!(try store.quarantinePayload(id: repaired, ifUnchanged: Data(count: size))))
+        try expect(!(try store.quarantinePayload(id: repaired, ifUnchanged: nil)))
+        try expectEqual(try store.payload(for: repaired), plain("Repaired fixture").payload)
+
+        try fixtureSQL(raw, "DELETE FROM clip_payloads WHERE clip_id = \(repaired)")
+        do {
+            _ = try store.payload(for: repaired)
+            throw CheckFailure(reason: "Missing payload was not quarantined")
+        } catch HistoryStoreError.unreadablePayload {}
+        try expect(try store.entry(for: repaired) == nil)
     }
 
     private func testHistoryLocationRecovery(_ directory: URL) throws {
@@ -688,6 +1012,68 @@ struct ClipboardCoreChecks {
         try expectEqual(identifiers.count, 3)
         try expectEqual(try store.entries().map(\.id), [identifiers[1], identifiers[2], identifiers[0]])
         try expectEqual(try store.recordBatch([plain("second")]), [identifiers[2]])
+    }
+
+    private func testDroppedBatch(_ directory: URL) throws {
+        let url = directory.appendingPathComponent("history.sqlite")
+        let store = try HistoryStore(url: url)
+        let list = try store.createList(name: "Drop target")
+        let now = Date(timeIntervalSince1970: 10_000)
+        func draft(_ label: String) -> ClipDraft { plain(label, date: now) }
+        func checkOrder(_ titles: [String], mode: ClipListSortMode = .manual) throws {
+            try expectEqual(try store.entries(listID: list).map(\.title), titles)
+            try expectEqual(try store.entries(pinnedOnly: true).map(\.title), titles)
+            try expectEqual(try store.lists().first?.sortMode, mode)
+            try expectEqual(try store.pinnedSortMode(), mode)
+        }
+        let initial = try store.recordDropped(["A", "B", "C"].map(draft), listID: list, pinned: true)
+        try expectEqual(try store.entries().map(\.id), initial)
+        try checkOrder(["A", "B", "C"], mode: .byTime)
+
+        // A neighboring clip can be missing, already a member of the batch, or both.
+        let inserted = try store.recordDropped([draft("P"), draft("B"), draft("Q"), draft("P")],
+                                               listID: list, pinned: true,
+                                               before: [Int64.max, initial[1], initial[2]], after: [initial[2]])
+        try expectEqual(inserted.count, 4)
+        try expectEqual(inserted[0], inserted[3])
+        try expectEqual(inserted[1], initial[1])
+        try checkOrder(["A", "P", "B", "Q", "C"])
+
+        // With no valid row, prepend only the new members, in the original drag order.
+        try store.recordDropped(["D", "E", "P", "D"].map(draft), listID: list, pinned: true)
+        try checkOrder(["D", "E", "A", "P", "B", "Q", "C"])
+        try store.recordDropped([draft("A"), draft("Q")], listID: list, pinned: true,
+                                before: [Int64.max, inserted[2]], after: [inserted[2], Int64.max, initial[2]])
+        try checkOrder(["D", "E", "P", "B", "C", "A", "Q"])
+        func move(_ ids: [Int64], before: Int64?, after: Int64?) throws {
+            try store.positionMemberships(ids, before: before, after: after, listID: list)
+            try store.positionPinned(ids, before: before, after: after)
+        }
+        // Use only the two visible neighbors. The rest of the list can be off page.
+        try move([inserted[0], initial[0]], before: initial[1], after: nil)
+        try checkOrder(["D", "E", "P", "A", "B", "C", "Q"])
+        try move([initial[1], inserted[2]], before: Int64.max, after: inserted[0])
+        let expected = ["D", "E", "P", "B", "Q", "A", "C"]
+        try checkOrder(expected)
+        try move([initial[0], Int64.max], before: inserted[0], after: nil)
+        try move([initial[0], initial[0]], before: initial[1], after: nil)
+        try checkOrder(expected)
+
+        let smart = try store.createList(name: "Smart", rule: .init(search: "new"))
+        try expectError { try store.recordDropped([draft("new smart")], listID: smart) }
+        try expectError { try store.recordDropped([draft("new expired")], listID: Int64.max) }
+        let raw = try openFixtureConnection(url)
+        defer { sqlite3_close(raw) }
+        try fixtureSQL(raw, """
+            CREATE TRIGGER fail_position BEFORE UPDATE OF position ON pinned_order
+            BEGIN SELECT RAISE(ABORT, 'Test failure while arranging pins'); END
+            """)
+        try expectError {
+            try store.recordDropped([draft("new one"), draft("new two")], listID: list, pinned: true,
+                                    before: [initial[0]])
+        }
+        try expect(try store.entries(search: "new").isEmpty)
+        try checkOrder(expected)
     }
 
     private func testCapturedListMembership(_ directory: URL) throws {
@@ -1416,6 +1802,58 @@ struct ClipboardCoreChecks {
         try expectEqual(try store.payload(for: id)?.items[0].representations.first, rtf)
     }
 
+    private func testOversizedClipRetention(_ directory: URL) throws {
+        let store = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        func add(_ value: String, at offset: TimeInterval) throws -> Int64 {
+            try store.record(plain(value, date: now.addingTimeInterval(offset)))
+        }
+        func size(_ id: Int64) throws -> Int { try unwrap(store.entry(for: id)).byteCount }
+        func ids() throws -> [Int64] { try store.entries(pinnedFirst: false).map(\.id) }
+
+        let pinned = try add("Pinned", at: -3)
+        let saved = try add("In a list", at: -2)
+        let hidden = try add("Hidden", at: -1)
+        let list = try store.createList(name: "Keep")
+        try store.setPinned(true, id: pinned)
+        try store.setMembership(true, entryIDs: [saved, pinned], listID: list)
+        try store.setHiddenFromHistory(true, entryIDs: [hidden])
+        let protected = [hidden, saved, pinned]
+        let reserved = try size(pinned) + size(saved) + size(hidden)
+        let pending = try add("Pending deletion", at: 6)
+        try store.stageDeletion([pending])
+
+        let oldest = try add("Oldest", at: 0)
+        let older = try add("Older", at: 1)
+        let newest = try add("Newest", at: 3)
+        let free = try size(older) + size(newest)
+        let budget = reserved + free
+        let middle = try add(String(repeating: "m", count: free + 1), at: 2)
+        let head = try add(String(repeating: "h", count: budget + 1), at: 4)
+        try expect(try size(middle) > free && size(middle) <= budget)
+        try expect(try !store.prune(maxCount: .max))
+        try expectEqual(try ids(), [head, newest, middle, older, oldest] + protected)
+
+        // Both eligible clips fit exactly. Neither oversized row takes a slot.
+        try expect(try store.prune(maxCount: 5, maxBytes: budget))
+        try expectEqual(try ids(), [newest, older] + protected)
+        try expect(try !store.prune(maxCount: 5, maxBytes: budget))
+        try expect(try store.prune(maxCount: 4, maxBytes: budget))
+        try expectEqual(try ids(), [newest] + protected)
+
+        // Each row fits individually. Crossing the byte limit by one must
+        // still evict the oldest rows, even if a smaller old row could fit.
+        let large = try add(String(repeating: "L", count: free), at: 5)
+        let latest = try add("Latest", at: 5)
+        let oneShort = try reserved + size(large) + size(latest) - 1
+        try expect(try store.prune(maxCount: .max, maxBytes: oneShort))
+        try expectEqual(try ids(), [latest] + protected)
+        try expect(try store.prune(maxCount: .max, maxBytes: 0))
+        try expectEqual(try ids(), protected)
+        try expect(try store.undoDeletion())
+        try expectEqual(try ids(), [pending] + protected)
+    }
+
     private func testPruningAndEditKeepSavedIdentity(_ directory: URL) throws {
         let store = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
         let older = Date.now.addingTimeInterval(-100_000)
@@ -1426,7 +1864,8 @@ struct ClipboardCoreChecks {
         try store.setMembership(true, entryID: saved, listID: list)
         let recent = try store.record(plain("Recently added"))
         try store.setPinned(true, id: pinned)
-        try store.prune(maxCount: 3, maxAge: 86_400)
+        try expect(try store.prune(maxCount: 3, maxAge: 86_400))
+        try expect(try !store.prune(maxCount: 3, maxAge: 86_400))
         try expect(try store.payload(for: old) == nil)
         let changed = "Edited with\nmultiple lines"
         try store.editText(changed, id: recent)
@@ -1447,7 +1886,8 @@ struct ClipboardCoreChecks {
         try expectEqual(try store.entry(for: recent)?.kind, .text)
         try expectEqual(try store.payload(for: recent)?.items[0].representations.map(\.type),
                         ["public.utf8-plain-text", "org.nspasteboard.ConcealedType"])
-        try store.prune(maxCount: 99, maxBytes: 0)
+        try expect(try store.prune(maxCount: 99, maxBytes: 0))
+        try expect(try !store.prune(maxCount: 99, maxBytes: 0))
         try expectEqual(try store.entries().map(\.id), [pinned, saved])
         _ = try store.record(plain("Unsaved"))
         try store.clear()
@@ -1458,6 +1898,121 @@ struct ClipboardCoreChecks {
         let replacement = try store.record(plain("New ID"))
         try expect(replacement > recent)
         try store.maintainStorage()
+    }
+
+    private func testClipTitles(_ directory: URL) throws {
+        try expectEqual(ClipDraft.suggestedTitle(for: ""), nil)
+        try expectEqual(ClipDraft.suggestedTitle(for: "\n\r\n\u{2028}"), nil)
+        try expectEqual(ClipDraft.suggestedTitle(for: "\n\t  \r\nnext"), "\t  ")
+        let heading = "  标题 🫖  "
+        for separator in ["\n", "\r\n", "\r", "\u{0085}", "\u{2028}", "\u{2029}"] {
+            let body = separator + separator + heading + separator + "next"
+            try expectEqual(ClipDraft.suggestedTitle(for: body), heading)
+        }
+        let long = String(repeating: "e\u{301}", count: 140)
+        try expectEqual(ClipDraft.suggestedTitle(for: "\n" + long + "extra"), long)
+
+        let store = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
+        let id = try store.record(plain("Before edit"))
+        let manyLines = "\r\n" + heading + "\n" + String(repeating: "x\n", count: 524_288)
+        try expectEqual(ClipDraft.suggestedTitle(for: manyLines), heading)
+        try store.editText(manyLines, id: id)
+        try expectEqual(try store.entry(for: id)?.title, "标题 🫖")
+        try expect(try store.payload(for: id) == plain(manyLines).payload)
+        let limit = String(repeating: "a", count: 1_024)
+        try store.editText("  " + limit + "extra\nnext", id: id)
+        try expectEqual(try store.entry(for: id)?.title, limit)
+
+        let source = directory.appendingPathComponent("titles.json")
+        let items: [[String: Any]] = ["\n" + long + "extra\rnext", "\n\r\n"].enumerated().map { index, body in
+            ["checksum": "title-\(index)", "baseUniformType": "public.utf8-plain-text", "timestamp": 42.0,
+             "text": body, "pasteItemDataStructArray": []]
+        }
+        let archive: [String: Any] = ["items": items, "lists": [], "applications": [], "excludeRules": []]
+        try JSONSerialization.data(withJSONObject: archive).write(to: source)
+        try expectEqual(try store.importPasteNowExport(from: source), 2)
+        try expectEqual(Set(try store.entries().map(\.title)), Set([limit, long, "Text"]))
+    }
+
+    private func testIndexedTextEdit(_ directory: URL) throws {
+        let url = directory.appendingPathComponent("history.sqlite")
+        let store = try HistoryStore(url: url), other = try HistoryStore(url: url)
+        let text = ClipboardRepresentation(type: "public.utf8-plain-text", data: Data("First".utf8))
+        let extra = ClipboardRepresentation(type: "public.tiff", data: Data(repeating: 15, count: 600_000))
+        let marker = ClipboardRepresentation(type: "org.nspasteboard.ConcealedType", data: Data())
+        let mixed = ClipboardPayload(items: [.init(representations: [extra, text, marker])])
+        let id = try store.record(.init(kind: .text, title: "Source", text: "First", payload: mixed))
+        let snapshot = try unwrap(store.payloadLayout(for: id, maximumEncodedBytes: .max))
+        let filtered = try store.payload(matching: snapshot) { $0 != extra.type }
+        try expectEqual(filtered?.items, [ClipboardItem(representations: [text, marker])])
+        let second = try store.record(.init(kind: .text, title: "Mixed", payload: .init(items: [
+            .init(representations: [text]), .init(representations: [extra])
+        ])))
+        let secondSnapshot = try unwrap(store.payloadLayout(for: second, maximumEncodedBytes: .max))
+        let subset = try store.payload(matching: secondSnapshot) { $0 == text.type }
+        try expectEqual(subset?.items.map(\.representations), [[text], []])
+        try expect(!(try store.editText("Wrong row", id: second, matching: snapshot)))
+        try other.rename(id, title: "Preserve")
+        try other.setPinned(true, id: id)
+        try store.stageDeletion([id])
+        try expect(try store.payload(matching: snapshot, including: { _ in true }) == nil)
+        try expect(!(try store.editText("Expired", id: id, matching: snapshot)))
+        try expect(try store.undoDeletion())
+        let current = String(repeating: "a", count: 8_192)
+        try expect(try store.editText(current, id: id, concealed: true, matching: snapshot))
+        let version = try unwrap(store.payloadLayout(for: id, maximumEncodedBytes: .max))
+        try expectEqual(try store.entry(for: id)?.title, "Preserve")
+        try expectEqual(try store.entry(for: id)?.isPinned, true)
+        try expectEqual(try store.payload(for: id)?.items.first?.representations.last, marker)
+        let changed = String(repeating: "a", count: 4_096) + "b" + String(repeating: "a", count: 4_095)
+        try expect(try other.editText(changed, id: id, concealed: true, matching: version))
+        try expect(try other.editText(current, id: id, concealed: true))
+        try expect(try store.payload(matching: version, including: { _ in true }) == nil)
+        try expect(!(try store.editText("Stale", id: id, matching: version)))
+        try expect(try store.entries(search: "Stale").isEmpty)
+    }
+
+    private func testGuardedTextEdit(_ directory: URL) throws {
+        let url = directory.appendingPathComponent("history.sqlite")
+        let store = try HistoryStore(url: url)
+        let other = try HistoryStore(url: url)
+        let concealed = ClipboardRepresentation(type: "org.nspasteboard.ConcealedType", data: Data())
+        let text = ClipboardRepresentation(type: "public.utf8-plain-text", data: Data("Draft".utf8))
+        let original = ClipboardPayload(items: [.init(representations: [text, concealed])])
+        let id = try store.record(.init(kind: .text, title: "Draft", text: "Draft",
+                                        sourceBundleID: "com.example.writer", payload: original))
+        let list = try other.createList(name: "Saved")
+        try other.setMembership(true, entryID: id, listID: list)
+        try other.setPinned(true, id: id)
+        try other.rename(id, title: "User title")
+
+        // A format-only change in another editor invalidates a stale plain-text save.
+        let rtf = ClipboardRepresentation(type: "public.rtf", data: Data("{\\rtf1\\ansi \\b Draft}".utf8))
+        try expect(try other.editText("Draft", id: id, formatted: rtf, concealed: true, ifUnchanged: original))
+        let rich = ClipboardPayload(items: [.init(representations: [rtf, text, concealed])])
+        try expect(!(try store.editText("Stale", id: id, ifUnchanged: original)))
+        try expectEqual(try store.payload(for: id), rich)
+        try expectEqual(try store.entry(for: id)?.kind, .richText)
+        try expect(try store.entries(search: "Stale").isEmpty)
+
+        try store.stageDeletion([id])
+        try expect(!(try store.editText("Pending", id: id, ifUnchanged: rich)))
+        try expect(try store.undoDeletion())
+        try expectEqual(try store.payload(for: id), rich)
+        try expect(try store.editText("Draft", id: id, concealed: true, ifUnchanged: rich))
+        try expectEqual(try other.payload(for: id), original)
+        let saved = try unwrap(other.entries(listID: list).first)
+        try expectEqual(saved.id, id)
+        try expectEqual(saved.kind, .text)
+        try expectEqual(saved.sourceBundleID, "com.example.writer")
+        try expectEqual(saved.title, "User title")
+        try expect(saved.isPinned)
+
+        let expired = plain("Expired", date: Date.now.addingTimeInterval(-120))
+        let expiredID = try store.record(expired)
+        try other.prune(maxCount: 100, maxAge: 60)
+        try expect(!(try store.editText("Expired edit", id: expiredID, ifUnchanged: expired.payload)))
+        try expect(try store.entry(for: expiredID) == nil)
     }
 
     private func testReplaceImage(_ directory: URL) throws {
@@ -1494,6 +2049,89 @@ struct ClipboardCoreChecks {
         let duplicate = try store.record(.init(kind: .image, title: "Recopied image", payload: updated))
         try expectEqual(duplicate, id)
         try expectEqual(try store.entry(for: id)?.title, "Pinned image")
+    }
+
+    private func testReplaceImagePage(_ directory: URL) throws {
+        let url = directory.appendingPathComponent("pages.sqlite")
+        let store = try HistoryStore(url: url)
+        let other = try HistoryStore(url: url)
+        let text = ClipboardRepresentation(type: "public.utf8-plain-text", data: Data("Caption".utf8))
+        let pdf = ClipboardRepresentation(type: "com.adobe.pdf", data: Data("%PDF".utf8))
+        let png = ClipboardRepresentation(type: "public.png", data: Data([1, 2, 3]))
+        let tiff = ClipboardRepresentation(type: "public.tiff", data: Data([3, 4, 5]))
+        let edited = ClipboardRepresentation(type: "public.jpeg", data: Data([9, 8, 7, 6]))
+        let markers = [
+            ClipboardRepresentation(type: "org.nspasteboard.ConcealedType", data: Data()),
+            ClipboardRepresentation(type: "com.agilebits.onepassword", data: Data([1])),
+            ClipboardRepresentation(type: "net.antelle.keeweb", data: Data([2])),
+            ClipboardRepresentation(type: "org.nspasteboard.TransientType", data: Data())
+        ]
+        func payload(_ rows: [[ClipboardRepresentation]]) -> ClipboardPayload {
+            ClipboardPayload(items: rows.map { ClipboardItem(representations: $0) })
+        }
+        func tooLarge(_ operation: () throws -> Bool, line: Int = #line) throws {
+            do { _ = try operation() } catch HistoryStoreError.selectionTooLarge { return }
+            throw CheckFailure(reason: "line \(line): expected a combined size failure")
+        }
+        let file = ClipboardRepresentation(type: "public.file-url", data: Data("file:///sample.png".utf8))
+        let mixed = payload([[pdf], [png, text, tiff] + markers, [text], [file, png]])
+        let updated = payload([[pdf], [edited] + markers, [text], [file, png]])
+        let smallID = try store.record(.init(kind: .image, title: "Mixed", payload: mixed))
+        try expect(try !store.replaceImage(edited, id: smallID, ifUnchanged: mixed))
+        for index in [-1, 0, 2, 3, 4, .max] {
+            try expect(try !store.replaceImage(edited, id: smallID, itemAt: index, ifUnchanged: mixed, maximumBytes: .max))
+        }
+        try expect(try !store.replaceImage(text, id: smallID, itemAt: 1, ifUnchanged: mixed, maximumBytes: .max))
+        try tooLarge {
+            try store.replaceImage(edited, id: smallID, itemAt: 1, ifUnchanged: mixed, maximumBytes: updated.byteCount - 1)
+        }
+        try expectEqual(try store.payload(for: smallID), mixed)
+        try expect(try store.replaceImage(edited, id: smallID, itemAt: 1, ifUnchanged: mixed, maximumBytes: updated.byteCount))
+        try expectEqual(try other.payload(for: smallID), updated)
+        try expect(try !other.replaceImage(tiff, id: smallID, itemAt: 1, ifUnchanged: mixed, maximumBytes: .max))
+
+        let side = Data(repeating: 17, count: 70_000)
+        let large = ClipboardRepresentation(type: png.type, data: side + Data([0]) + side)
+        let changed = ClipboardRepresentation(type: png.type, data: side + Data([1]) + side)
+        let original = payload([[png, tiff] + markers, [large], [pdf], [text]])
+        let result = payload([[edited] + markers, [large], [pdf], [text]])
+        let id = try store.record(.init(kind: .image, title: "Group", text: "Pages", payload: original))
+        func layout() throws -> ClipboardPayloadLayout {
+            try unwrap(store.payloadLayout(for: id, maximumEncodedBytes: .max))
+        }
+        let before = try layout()
+        let list = try store.createList(name: "Images")
+        try other.rename(id, title: "Marked up")
+        try other.setPinned(true, id: id)
+        try other.setMembership(true, entryID: id, listID: list)
+        try expect(try !store.replaceImage(edited, id: smallID, itemAt: 0, ifUnchanged: before, maximumBytes: .max))
+        for index in [-1, 2, 3, 4, .max] {
+            try expect(try !store.replaceImage(edited, id: id, itemAt: index, ifUnchanged: before, maximumBytes: .max))
+        }
+        try store.stageDeletion([id])
+        try expect(try !store.replaceImage(edited, id: id, itemAt: 0, ifUnchanged: before, maximumBytes: .max))
+        try expect(try store.undoDeletion())
+        try tooLarge {
+            try store.replaceImage(edited, id: id, itemAt: 0, ifUnchanged: before, maximumBytes: result.byteCount - 1)
+        }
+        try expectEqual(try other.payload(matching: before), original)
+        try expect(try store.replaceImage(edited, id: id, itemAt: 0, ifUnchanged: before, maximumBytes: result.byteCount))
+        try expectEqual(try other.payload(matching: before), nil)
+        let after = try layout()
+        try expectEqual(try other.payload(matching: after), result)
+        try expectEqual(try other.imageParts(for: id, matching: after)?[1].first?.data(), large.data)
+        try expectEqual(try other.entries(search: "Pages", listID: list, pinnedOnly: true).first?.title, "Marked up")
+        try expectEqual(try other.entries(pasteNowUniformType: edited.type).map(\.id), [id])
+        try expectEqual(try other.record(.init(kind: .image, title: "Again", payload: result)), id)
+
+        // Editing a sibling changes neither sampled fingerprint nor encoded
+        // size. Reverting it restores the bytes but never the old revision.
+        try expect(try other.replaceImage(changed, id: id, itemAt: 1, ifUnchanged: result, maximumBytes: .max))
+        try expect(try !store.replaceImage(png, id: id, itemAt: 0, ifUnchanged: result, maximumBytes: .max))
+        try expect(try !store.replaceImage(png, id: id, itemAt: 0, ifUnchanged: after, maximumBytes: .max))
+        try expect(try other.replaceImage(large, id: id, itemAt: 1, ifUnchanged: layout(), maximumBytes: .max))
+        try expectEqual(try store.payload(for: id), result)
+        try expect(try !store.replaceImage(png, id: id, itemAt: 0, ifUnchanged: after, maximumBytes: .max))
     }
 
     private func testReversibleBatchDeletion(_ directory: URL) throws {
@@ -1614,7 +2252,10 @@ struct ClipboardCoreChecks {
         try store.setPinned(true, id: pinned)
         try store.setHiddenFromHistory(true, entryIDs: [hidden])
 
-        try store.prune(maxCount: 100, maxAge: 60, now: now)
+        try expect(try store.prune(maxCount: 100, maxAge: 60, now: now))
+        try expect(try !store.prune(maxCount: 100, maxAge: 60, now: now))
+        try store.setHiddenFromHistory(false, entryIDs: [expiredGrouped])
+        try expect(try store.prune(maxCount: 100, maxAge: 60, now: now))
         try expect(try store.entry(for: expiredUngrouped) == nil)
         try expectEqual(try store.entry(for: expiredGrouped)?.isHiddenFromHistory, true)
         try expectEqual(try store.entry(for: pinned)?.isHiddenFromHistory, false)

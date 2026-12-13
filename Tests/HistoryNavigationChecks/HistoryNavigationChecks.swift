@@ -6,21 +6,53 @@ import ClipboardCore
 @main
 @MainActor
 struct HistoryNavigationChecks {
-    static func main() throws {
+    static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        if CommandLine.arguments.dropFirst().first == "--slow-provider" {
+            try serveSlowProvider()
+            return
+        }
+        if CommandLine.arguments.dropFirst().first == "--paste-receiver" {
+            try receivePrivatePaste()
+            return
+        }
+        // The modal alert and sheet tests pump AppKit's run loop. Running them in the
+        // async suite can end the process at its first suspension on macOS.
+        if CommandLine.arguments.dropFirst().first == "--editor" {
+            try checkClipEditor()
+            try checkSourcePicker()
+            print("Completed editor checks")
+            return
+        }
         try checkCollectionOrder()
         try checkPanelAppearance()
         try checkCellLayout()
+        try checkHTMLCardStyles()
+        try checkRichCards()
+        try checkCardSearch()
         try checkQuickPreview()
+        try checkLinkPreviewBrowsers()
+        try checkWebKitLinkGroups()
+        try checkGroupedPreviewShare()
         try checkEditorFont()
+        try checkTextEditInput()
+        try checkHistoryStorage()
+        try checkEditingMenus()
         try checkSmartDates()
         try checkToolbar()
         try checkKeyboardNavigation()
+        try checkDeferredSearch()
+        try checkOpeningCapture()
         try checkCandidateInteraction()
         try checkPasteAccess()
+        try checkManualDocumentFormats()
+        try checkDvorakPreferences()
+        try checkPinnedPasteDestination()
         try checkExcelCapture()
         try checkPasteboardInspector()
+        try checkDiagnosticReport()
         try checkShortcutMigration()
+        try checkGlobalShortcutRecovery()
         try checkCollectionMenu()
         try checkListCommands()
         try checkItemCommands()
@@ -30,10 +62,27 @@ struct HistoryNavigationChecks {
         try checkDatabaseFilters()
         try checkEditableCollections()
         try checkVisibleDropTargets()
+        try checkDragWriters()
+        try checkDragSession()
+        try checkDragPresentation()
         try checkEntryActions()
+        try checkContextClicks()
         try checkQuickExclusions()
+        // Keep checks that drive the main run loop above the first suspension.
+        // A resumed main-queue task cannot pump other work on its own queue.
+        try await checkInitialMenuBarPlacement()
+        try await checkPasteLoading()
+        try await checkCaptureBeforeReplacement()
+        try await checkAsyncCapture()
+        try await checkPreviewLoader()
+        try await checkImageGroups()
+        try await checkImageEditPicker()
+        try await checkImageEditSession()
+        try await checkPasteDelivery()
+        try await checkBatchDelivery()
         print("PASS default collections, contextual menus, exclusion candidates, isolated preferences and rule window")
         print("PASS history navigation, shortcut migration, item menus, open destinations, and resizing after filtering")
+        print("Completed history checks")
     }
 
     private static func checkCollectionOrder() throws {

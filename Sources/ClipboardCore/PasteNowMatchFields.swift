@@ -37,17 +37,17 @@ extension HistoryStore {
             """, [.integer(id), .integer(mode.rawValue), .integer(filePath == nil ? 0 : 1)])
     }
 
-    /// PasteNow's exported text can differ from the text reconstructed from native formats.
-    func savePasteNowFields(body: String?, isFileURL: Bool, id: Int64) throws {
+    /// Imported fields and local link groups can differ from the plain text representation.
+    func savePasteNowFields(body: String?, isFileURL: Bool, id: Int64, imported: Bool = true) throws {
         try connection.run("""
             INSERT INTO clip_pastenow_fields (clip_id, body_mode, is_file_url, body, imported)
             SELECT c.id,
                    CASE WHEN ?1 IS NULL THEN 0 WHEN c.excerpt = ?1 COLLATE BINARY THEN 1 ELSE 3 END,
-                   ?2, CASE WHEN c.excerpt = ?1 COLLATE BINARY THEN NULL ELSE ?1 END, 1
+                   ?2, CASE WHEN c.excerpt = ?1 COLLATE BINARY THEN NULL ELSE ?1 END, ?4
             FROM clips c WHERE c.id = ?3
             ON CONFLICT(clip_id) DO UPDATE SET body_mode = excluded.body_mode, is_file_url = excluded.is_file_url,
-                                               body = excluded.body, imported = 1
-            """, [.textOrNull(body), .integer(isFileURL ? 1 : 0), .integer(id)])
+                                               body = excluded.body, imported = excluded.imported
+            """, [.textOrNull(body), .integer(isFileURL ? 1 : 0), .integer(id), .integer(imported ? 1 : 0)])
     }
 
     /// Called by explicit imports of compatible rules, inside the import transaction.

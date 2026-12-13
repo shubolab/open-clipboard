@@ -3,27 +3,68 @@ import WebKit
 
 @MainActor
 final class LinkClipPreview: NSView, WKNavigationDelegate {
+    struct Browsers {
+        private static let safariID = "com.apple.Safari"
+        let defaultBundleID: String?
+        let safariURL: URL?
+        let open: @MainActor (URL, URL?) -> Void
+
+        var alternateSafari: URL? { defaultBundleID == Self.safariID ? nil : safariURL }
+
+        @MainActor static func system(for url: URL) -> Self {
+            let workspace = NSWorkspace.shared
+            let current = workspace.urlForApplication(toOpen: url).flatMap { Bundle(url: $0)?.bundleIdentifier }
+            let safari = workspace.urlForApplication(withBundleIdentifier: safariID)
+            return Self(defaultBundleID: current, safariURL: safari) { link, application in
+                if let application {
+                    workspace.open([link], withApplicationAt: application, configuration: .init(), completionHandler: nil)
+                } else {
+                    workspace.open(link)
+                }
+            }
+        }
+    }
+
     let url: URL
     private(set) var webView: WKWebView?
 
+    private let browsers: Browsers
     private let addressView: NSView
     private let body = NSView()
+    private let toolbar = NSStackView()
     private let action = NSButton()
     private let status = NSTextField(labelWithString: "")
     private var hasRequestedPage = false
     private var closed = false
 
-    init(url: URL, addressView: NSView, frame: NSRect) {
+    init(url: URL, addressView: NSView, frame: NSRect, browsers: Browsers? = nil) {
         self.url = url
         self.addressView = addressView
+        self.browsers = browsers ?? .system(for: url)
         super.init(frame: frame)
 
         action.title = uiText("Load Web Page")
         action.bezelStyle = .rounded
         action.target = self
         action.action = #selector(togglePage)
-        let browser = NSButton(title: uiText("Open in Browser"), target: self, action: #selector(openInBrowser))
-        let toolbar = NSStackView(views: [action, browser])
+        let title = uiText("Open in Browser")
+        let browser: NSControl
+        if self.browsers.alternateSafari != nil {
+            let menu = NSMenu(title: uiText("Open in Safari"))
+            let safari = menu.addItem(withTitle: menu.title, action: #selector(openInSafari), keyEquivalent: "")
+            safari.target = self
+            let button = NSComboButton(title: title, menu: menu, target: self, action: #selector(openInBrowser))
+            button.style = .split
+            button.setAccessibilityHelp(safari.title)
+            browser = button
+        } else {
+            browser = NSButton(title: title, target: self, action: #selector(openInBrowser))
+        }
+        browser.setAccessibilityLabel(title)
+        browser.isEnabled = Self.isWebURL(url)
+        action.isEnabled = browser.isEnabled
+        toolbar.addArrangedSubview(action)
+        toolbar.addArrangedSubview(browser)
         toolbar.alignment = .centerY
         toolbar.spacing = 8
         status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -49,9 +90,35 @@ final class LinkClipPreview: NSView, WKNavigationDelegate {
             body.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
         show(addressView)
+        if browser is NSComboButton, let menu = browser.menu {
+            // AppKit gives both accessible segments the primary title. Only
+            // relabel the arrow, leaving the primary button's action intact.
+            func labelMenu(in control: NSAccessibilityProtocol) {
+                for case let child as NSAccessibilityProtocol in control.accessibilityChildren() ?? [] {
+                    switch child.accessibilityRole() {
+                    case .menuButton: child.setAccessibilityLabel(menu.title)
+                    case .group: labelMenu(in: child)
+                    default: break
+                    }
+                }
+            }
+            labelMenu(in: browser)
+        }
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override func layout() {
+        // On a narrow side of the history panel, keep both actions and the
+        // entire browser menu accessible instead of clipping the menu arrow.
+        let width = toolbar.arrangedSubviews.reduce(toolbar.spacing) { $0 + $1.intrinsicContentSize.width }
+        let stack = width > bounds.width - 24
+        if (toolbar.orientation == .vertical) != stack {
+            toolbar.orientation = stack ? .vertical : .horizontal
+            toolbar.alignment = stack ? .leading : .centerY
+        }
+        super.layout()
+    }
 
     static func pageURL(from link: String) -> URL? {
         let trimmed = link.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -76,13 +143,22 @@ final class LinkClipPreview: NSView, WKNavigationDelegate {
     }
 
     @objc func openInBrowser() {
+        openLink(with: nil)
+    }
+
+    @objc private func openInSafari() {
+        guard let safari = browsers.alternateSafari else { return }
+        openLink(with: safari)
+    }
+
+    private func openLink(with application: URL?) {
         guard !closed else { return }
         let current = webView?.url ?? url
-        if Self.isWebURL(current) { NSWorkspace.shared.open(current) }
+        if Self.isWebURL(current) { browsers.open(current, application) }
     }
 
     private func loadPage() {
-        guard !closed, webView == nil else { return }
+        guard !closed, webView == nil, Self.isWebURL(url) else { return }
         hasRequestedPage = true
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()

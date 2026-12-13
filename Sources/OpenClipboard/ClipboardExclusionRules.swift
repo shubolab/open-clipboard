@@ -418,6 +418,10 @@ struct ClipboardExclusionMatcher: Sendable {
     private let pasteNowPathRules: [Condition]
 
     var hasSourceAppRules: Bool { conditions[.sourceApp] != nil }
+    func hasSameReadRules(as other: Self) -> Bool {
+        typeConditions.elementsEqual(other.typeConditions) { $0.condition.rule == $1.condition.rule }
+            && (conditions[.sourceApp] ?? []).elementsEqual(other.conditions[.sourceApp] ?? []) { $0.rule == $1.rule }
+    }
     var hasClipboardTypeRules: Bool { !typeConditions.isEmpty }
     var hasEnabledRules: Bool { hasClipboardTypeRules || hasSourceAppRules || needsPayloadForRuleMatching }
     var needsPayloadForRuleMatching: Bool {
@@ -534,7 +538,14 @@ struct ClipboardExclusionMatcher: Sendable {
         }
 
         if draft.kind != .file, let matched = match(draft.text) { return matched }
-        if draft.kind == .link, let matched = match(LinkTitles.destination(in: draft.payload)) { return matched }
+        if draft.kind == .link {
+            if let matched = match(LinkTitles.destination(in: draft.payload)) { return matched }
+            if let links = LinkTitles.webKitGroup(in: draft.payload)?.links {
+                for link in links {
+                    if let matched = match(link.url) ?? match(link.title) { return matched }
+                }
+            }
+        }
         if draft.kind != .file && draft.payload.items.count == 1, let item = draft.payload.items.first {
             return draft.text == nil ? match(ClipboardHTMLText.inItem(item)) : nil
         }

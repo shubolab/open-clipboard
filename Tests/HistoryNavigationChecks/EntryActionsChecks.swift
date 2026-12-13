@@ -1,5 +1,5 @@
 import AppKit
-import ClipboardCore
+@testable import ClipboardCore
 @testable import OpenClipboard
 
 extension HistoryNavigationChecks {
@@ -58,7 +58,13 @@ extension HistoryNavigationChecks {
         let file1 = try make(.file, "file:///tmp/fixture1")
         let file2 = try make(.file, "file:///tmp/fixture2")
         let history = HistoryWindow()
-        history.onTextListStyles = { entry in entry.kind == .text ? [.dash, .star, .numbered] : [] }
+        var styleReads: [Int64] = []
+        history.onTextListStyles = { id, _, reply in
+            styleReads.append(id)
+            reply(id == text.id ? [.dash, .star, .numbered] : [])
+        }
+        history.onFilter = { _, _, _, _ in [text] }
+        history.navigate(.all)
         func menu(_ selection: [ClipSummary], target: String? = "Fixture", option: Bool = false) -> NSMenu {
             let menu = NSMenu()
             history.populateEntryMenu(menu, selected: selection, target: target, option: option)
@@ -69,6 +75,10 @@ extension HistoryNavigationChecks {
                    single.items[0].keyEquivalentModifierMask.isEmpty, "Paste target and Return are displayed")
         try expect(single.items[1].title == uiText("Paste As") && single.items[2].title == uiText("Copy") &&
                    single.items[3].title == uiText("Copy As"), "Paste and copy options are grouped in order")
+        try expect(styleReads.isEmpty, "Opening the main menu must not load the payload")
+        history.menuNeedsUpdate(single.items[1].submenu!)
+        history.menuNeedsUpdate(single.items[3].submenu!)
+        try expect(styleReads == [text.id], "Share a single list-style lookup between format menus")
         let paste = single.items[1].submenu?.items ?? []
         try expect(paste.first?.title == uiText("Plain Text") && paste.first?.keyEquivalentModifierMask == .option &&
                    paste.last?.title == uiText("Plain Text with Numbering"), "Format toggle and list styles")
@@ -89,14 +99,65 @@ extension HistoryNavigationChecks {
         let files = menu([file1, file2])
         try expect(files.item(withTitle: uiText("Copy As"))?.submenu?.items.map(\.title) == [uiText("Full Path")],
                    "A file selection can copy all paths")
+        history.onFilter = { _, _, _, _ in [link, file1] }
+        history.navigate(.all)
+        history.selectContextTarget(at: 0)
+        var requests: [Int64] = []
+        var reply: ((String?) -> Void)?
+        history.onResolveOpenApplication = { entry, completion in
+            requests.append(entry.id)
+            reply = completion
+        }
+        let mainOpen = HistoryNavigationItem(.item(.open))
+        _ = history.validateMenuItem(mainOpen)
+        history.menuWillOpen(files)
+        history.menuNeedsUpdate(url)
+        try expect(requests.isEmpty && files.item(withTitle: uiText("Open")) == nil,
+                   "Validation and multiple files never request a default app")
+        let openLink = url.item(withTitle: uiText("Open"))
+        history.menuWillOpen(url)
+        reply?("Fixture Browser")
+        try expect(requests == [link.id] && openLink?.title == uiText("Open in “%@”", "Fixture Browser") &&
+                   openLink?.keyEquivalent == "o" && openLink?.keyEquivalentModifierMask == .command &&
+                   mainOpen.title == uiText("Open"), "Only the context item names the browser and keeps Command-O")
+        history.menuDidClose(url)
+        history.selectContextTarget(at: 1)
+        let fileMenu = menu([file1])
+        let openFile = fileMenu.item(withTitle: uiText("Open"))
+        history.menuWillOpen(fileMenu)
+        reply?("Fixture Editor")
+        try expect(requests == [link.id, file1.id] && openFile?.title == uiText("Open File in “%@”", "Fixture Editor") &&
+                   fileMenu.item(withTitle: uiText("Show in Finder")) != nil, "Files name their editor alongside Finder")
+        history.menuDidClose(fileMenu)
+        let staleMenu = menu([file1])
+        history.menuWillOpen(staleMenu)
+        history.menuDidClose(staleMenu)
+        reply?("Late Editor")
+        try expect(staleMenu.item(withTitle: uiText("Open")) != nil, "Closing the menu discards late lookups")
+
         let group = try store.createList(name: "Fixture group")
         try store.setMembership(true, entryID: file1.id, listID: group)
         history.setLists(try store.lists())
-        history.onMemberships = { ids in (try? store.membershipCounts(for: ids)) ?? [:] }
-        let memberMenu = menu([file1, file2]).item(withTitle: uiText("Add to Collection"))?.submenu
+        history.onFilter = { _, _, _, _ in [file1, file2] }
+        history.navigate(.all)
+        var reads = 0
+        history.onMemberships = { ids, _, reply in
+            reads += 1
+            reply(try? store.membershipCounts(for: ids))
+        }
+        let list = findHistoryTable(in: history.window!.contentView!)!
+        list.selectRowIndexes(IndexSet([0, 1]), byExtendingSelection: false)
+        let memberRoot = menu([file1, file2])
+        let memberMenu = memberRoot.item(withTitle: uiText("Add to Collection"))?.submenu
+        try expect(reads == 0 && memberMenu?.items.first?.action == nil, "No synchronous membership query")
+        history.menuNeedsUpdate(memberMenu!)
+        try expect(reads == 1, "Request collection membership on first expansion")
         try expect(memberMenu?.items.first?.title == uiText("None") &&
                    memberMenu?.items.last?.state == .mixed, "Partial membership has a mixed checkmark")
-        let singleMember = menu([file1]).item(withTitle: uiText("Add to Collection"))?.submenu
+        list.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        let singleRoot = menu([file1])
+        let singleMember = singleRoot.item(withTitle: uiText("Add to Collection"))?.submenu
+        history.menuNeedsUpdate(singleMember!)
         try expect(singleMember?.items.last?.state == .on && singleMember?.items.first?.state == .off,
                    "Single membership is checked")
         history.pastesSelection = false
@@ -104,6 +165,167 @@ extension HistoryNavigationChecks {
         if case .editImage? = HistoryItemCommand.editText.action(for: .image) {} else {
             try expect(false, "Command-E edits images")
         }
+        try checkEntryMenuSelection(link: link, firstFile: file1, secondFile: file2)
+        try checkDeferredMenuDetails(history, store: store, entry: text, listID: group)
+    }
+
+    private static func findHistoryTable(in view: NSView) -> HistoryTableView? {
+        if let table = view as? HistoryTableView { return table }
+        for child in view.subviews {
+            if let table = findHistoryTable(in: child) { return table }
+        }
+        return nil
+    }
+
+    private static func checkDeferredMenuDetails(_ history: HistoryWindow, store: HistoryStore,
+                                                 entry: ClipSummary, listID: Int64) throws {
+        try store.setMembership(true, entryID: entry.id, listID: listID)
+        history.onFilter = { _, _, _, _ in [entry] }
+        history.navigate(.all)
+        let loader = HistoryMenuLoader(store: store)
+        history.onMemberships = loader.memberships
+        history.onTextListStyles = loader.listStyles
+        func menu() -> NSMenu {
+            let menu = NSMenu()
+            history.populateEntryMenu(menu, selected: [entry], target: nil, option: false)
+            return menu
+        }
+        let stylesTitle = uiText("Copy As"), listsTitle = uiText("Add to Collection")
+        let ready = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .utility).async {
+            store.synchronized {
+                ready.signal()
+                _ = release.wait(timeout: .now() + 3)
+            }
+        }
+        defer { release.signal() }
+        try expect(ready.wait(timeout: .now() + 2) == .success, "Hold fixture database for menu read")
+        let start = Date()
+        let root = menu()
+        let copy = root.item(withTitle: stylesTitle)!.submenu!
+        let lists = root.item(withTitle: listsTitle)!.submenu!
+        history.menuNeedsUpdate(copy)
+        history.menuNeedsUpdate(lists)
+        let elapsed = Date().timeIntervalSince(start)
+        try expect(elapsed < 1 && copy.items.last?.action == nil && lists.items.first?.action == nil,
+                   "A busy database must not block either submenu or present false checkmarks")
+        release.signal()
+        let deadline = Date().addingTimeInterval(3)
+        while (copy.items.last?.action == nil || lists.items.first?.action == nil) && Date() < deadline {
+            RunLoop.current.run(mode: .eventTracking, before: Date().addingTimeInterval(0.01))
+        }
+        try expect(copy.items.last?.title == uiText("Plain Text with Numbering") && lists.items.last?.state == .on,
+                   "Both submenus must update in the menu tracking run loop")
+        var dispatched: [Int64] = []
+        history.onAction = { _, clips in dispatched = clips.map(\.id) }
+        history.menuDidClose(root)
+        copy.performActionForItem(at: copy.items.count - 1)
+        try expect(dispatched == [entry.id], "A click still dispatches after AppKit closes its menu")
+        history.navigate(.all, search: "different")
+        try expect(!history.validateMenuItem(copy.items.last!) && !history.validateMenuItem(lists.items.last!),
+                   "Late-bound actions must keep their original query")
+
+        var reply: (([Int64: Int]?) -> Void)?
+        var cancellation: HistorySearchCancellation?
+        history.onMemberships = { _, token, completion in cancellation = token; reply = completion }
+        let closed = menu()
+        let pending = closed.item(withTitle: listsTitle)!.submenu!
+        history.menuNeedsUpdate(pending)
+        history.menuDidClose(closed)
+        reply?([listID: 1])
+        try expect(cancellation?.isCancelled == true && pending.items.count == 1 && pending.items.first?.action == nil,
+                   "Closing cancels outstanding work and discards stale callbacks")
+        let failed = menu()
+        let failedList = failed.item(withTitle: listsTitle)!.submenu!
+        history.menuNeedsUpdate(failedList)
+        reply?(nil)
+        try expect(failedList.items.first?.title == uiText("Could not load collections") && failedList.items.first?.action == nil,
+                   "Reading membership failed, so do not offer destructive actions based on an empty result")
+        print("PASS deferred menu reads, cancellation and selection safety, busy store \(Int(elapsed * 1000)) ms")
+    }
+
+    private static func checkEntryMenuSelection(link: ClipSummary, firstFile: ClipSummary, secondFile: ClipSummary) throws {
+        let history = HistoryWindow()
+        guard let window = history.window, let root = window.contentView else { throw Failure(message: "Missing history window") }
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        history.onFilter = { _, search, _, _ in search.isEmpty ? [link, firstFile, secondFile] : [link] }
+        var calls: [(ClipAction, [Int64])] = []
+        history.onAction = { action, clips in calls.append((action, clips.map(\.id))) }
+        history.present(anchor: .centered, lists: [], startIn: .all)
+        defer { history.dismiss() }
+
+        func menu() -> NSMenu {
+            let result = NSMenu()
+            history.populateEntryMenu(result, selected: history.selectedEntries(), target: nil, option: true)
+            return result
+        }
+        func reject(_ items: [NSMenuItem], after change: String) throws {
+            calls.removeAll()
+            for item in items {
+                // AppKit may already have validated an action before an asynchronous refresh.
+                // Dispatch its selector directly so a disabled item cannot mask a missing guard.
+                guard let action = item.action, NSApp.sendAction(action, to: history, from: item) else {
+                    throw Failure(message: "Could not dispatch \(item.title)")
+                }
+                try expect(calls.isEmpty && !history.validateMenuItem(item), "\(item.title) stayed active after \(change)")
+            }
+        }
+
+        let original = menu()
+        guard let open = original.item(withTitle: uiText("Open")),
+              let remove = original.item(withTitle: uiText("Remove from History…")),
+              let copyAs = original.item(withTitle: uiText("Copy As"))?.submenu,
+              let markdown = copyAs.item(withTitle: "Markdown"),
+              let export = original.item(withTitle: uiText("Export Original Data…")) else {
+            throw Failure(message: "Missing single-entry menu actions")
+        }
+        original.performActionForItem(at: original.indexOfItem(withTitle: open.title))
+        copyAs.performActionForItem(at: copyAs.indexOfItem(withTitle: markdown.title))
+        guard calls.count == 2, case .open = calls[0].0, case .copyMarkdown = calls[1].0 else {
+            throw Failure(message: "Current Open and nested Copy As actions must still dispatch")
+        }
+        try expect(calls.allSatisfy { $0.1 == [link.id] }, "Current actions target the original link")
+        try expect(history.selectContextTarget(at: 1) && history.selectedEntries() == [firstFile], "Move to a different openable clip")
+        try reject([remove, open, markdown, export], after: "moving to another entry")
+
+        history.navigate(.all)
+        try expect(history.selectContextTarget(at: 0), "Select the original link")
+        let beforeSearch = menu()
+        guard let oldOpen = beforeSearch.item(withTitle: uiText("Open")),
+              let oldRemove = beforeSearch.item(withTitle: uiText("Remove from History…")) else {
+            throw Failure(message: "Missing actions before search")
+        }
+        history.navigate(.all, search: "example.org")
+        try expect(history.selectedEntries() == [link] && !history.removesFromUnsearchedHistory,
+                   "The same link now has different deletion semantics")
+        try reject([oldRemove, oldOpen], after: "changing the search with the same selected ID")
+        let beforeSwitch = menu()
+        guard let oldDelete = beforeSwitch.item(withTitle: uiText("Delete…")) else {
+            throw Failure(message: "Missing search result deletion action")
+        }
+        history.navigate(.pinned, search: "example.org")
+        try expect(history.filter == .pinned && history.selectedEntries() == [link], "Preserve the entry and query across collections")
+        try reject([oldDelete], after: "switching collections with the same search and ID")
+
+        history.navigate(.all)
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        guard let table = descendants(root).compactMap({ $0 as? NSTableView }).first(where: { $0.doubleAction != nil }) else {
+            throw Failure(message: "Missing history list")
+        }
+        table.selectRowIndexes(IndexSet([0, 1]), byExtendingSelection: false)
+        let batch = menu()
+        guard let actions = batch.item(withTitle: uiText("Add to Collection"))?.submenu,
+              let none = actions.item(withTitle: uiText("None")) else {
+            throw Failure(message: "Missing batch collection action")
+        }
+        actions.performActionForItem(at: actions.indexOfItem(withTitle: none.title))
+        guard calls.count == 1, case .clearMemberships = calls[0].0, calls[0].1 == [link.id, firstFile.id] else {
+            throw Failure(message: "The original batch must dispatch in selection order")
+        }
+        table.selectRowIndexes(IndexSet([0, 2]), byExtendingSelection: false)
+        try expect(history.selectedEntries() == [link, secondFile], "Change only the second selected item")
+        try reject([none], after: "changing a batch without changing its size or first ID")
     }
 
     static func checkQuickExclusions() throws {

@@ -1,0 +1,102 @@
+import AppKit
+import ClipboardCore
+@testable import OpenClipboard
+
+/// Each mode starts in a fresh process. Never sample the fixture encoder or
+/// reuse its decoded images while measuring an actual card or quick preview.
+@main @MainActor
+struct CheckImageMemory {
+    private static func peakMiB() -> Double {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.stride)
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        precondition(status == KERN_SUCCESS)
+        return Double(info.ledger_phys_footprint_peak) / 1_048_576
+    }
+
+    private static func seed(_ store: HistoryStore) throws {
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 3072, pixelsHigh: 2048,
+                                      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                      colorSpaceName: .deviceRGB, bytesPerRow: 12288, bitsPerPixel: 32)!
+        bitmap.bitmapData!.initialize(repeating: 255, count: bitmap.bytesPerRow * bitmap.pixelsHigh)
+        let tiff = ClipboardRepresentation(type: "public.tiff", data: bitmap.tiffRepresentation(using: .none, factor: 0)!)
+        let png = ClipboardRepresentation(type: "public.png", data: bitmap.representation(using: .png, properties: [:])!)
+        for (name, formats) in [("both", [tiff, png]), ("single", [tiff])] {
+            let payload = ClipboardPayload(items: [.init(representations: formats)])
+            try store.record(.init(kind: .image, title: name, payload: payload))
+        }
+        let group = ClipboardPayload(items: [.init(representations: [tiff]), .init(representations: [png])])
+        try store.record(.init(kind: .image, title: "group", payload: group))
+        let text = ClipboardRepresentation(type: "public.utf8-plain-text", data: Data("Caption".utf8))
+        let alternate = ClipboardPayload(items: [.init(representations: [tiff, text])])
+        try store.record(.init(kind: .text, title: "caption", text: "Caption", payload: alternate))
+    }
+
+    static func main() async throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let arguments = CommandLine.arguments
+        guard arguments.count == 3 else { throw CocoaError(.fileNoSuchFile) }
+        let mode = arguments[1]
+        let url = URL(fileURLWithPath: arguments[2], isDirectory: true).appendingPathComponent("images.sqlite")
+        let store = try HistoryStore(url: url)
+        if mode == "seed" {
+            try seed(store)
+        } else if mode == "text" {
+            let row = try store.entries().first { $0.title == "caption" }!
+            precondition(row.byteCount > 24 * 1_048_576)
+            let base = peakMiB()
+            let input = try TextEditInput(entry: row, in: store, maximumBytes: 32 * 1_048_576, cancellation: .init())
+            let (body, source) = try input.editorContents()
+            guard body == "Caption", source.formattedText == nil, case .indexed = input.target else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let peak = peakMiB()
+            print(String(format: "Image text, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
+                         Double(row.byteCount) / 1_048_576, peak, peak - base))
+        } else if mode == "edit" {
+            let row = try store.entries().first { $0.title == "group" }!
+            precondition(row.byteCount > 24 * 1_048_576)
+            let base = peakMiB()
+            let source = try ImageEditSource(entry: row, in: store, displayed: nil)
+            guard source.group?.count == 2 else { throw CocoaError(.fileReadCorruptFile) }
+            let file = try autoreleasepool {
+                let input = try source.prepare(index: 1, maximumBytes: 32 * 1_048_576)
+                let count = try input.url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard input.url.pathExtension == "png", (1..<1_048_576).contains(count) else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                return input.url
+            }
+            precondition(!FileManager.default.fileExists(atPath: file.path))
+            let peak = peakMiB()
+            print(String(format: "Image edit, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
+                         Double(row.byteCount) / 1_048_576, peak, peak - base))
+        } else {
+            let name = mode == "tiff" ? "single" : "both"
+            let row = try store.entries().first { $0.title == name }!
+            precondition(row.byteCount > 24 * 1024 * 1024)
+            let base = peakMiB()
+            let image: NSImage?
+            switch mode {
+            case "card", "tiff": image = await HistoryThumbnailDecoder().decode(row.id, in: store)
+            case "preview": image = try await ClipPreviewLoader.shared.load(row.id, in: store)?.image
+            case "whole":
+                let payload = try store.payload(for: row.id)!
+                image = ClipPresentation.thumbnail(payload)
+            default: fatalError("Unknown image check")
+            }
+            guard let image, image.size.width == (mode == "preview" ? 1600 : 220),
+                  image.cgImage(forProposedRect: nil, context: nil, hints: nil) != nil else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let peak = peakMiB()
+            print(String(format: "Image %@, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
+                         mode, Double(row.byteCount) / 1_048_576, peak, peak - base))
+        }
+        print("Completed image checks")
+    }
+}

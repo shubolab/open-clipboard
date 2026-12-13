@@ -13,6 +13,15 @@ public final class HistorySearchCancellation: @unchecked Sendable {
 
     public init() {}
 
+    #if DEBUG
+    // Allow the checks target to coordinate writes with an in-flight SQLite scan.
+    private(set) var onProgress: (@Sendable (HistorySearchCancellation) -> Void)?
+
+    package init(onProgress: @escaping @Sendable (HistorySearchCancellation) -> Void) {
+        self.onProgress = onProgress
+    }
+    #endif
+
     public var isCancelled: Bool { lock.withLock { cancelled } }
 
     public func cancel() {
@@ -51,12 +60,13 @@ public final class HistoryStore: @unchecked Sendable {
         c.id, c.kind, c.title, c.excerpt, c.source_app, c.source_bundle, c.created_at, c.pinned, c.bytes, c.custom_title,
         \(hiddenFromHistoryPredicate)
         """
-    let url: URL
+    public let url: URL
     let connection: SQLiteConnection
     private let lock = NSRecursiveLock()
     private let databaseTextEncoding: String.Encoding
     var hasPendingSearchOverflow = false
     var preparedPasteNowTypeDataVersion: Int64?
+    var groupedLinkTextProvider: (@Sendable (ClipboardPayload) -> String?)?
 
     public init(url: URL) throws {
         self.url = url.standardizedFileURL
@@ -94,6 +104,7 @@ public final class HistoryStore: @unchecked Sendable {
             try connection.execute(Self.historyVisibilitySchema)
             try connection.execute(Self.pinnedOrderSchema)
             try connection.execute(Self.exclusionTypesSchema)
+            try connection.execute(Self.payloadLayoutSchema)
         }
         try connection.execute("""
             PRAGMA journal_mode = WAL;
@@ -145,11 +156,44 @@ public final class HistoryStore: @unchecked Sendable {
     public func recordBatch(_ drafts: [ClipDraft], listID: Int64? = nil, pinned: Bool = false) throws -> [Int64] {
         guard !drafts.isEmpty else { return [] }
         return try transaction {
-            let ids = try drafts.map { draft in
-                try record(draft, encoded: Self.encodePayload(draft.payload))
-            }
+            let ids = try writeBatch(drafts)
             if let listID { try updateMemberships(true, entryIDs: ids, listID: listID) }
             if pinned { try updatePinned(true, entryIDs: ids) }
+            return ids
+        }
+    }
+
+    private func writeBatch(_ drafts: some Sequence<ClipDraft>) throws -> [Int64] {
+        try drafts.map { draft in
+            try record(draft, encoded: Self.encodePayload(draft.payload))
+        }
+    }
+
+    /// Saves one drop, including its optional destination and relative order, in a single transaction.
+    /// Returned IDs correspond to input drafts. A repeated clip occupies only its first slot in the group.
+    @discardableResult
+    public func recordDropped(_ drafts: [ClipDraft], listID: Int64? = nil, pinned: Bool = false,
+                              before next: [Int64] = [], after previous: [Int64] = []) throws -> [Int64] {
+        guard !drafts.isEmpty else { return [] }
+        return try transaction {
+            // The first occurrence should win a duplicate and receive the highest ID on a timestamp tie.
+            let ids = Array(try writeBatch(drafts.reversed()).reversed())
+            guard listID != nil || pinned else { return ids }
+            var seen: Set<Int64> = []
+            let members = ids.filter { seen.insert($0).inserted }
+            // Both membership operations prepend each new member. Existing members stay put
+            // unless the drop also supplied a valid insertion point.
+            let incoming = Array(members.reversed())
+            if let listID {
+                try updateMemberships(true, entryIDs: incoming, listID: listID)
+                if !next.isEmpty || !previous.isEmpty {
+                    try updateMembershipPosition(members, before: next, after: previous, listID: listID)
+                }
+            }
+            if pinned {
+                try updatePinned(true, entryIDs: incoming)
+                try updatePinnedPosition(members, before: next, after: previous)
+            }
             return ids
         }
     }
@@ -186,7 +230,7 @@ public final class HistoryStore: @unchecked Sendable {
     ) throws -> [ClipSummary] {
         try withEntryQuery(search: search, searchScope: searchScope, kind: kind, pasteNowUniformType: pasteNowUniformType,
                            listID: listID, pinnedOnly: pinnedOnly, since: since,
-                           excludingHiddenFromHistory: excludingHiddenFromHistory, cancellation: cancellation) { match in
+                           excludingHiddenFromHistory: excludingHiddenFromHistory, cancellation: cancellation) { match, reader in
             var joins = match.joins
             let chronologicalOrder = Self.chronologicalOrder(fromEnd: fromEnd)
             let pinDirection = fromEnd ? "ASC" : "DESC"
@@ -194,7 +238,7 @@ public final class HistoryStore: @unchecked Sendable {
             if let list = match.list, list.rule == nil {
                 let usesManualOrder = list.sortMode == .manual && match.isBlankSearch
                 order = usesManualOrder ? Self.manualMembershipOrder(fromEnd: fromEnd) : chronologicalOrder
-            } else if match.list == nil, pinnedOnly, match.isBlankSearch, try storedPinnedSortMode() == .manual {
+            } else if match.list == nil, pinnedOnly, match.isBlankSearch, try Self.storedPinnedSortMode(on: reader) == .manual {
                 joins = "LEFT JOIN pinned_order po ON po.clip_id = c.id"
                 order = Self.manualPinnedOrder(fromEnd: fromEnd)
             }
@@ -202,7 +246,7 @@ public final class HistoryStore: @unchecked Sendable {
             var bindings = match.bindings
             if let clipID { bindings.append(.integer(clipID)) }
             bindings += [.integer(Int64(max(0, limit))), .integer(Int64(max(0, offset)))]
-            let query = try connection.statement("""
+            let query = try reader.statement("""
                 SELECT \(Self.summaryColumns) FROM clips c \(joins) \(match.whereClause) \(idClause)
                 ORDER BY \(order) LIMIT ? OFFSET ?
                 """, bindings)
@@ -221,8 +265,8 @@ public final class HistoryStore: @unchecked Sendable {
     ) throws -> Int {
         try withEntryQuery(search: search, searchScope: searchScope, kind: kind, pasteNowUniformType: pasteNowUniformType,
                            listID: listID, pinnedOnly: pinnedOnly, since: since,
-                           excludingHiddenFromHistory: excludingHiddenFromHistory, cancellation: cancellation) { match in
-            let count = try connection.scalar("SELECT COUNT(*) FROM clips c \(match.joins) \(match.whereClause)", match.bindings)
+                           excludingHiddenFromHistory: excludingHiddenFromHistory, cancellation: cancellation) { match, reader in
+            let count = try reader.scalar("SELECT COUNT(*) FROM clips c \(match.joins) \(match.whereClause)", match.bindings)
             return Int(clamping: count ?? 0)
         } ?? 0
     }
@@ -238,21 +282,31 @@ public final class HistoryStore: @unchecked Sendable {
     func withEntryQuery<Result>(
         search: String, searchScope: HistorySearchScope, kind: ClipKind?, pasteNowUniformType: String?,
         listID: Int64?, pinnedOnly: Bool, since: Date?, excludingHiddenFromHistory: Bool,
-        cancellation: HistorySearchCancellation?, _ query: (EntryQuery) throws -> Result
+        cancellation: HistorySearchCancellation?, requiresSnapshot: Bool = false,
+        _ query: (EntryQuery, SQLiteConnection) throws -> Result
     ) throws -> Result? {
         try cancellation?.checkCancellation()
         if let pasteNowUniformType, !SmartListRule.isValidPasteNowUniformType(pasteNowUniformType) { return nil }
-        return try lock.withLock {
-            let list = try listID.flatMap { try self.list(withID: $0) }
-            if listID != nil, list == nil { return nil }
-            let isBlankSearch = search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            if !isBlankSearch || list?.rule?.conditions.contains(where: Self.usesSearchOverflow) == true {
-                try recoverPendingSearchOverflow(cancellation: cancellation)
+        let isBlankSearch = search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+        // Resolve list metadata and any legacy backfill on the writer before opening a snapshot.
+        func prepare<Value>(_ run: (ClipList?) throws -> Value) throws -> Value? {
+            try lock.withLock {
+                try cancellation?.checkCancellation()
+                let list = try listID.flatMap { try self.list(withID: $0) }
+                if listID != nil, list == nil { return nil }
+                if !isBlankSearch || list?.rule?.conditions.contains(where: Self.usesSearchOverflow) == true {
+                    try recoverPendingSearchOverflow(cancellation: cancellation)
+                }
+                if pasteNowUniformType != nil || list?.rule?.requiresPasteNowTypes == true {
+                    try preparePasteNowTypes(cancellation: cancellation)
+                }
+                return try run(list)
             }
-            if pasteNowUniformType != nil || list?.rule?.requiresPasteNowTypes == true {
-                try preparePasteNowTypes(cancellation: cancellation)
-            }
-            return try connection.withSearchCancellation(cancellation) {
+        }
+
+        func read(_ list: ClipList?, on reader: SQLiteConnection) throws -> Result {
+            try reader.withSearchCancellation(cancellation) {
                 var filters = [Self.visible]
                 if excludingHiddenFromHistory {
                     filters.append("NOT \(Self.hiddenFromHistoryPredicate)")
@@ -280,9 +334,20 @@ public final class HistoryStore: @unchecked Sendable {
                 appendSearch(search, scope: searchScope, to: &filters, bindings: &bindings)
                 let whereClause = "WHERE " + filters.joined(separator: " AND ")
                 return try query(EntryQuery(list: list, isBlankSearch: isBlankSearch, joins: joins,
-                                            whereClause: whereClause, bindings: bindings))
+                                            whereClause: whereClause, bindings: bindings), reader)
             }
         }
+
+        // Keep short synchronous lookups on the existing connection. A background scan
+        // can hold its WAL snapshot for the whole page or count without blocking capture.
+        if cancellation == nil, !requiresSnapshot {
+            return try prepare { try read($0, on: connection) }
+        }
+        let snapshot = try prepare { ($0, try databaseReader(cancellation: cancellation)) }
+        guard let (list, reader) = snapshot else { return nil }
+        if !search.isEmpty, searchScope == .titleAndBody { try Self.installSearchTitleFold(on: reader) }
+        if list?.rule != nil { try reader.installPasteNowTextMatcher() }
+        return try read(list, on: reader)
     }
 
     public func entry(for id: Int64) throws -> ClipSummary? {
@@ -292,21 +357,132 @@ public final class HistoryStore: @unchecked Sendable {
         }
     }
 
+    /// Resolve an off-page selection in one read snapshot. A missing clip
+    /// invalidates the entire selection, including rows from earlier batches.
+    public func summaries(for ids: [Int64], cancellation: HistorySearchCancellation) throws -> [ClipSummary]? {
+        try cancellation.checkCancellation()
+        guard !ids.isEmpty else { return [] }
+        let reader = try synchronized { try databaseReader(cancellation: cancellation) }
+        return try reader.withSearchCancellation(cancellation) {
+            var results: [ClipSummary] = []
+            results.reserveCapacity(ids.count)
+            let batchSize = 500
+            for start in stride(from: 0, to: ids.count, by: batchSize) {
+                try cancellation.checkCancellation()
+                let batch = ids[start...].prefix(batchSize)
+                let query = try reader.statement("""
+                    SELECT \(Self.summaryColumns) FROM clips c
+                    WHERE c.id IN (\(Self.placeholders(batch.count))) AND \(Self.visible)
+                    """, batch.map(SQLiteValue.integer))
+                var byID = Dictionary<Int64, ClipSummary>(minimumCapacity: batch.count)
+                while try query.next() {
+                    let clip = try summary(query)
+                    byID[clip.id] = clip
+                }
+                // IN collapses duplicates and has no ordering guarantee.
+                for id in batch {
+                    guard let clip = byID[id] else { return nil }
+                    results.append(clip)
+                }
+            }
+            return results
+        }
+    }
+
     public func payload(for id: Int64, maximumEncodedBytes: Int? = nil) throws -> ClipboardPayload? {
-        try lock.withLock {
-            let row: (available: Bool, data: Data?) = try {
-                let maximum = maximumEncodedBytes.map { SQLiteValue.integer(Int64($0)) } ?? .null
-                let query = try connection.statement("""
-                    SELECT p.data FROM clips c LEFT JOIN clip_payloads p ON p.clip_id = c.id
-                    WHERE c.id = ? AND \(Self.visible) AND (? IS NULL OR length(p.data) <= ?)
-                    """, [.integer(id), maximum, maximum])
-                return try query.next() ? (true, query.blob(0)) : (false, nil)
-            }()
-            guard row.available else { return nil }
-            if let data = row.data, let payload = try? Self.decodePayload(data) { return payload }
-            guard maximumEncodedBytes == nil else { return nil }
-            try quarantinePayload(id: id)
-            throw HistoryStoreError.unreadablePayload
+        let row: (available: Bool, data: Data?) = try synchronized {
+            let maximum = maximumEncodedBytes.map { SQLiteValue.integer(Int64($0)) } ?? .null
+            let query = try connection.statement("""
+                SELECT p.data FROM clips c LEFT JOIN clip_payloads p ON p.clip_id = c.id
+                WHERE c.id = ? AND \(Self.visible) AND (? IS NULL OR length(p.data) <= ?)
+                """, [.integer(id), maximum, maximum])
+            return try query.next() ? (true, query.blob(0)) : (false, nil)
+        }
+        // blob() owns a copy. Decoding a large image payload can run alongside
+        // other readers and writes once the SQLite statement is finished.
+        guard row.available else { return nil }
+        if let data = row.data, let payload = try? Self.decodePayload(data) { return payload }
+        guard maximumEncodedBytes == nil, try quarantinePayload(id: id, ifUnchanged: row.data) else { return nil }
+        throw HistoryStoreError.unreadablePayload
+    }
+
+    package func quarantinePayload(id: Int64, ifUnchanged bytes: Data?) throws -> Bool {
+        try synchronized {
+            // Compare the exact snapshot and quarantine in one atomic write.
+            // IS also handles the missing row of a damaged LEFT JOIN.
+            try connection.run("""
+                INSERT OR IGNORE INTO quarantined_payloads(clip_id)
+                SELECT c.id FROM clips c LEFT JOIN clip_payloads p ON p.clip_id = c.id
+                WHERE c.id = ? AND \(Self.visible) AND CAST(p.data AS BLOB) IS ?
+                """, [.integer(id), bytes.map(SQLiteValue.blob) ?? .null])
+            return sqlite3_changes(connection.handle) > 0
+        }
+    }
+
+    /// Reads a selection in display order. Keep blobs out of SQLite sort buffers,
+    /// and enforce the limit against current data even when a displayed summary is stale.
+    public func payloads(for ids: [Int64], maximumEncodedBytes: Int,
+                         cancellation: HistorySearchCancellation? = nil) throws -> [ClipboardPayload]? {
+        guard !ids.isEmpty else { return [] }
+        if let cancellation {
+            // The background reader sees the pending undo batch and a consistent WAL
+            // snapshot, without holding the writer lock while decoding the selection.
+            let reader = try synchronized { try databaseReader(cancellation: cancellation) }
+            return try reader.withSearchCancellation(cancellation) {
+                try readPayloads(ids, limit: maximumEncodedBytes, from: reader, cancellation: cancellation)
+            }
+        }
+        return try synchronized { try readPayloads(ids, limit: maximumEncodedBytes, from: connection, cancellation: nil) }
+    }
+
+    private func readPayloads(_ ids: [Int64], limit maximumEncodedBytes: Int, from reader: SQLiteConnection,
+                              cancellation: HistorySearchCancellation?) throws -> [ClipboardPayload]? {
+        var result: [ClipboardPayload] = []
+        var remaining = maximumEncodedBytes
+        for start in stride(from: 0, to: ids.count, by: 400) {
+            let batch = ids[start..<min(start + 400, ids.count)]
+            let query = try reader.statement("""
+                SELECT c.id, length(p.data), CASE WHEN length(p.data) <= ? THEN p.data END
+                FROM clips c LEFT JOIN clip_payloads p ON p.clip_id = c.id
+                WHERE c.id IN (\(Self.placeholders(batch.count))) AND \(Self.visible)
+                """, [.integer(Int64(remaining))] + batch.map(SQLiteValue.integer))
+            var rows: [Int64: (payload: ClipboardPayload, bytes: Int)] = [:]
+            var batchLimit = remaining
+            while try query.next() {
+                try cancellation?.checkCancellation()
+                let id = query.integer(0)
+                let bytes = Int(query.integer(1))
+                guard bytes <= batchLimit else { throw HistoryStoreError.selectionTooLarge }
+                guard let data = query.blob(2), let payload = try? Self.decodePayload(data) else {
+                    // A snapshot can outlive an edit. Only quarantine a corrupt live payload.
+                    _ = try payload(for: id)
+                    return nil
+                }
+                batchLimit -= bytes
+                rows[id] = (payload, bytes)
+            }
+            for id in batch {
+                guard let row = rows[id] else { return nil }
+                guard row.bytes <= remaining else { throw HistoryStoreError.selectionTooLarge }
+                remaining -= row.bytes
+                result.append(row.payload)
+            }
+        }
+        return result
+    }
+
+    /// Reorder the recently used clips together, preserving manual list positions.
+    public func touch(_ ids: [Int64], at date: Date = .now) throws {
+        guard let first = ids.first else { return }
+        guard ids.count > 1 else { try touch(first, at: date); return }
+        try transaction {
+            let update = try connection.statement("UPDATE clips SET created_at = ? WHERE id = ?")
+            var seen = Set<Int64>()
+            for (index, id) in ids.enumerated() where seen.insert(id).inserted {
+                let timestamp = date.addingTimeInterval(-Double(index) * 0.001)
+                try update.reset(with: [.real(timestamp.timeIntervalSince1970), .integer(id)])
+                _ = try update.next()
+            }
         }
     }
 
@@ -334,34 +510,47 @@ public final class HistoryStore: @unchecked Sendable {
     }
 
     /// Retention preserves pinned, saved and hidden clips, as well as staged deletions.
-    public func prune(maxCount: Int, maxAge: TimeInterval? = nil, maxBytes: Int? = nil, now: Date = .now) throws {
+    /// Returns whether any clips were hidden or removed.
+    @discardableResult
+    public func prune(maxCount: Int, maxAge: TimeInterval? = nil, maxBytes: Int? = nil, now: Date = .now) throws -> Bool {
         try transaction {
+            let initialChanges = sqlite3_total_changes64(connection.handle)
             if let maxAge {
                 let cutoff = now.timeIntervalSince1970 - max(0, maxAge)
                 try hideVisibleCollectionMembers(olderThan: cutoff)
                 try connection.run("DELETE FROM clips AS c WHERE \(Self.visible) AND NOT (\(Self.preserved)) AND c.created_at < ?",
                                    [.real(cutoff)])
             }
+            guard maxCount != .max || maxBytes != nil else {
+                return sqlite3_total_changes64(connection.handle) != initialChanges
+            }
             let protected = try connection.statement("SELECT count(*), coalesce(sum(c.bytes), 0) FROM clips c WHERE \(Self.visible) AND (\(Self.preserved))")
-            guard try protected.next() else { return }
+            guard try protected.next() else { return sqlite3_total_changes64(connection.handle) != initialChanges }
             let permittedCount = max(0, Int64(max(0, maxCount)) - protected.integer(0))
-            try connection.run("""
-                DELETE FROM clips WHERE id IN (
-                    SELECT c.id FROM clips c WHERE \(Self.visible) AND NOT (\(Self.preserved))
-                    ORDER BY c.created_at DESC, c.id DESC LIMIT -1 OFFSET ?
-                )
-                """, [.integer(permittedCount)])
             if let maxBytes {
                 let permittedBytes = max(0, Int64(max(0, maxBytes)) - protected.integer(1))
+                // A clip too large to fit even by itself must consume neither
+                // budget. Keep the newest prefix of the remaining clips.
                 try connection.run("""
                     DELETE FROM clips WHERE id IN (
                         SELECT id FROM (
-                            SELECT c.id, sum(c.bytes) OVER (ORDER BY c.created_at DESC, c.id DESC ROWS UNBOUNDED PRECEDING) AS used
+                            SELECT c.id, c.bytes,
+                                   count(*) FILTER (WHERE c.bytes <= ?1) OVER recent AS position,
+                                   sum(c.bytes) FILTER (WHERE c.bytes <= ?1) OVER recent AS used
                             FROM clips c WHERE \(Self.visible) AND NOT (\(Self.preserved))
-                        ) WHERE used > ?
+                            WINDOW recent AS (ORDER BY \(Self.chronologicalOrder()) ROWS UNBOUNDED PRECEDING)
+                        ) WHERE bytes > ?1 OR used > ?1 OR position > ?2
                     )
-                    """, [.integer(permittedBytes)])
+                    """, [.integer(permittedBytes), .integer(permittedCount)])
+            } else {
+                try connection.run("""
+                    DELETE FROM clips WHERE id IN (
+                        SELECT c.id FROM clips c WHERE \(Self.visible) AND NOT (\(Self.preserved))
+                        ORDER BY \(Self.chronologicalOrder()) LIMIT -1 OFFSET ?
+                    )
+                    """, [.integer(permittedCount)])
             }
+            return sqlite3_total_changes64(connection.handle) != initialChanges
         }
     }
 
@@ -381,8 +570,14 @@ public final class HistoryStore: @unchecked Sendable {
         }
     }
 
+    /// Check a large clip's revision or an older clip's exact original in the
+    /// update transaction. A title, pin or list change alone keeps the edit valid.
+    @discardableResult
     public func editText(_ text: String, id: Int64, formatted: ClipboardRepresentation? = nil,
-                         concealed: Bool = false, recognizesHexColors: Bool = false) throws {
+                         concealed: Bool = false, recognizesHexColors: Bool = false,
+                         ifUnchanged expected: ClipboardPayload? = nil,
+                         matching layout: ClipboardPayloadLayout? = nil) throws -> Bool {
+        if let layout, layout.id != id { return false }
         var representations = [ClipboardRepresentation(type: "public.utf8-plain-text", data: Data(text.utf8))]
         if let formatted { representations.insert(formatted, at: 0) }
         if concealed { representations.append(.init(type: "org.nspasteboard.ConcealedType", data: Data())) }
@@ -397,53 +592,34 @@ public final class HistoryStore: @unchecked Sendable {
         }
         let payload = ClipboardPayload(items: [ClipboardItem(representations: representations)])
         let encoded = try Self.encodePayload(payload)
-        try transaction {
+        let editedTitle = color?.hexString ?? Self.title(for: text)
+        let fingerprint = Self.fingerprint(payload)
+        return try transaction {
             let query = try connection.statement("""
-                SELECT title, source_app, source_bundle, custom_title FROM clips WHERE id = ?
-                    AND id NOT IN (\(Self.pendingDeletionIDs))
-                    AND id NOT IN (SELECT clip_id FROM quarantined_payloads)
-                """, [.integer(id)])
-            guard try query.next() else { return }
-            let editedTitle = color?.hexString ?? Self.title(for: text)
+                SELECT c.title, c.source_app, c.source_bundle, c.custom_title, CASE WHEN ? THEN p.data END
+                FROM clips c JOIN clip_payloads p ON p.clip_id = c.id
+                LEFT JOIN clip_payload_layouts l ON l.clip_id = c.id
+                WHERE c.id = ? AND (?3 IS NULL OR l.revision = ?3) AND \(Self.visible)
+                """, [.integer(expected == nil ? 0 : 1), .integer(id), layout.map { .text($0.revision) } ?? .null])
+            guard try query.next() else { return false }
+            if let expected {
+                guard let data = query.blob(4), (try? Self.decodePayload(data)) == expected else { return false }
+            }
             let title = query.integer(3) != 0 || editedTitle.isEmpty ? (query.text(0) ?? "") : editedTitle
             let metadata = Self.metadata(title: title, sourceApp: query.text(1), bundleID: query.text(2))
             try connection.run("""
                 UPDATE clips SET kind = ?, title = ?, excerpt = ?, search_text = ?, search_metadata = ?,
                     bytes = ?, fingerprint = ? WHERE id = ?
                 """, [.text(kind.rawValue), .text(title), .text(Self.bounded(text, bytes: 4_096)), .text(Self.searchable(text)), .text(metadata),
-                      .integer(Int64(encoded.count)), .integer(Self.fingerprint(payload)), .integer(id)])
-            try connection.run("UPDATE clip_payloads SET data = ? WHERE clip_id = ?", [.blob(encoded), .integer(id)])
+                      .integer(Int64(encoded.count)), .integer(fingerprint), .integer(id)])
+            let update = try connection.statement("UPDATE clip_payloads SET data = ?2 WHERE clip_id = ?1", [.integer(id)])
+            try update.runWithBorrowedBlob(encoded, at: 2)
+            try indexPayloadLayout(payload, id: id)
             try saveExclusionTypes(nil, id: id)
             try replaceSearchOverflow(text, id: id)
             try connection.run("DELETE FROM clip_file_suffixes WHERE clip_id = ?", [.integer(id)])
             try indexPasteNowFields(for: payload, excerpt: Self.bounded(text, bytes: 4_096), id: id)
             try indexPasteNowTypes(for: payload, id: id, kind: kind)
-        }
-    }
-
-    /// Replaces the visual data of a single image clip while retaining its identity and metadata.
-    @discardableResult
-    public func replaceImage(_ image: ClipboardRepresentation, id: Int64, ifUnchanged expected: ClipboardPayload) throws -> Bool {
-        guard expected.items.count == 1, let original = expected.items.first,
-              !image.type.isEmpty, !image.data.isEmpty else { return false }
-        let concealed = original.representations.filter { $0.type == "org.nspasteboard.ConcealedType" }
-        let updated = ClipboardPayload(items: [.init(representations: [image] + concealed)])
-        let encoded = try Self.encodePayload(updated)
-        return try transaction {
-            let query = try connection.statement("""
-                SELECT p.data FROM clips c JOIN clip_payloads p ON p.clip_id = c.id
-                WHERE c.id = ? AND c.kind = 'image' AND \(Self.visible)
-                """, [.integer(id)])
-            guard try query.next(), let data = query.blob(0),
-                  (try? Self.decodePayload(data)) == expected else { return false }
-            if updated == expected { return true }
-            try recoverPendingSearchOverflow(id: id)
-            try connection.run("UPDATE clip_payloads SET data = ? WHERE clip_id = ?", [.blob(encoded), .integer(id)])
-            try saveExclusionTypes(nil, id: id)
-            try connection.run("UPDATE clips SET bytes = ?, fingerprint = ? WHERE id = ?",
-                               [.integer(Int64(encoded.count)), .integer(Self.fingerprint(updated)), .integer(id)])
-            try indexPasteNowFields(for: updated, excerpt: nil, id: id)
-            try indexPasteNowTypes(for: updated, id: id, kind: .image)
             return true
         }
     }
@@ -482,6 +658,14 @@ public final class HistoryStore: @unchecked Sendable {
 
     func synchronized<T>(_ work: () throws -> T) rethrows -> T { try lock.withLock(work) }
 
+    /// Allow a short overlapping read to finish without queuing a synchronous
+    /// AppKit drag behind a long transaction on the main thread.
+    public func ifAvailable<T>(_ work: () throws -> T?) rethrows -> T? {
+        guard lock.try() || lock.lock(before: Date(timeIntervalSinceNow: 0.004)) else { return nil }
+        defer { lock.unlock() }
+        return try work()
+    }
+
     func record(_ draft: ClipDraft, encoded: Data) throws -> Int64 {
         try writeClip(draft, encoded: encoded).id
     }
@@ -489,6 +673,7 @@ public final class HistoryStore: @unchecked Sendable {
     private func writeClip(_ draft: ClipDraft, encoded: Data, exclusionTypes: Data? = nil) throws -> (id: Int64, isNew: Bool) {
         let fingerprint = Self.fingerprint(draft.payload)
         let date = draft.createdAt.timeIntervalSince1970
+        let groupText = draft.kind == .link ? groupedLinkTextProvider?(draft.payload) : nil
         let exactMatch = try matchingClip(payload: draft.payload, encoded: encoded, fingerprint: fingerprint)
         if let matching = try exactMatch ?? matchingPlainTextClip(draft) {
             let id = matching.integer(0)
@@ -499,6 +684,8 @@ public final class HistoryStore: @unchecked Sendable {
                 try connection.run("UPDATE clips SET excerpt = ?, search_text = ? WHERE id = ?",
                                    [.text(Self.bounded(text, bytes: 4_096)), .text(Self.searchable(text)), .integer(id)])
                 try replaceSearchOverflow(text, id: id)
+            } else if let groupText, exactMatch?.text(7) == ClipKind.link.rawValue {
+                try refreshGroupedLinkIndexes(groupText, id: id)
             }
             try refreshCapturedPasteNowFileType(draft, id: id)
             try saveExclusionTypes(exclusionTypes, id: id)
@@ -507,14 +694,15 @@ public final class HistoryStore: @unchecked Sendable {
                 """, [.text(metadata), .textOrNull(draft.sourceApp), .textOrNull(draft.sourceBundleID), .real(date), .integer(id)])
             return (id, false)
         }
-        let id = try insertClip(draft, encoded: encoded, fingerprint: fingerprint)
+        let id = try insertClip(draft, encoded: encoded, fingerprint: fingerprint, groupText: groupText)
         if let exclusionTypes { try saveExclusionTypes(exclusionTypes, id: id) }
         return (id, true)
     }
 
-    func insertClip(_ draft: ClipDraft, encoded: Data, fingerprint: Int64) throws -> Int64 {
-        let excerpt = draft.text.map { Self.bounded($0, bytes: 4_096) }
-        let searchText = Self.searchable(draft.text ?? "")
+    func insertClip(_ draft: ClipDraft, encoded: Data, fingerprint: Int64, groupText: String? = nil) throws -> Int64 {
+        let text = groupText ?? draft.text
+        let excerpt = text.map { Self.bounded($0, bytes: 4_096) }
+        let searchText = Self.searchable(text ?? "")
         let title = Self.bounded(draft.title, bytes: 1_024)
         let metadata = Self.metadata(title: title, sourceApp: draft.sourceApp, bundleID: draft.sourceBundleID)
         try connection.run("""
@@ -526,11 +714,17 @@ public final class HistoryStore: @unchecked Sendable {
                   .integer(fingerprint)])
         let id = sqlite3_last_insert_rowid(connection.handle)
         try connection.run("INSERT INTO clip_payloads(clip_id, data) VALUES (?, ?)", [.integer(id), .blob(encoded)])
-        try replaceSearchOverflow(draft.text, id: id, clearingExisting: false)
+        try indexPayloadLayout(draft.payload, id: id)
+        try replaceSearchOverflow(text, id: id, clearingExisting: false)
         if draft.kind == .file { try indexFileSuffixes(draft.payload, id: id) }
-        try indexPasteNowFields(for: draft.payload, excerpt: excerpt, id: id)
-        try indexPasteNowTypes(for: draft.payload, id: id, kind: draft.kind, nativeTypeOrder: draft.nativeTypeOrder,
-                              hasImageFileThumbnail: draft.hasImageFileThumbnail)
+        if let groupText {
+            let types = Self.classifyPasteNowTypes(draft.payload, kind: .link, nativeTypeOrder: draft.nativeTypeOrder)
+            try saveGroupedLinkFields(groupText, id: id, hasText: types?.primary == "public.text" || types?.secondary == "public.text")
+        } else {
+            try indexPasteNowFields(for: draft.payload, excerpt: excerpt, id: id)
+            try indexPasteNowTypes(for: draft.payload, id: id, kind: draft.kind, nativeTypeOrder: draft.nativeTypeOrder,
+                                  hasImageFileThumbnail: draft.hasImageFileThumbnail)
+        }
         return id
     }
 
@@ -545,11 +739,15 @@ public final class HistoryStore: @unchecked Sendable {
                      isHiddenFromHistory: query.integer(10) != 0)
     }
 
-    private func appendSearch(_ search: String, scope: HistorySearchScope = .includingSource,
-                              to filters: inout [String], bindings: inout [SQLiteValue]) {
+    package static func searchTerms(_ search: String) -> [Substring] {
         let normalized = Self.fold(Self.bounded(search, bytes: 4_096))
         var seen: Set<Data> = []
-        let words = normalized.split(whereSeparator: \.isWhitespace).filter { seen.insert(Data($0.utf8)).inserted }
+        return normalized.split(whereSeparator: \.isWhitespace).filter { seen.insert(Data($0.utf8)).inserted }
+    }
+
+    private func appendSearch(_ search: String, scope: HistorySearchScope = .includingSource,
+                              to filters: inout [String], bindings: inout [SQLiteValue]) {
+        let words = Self.searchTerms(search)
         let titleField = scope == .titleAndBody ? "openclipboard_fold_title(c.title)" : "c.search_metadata"
         func matches(_ parameter: String) -> String {
             "instr(c.search_text, \(parameter)) > 0 OR instr(\(titleField), \(parameter)) > 0 OR \(Self.searchOverflowMatch(parameter))"
@@ -707,11 +905,11 @@ public final class HistoryStore: @unchecked Sendable {
     }
 
     private static func title(for text: String) -> String {
-        let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
+        let line = text.split(maxSplits: 1, whereSeparator: \.isNewline).first.map(String.init) ?? text
         return bounded(line.trimmingCharacters(in: .whitespaces), bytes: 1_024)
     }
 
-    private static func bounded(_ text: String, bytes: Int) -> String { String(decoding: text.utf8.prefix(bytes), as: UTF8.self) }
+    static func bounded(_ text: String, bytes: Int) -> String { String(decoding: text.utf8.prefix(bytes), as: UTF8.self) }
 
     static func fold(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
@@ -760,6 +958,12 @@ public final class HistoryStore: @unchecked Sendable {
     }
 
     func matchingClip(payload: ClipboardPayload, encoded: Data, fingerprint: Int64) throws -> SQLiteStatement? {
+        // Binding a BLOB makes SQLite copy it. Most large captures have no
+        // matching fingerprint and need only the indexed lookup before insert.
+        if encoded.count > 512 * 1024,
+           try connection.scalar("SELECT 1 FROM clips WHERE fingerprint = ? LIMIT 1", [.integer(fingerprint)]) == nil {
+            return nil
+        }
         let matches = try connection.statement("""
             SELECT c.id, c.title, c.custom_title, c.created_at, c.pinned,
                 CASE WHEN p.data <> ? THEN p.data END,

@@ -136,11 +136,13 @@ extension HistoryStore {
         }
     }
 
-    public func membershipCounts(for entryIDs: [Int64]) throws -> [Int64: Int] {
+    public func membershipCounts(for entryIDs: [Int64], cancellation: HistorySearchCancellation? = nil) throws -> [Int64: Int] {
         try synchronized {
+            try cancellation?.checkCancellation()
             let ids = Array(Set(entryIDs))
             var counts: [Int64: Int] = [:]
             for start in stride(from: 0, to: ids.count, by: 500) {
+                try cancellation?.checkCancellation()
                 let batch = ids[start..<min(start + 500, ids.count)]
                 let query = try connection.statement("""
                     SELECT list_id, COUNT(*) FROM memberships
@@ -189,18 +191,45 @@ extension HistoryStore {
     /// An existing next member takes precedence, with the previous member as a fallback.
     public func positionMembership(_ entryID: Int64, before nextID: Int64?, after previousID: Int64?,
                                    listID: Int64) throws {
+        try positionMemberships([entryID], before: nextID, after: previousID, listID: listID)
+    }
+
+    public func positionMemberships(_ ids: [Int64], before nextID: Int64?, after previousID: Int64?,
+                                    listID: Int64) throws {
         try transaction {
-            guard let list = try list(withID: listID), list.rule == nil else { throw HistoryStoreError.invalidManualList }
-            let current = try orderedMemberships(in: list)
-            guard let source = current.ids.firstIndex(of: entryID) else { return }
-            var updated = current.ids
-            updated.remove(at: source)
-            let destination = nextID.flatMap { updated.firstIndex(of: $0) }
-                ?? previousID.flatMap { updated.firstIndex(of: $0).map { $0 + 1 } }
-            guard let destination else { return }
-            updated.insert(entryID, at: destination)
-            try saveMembershipOrder(updated, from: current, in: list)
+            try updateMembershipPosition(ids, before: [nextID].compactMap { $0 },
+                                         after: [previousID].compactMap { $0 }, listID: listID)
         }
+    }
+
+    func updateMembershipPosition(_ ids: [Int64], before next: [Int64], after previous: [Int64],
+                                  listID: Int64) throws {
+        guard let list = try list(withID: listID), list.rule == nil else { throw HistoryStoreError.invalidManualList }
+        guard !next.isEmpty || !previous.isEmpty else { return }
+        let current = try orderedMemberships(in: list)
+        let updated = Self.positioned(ids, in: current.ids, before: next, after: previous)
+        try saveMembershipOrder(updated, from: current, in: list)
+    }
+
+    /// Move a block relative to the nearest surviving neighbor, ignoring neighbors in the block.
+    /// Keep the index limited to the supplied anchors even in very large collections.
+    static func positioned(_ ids: [Int64], in current: [Int64], before next: [Int64], after previous: [Int64]) -> [Int64] {
+        let moving = Set(ids)
+        guard !ids.isEmpty, moving.count == ids.count else { return current }
+        let anchors = Set(next + previous)
+        var offsets: [Int64: Int] = [:]
+        var updated: [Int64] = []
+        updated.reserveCapacity(current.count)
+        for id in current where !moving.contains(id) {
+            if anchors.contains(id) { offsets[id] = updated.count }
+            updated.append(id)
+        }
+        guard current.count - updated.count == ids.count else { return current }
+        let destination = next.lazy.compactMap { offsets[$0] }.first
+            ?? previous.lazy.compactMap { offsets[$0] }.first.map { $0 + 1 }
+        guard let destination else { return current }
+        updated.insert(contentsOf: ids, at: destination)
+        return updated
     }
 
     private struct MembershipOrder {

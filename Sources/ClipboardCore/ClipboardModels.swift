@@ -50,6 +50,13 @@ public struct ClipDraft: Sendable {
     /// The capture's verified preview result for its first file, when available.
     public let hasImageFileThumbnail: Bool?
 
+    /// New and imported clips use the first nonempty line, including any
+    /// indentation. Stop at the title limit even on very long single lines.
+    public static func suggestedTitle(for text: String) -> String? {
+        let line = text.drop(while: \.isNewline).prefix(140).prefix(while: { !$0.isNewline })
+        return line.isEmpty ? nil : String(line)
+    }
+
     public init(
         kind: ClipKind,
         title: String,
@@ -305,6 +312,7 @@ public enum HistoryStoreError: LocalizedError {
     case invalidClipTitle
     case invalidManualList
     case emptyPayload
+    case selectionTooLarge
     case deletionBatchTooLarge
     case archiveIsActiveDatabase
 
@@ -317,6 +325,7 @@ public enum HistoryStoreError: LocalizedError {
         case .invalidClipTitle: return "Enter a name for the clipping."
         case .invalidManualList: return "Select a manual list to change its contents."
         case .emptyPayload: return "The clipboard item has no representations."
+        case .selectionTooLarge: return "The selected clips are too large to copy together."
         case .deletionBatchTooLarge: return "Select 10,000 or fewer clippings to delete at once."
         case .archiveIsActiveDatabase: return "Choose a location other than the active clipboard database."
         }

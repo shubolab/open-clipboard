@@ -16,6 +16,9 @@ extension HistoryNavigationChecks {
             document.subviews.compactMap { $0 as? NSButton }.first { $0.tag == sections.count - 1 }
         }
         try expect(lastTab() != nil, "The last tab is initially visible")
+        let titleWidth = ceil(("Fixture" as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width)
+        try expect(lastTab()?.font?.pointSize == 13 && lastTab()?.frame.size == NSSize(width: titleWidth + 16, height: 26),
+                   "Group labels have eight points on each side in the 26-point tab strip")
         let frame = lastTab()!.frame
         strip.setFrameSize(NSSize(width: frame.minX + 8, height: 26))
         strip.layoutSubtreeIfNeeded()
@@ -69,4 +72,52 @@ private final class ClipDrag: NSObject, NSDraggingInfo {
     func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?,
                                 classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any],
                                 using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+}
+
+extension HistoryNavigationChecks {
+    static func checkDragSession() throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        func writer(_ id: Int64, _ name: String) -> NSPasteboardItem {
+            let item = NSPasteboardItem()
+            item.setString(String(id), forType: HistoryWindow.historyEntryDragType)
+            item.setString(name, forType: .string)
+            return item
+        }
+        let first = writer(52, "A"), second = writer(52, "B"), third = writer(8, "C")
+        guard let merged = HistoryDragGroup.writer(for: [first, second]) else {
+            throw Failure(message: "Missing combined writer")
+        }
+        let card = NSDraggingItem(pasteboardWriter: merged)
+        let frame = NSRect(x: 8, y: 6, width: 145, height: 80)
+        card.setDraggingFrame(frame, contents: NSImage(size: frame.size))
+        let plain = NSDraggingItem(pasteboardWriter: third)
+        let expanded = HistoryDragGroup.expand([card, plain])
+        try expect(expanded.count == 3 && expanded[0].draggingFrame == frame && expanded[1].draggingFrame == frame
+                   && expanded[0].imageComponents?.count == 1 && expanded[1].imageComponentsProvider == nil
+                   && expanded[2] === plain, "One preview per card and one item per original file")
+        board.clearContents()
+        try expect(board.writeObjects(expanded.compactMap { $0.item as? NSPasteboardWriting }),
+                   "Write the expanded items to the private drag board")
+        try expect(HistoryWindow.draggedEntryIDs(in: board) == [52, 8],
+                   "Keep a merged clip as one member, with selection order intact")
+        let draft = MacClipboard.draft(from: board, maximumBytes: 3)
+        try expect(draft?.payload.items.count == 3 && MacClipboard.draft(from: board, maximumBytes: 2) == nil,
+                   "Reject a drop that would silently lose the last item")
+        board.clearContents()
+        let untagged = NSPasteboardItem()
+        untagged.setString("outside", forType: .string)
+        try expect(board.writeObjects([writer(8, "inside"), untagged]) && HistoryWindow.draggedEntryIDs(in: board) == nil,
+                   "Do not move a partial set of internal clip IDs")
+        board.clearContents()
+        let images = [UInt8(1), 2].map { value -> NSPasteboardItem in
+            let item = NSPasteboardItem()
+            item.setData(Data(repeating: value, count: 6), forType: .png)
+            return item
+        }
+        try expect(board.writeObjects(images) && MacClipboard.draft(from: board, maximumBytes: 8) == nil
+                   && MacClipboard.draft(from: board, maximumBytes: 12)?.payload.items.count == 2,
+                   "Multiple images must fit together even if the first one fits alone")
+        print("PASS drag session expansion, internal ID validation and all-or-nothing drop limits")
+    }
 }

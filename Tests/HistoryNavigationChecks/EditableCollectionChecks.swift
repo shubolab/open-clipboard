@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import ClipboardCore
 @testable import OpenClipboard
 
@@ -128,6 +129,108 @@ extension HistoryNavigationChecks {
             _ = try next.saveCollection(in: store, editing: nil, name: "📌", rule: nil)
             try expect(false, "Do not shadow the pin tab when it is restored")
         } catch is CollectionNameConflict {}
+        try checkCollectionSearch()
+        try checkCollectionNavigation(in: store)
         print("PASS editable sample lists, list menus, migration, deletion, quick paste order and restore")
+    }
+
+    private static func checkCollectionSearch() throws {
+        let sections = HistoryCollectionLayout().sections(lists: [], extras: false, order: [])
+        let picker = HistoryCollectionPicker(sections: sections, current: .all)
+        guard let search = picker.view.subviews.compactMap({ $0 as? NSSearchField }).first else {
+            throw Failure(message: "Missing collection search field")
+        }
+        let editor = NSTextView(frame: .zero)
+        var choices = [HistoryFilter]()
+        picker.onChoose = { choices.append($0) }
+        for query in [" 📌 ", "no-such-collection", uiText("Pinned"), uiText("History")] {
+            search.stringValue = query
+            picker.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: search))
+            _ = picker.control(search, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+        }
+        try expect(choices == [.pinned, .pinned, .all],
+                   "Find the pin by its tab or its full name, ignore empty results and keep the History alias")
+    }
+
+    private static func checkCollectionNavigation(in store: HistoryStore) throws {
+        for index in 1...4 { _ = try store.createList(name: "A wide collection tab \(index)") }
+        let lists = try store.lists()
+        let ids = try store.recordBatch(["First", "Second"].map { text in
+            ClipDraft(kind: .text, title: text, text: text, payload: .init(items: [
+                .init(representations: [.init(type: "public.utf8-plain-text", data: Data(text.utf8))])
+            ]))
+        })
+        let rows = try ids.compactMap { try store.entry(for: $0) }
+        let history = HistoryWindow()
+        let tools = history.historyToolsMenu()
+        let show = tools.indexOfItem(withTitle: uiText("Show Collections Sidebar"))
+        guard rows.count == 2, show >= 0, let window = history.window, let root = window.contentView else {
+            throw Failure(message: "Missing collection navigation fixture")
+        }
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        defer { history.dismiss() }
+        var query = ""
+        history.onFilter = { _, text, _, _ in query = text; return rows }
+        history.resolveStyle = { $0 == .pinned ? .grid : .rich }
+        tools.performActionForItem(at: show)
+        history.present(anchor: .centered, lists: lists, targetClipID: ids[0])
+        root.layoutSubtreeIfNeeded()
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        guard let strip = descendants(root).compactMap({ $0 as? HistoryCollectionStrip }).first,
+              let document = strip.documentView, let sidebar = strip.sidebar,
+              let pin = history.sections.firstIndex(where: { $0.filter == .pinned }) else {
+            throw Failure(message: "Missing collection controls")
+        }
+        func key(_ code: Int, _ text: String, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                             windowNumber: window.windowNumber, context: nil, characters: text,
+                             charactersIgnoringModifiers: text, isARepeat: false, keyCode: UInt16(code))!
+        }
+        try expect(query == ClipLink.idQuery(for: ids[0]), "A clip link opens with a temporary ID filter")
+        sidebar.selectRowIndexes(IndexSet(integer: pin), byExtendingSelection: false)
+        try expect(history.filter == .pinned && query.isEmpty && history.panelSnapshot()?.query == "",
+                   "Choosing a collection in the sidebar clears the temporary clip link")
+
+        history.navigate(.all, search: "keep")
+        let arrowFlags: NSEvent.ModifierFlags = [.numericPad, .function]
+        let down = key(kVK_DownArrow, "\u{f701}", arrowFlags), up = key(kVK_UpArrow, "\u{f700}", arrowFlags)
+        try expect(window.makeFirstResponder(sidebar) && history.handleKey(down) === down,
+                   "The sidebar receives its Down arrow")
+        sidebar.keyDown(with: down)
+        try expect(history.filter == .pinned && query == "keep" && window.firstResponder === sidebar
+                   && history.handleKey(up) === up, "Moving down changes collections and preserves a typed query")
+        sidebar.keyDown(with: up)
+        try expect(history.filter == .all && query == "keep", "Up returns to the previous collection")
+
+        history.present(anchor: .centered, lists: lists, startIn: .all, waitsForOpeningCapture: true)
+        sidebar.selectRowIndexes(IndexSet(integer: pin), byExtendingSelection: false)
+        try expect(history.isWaitingForOpeningCapture && history.panelSnapshot()?.style == .grid,
+                   "A sidebar choice switches to its grid layout even while the latest copy is loading")
+        history.finishOpeningCapture(newCaptures: 0, resetsHistory: false, canPaste: false)
+        history.present(anchor: .centered, lists: lists, startIn: .all)
+        try expect(history.handleKey(down) == nil && history.selectedEntries() == [rows[1]],
+                   "Down from search still navigates the candidate list")
+
+        history.navigate(.all, search: "keep")
+        root.layoutSubtreeIfNeeded()
+        let end = document.bounds.width - strip.contentView.bounds.width
+        func firstTabVisible() -> Bool {
+            document.subviews.contains { $0 is NSButton && $0.tag == 0 && strip.contentView.bounds.contains($0.frame) }
+        }
+        try expect(end > 150 && firstTabVisible(), "Fixture has an overflowing strip with its first tab selected")
+        for command in [key(kVK_LeftArrow, "\u{f702}", .command), key(kVK_ANSI_R, "r", .command)] {
+            strip.contentView.scroll(to: NSPoint(x: end, y: 0))
+            strip.reflectScrolledClipView(strip.contentView)
+            strip.update(sections: history.sections, selected: .all)
+            strip.layoutSubtreeIfNeeded()
+            try expect(!firstTabVisible(), "A passive refresh preserves horizontal scrolling")
+            try expect(history.handleKey(command) == nil, "Handle explicit collection navigation")
+            root.layoutSubtreeIfNeeded()
+            try expect(history.filter == .all && firstTabVisible(), "Show the selected tab again on explicit navigation")
+            try expect(query == (command.keyCode == UInt16(kVK_ANSI_R) ? "" : "keep"),
+                       "Only Reset clears an ordinary search")
+        }
+        print("PASS sidebar navigation, link queries, pending layouts and revealing an offscreen selected tab")
     }
 }

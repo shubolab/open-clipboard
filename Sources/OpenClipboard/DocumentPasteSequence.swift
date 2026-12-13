@@ -80,6 +80,7 @@ enum DocumentPasteSequence {
         mayContinue: (Int) -> Bool,
         writeNext: (Step, Int) -> Int?,
         send: (Int, _ requiresFrontmost: Bool) async -> MacClipboard.PasteResult,
+        onFirstDelivery: () -> Void,
         separate: ((Int) -> Bool)?,
         wait: () async throws -> Void = { try await Task.sleep(for: .seconds(1)) }
     ) async -> Outcome {
@@ -95,6 +96,7 @@ enum DocumentPasteSequence {
             }
             guard !Task.isCancelled, await send(owner, index > 0) == .eventSent else { break }
             sentCount += 1
+            if sentCount == 1 { onFirstDelivery() }
             if let separate, Task.isCancelled || !separate(owner) {
                 return Outcome(sentCount: sentCount, completed: false)
             }

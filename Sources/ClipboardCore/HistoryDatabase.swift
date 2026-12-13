@@ -34,7 +34,46 @@ public struct DatabasePage: Sendable {
     public var total: Int { orderedIDs.count }
 }
 
+public struct HistorySourceApp: Sendable, Equatable {
+    public let bundleID: String
+    public let name: String?
+
+    public init(bundleID: String, name: String?) {
+        self.bundleID = bundleID
+        self.name = name
+    }
+}
+
 extension HistoryStore {
+    /// Read only application metadata for the smart list picker. A later
+    /// capture without a display name must not erase a previously known name.
+    public func sourceApplications(cancellation: HistorySearchCancellation? = nil) throws -> [HistorySourceApp] {
+        try cancellation?.checkCancellation()
+        let reader = try synchronized { try databaseReader(cancellation: cancellation) }
+        return try reader.withSearchCancellation(cancellation) {
+            let query = try reader.statement("""
+                WITH sources AS (
+                    SELECT c.source_bundle AS bundle, c.created_at, c.id,
+                           nullif(trim(substr(c.source_app, 1, 256), ' ' || char(9, 10, 13)), '') AS name
+                    FROM clips c WHERE \(Self.visible)
+                      AND length(CAST(c.source_bundle AS BLOB)) BETWEEN 1 AND 512
+                )
+                SELECT bundle, name FROM (
+                    SELECT bundle, name, row_number() OVER (
+                        PARTITION BY bundle ORDER BY name IS NULL, created_at DESC, id DESC
+                    ) AS rank FROM sources
+                ) WHERE rank = 1
+                """)
+            var applications: [HistorySourceApp] = []
+            let invalid = CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
+            while try query.next() {
+                guard let bundle = query.text(0), bundle.rangeOfCharacter(from: invalid) == nil else { continue }
+                applications.append(HistorySourceApp(bundleID: bundle, name: query.text(1)))
+            }
+            return applications
+        }
+    }
+
     /// Use the native text field for imported clips even if the available clipboard formats differ.
     /// Do not fetch image and file blobs just to populate a column in the table.
     private static let databaseBody = """
@@ -68,13 +107,11 @@ extension HistoryStore {
                              cancellation: HistorySearchCancellation? = nil) throws -> DatabasePage {
         let content: String
         if case .content(let value) = search { content = value } else { content = "" }
-        let snapshot = try withEntryQuery(search: content, searchScope: .includingSource, kind: nil,
-                                          pasteNowUniformType: nil, listID: listID, pinnedOnly: pinnedOnly, since: nil,
-                                          excludingHiddenFromHistory: false, cancellation: cancellation) { match in
-            (match, try databaseReader(cancellation: cancellation))
-        }
-        guard let (match, reader) = snapshot else { return DatabasePage(orderedIDs: [], offset: 0, rows: []) }
-        return try reader.withSearchCancellation(cancellation) {
+        return try withEntryQuery(search: content, searchScope: .includingSource, kind: nil,
+                                  pasteNowUniformType: nil, listID: listID, pinnedOnly: pinnedOnly, since: nil,
+                                  excludingHiddenFromHistory: false, cancellation: cancellation,
+                                  requiresSnapshot: true) { match, reader in
+            try Self.installDatabaseFunctions(on: reader)
             var bindings = match.bindings
             var condition = match.whereClause
             var readsBody = false
@@ -123,7 +160,7 @@ extension HistoryStore {
             let pageIDs = Array(ids.dropFirst(start).prefix(max(0, limit)))
             let rows = try readDatabaseRows(pageIDs, from: reader, pinnedListName: pinnedListName, cancellation: cancellation)
             return DatabasePage(orderedIDs: ids, offset: start, rows: rows)
-        }
+        } ?? DatabasePage(orderedIDs: [], offset: 0, rows: [])
     }
 
     /// Refill an already ordered table by ID. A removed clip can never be replaced by its new neighbor.
@@ -132,13 +169,14 @@ extension HistoryStore {
         try cancellation?.checkCancellation()
         let reader = try synchronized { try databaseReader(cancellation: cancellation) }
         return try reader.withSearchCancellation(cancellation) {
-            try readDatabaseRows(ids, from: reader, pinnedListName: pinnedListName, cancellation: cancellation)
+            try Self.installDatabaseFunctions(on: reader)
+            return try readDatabaseRows(ids, from: reader, pinnedListName: pinnedListName, cancellation: cancellation)
         }
     }
 
     /// Establish the WAL snapshot while holding the store lock, then release it before
     /// decoding any text. The pending undo batch belongs to the writer's TEMP schema.
-    private func databaseReader(cancellation: HistorySearchCancellation?) throws -> SQLiteConnection {
+    func databaseReader(cancellation: HistorySearchCancellation?) throws -> SQLiteConnection {
         try cancellation?.checkCancellation()
         let reader = try SQLiteConnection(url: url, writable: false)
         try reader.execute("""
@@ -165,8 +203,6 @@ extension HistoryStore {
         try flush()
         try reader.execute("PRAGMA query_only = ON; BEGIN")
         _ = try reader.scalar("SELECT count(*) FROM sqlite_master")
-        try reader.installPasteNowTextMatcher()
-        try Self.installDatabaseFunctions(on: reader)
         return reader
     }
 

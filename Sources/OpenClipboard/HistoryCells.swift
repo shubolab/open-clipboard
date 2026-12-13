@@ -1,6 +1,25 @@
 import AppKit
 import ClipboardCore
 
+typealias HistoryExcerptRequest = @MainActor (ClipSummary) async -> NSAttributedString?
+typealias HistoryThumbnailRequest = @MainActor (Int64) async -> NSImage?
+
+// Serialize the SQLite reads and ImageIO decodes so scrolling through an image
+// collection needs at most one full payload at a time.
+actor HistoryThumbnailDecoder {
+    func decode(_ id: Int64, in store: HistoryStore) -> NSImage? {
+        autoreleasepool {
+            guard !Task.isCancelled else { return nil }
+            if let payload = try? store.payload(for: id, maximumEncodedBytes: ClipPresentation.inlineImageLimit) {
+                return Task.isCancelled ? nil : ClipPresentation.thumbnail(payload)
+            }
+            guard !Task.isCancelled, let items = try? store.imageParts(for: id),
+                  let part = ClipPresentation.imagePart(items.flatMap { $0 }), !Task.isCancelled else { return nil }
+            return ClipPresentation.thumbnail(part, maxPixelSize: 220)
+        }
+    }
+}
+
 final class SectionCell: NSTableCellView {
     private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
@@ -35,40 +54,6 @@ final class SectionCell: NSTableCellView {
         label.stringValue = title
         toolTip = title
         setAccessibilityLabel(title)
-    }
-}
-
-private final class ClipBodyLabel: NSTextField {
-    private var original: NSAttributedString?
-    private var adaptsToDarkMode = true
-
-    func update(text: String, color: NSColor, excerpt: NSAttributedString?, adaptsToDarkMode: Bool) {
-        original = excerpt
-        self.adaptsToDarkMode = adaptsToDarkMode
-        if excerpt == nil {
-            stringValue = text
-            font = .systemFont(ofSize: NSFont.systemFontSize)
-            textColor = color
-        } else {
-            updateAppearance()
-        }
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateAppearance()
-    }
-
-    private func updateAppearance() {
-        guard let original else { return }
-        let appearance = effectiveAppearance
-        appearance.performAsCurrentDrawingAppearance {
-            if adaptsToDarkMode, appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-                attributedStringValue = RichTextDarkAppearance.adapt(original)
-            } else {
-                attributedStringValue = original
-            }
-        }
     }
 }
 
@@ -127,10 +112,42 @@ private final class CandidateShortcutLabel: NSTextField {
     }
 }
 
-final class HistoryDetailRowView: NSTableRowView {
-    static let horizontalInset: CGFloat = 15
-    static let verticalInset: CGFloat = 5
+@MainActor
+enum HistoryCardLayout {
+    static let listCardHeight: CGFloat = 80
+    static let spacing: CGFloat = 10
+    static let rowInset = spacing / 2
+    static let margin: CGFloat = 15
 
+    // Start numbering below the top strip of the results area. A clipped
+    // previous row should not take the first shortcut from the next one.
+    static func shortcutArea(in viewport: NSRect, grid: Bool) -> NSRect {
+        // The list's clip view begins half a row gap below the header.
+        // Grid insets are already inside its clip view.
+        let top = listCardHeight * 2 / 3 - (grid ? 0 : rowInset)
+        return NSRect(x: viewport.minX, y: viewport.minY + top,
+                      width: viewport.width, height: max(0, viewport.height - top))
+    }
+
+    // Count any space already taken by a non-overlay scroller towards the
+    // margin. The clip view also tells us which edge the system placed it on.
+    static func insets(in scroll: NSScrollView?) -> NSEdgeInsets {
+        let bounds = scroll?.bounds ?? .zero
+        let clip = scroll?.contentView.frame ?? bounds
+        let left = max(0, clip.minX - bounds.minX)
+        let right = max(0, bounds.maxX - clip.maxX)
+        return NSEdgeInsets(top: spacing, left: max(0, margin - left),
+                            bottom: spacing, right: max(0, margin - right))
+    }
+
+    static func rowCard(in row: NSRect, scroll: NSScrollView?) -> NSRect {
+        let edges = insets(in: scroll)
+        return NSRect(x: row.minX + edges.left, y: row.minY + rowInset,
+                      width: max(0, row.width - edges.left - edges.right), height: max(0, row.height - 2 * rowInset))
+    }
+}
+
+final class HistoryDetailRowView: NSTableRowView {
     override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
 
     // The content layer owns the inset outline in all three layouts.
@@ -146,7 +163,7 @@ final class HistoryDetailRowView: NSTableRowView {
 
 // Launch Services and Icon Services can be slow on the first request. Serialize
 // their work off the main thread and retain only small, rasterized icons.
-private actor HistorySourceIcons {
+actor HistorySourceIcons {
     static let shared = HistorySourceIcons()
 
     private final class Result {
@@ -186,17 +203,29 @@ private actor HistorySourceIcons {
 // A table row and a grid item share the content, selection, and reuse behavior.
 private final class ClipCardView: NSView {
     private let title = NSTextField(labelWithString: "")
-    private let body = ClipBodyLabel(wrappingLabelWithString: "")
+    private let body = NSTextField(wrappingLabelWithString: "")
     private let time = NSTextField(labelWithString: "")
     private let pin = NSImageView()
     private let shortcut = CandidateShortcutLabel()
     private var icon: NSImageView?
     private var artwork: NSImageView?
     private var iconTask: Task<Void, Never>?
+    private var thumbnailTask: Task<Void, Never>?
+    private var excerptTask: Task<Void, Never>?
+    private var contextTask: Task<Void, Never>?
+    private var search: HistoryCardSearch?
+    private var fullHeading: HistoryCardSearch.Alternative?
+    private var fullBody: HistoryCardSearch.Alternative?
+    private var excerpt: NSAttributedString?
+    private var adaptsRichTextInDarkMode = true
+    private var excerptBackground: NSColor?
+    private var filePath: String?
+    private var filePathWidth: CGFloat?
+    private var shortcutBottomInset: CGFloat = 0
     private var style = HistoryPanelStyle.rich
     private var swatch: ClipboardHexColor?
     private var editorFrame = NSRect.zero
-    var onMenu: (() -> NSMenu?)?
+    var onMenu: ((Bool) -> NSMenu?)?
     var showsSelection = false {
         didSet { if oldValue != showsSelection { updateColors() } }
     }
@@ -206,7 +235,9 @@ private final class ClipCardView: NSView {
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerCurve = .continuous
+        // At 1× a continuous CALayer border grows a third pixel on both
+        // sides of each corner. Keep the 2 pt selection stroke uniform.
+        layer?.cornerCurve = .circular
         layer?.cornerRadius = 15
         layer?.masksToBounds = true
         title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
@@ -224,19 +255,52 @@ private final class ClipCardView: NSView {
     required init?(coder: NSCoder) { nil }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        if let onMenu { return onMenu() }
+        if let onMenu { return onMenu(event.modifierFlags.contains(.option)) }
         return super.menu(for: event)
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        refreshCardAppearance()
+    }
+
+    private func refreshCardAppearance() {
+        var contrast = swatch.map(Self.readableColor)
+        excerptBackground = nil
+        if let excerpt {
+            let appearance = effectiveAppearance
+            appearance.performAsCurrentDrawingAppearance {
+                let dark = adaptsRichTextInDarkMode && appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                let presentation = RichTextCardAppearance(excerpt, adaptForDarkMode: dark)
+                body.attributedStringValue = search?.marked(presentation.text, reposition: true) ?? presentation.text
+                excerptBackground = presentation.background
+                contrast = presentation.foreground
+            }
+            needsLayout = true
+        } else if let search {
+            body.attributedStringValue = search.label(body.stringValue, font: .systemFont(ofSize: NSFont.systemFontSize),
+                                                      ink: contrast ?? .labelColor)
+        } else {
+            body.textColor = contrast ?? .labelColor
+        }
+        if let search, !title.isHidden {
+            title.attributedStringValue = search.label(title.stringValue, font: .boldSystemFont(ofSize: NSFont.systemFontSize),
+                                                       ink: contrast ?? .labelColor)
+        } else {
+            title.textColor = contrast ?? .labelColor
+        }
+        time.textColor = contrast?.withAlphaComponent(0.85) ?? .tertiaryLabelColor
+        pin.contentTintColor = contrast ?? .secondaryLabelColor
+        shortcut.textColor = contrast ?? .labelColor
+        if icon?.image?.isTemplate == true { icon?.contentTintColor = contrast ?? .controlAccentColor }
         updateColors()
     }
 
     private func updateColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let background = swatch.map(Self.opaqueSwatch) ?? (dark ? NSColor.black : .white).withAlphaComponent(0.35)
+            let background = swatch.map(Self.opaqueSwatch) ?? excerptBackground
+                ?? (dark ? NSColor.black : .white).withAlphaComponent(0.35)
             layer?.backgroundColor = background.cgColor
             layer?.borderColor = (showsSelection ? NSColor.controlAccentColor : .separatorColor).cgColor
             layer?.borderWidth = showsSelection ? 2 : (NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 1 : 0)
@@ -263,46 +327,148 @@ private final class ClipCardView: NSView {
 
     override func prepareForReuse() {
         super.prepareForReuse()
+        alphaValue = 1
         iconTask?.cancel()
         iconTask = nil
+        thumbnailTask?.cancel()
+        thumbnailTask = nil
         icon?.image = nil
         artwork?.image = nil
-        body.update(text: "", color: .labelColor, excerpt: nil, adaptsToDarkMode: false)
-        shortcut.setHint(nil, animated: false)
+        excerptTask?.cancel()
+        excerptTask = nil
+        contextTask?.cancel()
+        contextTask = nil
+        search = nil
+        fullHeading = nil
+        fullBody = nil
+        excerpt = nil
+        excerptBackground = nil
+        filePath = nil
+        swatch = nil
+        body.stringValue = ""
+        setCandidateShortcut(nil, animated: false)
+        updateColors()
     }
 
-    func setCandidateShortcut(_ hint: String?, animated: Bool) {
-        shortcut.setHint(hint, animated: animated)
+    func setCandidateShortcut(_ hint: String?, animated: Bool, bottomInset: CGFloat = 0) {
+        let inset = hint == nil ? 0 : bottomInset
+        let canSlide = shortcutBottomInset == 0 && inset == 0
+        if shortcutBottomInset != inset {
+            shortcutBottomInset = inset
+            needsLayout = true
+        }
+        shortcut.setHint(hint, animated: animated && canSlide)
     }
 
-    func update(_ entry: ClipSummary, style: HistoryPanelStyle, thumbnail: NSImage?,
-                excerpt: NSAttributedString?, adaptsRichTextInDarkMode: Bool) {
+    deinit {
+        thumbnailTask?.cancel()
+        iconTask?.cancel()
+        excerptTask?.cancel()
+        contextTask?.cancel()
+    }
+
+    func update(_ entry: ClipSummary, style: HistoryPanelStyle, thumbnail: NSImage?, loadThumbnail: HistoryThumbnailRequest?,
+                excerpt: NSAttributedString?, loadExcerpt: HistoryExcerptRequest? = nil,
+                search: HistoryCardSearch? = nil,
+                adaptsRichTextInDarkMode: Bool) {
         self.style = style
+        self.search = search
+        contextTask?.cancel()
+        contextTask = nil
         let caption = entry.title.isEmpty ? entry.kind.label : entry.title
         let text = entry.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let hasTitle = entry.hasCustomTitle || (entry.kind == .link && !text.isEmpty && caption != text)
         let colorSample = ColorClipPresentation.swatch(for: entry)
         swatch = style == .compact ? nil : colorSample
-        let contrast = swatch.map(Self.readableColor)
-        title.stringValue = hasTitle ? caption : ""
-        title.textColor = contrast ?? .labelColor
+        title.stringValue = hasTitle ? (search?.snippet(caption, heading: true) ?? caption) : ""
+        fullHeading = search != nil && hasTitle ? .init(caption, compact: title.stringValue) : nil
         title.isHidden = !hasTitle
         time.stringValue = Calendar.current.isDateInToday(entry.createdAt)
             ? entry.createdAt.formatted(date: .omitted, time: .shortened)
             : entry.createdAt.formatted(date: .numeric, time: .omitted)
-        time.textColor = contrast?.withAlphaComponent(0.85) ?? .tertiaryLabelColor
         pin.isHidden = !entry.isPinned
-        pin.contentTintColor = contrast ?? .secondaryLabelColor
-        shortcut.textColor = contrast ?? .labelColor
         let preview: String
+        let hasPaths = entry.kind == .file && text.hasPrefix("/")
+        let singleFile = hasPaths && !text.contains("\n/")
         if let colorSample {
             preview = colorSample.hexString
-        } else if !text.isEmpty, entry.kind != .file || entry.hasCustomTitle {
-            preview = String(text.prefix(512))
+        } else if hasPaths && entry.hasCustomTitle {
+            preview = Self.fileSummary(text, mayBeTruncated: (entry.text?.utf8.count ?? 0) >= 4_096)
+        } else if !text.isEmpty, entry.kind != .file || entry.hasCustomTitle || (style == .rich && singleFile) {
+            preview = search?.snippet(text) ?? String(text.prefix(512))
         } else {
             preview = hasTitle ? entry.kind.label : caption
         }
-        body.update(text: preview, color: contrast ?? .labelColor, excerpt: excerpt, adaptsToDarkMode: adaptsRichTextInDarkMode)
+        filePath = singleFile && style == .rich ? text : nil
+        fullBody = search != nil && !text.isEmpty && entry.kind != .file && colorSample == nil
+            ? .init(text, compact: preview) : nil
+        filePathWidth = nil
+        excerptTask?.cancel()
+        excerptTask = nil
+        self.adaptsRichTextInDarkMode = adaptsRichTextInDarkMode
+        self.excerpt = style == .compact || swatch != nil ? nil : excerpt
+        // A styled preview only covers the start of the original text.
+        // Don't replace a matching plain excerpt with unrelated opening lines.
+        let matchingPlain = search?.matches(preview) == true
+        if matchingPlain, let rich = self.excerpt, search?.matches(rich.string) == false {
+            self.excerpt = nil
+        }
+        if self.excerpt == nil {
+            body.stringValue = preview
+            body.font = .systemFont(ofSize: NSFont.systemFontSize)
+            if style != .compact, swatch == nil, excerpt == nil, let loadExcerpt {
+                excerptTask = Task(priority: .utility) { [weak self] in
+                    guard !Task.isCancelled, let value = await loadExcerpt(entry),
+                          !Task.isCancelled, value.length > 0, let self,
+                          !matchingPlain || search?.matches(value.string) == true else { return }
+                    self.excerpt = value
+                    self.refreshCardAppearance()
+                }
+            }
+        }
+        if let search, let load = search.load, let term = search.missingTerm(in: entry, heading: hasTitle ? caption : "") {
+            contextTask = Task(priority: .utility) { [weak self] in
+                guard !Task.isCancelled, let fragment = await load(entry, term),
+                      !Task.isCancelled, let self else { return }
+                self.excerptTask?.cancel()
+                self.excerpt = nil
+                self.fullBody = nil
+                self.body.stringValue = search.snippet(fragment)
+                self.refreshCardAppearance()
+                self.needsLayout = true
+            }
+        }
+        thumbnailTask?.cancel()
+        thumbnailTask = nil
+        setThumbnail(thumbnail)
+        if entry.kind == .image, thumbnail == nil, let loadThumbnail {
+            thumbnailTask = Task(priority: .utility) { [weak self, id = entry.id] in
+                guard !Task.isCancelled, let image = await loadThumbnail(id), !Task.isCancelled else { return }
+                self?.setThumbnail(image)
+            }
+        }
+        configureSourceIcon(entry)
+        setAccessibilityLabel(hasPaths && entry.hasCustomTitle ? caption + "\n" + (filePath ?? preview) : filePath ?? caption)
+        let date = entry.createdAt.formatted(date: .abbreviated, time: .shortened)
+        let details = [entry.kind.label, entry.sourceApp, date].compactMap { $0 }.joined(separator: " · ")
+        toolTip = singleFile ? text + "\n" + details : details
+        refreshCardAppearance()
+        needsLayout = true
+    }
+
+    // Renaming replaces the stored file caption. Rebuild it from the bounded
+    // excerpt without opening the pasteboard payload or touching the files.
+    private static func fileSummary(_ text: String, mayBeTruncated: Bool) -> String {
+        // File names can contain newlines. Each new absolute path starts with /.
+        let paths = text.components(separatedBy: "\n/")
+        guard let first = paths.first else { return uiText("Files") }
+        let name = (String(first) as NSString).lastPathComponent
+        guard paths.count > 1 else { return name }
+        let count = mayBeTruncated ? uiText("%lld+ items", Int64(paths.count)) : uiText("%lld items", Int64(paths.count))
+        return count + " · " + name
+    }
+
+    private func setThumbnail(_ thumbnail: NSImage?) {
         body.isHidden = thumbnail != nil
         if artwork == nil, thumbnail != nil {
             let view = NSImageView()
@@ -312,15 +478,10 @@ private final class ClipCardView: NSView {
         }
         artwork?.image = thumbnail
         artwork?.isHidden = thumbnail == nil
-        configureSourceIcon(entry, contrast: contrast)
-        setAccessibilityLabel(caption)
-        let date = entry.createdAt.formatted(date: .abbreviated, time: .shortened)
-        toolTip = [entry.kind.label, entry.sourceApp, date].compactMap { $0 }.joined(separator: " · ")
-        updateColors()
         needsLayout = true
     }
 
-    private func configureSourceIcon(_ entry: ClipSummary, contrast: NSColor?) {
+    private func configureSourceIcon(_ entry: ClipSummary) {
         iconTask?.cancel()
         iconTask = nil
         guard style == .rich else {
@@ -337,13 +498,39 @@ private final class ClipCardView: NSView {
         }
         icon?.toolTip = entry.sourceApp
         icon?.image = NSImage(systemSymbolName: entry.kind.symbol, accessibilityDescription: entry.kind.label)
-        icon?.contentTintColor = contrast ?? .controlAccentColor
         guard let id = entry.sourceBundleID, !id.isEmpty else { return }
         iconTask = Task { [weak self] in
             guard let image = await HistorySourceIcons.shared.icon(for: id), !Task.isCancelled else { return }
             self?.icon?.contentTintColor = nil
             self?.icon?.image = NSImage(cgImage: image, size: NSSize(width: 32, height: 32))
         }
+    }
+
+    // Keep the end of a long path readable within the two lines. Never
+    // measure an entire untrusted path, nor split a composed character.
+    private func fileLabel(_ path: String, width: CGFloat) -> String {
+        let attributes: [NSAttributedString.Key: Any] = [.font: body.font ?? NSFont.systemFont(ofSize: 13)]
+        func fits(_ string: String) -> Bool {
+            (string as NSString).size(withAttributes: attributes).width <= width - 5
+        }
+        if path.utf16.count <= 512, fits(path) { return path }
+        func shortened(_ string: String, keepStart: Bool) -> String {
+            if string.utf16.count <= 512, fits(string) { return string }
+            var low = 0
+            var high = string.prefix(512).count
+            func candidate(_ length: Int) -> String {
+                let head = keepStart ? length / 2 : 0
+                return String(string.prefix(head)) + "…" + string.suffix(length - head)
+            }
+            while low < high {
+                let mid = (low + high + 1) / 2
+                if fits(candidate(mid)) { low = mid } else { high = mid - 1 }
+            }
+            return candidate(low)
+        }
+        let file = path as NSString
+        let name = shortened(file.lastPathComponent, keepStart: true)
+        return name + "\n" + shortened(file.deletingLastPathComponent, keepStart: false)
     }
 
     override func layout() {
@@ -359,38 +546,90 @@ private final class ClipCardView: NSView {
         let timeWidth = min(width, ceil(time.cell?.cellSize.width ?? time.fittingSize.width))
         time.frame = NSRect(x: right - timeWidth, y: 10, width: timeWidth, height: 15)
 
-        shortcut.frame = NSRect(x: bounds.maxX - 40, y: bounds.maxY - 25, width: 38, height: 17)
+        // Follow the visible bottom of a partially clipped row while scrolling.
+        let badgeY = max(26, bounds.maxY - shortcutBottomInset - (grid ? 25 : 21))
+        shortcut.frame = NSRect(x: bounds.maxX - 40, y: badgeY, width: 38, height: 17)
         let pinRight = shortcut.isHidden ? right : shortcut.frame.minX - 5
-        pin.frame = NSRect(x: pinRight - 13, y: bounds.maxY - 24, width: 13, height: 14)
+        pin.frame = NSRect(x: pinRight - 13, y: badgeY + 1, width: 13, height: 14)
 
         // Only the heading shares a line with the timestamp. Keep body text
         // below it full width even for a long local date or an active shortcut.
         let headingWidth = time.frame.minX - 20 - left
         let stacked = grid && headingWidth < 44 && !title.isHidden
         let titleY: CGFloat = stacked ? 28 : 10
-        title.frame = NSRect(x: left, y: titleY, width: stacked ? width : max(0, headingWidth), height: 17)
+        let footer = !pin.isHidden || !shortcut.isHidden
+        let badgeLeft = (pin.isHidden ? shortcut.frame.minX : pin.frame.minX) - 4
+        let besideBadge = max(0, min(width, badgeLeft - left))
+        let titleWidth = footer && badgeY < titleY + 17 ? besideBadge : width
+        title.frame = NSRect(x: left, y: titleY, width: stacked ? titleWidth : max(0, headingWidth), height: 17)
+        if let search, let fullHeading {
+            let font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
+            let value = fullHeading.fitting(width: title.frame.width, height: 17, lines: 1, font: font)
+            if title.stringValue != value {
+                let color = swatch.map(Self.readableColor) ?? (excerptBackground == nil ? .labelColor : pin.contentTintColor ?? .labelColor)
+                title.attributedStringValue = search.label(value, font: font, ink: color)
+            }
+        }
         editorFrame = title.frame
         if title.isHidden || headingWidth < 44 {
             editorFrame = NSRect(x: left, y: grid ? 28 : floor(bounds.midY) - 9, width: width, height: 18)
         }
 
-        let footer = !pin.isHidden || !shortcut.isHidden
         if let artwork, !artwork.isHidden {
-            let top = title.isHidden ? 20 : title.frame.maxY + 5
-            let inset = max(left, bounds.maxX - time.frame.minX + 4)
-            let centered = bounds.width - 2 * inset >= 40
-            let imageTop = centered ? top : max(top, 26)
-            let imageBottom = bounds.maxY - (footer && !centered ? 26 : 20)
-            artwork.frame = NSRect(x: centered ? inset : left, y: imageTop,
-                                   width: centered ? bounds.width - 2 * inset : width,
-                                   height: max(0, imageBottom - imageTop))
+            let centerY = bounds.midY + (title.isHidden ? 0 : 3)
+            let top = title.isHidden ? 20 : title.frame.maxY + 2
+            let halfWidth = max(0, bounds.midX - max(20, left))
+            let halfHeight = max(0, min(centerY - top, bounds.maxY - 20 - centerY))
+            let size = artwork.image?.size ?? .zero
+            var scale = min(halfWidth * 2 / max(1, size.width), halfHeight * 2 / max(1, size.height))
+            // Avoid shrinking every preview just because a corner contains a date or a badge.
+            func frame() -> NSRect {
+                NSRect(x: bounds.midX - size.width * scale / 2, y: centerY - size.height * scale / 2,
+                       width: size.width * scale, height: size.height * scale)
+            }
+            // A shortcut can move above the card's center as its row scrolls
+            // out of view. Shrinking around that center can leave zero space.
+            // As the remaining height approaches 24 pt, move the right edge
+            // in over 16 pt of scrolling. Only then let the image share the
+            // badge line, so the two placements meet without a jump.
+            if !shortcut.isHidden {
+                if !grid, frame().maxX <= min(badgeLeft, time.frame.minX) {
+                    // Most list thumbnails fit between the source and both
+                    // labels. Only adjust them when the viewport cuts into them.
+                    let bottom = bounds.maxY - shortcutBottomInset - 1
+                    scale = min(scale, max(0, bottom - top) / max(1, size.height))
+                    let centered = frame()
+                    artwork.frame = centered.offsetBy(dx: 0, dy: min(0, bottom - centered.maxY))
+                    return
+                }
+                let y = max(top, time.frame.maxY + 1)
+                let above = badgeY - 1 - y
+                let visible = bounds.maxY - shortcutBottomInset - 1 - y
+                let progress = min(1, max(0, (above - 24) / 16))
+                let rightEdge = badgeLeft + (right - badgeLeft) * progress
+                let height = max(0, min(visible, max(24, above)))
+                scale = min(scale, max(0, rightEdge - left) / max(1, size.width), height / max(1, size.height))
+                var result = frame()
+                result.origin.x = max(left, min(result.minX, rightEdge - result.width))
+                result.origin.y = max(y, min(result.minY, y + height - result.height))
+                artwork.frame = result
+                return
+            }
+            for label in [time, pin, shortcut] where !label.isHidden && frame().intersects(label.frame) {
+                let distance = label === time ? centerY - label.frame.maxY : label.frame.minY - centerY
+                let side = label.frame.minX - bounds.midX
+                let beside = max(0, side - 1) * 2 / max(1, size.width)
+                scale = min(scale, max(beside, max(0, distance - 1) * 2 / max(1, size.height)))
+            }
+            artwork.frame = frame()
             return
         }
 
         let lines = grid ? min(20, max(2, Int((bounds.height / 25).rounded()))) : 2
         if body.maximumNumberOfLines != lines { body.maximumNumberOfLines = lines }
         let top: CGFloat = title.isHidden ? 25 : title.frame.maxY + (grid ? 10 : 5)
-        let bottom = bounds.maxY - (grid && footer ? 26 : 8)
+        let reserveBottom = grid && footer && badgeY - top >= 18
+        let bottom = reserveBottom ? badgeY - 1 : bounds.maxY - 8
         let available = max(0, bottom - top)
         func measuredFrame(width: CGFloat) -> NSRect {
             let area = NSRect(x: 0, y: 0, width: width, height: available)
@@ -398,12 +637,54 @@ private final class ClipCardView: NSView {
             let centered = max(top, min(bottom - height, floor(bounds.midY - height / 2)))
             return NSRect(x: left, y: grid || !title.isHidden ? top : centered, width: width, height: height)
         }
-        var frame = measuredFrame(width: width)
+        var textWidth = width
+        if let search, let fullBody, excerpt == nil {
+            let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            let value = fullBody.fitting(width: footer && !reserveBottom ? besideBadge : width,
+                                         height: available, lines: lines, font: font)
+            if body.stringValue != value {
+                body.attributedStringValue = search.label(value, font: font, ink: .labelColor)
+            }
+        }
+        if let filePath {
+            if footer && badgeY < top + 34 { textWidth = besideBadge }
+            if filePathWidth != textWidth {
+                filePathWidth = textWidth
+                let label = fileLabel(filePath, width: textWidth)
+                if let search {
+                    body.attributedStringValue = search.label(label, font: .systemFont(ofSize: NSFont.systemFontSize), ink: .labelColor)
+                } else { body.stringValue = label }
+            }
+        }
+        var frame = measuredFrame(width: textWidth)
         if footer && frame.maxY > shortcut.frame.minY {
-            let end = (pin.isHidden ? shortcut.frame.minX : pin.frame.minX) - 4
-            frame = measuredFrame(width: max(0, end - left))
+            frame = measuredFrame(width: besideBadge)
         }
         body.frame = frame
+    }
+
+    func dragComponents(in host: NSView) -> [NSDraggingImageComponent] {
+        host.layoutSubtreeIfNeeded()
+        guard !bounds.isEmpty else { return [] }
+        var frame = convert(bounds, to: host)
+        // Both AppKit drag providers use bottom-left coordinates.
+        if host.isFlipped { frame.origin.y = host.bounds.height - frame.maxY }
+        let heading = title.isHidden ? nil : NSAttributedString(string: title.stringValue, attributes: [
+            .font: title.font ?? NSFont.boldSystemFont(ofSize: NSFont.systemFontSize),
+            .foregroundColor: title.textColor ?? NSColor.labelColor
+        ])
+        let text = excerpt != nil ? NSAttributedString(attributedString: body.attributedStringValue)
+            : NSAttributedString(string: body.stringValue, attributes: [
+                .font: body.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize),
+                .foregroundColor: body.textColor ?? NSColor.labelColor
+            ])
+        let preview = HistoryDragPreview(
+            appearance: effectiveAppearance, background: swatch.map(Self.opaqueSwatch) ?? excerptBackground,
+            heading: heading, body: text, icon: icon?.isHidden == false ? icon?.image : nil,
+            iconColor: icon?.contentTintColor ?? .controlAccentColor,
+            thumbnail: artwork?.isHidden == false ? artwork?.image : nil
+        )
+        return [preview.component(frame: frame)]
     }
 
     func titleEditorFrame(in ancestor: NSView) -> NSRect {
@@ -415,6 +696,8 @@ private final class ClipCardView: NSView {
 
 final class HistoryCell: NSTableCellView {
     private let card = ClipCardView()
+    override var draggingImageComponents: [NSDraggingImageComponent] { card.dragComponents(in: self) }
+    func setLifted(_ lifted: Bool) { card.alphaValue = lifted ? 0 : 1 }
     fileprivate var showsSelection: Bool {
         get { card.showsSelection }
         set { card.showsSelection = newValue }
@@ -436,7 +719,7 @@ final class HistoryCell: NSTableCellView {
 
     override func layout() {
         super.layout()
-        let rect = bounds.insetBy(dx: HistoryDetailRowView.horizontalInset, dy: HistoryDetailRowView.verticalInset)
+        let rect = HistoryCardLayout.rowCard(in: bounds, scroll: enclosingScrollView)
         card.frame = rect.isEmpty ? .zero : rect
     }
 
@@ -445,15 +728,17 @@ final class HistoryCell: NSTableCellView {
         card.prepareForReuse()
     }
 
-    func setCandidateShortcut(_ hint: String?, animated: Bool = false) {
-        card.setCandidateShortcut(hint, animated: animated)
+    func setCandidateShortcut(_ hint: String?, animated: Bool = false, bottomInset: CGFloat = 0) {
+        card.setCandidateShortcut(hint, animated: animated, bottomInset: bottomInset)
     }
 
-    func update(_ entry: ClipSummary, rich: Bool, thumbnail: NSImage?, excerpt: NSAttributedString? = nil,
+    func update(_ entry: ClipSummary, rich: Bool, thumbnail: NSImage?, loadThumbnail: HistoryThumbnailRequest? = nil,
+                excerpt: NSAttributedString? = nil, loadExcerpt: HistoryExcerptRequest? = nil,
+                search: HistoryCardSearch? = nil,
                 adaptsRichTextInDarkMode: Bool = true) {
-        card.update(entry, style: rich ? .rich : .compact, thumbnail: thumbnail, excerpt: excerpt,
-                    adaptsRichTextInDarkMode: adaptsRichTextInDarkMode)
-        setAccessibilityLabel(entry.title.isEmpty ? entry.kind.label : entry.title)
+        card.update(entry, style: rich ? .rich : .compact, thumbnail: thumbnail, loadThumbnail: loadThumbnail, excerpt: excerpt,
+                    loadExcerpt: loadExcerpt, search: search, adaptsRichTextInDarkMode: adaptsRichTextInDarkMode)
+        setAccessibilityLabel(card.accessibilityLabel())
         toolTip = card.toolTip
     }
 
@@ -466,8 +751,10 @@ final class HistoryCell: NSTableCellView {
 final class HistoryCard: NSCollectionViewItem {
     static let identifier = NSUserInterfaceItemIdentifier("ClipboardCard")
     private let card = ClipCardView()
+    override var draggingImageComponents: [NSDraggingImageComponent] { card.dragComponents(in: view) }
+    func setLifted(_ lifted: Bool) { card.alphaValue = lifted ? 0 : 1 }
 
-    var onMenu: (() -> NSMenu?)? {
+    var onMenu: ((Bool) -> NSMenu?)? {
         get { card.onMenu }
         set { card.onMenu = newValue }
     }
@@ -487,14 +774,16 @@ final class HistoryCard: NSCollectionViewItem {
         card.onMenu = nil
     }
 
-    func setCandidateShortcut(_ hint: String?, animated: Bool = false) {
-        card.setCandidateShortcut(hint, animated: animated)
+    func setCandidateShortcut(_ hint: String?, animated: Bool = false, bottomInset: CGFloat = 0) {
+        card.setCandidateShortcut(hint, animated: animated, bottomInset: bottomInset)
     }
 
-    func update(_ entry: ClipSummary, image: NSImage?, excerpt: NSAttributedString? = nil,
+    func update(_ entry: ClipSummary, image: NSImage?, loadThumbnail: HistoryThumbnailRequest? = nil,
+                excerpt: NSAttributedString? = nil, loadExcerpt: HistoryExcerptRequest? = nil,
+                search: HistoryCardSearch? = nil,
                 adaptsRichTextInDarkMode: Bool = true) {
-        card.update(entry, style: .grid, thumbnail: image, excerpt: excerpt,
-                    adaptsRichTextInDarkMode: adaptsRichTextInDarkMode)
+        card.update(entry, style: .grid, thumbnail: image, loadThumbnail: loadThumbnail, excerpt: excerpt,
+                    loadExcerpt: loadExcerpt, search: search, adaptsRichTextInDarkMode: adaptsRichTextInDarkMode)
     }
 
     func titleEditorFrame(in ancestor: NSView) -> NSRect {

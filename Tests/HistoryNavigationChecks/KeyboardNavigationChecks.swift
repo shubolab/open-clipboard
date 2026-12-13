@@ -4,6 +4,45 @@ import ClipboardCore
 @testable import OpenClipboard
 
 extension HistoryNavigationChecks {
+    private static func checkOffPageMenu(_ history: HistoryWindow, store: HistoryStore, selected: [ClipSummary]) throws {
+        let resolve = history.onResolveEntry
+        defer {
+            history.onResolveEntry = resolve
+            history.onAction = nil
+            history.onLoadSelection = nil
+        }
+        var singleReads = 0
+        history.onResolveEntry = { id in singleReads += 1; return resolve?(id) }
+        history.onLoadSelection = HistoryMenuLoader(store: store).selection
+        var actedOn: [ClipSummary] = []
+        history.onAction = { _, entries in actedOn = entries }
+        let copy = uiText("Copy %lld Items", Int64(selected.count))
+        guard let menu = history.entryMenu(at: 3, option: false) else {
+            throw Failure(message: "Expected a pending menu for the off-page selection")
+        }
+        try expect(menu.items.count == 1 && menu.items.first?.action == nil && singleReads == 0,
+                   "Do not synchronously resolve off-page items for a right click")
+        let deadline = Date().addingTimeInterval(3)
+        while menu.item(withTitle: copy) == nil && Date() < deadline {
+            RunLoop.current.run(mode: .eventTracking, before: Date().addingTimeInterval(0.01))
+        }
+        let position = menu.indexOfItem(withTitle: copy)
+        guard position >= 0 else { throw Failure(message: "Missing copy command after reading selection summaries") }
+        history.menuDidClose(menu)
+        menu.performActionForItem(at: position)
+        try expect(actedOn == selected && singleReads == 0, "Dispatch the original batch without a second lookup")
+
+        var pending: (([ClipSummary]?) -> Void)?
+        history.onLoadSelection = { _, _, reply in pending = reply }
+        guard let cancelled = history.entryMenu(at: 2, option: false) else {
+            throw Failure(message: "Missing second pending menu")
+        }
+        history.menuDidClose(cancelled)
+        pending?(selected)
+        try expect(cancelled.item(withTitle: copy) == nil && singleReads == 0, "Ignore a late selection after dismissal")
+        print("PASS off-page context menu preserves the batch without synchronous reads")
+    }
+
     static func checkKeyboardNavigation() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -16,6 +55,11 @@ extension HistoryNavigationChecks {
             ]))
         })
         let rows = try store.entries(limit: 181)
+        try checkPanelGeometry(rows: rows)
+        try checkLiftedCard(rows: rows)
+        try checkScrolledCandidateShortcuts(rows: rows)
+        try checkLiveHistoryPaging(rows: rows)
+        try checkDeferredPaging(rows: rows)
         let history = HistoryWindow()
         let window = history.window!
         window.setContentSize(NSSize(width: 400, height: 520))
@@ -40,13 +84,24 @@ extension HistoryNavigationChecks {
         try expect(history.selectedEntries() == selected, "Shift-Down selects the first two list entries")
         try expect(history.handleKey(key(kVK_PageDown, "\u{f72d}")) == nil
                    && history.selectedEntries() == selected, "Page Down scrolls without moving the selection")
+        history.hidesStatusBar = true
         try expect(history.handleKey(end) == nil && history.visibleEntries.last == rows.last
                    && history.selectedEntries() == selected, "End reads the tail and preserves off-page selection")
+        let offPageLabel = uiText("%lld selected · %lld on other pages", Int64(2), Int64(2))
+        guard let message = descendants(window.contentView!).compactMap({ $0 as? NSTextField })
+            .first(where: { $0.stringValue == offPageLabel }) else {
+            throw Failure(message: "Missing off-page selection count")
+        }
+        try expect(!message.isHiddenOrHasHiddenAncestor && history.hidesStatusBar,
+                   "The temporary count shows a batch that's no longer visible without changing preferences")
+        try checkOffPageMenu(history, store: store, selected: selected)
         try expect(history.handleKey(key(kVK_PageUp, "\u{f72c}")) == nil
                    && history.selectedEntries() == selected, "Page Up preserves off-page selection")
         try expect(history.handleKey(key(kVK_Home, "\u{f729}")) == nil
                    && history.visibleEntries.first == rows.first && history.selectedEntries() == selected,
                    "Home restores the first page and the original selection")
+        try expect(message.isHiddenOrHasHiddenAncestor, "Restore the hidden footer with the on-page selection")
+        history.hidesStatusBar = false
 
         history.navigate(.pinned)
         window.contentView?.layoutSubtreeIfNeeded()
@@ -74,21 +129,150 @@ extension HistoryNavigationChecks {
         try expect(history.handleKey(slash) == nil && history.panelSnapshot()?.query == "",
                    "Vim slash focuses search without inserting a slash")
 
-        let editor = NSTextView(frame: .zero)
-        window.contentView?.addSubview(editor)
-        try expect(window.makeFirstResponder(editor), "The field editor can receive keyboard input")
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        var confirmed = [[ClipSummary]]()
+        history.onAction = { _, entries in confirmed.append(entries) }
+        history.present(anchor: .centered, lists: [], startIn: .all)
+        defer { history.dismiss() }
+        window.contentView?.layoutSubtreeIfNeeded()
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        guard let root = window.contentView,
+              let search = descendants(root).compactMap({ $0 as? NSSearchField }).first,
+              let editor = search.currentEditor() as? NSTextView else {
+            throw Failure(message: "Expected the history search field editor")
+        }
         try expect(history.handleKey(right) === right && history.handleKey(slash) === slash,
                    "Editing preserves horizontal cursor movement and literal slash input")
+        history.updateCandidateModifiers(.command)
+        guard let number = descendants(root).compactMap({ $0 as? NSTextField })
+            .first(where: { !$0.isHidden && $0.stringValue == "⌘ 1" }) else {
+            throw Failure(message: "Expected a visible number before composition")
+        }
         editor.setMarkedText("拼", selectedRange: NSRange(location: 1, length: 0),
                              replacementRange: NSRange(location: NSNotFound, length: 0))
-        try expect(editor.hasMarkedText() && history.handleKey(down) === down && history.handleKey(end) === end,
-                   "Navigation leaves composition keys to the input method")
+        let change = Notification(name: NSControl.textDidChangeNotification, object: search)
+        history.controlTextDidChange(change)
+        try expect(number.isHidden && history.candidateShortcut(at: 0) == nil,
+                   "Beginning composition immediately hides a previously displayed number")
+        history.updateCandidateModifiers([])
+        history.updateCandidateModifiers(.command)
+        let digit = key(kVK_ANSI_1, "1", .command)
+        let confirm = key(kVK_Return, "\r")
+        let delete = key(kVK_Delete, "\u{7f}")
+        try expect(editor.hasMarkedText() && history.handleKey(down) === down && history.handleKey(end) === end
+                   && history.handleKey(delete) === delete && history.handleKey(digit) === digit
+                   && history.handleKey(confirm) === confirm && confirmed.isEmpty && number.isHidden
+                   && history.candidateShortcut(at: 0) == nil,
+                   "The input method keeps navigation, Delete, digits and Return throughout composition")
         editor.unmarkText()
+        history.controlTextDidChange(change)
+        history.refresh()
+        history.updateCandidateModifiers([])
+        history.updateCandidateModifiers(.command)
+        try expect(history.candidateShortcut(at: 0) == "⌘ 1" && history.handleKey(digit) == nil
+                   && confirmed == [[rows[0]]], "A fresh Command press restores quick paste after composition")
+        history.updateCandidateModifiers([])
+        history.navigate(.all, search: "拼音")
+        try expect(window.makeFirstResponder(search) && search.currentEditor() != nil && search.stringValue == "拼音",
+                   "Edit a committed Chinese search with multiple matching clips")
+        let initial = history.selectedEntries()
+        for flags: NSEvent.ModifierFlags in [.shift, [.command, .shift], [.option, .shift], .option] {
+            let extendDown = key(kVK_DownArrow, "\u{f701}", flags)
+            let extendUp = key(kVK_UpArrow, "\u{f700}", flags)
+            try expect(history.handleKey(extendDown) === extendDown && history.handleKey(extendUp) === extendUp &&
+                       search.currentEditor() != nil && history.selectedEntries() == initial,
+                       "Modified vertical arrows edit search text without selecting clips")
+        }
+        try expect(history.handleKey(down) == nil && search.currentEditor() == nil && history.selectedEntries() == [rows[1]],
+                   "A plain Down still moves focus from search to results")
+
+        // Capture the same context the app compares after loading a large payload.
+        var pending: HistoryWindow.PasteContext?
+        history.onAction = { [weak history] action, _ in
+            if case .pasteUsingTextFormat = action { pending = history?.pasteContext }
+        }
+        func checkRefocus(_ name: String, _ refocus: () -> Bool) throws {
+            pending = nil
+            guard history.handleKey(confirm) == nil, let before = pending, before.isKey,
+                  refocus(), let after = history.pasteContext else {
+                throw Failure(message: "Missing paste context around \(name)")
+            }
+            try expect(search.currentEditor() != nil && after.isKey && before.ids == after.ids &&
+                       before.query == after.query && before.focus != after.focus,
+                       "\(name) revokes a pending paste even without changing the search text or selection")
+        }
+        try checkRefocus("Command-F") { history.handleKey(key(kVK_ANSI_F, "f", .command)) == nil }
+        let center = search.convert(NSPoint(x: search.bounds.midX, y: search.bounds.midY), to: nil)
+        let click = NSEvent.mouseEvent(with: .leftMouseDown, location: center, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        try checkRefocus("Clicking the active search field") { history.handlePanelEvent(click) === click }
+        _ = history.handleKey(down)
+        try checkRefocus("Vim slash") { history.handleKey(slash) == nil }
+        _ = history.handleKey(down)
+        let find = NSMenuItem(title: "Find", action: #selector(NSTextView.performFindPanelAction(_:)), keyEquivalent: "f")
+        find.tag = Int(NSTextFinder.Action.showFindInterface.rawValue)
+        try checkRefocus("Edit > Find") { NSApp.sendAction(find.action!, to: history, from: find) }
+        history.dismiss()
         for style in HistoryPanelStyle.allCases {
             try checkPasteCommand(rows: rows, mode: .panel, style: style)
         }
         try checkPasteCommand(rows: rows, mode: .standalone, style: .grid)
+        try checkDeletionKeys(rows: rows)
         print("PASS page scrolling, grid ranges, Vim navigation and marked text")
+    }
+
+    private static func checkDeletionKeys(rows: [ClipSummary]) throws {
+        let history = HistoryWindow()
+        let window = history.window!
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        defer { history.dismiss() }
+        let command = #selector(HistoryWindow.deleteSelectedClips(_:))
+        guard let menu = EditingMenus.edit().items.first(where: { $0.action == command }) else {
+            throw Failure(message: "Missing standard Delete command")
+        }
+        func key(_ code: Int, _ text: String, repeating: Bool = false) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: text,
+                charactersIgnoringModifiers: text, isARepeat: repeating, keyCode: UInt16(code))!
+        }
+        let keys: [(HistoryPanelStyle, Int, String)] = [(.rich, kVK_Delete, "\u{7f}"),
+                                                       (.grid, kVK_ForwardDelete, "\u{f728}")]
+        for (style, code, text) in keys {
+            var remaining = Array(rows.prefix(8))
+            var removed: [[Int64]] = []
+            history.resolveStyle = { _ in style }
+            history.onFilter = { _, _, _, _ in remaining }
+            history.onAction = { [weak history] action, entries in
+                guard case .delete = action else { return }
+                removed.append(entries.map(\.id))
+                remaining.removeAll { entries.contains($0) }
+                history?.refresh()
+            }
+            history.present(anchor: .centered, lists: [], startIn: .all)
+            let press = key(code, text)
+            let held = key(code, text, repeating: true)
+            try expect(history.handleKey(press) === press && !history.validateMenuItem(menu),
+                       "Search keeps its own Delete key")
+            _ = history.handleKey(key(kVK_DownArrow, "\u{f701}"))
+            try expect(history.selectContextTarget(at: 2) && history.validateMenuItem(menu),
+                       "Results focus enables the standard Delete command")
+            try expect(history.handleKey(held) == nil && removed.isEmpty,
+                       "A repeat arriving after a focus change cannot delete a clip")
+            try expect(history.handleKey(press) == nil && removed == [[rows[2].id]],
+                       "Delete removes the selected clip exactly once")
+            let replacement = history.selectedEntries()
+            try expect(replacement.count == 1 && history.handleKey(held) == nil && history.handleKey(held) == nil
+                       && removed.count == 1 && history.selectedEntries() == replacement,
+                       "Holding Delete after refresh preserves the new selection and the previous undo batch")
+            try expect(history.handleKey(key(code, text)) == nil && removed.last == replacement.map(\.id)
+                       && removed.count == 2, "A fresh key press deletes the next selected clip")
+            try expect(NSApp.sendAction(command, to: history, from: menu) && removed.count == 3,
+                       "Explicit Edit menu deletion still works")
+            history.dismiss()
+        }
+        print("PASS Delete and Forward Delete repeat suppression, fresh presses, focus and menu routing")
     }
 
     private static func checkPasteCommand(rows: [ClipSummary], mode: HistoryWindow.Mode,
@@ -130,8 +314,8 @@ extension HistoryNavigationChecks {
                     window.contentView?.layoutSubtreeIfNeeded()
                     let path = IndexPath(item: 0, section: 0)
                     let width = grid.collectionViewLayout?.layoutAttributesForItem(at: path)?.frame.width ?? 0
-                    try expect(width >= 120 && width + 30 <= scroll.contentSize.width,
-                               "Grid remeasures after a scroller change (item \(width), viewport \(scroll.contentSize.width))")
+                    try expect(width >= 120 && abs(width + 31 - scroll.bounds.width) <= 1,
+                               "Single-column grid remains inset after a scroller change (item \(width), panel \(scroll.bounds.width))")
                 }
             } else {
                 try expect(first.maxX < second.minX && first.minY == second.minY,
@@ -171,14 +355,19 @@ extension HistoryNavigationChecks {
         guard actions.count == 3, case .copyUsingTextFormat = actions[2].0, actions[2].1 == multiple else {
             throw Failure(message: "Multi-selection still supports Command-C")
         }
-
+        try expect(history.handleKey(key(kVK_ANSI_C, "c", repeating: true)) == nil && actions.count == 3,
+                   "Only the first copy event should act on the selection")
         _ = history.handleKey(key(kVK_UpArrow, "\u{f700}", []))
+        try expect(history.handleKey(key(kVK_ANSI_C, "c", repeating: true)) == nil && actions.count == 3,
+                   "An old repeat cannot copy the new row")
+        try expect(history.handleKey(key(kVK_ANSI_C, "c")) == nil && actions.count == 4
+                   && actions.last?.1 == history.selectedEntries(), "A new key press can copy the new row")
         _ = history.handleKey(key(kVK_ANSI_F, "f"))
-        try expect(history.selectedEntries().count == 1 && history.handleKey(paste) === paste && actions.count == 3,
+        try expect(history.selectedEntries().count == 1 && history.handleKey(paste) === paste && actions.count == 4,
                    "The search field retains its system paste behavior")
         let editor = NSTextView(frame: .zero)
         window.contentView?.addSubview(editor)
-        try expect(window.makeFirstResponder(editor) && history.handleKey(paste) === paste && actions.count == 3,
+        try expect(window.makeFirstResponder(editor) && history.handleKey(paste) === paste && actions.count == 4,
                    "Text editors handle their own paste commands")
     }
 }

@@ -115,7 +115,61 @@ enum RichTextDarkAppearance {
     }
 }
 
-private struct RGB {
+// A single opaque canvas can extend to the card edges. Mixed or translucent
+// highlights stay attached to their own characters.
+struct RichTextCardAppearance {
+    let text: NSAttributedString
+    let background: NSColor?
+    let foreground: NSColor?
+
+    init(_ original: NSAttributedString, adaptForDarkMode: Bool) {
+        let source = adaptForDarkMode ? RichTextDarkAppearance.adapt(original) : original
+        guard let canvas = Self.uniformCanvas(in: original),
+              !adaptForDarkMode || canvas.luminance <= 0.35 else {
+            text = source
+            background = nil
+            foreground = nil
+            return
+        }
+        let ink: NSColor = canvas.luminance > 0.179 ? .black : .white
+        foreground = ink
+        background = canvas.color
+        let range = NSRange(location: 0, length: source.length)
+        let rendered = NSMutableAttributedString(attributedString: source)
+        rendered.removeAttribute(.backgroundColor, range: range)
+        source.enumerateAttribute(.foregroundColor, in: range) { value, span, _ in
+            guard let color = value as? NSColor, let rgb = RGB(color) else {
+                rendered.addAttribute(.foregroundColor, value: ink, range: span)
+                return
+            }
+            if let corrected = rgb.correctedForContrast(against: canvas) {
+                rendered.addAttribute(.foregroundColor, value: corrected, range: span)
+            }
+        }
+        text = rendered
+    }
+
+    private static func uniformCanvas(in source: NSAttributedString) -> RGB? {
+        let string = source.string as NSString
+        var canvas: RGB?
+        var monospaced = true
+        source.enumerateAttributes(in: NSRange(location: 0, length: source.length)) { attributes, span, stop in
+            guard let color = attributes[.backgroundColor] as? NSColor,
+                  let rgb = RGB(color), rgb.alpha == 1, canvas == nil || canvas == rgb else {
+                if string.substring(with: span).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
+                canvas = nil
+                stop.pointee = true
+                return
+            }
+            canvas = rgb
+            if (attributes[.font] as? NSFont)?.isFixedPitch != true { monospaced = false }
+        }
+        guard let canvas, canvas.luminance <= 0.35 || monospaced else { return nil }
+        return canvas
+    }
+}
+
+private struct RGB: Equatable {
     static let white = RGB(red: 1, green: 1, blue: 1)
     private static let minimumContrast: CGFloat = 4.5
 

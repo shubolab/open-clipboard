@@ -12,6 +12,55 @@ enum LinkTitles {
     ]
     private static let urlType = "public.url"
     private static let concealedType = "org.nspasteboard.ConcealedType"
+    private static let maximumWebKitBytes = 32_768
+
+    struct WebKitGroup {
+        // A damaged or oversized list is still a group. Falling back to its
+        // public.url alternative would silently keep only the first bookmark.
+        let links: [(url: String, title: String)]?
+
+        var text: String? {
+            links?.map { link in
+                guard let name = LinkTitles.polished(link.title, limit: LinkTitles.maximumWebKitBytes),
+                      name != link.url else { return link.url }
+                return name + "\n" + link.url
+            }.joined(separator: "\n")
+        }
+
+        var destinations: [(title: String, url: URL)]? {
+            guard let links else { return nil }
+            var result: [(String, URL)] = []
+            for link in links {
+                guard !link.url.contains(where: \.isWhitespace), let url = URL(string: link.url),
+                      let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+                      url.host?.isEmpty == false else { return nil }
+                result.append((LinkTitles.polished(link.title) ?? url.host ?? link.url, url))
+            }
+            return result
+        }
+    }
+
+    static func webKitGroup(in payload: ClipboardPayload) -> WebKitGroup? {
+        guard payload.items.count == 1, let item = payload.items.first,
+              item.representations.contains(where: { webURLsWithTitles.contains($0.type) }) else { return nil }
+        guard let links = webKitLinks(in: item), !links.isEmpty else { return WebKitGroup(links: nil) }
+        guard links.count > 1 else { return nil }
+        // Binary plists can reference the same string repeatedly. Bound the
+        // expanded text as well as the encoded representation.
+        let size = links.reduce(0) { $0 + $1.url.utf8.count + $1.title.utf8.count }
+        return WebKitGroup(links: size <= maximumWebKitBytes ? links : nil)
+    }
+
+    static func markdown(for payload: ClipboardPayload, title: String) -> String? {
+        guard let group = webKitGroup(in: payload) else {
+            return ClipPresentation.linkText(payload).flatMap { ClipLink.markdown(title: title, destination: $0) }
+        }
+        guard let links = group.links else { return nil }
+        let lines = links.compactMap {
+            ClipLink.markdown(title: polished($0.title, limit: maximumWebKitBytes) ?? $0.url, destination: $0.url)
+        }
+        return lines.count == links.count ? lines.joined(separator: "\n") : nil
+    }
 
     static func destination(in payload: ClipboardPayload) -> String? {
         for representation in payload.items.lazy.flatMap(\.representations) where representation.type == urlType {
@@ -44,6 +93,7 @@ enum LinkTitles {
 
     static func lookupURL(for draft: ClipDraft) -> URL? {
         guard draft.kind == .link, draft.payload.items.count == 1,
+              webKitGroup(in: draft.payload) == nil,
               !draft.payload.items[0].representations.contains(where: { $0.type == concealedType }) else { return nil }
         let link = destination(in: draft.payload) ?? draft.text
         guard let link else { return nil }
@@ -56,8 +106,8 @@ enum LinkTitles {
         return request.url
     }
 
-    static func polished(_ source: String) -> String? {
-        let scalars = source.unicodeScalars.prefix(4_096).filter {
+    static func polished(_ source: String, limit: Int = 120) -> String? {
+        let scalars = source.unicodeScalars.prefix(max(4_096, limit)).filter {
             let value = $0.value
             guard !(0x202A...0x202E).contains(value), !(0x2066...0x2069).contains(value),
                   value != 0x200E, value != 0x200F, value != 0x061C else { return false }
@@ -66,15 +116,15 @@ enum LinkTitles {
         let title = String(String.UnicodeScalarView(scalars)).split(whereSeparator: \.isWhitespace)
             .joined(separator: " ")
         guard !title.isEmpty else { return nil }
-        return String(title.prefix(120))
+        return String(title.prefix(limit))
     }
 
     private static func webKitLinks(in item: ClipboardItem) -> [(url: String, title: String)]? {
         guard let representation = item.representations.first(where: { webURLsWithTitles.contains($0.type) }),
-              representation.data.count <= 32_768,
+              representation.data.count <= maximumWebKitBytes,
               let arrays = (try? PropertyListSerialization.propertyList(from: representation.data, format: nil)) as? [[String]],
-              arrays.count == 2, arrays[0].count == arrays[1].count else { return nil }
-        return Array(zip(arrays[0], arrays[1]).prefix(128))
+              arrays.count == 2, arrays[0].count == arrays[1].count, arrays[0].count <= 128 else { return nil }
+        return Array(zip(arrays[0], arrays[1]))
     }
 
     private static func decodeString(_ data: Data) -> String? {

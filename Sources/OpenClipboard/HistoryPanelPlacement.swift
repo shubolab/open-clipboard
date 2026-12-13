@@ -22,7 +22,7 @@ struct HistoryPanelLocation: Equatable {
 enum HistoryPanelAnchor {
     case centered
     case pointer(NSPoint)
-    case menuBar(NSRect?)
+    case menuBar(NSRect?, whileStarting: (@MainActor () -> NSRect?)? = nil)
     case last(HistoryPanelLocation)
 }
 
@@ -55,7 +55,7 @@ enum HistoryPanelPlacement {
         switch anchor {
         case .pointer(let pointer):
             position = NSPoint(x: pointer.x - 24, y: pointer.y - size.height + 20)
-        case .menuBar(let button):
+        case .menuBar(let button, _):
             if let button {
                 position = NSPoint(x: button.midX - size.width / 2,
                                    y: min(button.minY, screen.maxY) - size.height - 4)

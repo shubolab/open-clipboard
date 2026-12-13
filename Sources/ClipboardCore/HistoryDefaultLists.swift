@@ -17,9 +17,31 @@ public enum DefaultSmartList: String, CaseIterable, Sendable {
 }
 
 extension HistoryStore {
+    /// Remove the local history and rebuild the requested default lists in one transaction.
+    /// Keep the autoincrement sequences so old links and open editors cannot target new rows.
+    public func resetHistory(defaultLists names: [DefaultSmartList: String]) throws -> [DefaultSmartList: Int64] {
+        try synchronized {
+            let installed = try updateDefaultSmartLists(named: names, restoringMissing: true, resetHistory: true)
+            hasPendingSearchOverflow = false
+            preparedPasteNowTypeDataVersion = nil
+
+            // Deletion is already committed. Readers can delay reclaiming disk space, but
+            // a busy checkpoint must not make the UI report that the old history survived.
+            try? connection.execute("PRAGMA incremental_vacuum")
+            _ = sqlite3_wal_checkpoint_v2(connection.handle, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil)
+            _ = sqlite3_db_release_memory(connection.handle)
+            return installed
+        }
+    }
+
     /// A missing row is a new default. A NULL reference records the user's deletion.
     public func installDefaultSmartLists(named names: [DefaultSmartList: String],
                                          restoringMissing: Bool = false) throws -> [DefaultSmartList: Int64] {
+        try updateDefaultSmartLists(named: names, restoringMissing: restoringMissing, resetHistory: false)
+    }
+
+    private func updateDefaultSmartLists(named names: [DefaultSmartList: String], restoringMissing: Bool,
+                                         resetHistory: Bool) throws -> [DefaultSmartList: Int64] {
         try transaction {
             try connection.execute("""
                 CREATE TABLE IF NOT EXISTS default_smart_lists (
@@ -27,6 +49,18 @@ extension HistoryStore {
                     list_id INTEGER UNIQUE REFERENCES lists(id) ON DELETE SET NULL CHECK (list_id > 0)
                 ) WITHOUT ROWID
                 """)
+            if resetHistory {
+                // Deleting the parents cascades to payloads, indexes, membership, quarantine,
+                // pinned order, and the optional list mappings created by migration.
+                try connection.execute("""
+                    DELETE FROM temp.pending_deletions;
+                    DELETE FROM default_smart_lists;
+                    DELETE FROM lists;
+                    DELETE FROM clips;
+                    DELETE FROM pinned_collection_state;
+                    DELETE FROM history_usage_statistics;
+                    """)
+            }
             let rows = try connection.statement("SELECT role, list_id FROM default_smart_lists")
             var installed: [DefaultSmartList: Int64] = [:]
             var known: Set<DefaultSmartList> = []
