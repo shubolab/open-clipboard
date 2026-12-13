@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<dictionary title="Open Clipboard Terminology">
+    <suite name="Clipboard Capture Suite" code="OClp" description="Control clipboard history capture.">
+        <command name="pause clipboard capture" code="OClppaus" description="Stop saving newly copied items.">
+            <cocoa class="OCSetClipboardCaptureCommand"/>
+        </command>
+        <command name="resume clipboard capture" code="OClprsme" description="Resume saving newly copied items.">
+            <cocoa class="OCSetClipboardCaptureCommand"/>
+        </command>
+    </suite>
+</dictionary>

@@ -1,0 +1,139 @@
+import AppKit
+import Carbon
+import ClipboardCore
+@testable import OpenClipboard
+
+extension HistoryNavigationChecks {
+    static func checkToolbar() throws {
+        let name = "dev.openclipboard.toolbar.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let prefs = AppPreferences(defaults: defaults)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
+        try prefs.installCollections(in: store)
+        let regular = try store.createList(name: "Manual")
+        let text = HistoryFilter.list(prefs.defaultListIDs[.text]!)
+        let history = HistoryWindow()
+        history.setLists(try store.lists(), layout: prefs.collectionLayout)
+        history.resolveStyle = prefs.style(for:)
+        history.onStyleChange = { [weak history] style in
+            if let history { prefs.setStyle(style, for: history.filter) }
+        }
+        history.navigate(.all, search: "test")
+        let menu = history.layoutMenu()
+        try expect(menu.items.map(\.title) == HistoryPanelStyle.allCases.map(\.title)
+                   && menu.items.allSatisfy { $0.keyEquivalent.isEmpty && $0.state == .off },
+                   "Layout menu provides direct Plain, Rich and Grid choices")
+        menu.performActionForItem(at: 2)
+        try expect(prefs.panelStyle == .grid && prefs.style(for: text) == .compact && !history.removesFromUnsearchedHistory,
+                   "All shares its layout with settings without changing smart lists or clearing search")
+        history.navigate(text)
+        menu.performActionForItem(at: 1)
+        try expect(prefs.style(for: text) == .rich && prefs.panelStyle == .grid && history.newTextListID == nil,
+                   "Editing another layout leaves All alone, smart lists cannot be direct destinations")
+        history.navigate(.pinned)
+        try expect(history.newTextListID == nil, "New clips do not implicitly become pinned")
+        history.navigate(.list(regular))
+        var createdIn: Int64?
+        history.onAction = { [weak history] action, _ in
+            if case .newText = action { createdIn = history?.newTextListID }
+        }
+        let plus = history.addMenu()
+        try expect(plus.items.map(\.title) == [uiText("New Text Clip…"), "", uiText("New Collection…"),
+                                              uiText("New Smart Collection…")] && plus.items[1].isSeparatorItem,
+                   "Toolbar plus creates text first and groups both list commands")
+        plus.performActionForItem(at: 0)
+        try expect(createdIn == regular, "The plus menu uses the selected regular list")
+
+        let commands = HistoryNavigationItem.install(in: NSMenu())
+        let toggle = commands.first { $0.command == .statusBar }
+        try expect(toggle?.keyEquivalent == "/" && toggle?.keyEquivalentModifierMask == .command,
+                   "View provides Command-Slash for the bottom status bar")
+        let window = history.window!
+        let root = window.contentView!
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let views = descendants(root)
+        let table = views.compactMap { $0 as? NSTableView }.first { $0.doubleAction != nil }!
+        let scroll = table.enclosingScrollView!
+        func height() -> CGFloat {
+            root.layoutSubtreeIfNeeded()
+            return scroll.frame.height
+        }
+        let initial = height()
+        history.onStatusBarChange = { hidden in prefs.hidesHistoryStatusBar = hidden }
+        let slash = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 1,
+            windowNumber: window.windowNumber, context: nil, characters: "/", charactersIgnoringModifiers: "/",
+            isARepeat: false, keyCode: UInt16(kVK_ANSI_Slash))!
+        try expect(history.handleKey(slash) == nil && history.hidesStatusBar, "The history window handles Command-Slash")
+        try expect(height() == initial + 30, "Hiding the footer reclaims 30 points (\(initial) to \(height()))")
+        try expect(AppPreferences(defaults: defaults).hidesHistoryStatusBar, "Restore the hidden bar on next launch")
+        history.setUndoCount(1)
+        try expect(height() == initial && history.hidesStatusBar, "Undo remains visible without changing the preference")
+        history.setUndoCount(0)
+        try expect(height() == initial + 30, "Collapsing after undo returns the reserved space")
+        let tools = history.historyToolsMenu()
+        try expect(tools.item(withTitle: uiText("Switch History View"))?.submenu?.numberOfItems == 3,
+                   "A hidden footer still allows layout switching")
+        tools.performActionForItem(at: tools.indexOfItem(withTitle: uiText("Show Status Bar")))
+        try expect(height() == initial && !prefs.hidesHistoryStatusBar, "The gear menu can restore the footer")
+        try checkLayoutAfterPaging(history: history, store: store)
+        try checkStatusMenu(history: history)
+        print("PASS toolbar menus, Command-Slash, footer sizing, new text destination and status clicks")
+    }
+
+    private static func checkLayoutAfterPaging(history: HistoryWindow, store: HistoryStore) throws {
+        try store.recordBatch((1...96).map { index in
+            let value = "Clipboard item \(index)"
+            return ClipDraft(kind: .text, title: value, text: value, payload: .init(items: [
+                .init(representations: [.init(type: "public.utf8-plain-text", data: Data(value.utf8))])
+            ]))
+        })
+        let rows = try store.entries()
+        history.onFilter = { _, _, offset, limit in Array(rows.dropFirst(offset).prefix(limit)) }
+        history.onResolveEntry = { id in rows.first { $0.id == id } }
+        history.navigate(.all)
+        let layout = history.layoutMenu()
+        layout.performActionForItem(at: 0)
+        func key(_ code: Int, _ string: String) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: history.window!.windowNumber, context: nil, characters: string,
+                charactersIgnoringModifiers: string, isARepeat: false, keyCode: UInt16(code))!
+        }
+        let down = key(kVK_DownArrow, "\u{f701}")
+        for _ in 0..<80 { _ = history.handleKey(down) }
+        try expect(history.selectedEntries().first == rows[80], "Keyboard selection reaches the second page")
+        layout.performActionForItem(at: 2)
+        var requested: [ClipSummary] = []
+        history.onAction = { _, selection in requested = selection }
+        _ = history.handleKey(key(kVK_Return, "\r"))
+        try expect(requested == [rows[0]] && requested == history.selectedEntries(),
+                   "Return after changing layouts uses the first visible clip, not the previous offscreen target")
+    }
+
+    private static func checkStatusMenu(history: HistoryWindow) throws {
+        try expect(AppDelegate.statusAction(event: .leftMouseDown, flags: .control) == .toggle
+                   && AppDelegate.statusAction(event: .rightMouseDown, flags: []) == .menu
+                   && AppDelegate.statusAction(event: .leftMouseDown, flags: .command) == nil
+                   && AppDelegate.statusAction(event: .rightMouseDown, flags: .command) == nil
+                   && AppDelegate.statusAction(event: nil, flags: []) == .toggle,
+                   "Handle status clicks on press, leaving Command-drag to the system")
+        let app = AppDelegate(arguments: ["--test-mode"])
+        let menu = app.makeActionsMenu()
+        let gear = app.makeActionsMenu(historyTools: history.historyToolsMenu())
+        try expect(menu.items.prefix(5).map(\.title) == [uiText("Pause Capture"), settingsText("Clipboard Monitoring Interval"),
+                                                      "", uiText("Database View"), uiText("Pasteboard Viewer")],
+                   "Core controls come first in the status menu")
+        try expect(menu.items.map(\.action) == gear.items.map(\.action) && menu.items.allSatisfy { $0.keyEquivalent.isEmpty },
+                   "Gear and status menus share actions without duplicating application shortcuts")
+        let choices = menu.items[1].submenu!
+        try expect(choices.items.filter { !$0.isSeparatorItem }.map(\.title) == ClipboardPollingInterval.allCases.map(\.title)
+                   && choices.items[1].state == .on && choices.items[3].isSeparatorItem, "Default interval and adaptive option")
+        choices.performActionForItem(at: 2)
+        app.setCaptureEnabled(false)
+        let updated = app.makeActionsMenu(historyTools: history.historyToolsMenu())
+        try expect(updated.items[0].title == uiText("Resume Capture") && updated.items[1].submenu?.items[2].state == .on,
+                   "Both menus reflect the current capture settings")
+    }
+}

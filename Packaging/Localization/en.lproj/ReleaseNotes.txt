@@ -1,0 +1,312 @@
+0.19.4
+• Scroll continuously through the database. Sort by Text, Timestamp, Text Length or List. Search by record ID, a phrase in the text, or keywords in content and source.
+• Phrase searches in long clips are faster. They match full-width and half-width forms and can find individual symbols in combined emoji.
+• Select multiple rows and use Delete in the context menu. Deletion applies to all lists and can be undone for 12 seconds. Export a list or your pinned items as JSON, or import lines from a text file.
+• With a single clip selected and focus in the list or grid, Command-V and Edit → Paste perform the same action as Return. Search and text fields keep their usual Paste behavior.
+
+0.19.3
+• Press Space to preview the selected clip. Navigate with the arrow keys and move the pointer over the preview to copy, share or pin it. Drag an edge to resize or double-click it to reset the size.
+• Rich List, Plain List and Grid View now share rounded cards. Text can wrap below the date. Plain List hides source icons.
+• Use Edit → Font → Bigger or Smaller to change the display size of plain text or resize selected rich text. Undo and Redo apply to rich text changes.
+• New smart lists start with today's clips. New and imported date rules start the week on Monday. Existing local rules keep their calendar settings.
+
+0.19.2
+• Hold the number shortcut modifier to see hints. Release it to hide them. Press the history shortcut again to close the panel. Pinned panels stay open.
+• Navigate the grid with all four arrow keys and extend a selection with Shift. Scroll with Page Up, Page Down, Home and End. In Vim mode, press / in the list to search.
+• Double-clicking a selected item now confirms the full selection in display order, just like Return. Right-clicking elsewhere preserves a multiple selection.
+• If auto-paste needs permission, open System Settings and drag the app from the guide. Or cancel and press ⌘V to paste manually.
+• Quick Paste as Plain Text starts unassigned on new installations. Upgrades keep the existing shortcut.
+• When Excel offers HTML first and it exceeds 100 KB, history saves only plain text by default. Change this in Privacy settings.
+
+0.19.1
+• Open a separate window from the upper left of the panel. To show the pin button there, turn it on in General settings.
+• Choose Plain List, Rich List or Grid View from the layout button. Press ⌘/ to hide or show the status bar. Confirmations and Undo still appear when needed.
+• Create a text clip or list from the plus button. A text clip created in a regular list joins that list automatically.
+• The gear and menu bar shortcut menu share monitoring controls, the pasteboard viewer and settings. Look under More Actions for imports, exports, collection search and the sidebar.
+• General settings now group shortcut placement and reopening behavior together. Hiding the menu bar icon switches icon placement to the pointer.
+
+0.19.0
+• Quick Paste now uses the same saved list as the history panel on the first use after launch.
+• Rename, edit or delete Today, Text, Image and Links like any other smart list. Existing layouts and tab order carry over. Use the plus menu to restore missing defaults.
+• Right-click All to jump to another list. Right-click a list to edit or delete it, or hold Option to import text lines. Removing a list keeps its clips. Removing 📌 also unpins them.
+• Open Database View from a regular list or 📌 to search that list by content, source or clip ID. Imports and exports still apply to the entire database.
+
+0.18.3
+• The default tabs are All, 📌, Today, Text, Image and Links. Text starts in compact view and Image uses a grid. Saved layouts and tab order take precedence. Use the gear menu to show Rich Text, Files and Colors.
+• Context menus now group paste and copy formats by selection and destination. Use Share to share a clip or Option–right-click to export its original data. Command-E opens Markup for images.
+• Add to Collection shows which collections contain the selection. None removes pins and regular memberships while keeping the clips in history.
+• Add Exclusion Rule lets you review, edit and add several suggestions together. A capture stores up to three custom format identifiers for suggestions.
+
+0.18.2
+• Press Command-O to open a selected link or file in its default app. The separate window now includes Edit Title, Edit Text and Open in the Item menu.
+• Improved sidebar spacing so short collection names fit.
+• Click the arrow beside the tabs to select a collection from a native menu. To search by name, use Clipboard Actions → Find a Collection. The separate window also has a List menu.
+• Switching collections keeps the search text. Command-R and automatic resets clear it and return to the first collection in your chosen order.
+• New installations leave the quick selection shortcut unassigned. Previously used installations keep Command-J or their own setting.
+• Fixed a crash when resizing the picker after changing to a shorter list of results.
+
+0.18.1
+• Drag any collection tab, including All, to rearrange it. Hold it near either edge to scroll. The sidebar and collection picker follow the same order.
+• Reordering keeps the search field, result selection and scroll position intact. Command-R clears the search and returns to the first collection.
+
+0.18.0
+• Click a tab to switch collections, scroll to see more, or use the plus button to create one. Drop clips on Pinned or a regular collection and right-click a tab to manage it.
+• The floating picker now defaults to cards with app icons, timestamps and numbered shortcuts. Switch views or show the sidebar at the bottom left. The footer shows the total for your collection or search.
+• Pressing Space while a new copy is still loading previews the selection once it is ready.
+
+0.17.27
+• The floating picker opens as a narrow, search-first panel. Choose a collection under the search field or open the sidebar for organizing clips. The separate history window keeps the sidebar available.
+• Text, Links, and Images use the original clipboard types for filtering. A clip can appear in more than one of these views.
+
+0.17.26
+• Drop clips on Pinned to pin them. Drag within Pinned to set a custom order, or choose Sort by Time to restore chronological order. Search results still use copy time.
+• Local archives preserve the pinned order. PasteNow JSON files carry pins and their order in the 📌 collection.
+
+0.17.25
+• Today, content types, and Smart Collections show the newest copies first. The Pinned view gives pinned clips their own place, and Quick Paste uses the current view’s order.
+• Open date-based views refresh when the macOS calendar day, clock, or time zone changes.
+
+0.17.24
+• Search can find words and phrases throughout long clipboard text. Local archives preserve the search index, and older clips are reindexed when their original text can be recovered.
+
+0.17.23
+• Picker search matches each word against the clip title or body. Use Clipboard Database or a Smart Collection to find clips by their source app.
+
+0.17.22
+• Number shortcuts follow the clips visible in the picker as you scroll, including when you jump to the end of the results.
+• While a new search is loading, the previous results temporarily stop accepting clicks to paste or open their context menus.
+
+0.17.21
+• Removing clips from unfiltered History hides collection members and deletes unsaved clips. You can undo either action. Search and collections still find hidden clips, and copying a clip again shows it in History.
+• Clearing History and age-based cleanup keep collection members and hide them from unfiltered History. Archived history preserves visibility.
+
+0.17.20
+• Create or edit content exclusions using PasteNow matching. The rule editor supports all seven native kinds, and Presets includes six PasteNow-compatible rules you can review before enabling.
+
+0.17.19
+• Choose whether to include compatible application and content exclusion rules in a PasteNow JSON export. The export keeps each rule’s enabled state and reports exclusions that cannot be transferred.
+
+0.17.18
+• Use Export for PasteNow in Clipboard Database or the history actions menu to create a PasteNow-format JSON file. The export preserves original clipboard representations and ordinary collection memberships, and reports records split or copied to fit the format.
+
+0.17.17
+• Quick paste as plain text uses the first result in the current list and search, including a retained view. A separate history window copies the result, even while hidden. Links without rich text and automatic pastes into Finder keep their original formats.
+
+0.17.16
+• Open About Open Clipboard from the menu bar icon’s context menu to see local totals for history copy and paste actions and newly saved clips. Counting starts with this version.
+
+0.17.15
+• The floating picker keeps the destination app from the moment you open it. Clicking the menu bar icon also checks whether the configured shortcut is available again.
+• The empty picker explains how to choose a clip and offers the macOS Accessibility setup for automatic pasting.
+
+0.17.14
+• Reopening a picker while a recent copy is still arriving uses the destination app from the latest invocation. Visible pickers also wait when a new copy is pending.
+• The picker preserves an active input method composition when pending clipboard content arrives.
+
+0.17.13
+• Content exclusion rules show how often each rule blocked a copy and when it last matched. One copy counts toward its first matching rule.
+
+0.17.12
+• Use Test Clipboard in Content Rules to see the first matching rule and detected formats through a read-only check.
+
+0.17.11
+• When importing a PasteNow JSON export, you can also bring over application and content exclusion rules, including their enabled states.
+• Imported rules support folder boundaries, file name wildcards, clipboard types, and plain-text matching. The import reports duplicate, unsupported, and excess rules.
+
+0.17.10
+• PasteNow smart collections can match exact primary and secondary type identifiers. These identifiers stay with their clips when you export an Open Clipboard archive.
+• Importing an older archive can restore a duplicate’s custom title while keeping the newer copy’s date and source.
+
+0.17.9
+• The menu bar picker shows when a candidate will be copied and offers a shortcut to enable automatic pasting in macOS Accessibility settings.
+• Return confirms the selected candidate from a quick preview when the focused content does not handle the key.
+• PasteNow JSON import also restores smart collections that match clip text and file extensions such as tar.gz.
+
+0.17.8
+• PasteNow JSON import restores smart collections based on source apps and creation dates, including their original date boundaries and match mode. The import reports any collections with unsupported rules.
+• Open the macOS Share menu for clip contents from the preview toolbar.
+
+0.17.7
+• Copy the whole clip in its original format from the preview toolbar. Copying selected text inside a preview still works separately.
+• Opening a new pinned preview restores the last manually resized pinned preview size, within the current display.
+• Import a PasteNow Database View JSON export from the history or database menu. Imported items have a dedicated collection that keeps older records available under local retention settings.
+
+0.17.6
+• History and smart collections match every distinct keyword within the 4 KiB query budget, including words in clip text, titles, and sources.
+• Detached previews have a Keep Above Other Windows toggle. New detached previews start above other windows.
+• Space and Escape go to the focused editor or the embedded web, PDF, or Quick Look content in a quick preview.
+
+0.17.5
+• Import a UTF-8 text file as individual clips from the history actions menu or a collection’s context menu. An ordinary collection receives the imported clips directly.
+• Repeated Shift-Up and Shift-Down extend the selection. Reversing direction shrinks it, and the viewport follows the moving end.
+• Changing the search or closing the picker stops obsolete searches so the next query can run sooner.
+
+0.17.4
+• Paste Latest and candidate shortcuts queued while saving a new copy keep the original destination. Open Clipboard checks which app is in the foreground before sending the paste command.
+• When automatic paste is turned off, selecting a clip leaves the current app in front.
+
+0.17.3
+• Select a clip and click Paste from the history picker. The button reads Copy in the separate window or when automatic paste is turned off.
+• Command shortcuts use the current layout’s Command mapping for labels and panel actions. Manual paste is available when the layout has no Command-V mapping.
+• The shortcut for the latest clip prefers plain text and uses original formats for files or clips without extractable text. Shift-Return keeps files and images in mixed selections.
+
+0.17.2
+• Right-click a text clip to copy or paste its lines as a numbered, dash, or asterisk list. Clips with recognized list markers can be copied or pasted with those markers removed.
+• A grid context menu targets the unselected card you click. Opening the menu on a selected card keeps the multi-selection.
+
+0.17.1
+• Clipboard history keeps using the committed query while an input method composes text, including when a new clip arrives.
+• HTML-only and small RTFD clips are searchable by body text. Copy an existing clip again to fill in missing search text. Repeated search terms are evaluated once.
+
+0.17.0
+• Open history in a separate window from the picker toolbar or the menu bar icon’s right-click menu. Switching preserves the search, collection, and selection.
+• The separate window can be resized, minimized, or kept on top, and remembers its position. Return, double-click, and the digit shortcuts copy the selected clips. Closing it restores the floating picker on the next summon.
+
+0.16.16
+• If macOS temporarily reports no foreground app during an app or Space switch, automatic paste waits for a known destination to return to the foreground. Manual paste is available when the destination cannot be confirmed.
+• Reopening history cancels a pending automatic paste. The selected content is still available for manual paste.
+
+0.16.15
+• If every history shortcut is in use, a fallback can activate once it becomes available. Shortcut settings show the configured binding and any active fallback.
+• Enable six-digit HEX color recognition in General. History and Quick Preview show a swatch, while pasting preserves the original content.
+
+0.16.14
+• Quick Preview can display the webpage for a link. Disable automatic page loading in General to see the address first and load the page on demand.
+• Web pages load only in the preview. Closing it releases the web view, and media playback requires a click.
+
+0.16.13
+• With automatic paste available, image-only selections can paste one clip at a time in list order across apps, without added line breaks. Finder keeps the native multi-item pasteboard.
+• Recognized generic image data is sent with its specific image type and its original bytes. Manual paste keeps multiple images on the pasteboard.
+• Legacy file lists are restored as ordered native file URL items when pasted.
+
+0.16.12
+• With automatic paste available, Word and Pages receive selected clips in list order, about one second apart. Mixed selections insert a line break after each clip. Image-only selections paste without added line breaks.
+• Switching apps, reopening history, or copying something new stops the remaining items. Manual paste can still use a combined document.
+• Original-format paste into Word skips Microsoft OLE representations.
+
+0.16.11
+• Word and Pages batch paste can include Finder images whose history entry stores a local file reference. A grouped entry containing several supported images can also paste as one document.
+• File-backed images are loaded on paste. Images that need conversion use a bounded thumbnail to fit the document size limit.
+
+0.16.10
+• Opening a pinned preview again brings its existing window forward. Removing the clip from history closes that window.
+• Export Original Data in the clip menu saves the stored pasteboard types and bytes as JSON. Clips containing multiple pasteboard items retain their item boundaries.
+
+0.16.9
+• Quick Preview follows the selected clip as you move through history. Press Space again to close it.
+• When there is room, Quick Preview opens beside the history panel so both remain visible.
+
+0.16.8
+• Repeated copies refresh the source and timestamp on the existing clip and preserve its title, original formats, pins, and collection positions.
+• A single plain-text item with the same UTF-8 bytes can match an earlier copy that adds or omits an equivalent UTF-16 representation. Rich text, files, and multi-item copies still compare complete payloads.
+• A newer exact duplicate in an archive updates the source even when the local copy has a custom title.
+
+0.16.7
+• Command–Left and Command–Right open the first or last collection. Command–Up and Command–Down scroll the current results to the top or bottom while preserving the selected clips.
+• Jumping to the bottom reads the last page directly. Scroll upward from there to load the preceding page.
+
+0.16.6
+• Customize the history panel shortcuts for Previous Collection, Next Collection, Jump to a Collection, and Reset History View. You can clear a binding or restore its default.
+• The default collection shortcuts are Shift-Command-[ and Shift-Command-]. Control-Tab and Control-Shift-Tab also work while those bindings are set to their defaults.
+
+0.16.5
+• Open at login is available in the menu bar’s right-click menu. Its state reflects the login launch provided by crash recovery.
+• When turning off crash recovery, the running instance waits for confirmation from its replacement. If the replacement fails to start, clipboard history continues running.
+
+0.16.4
+• Choose original formatting or plain text for ordinary copy and paste from history. Hold Option to use the other format for one action, or configure another modifier.
+• The clip’s context menu offers the other text format explicitly. Plain text mode preserves files and images in a mixed selection.
+
+0.16.3
+• Choose a clipboard monitoring interval from the menu bar icon’s right-click menu. The default is 0.5 seconds. Adaptive monitoring is available.
+• When manual paste is needed, the pinned picker stays open and releases keyboard focus. The menu bar menu links to Accessibility settings when permission for direct paste is missing.
+
+0.16.2
+• If a copy is still being recorded when the picker opens, arrow keys, Return, and number shortcuts wait for the refreshed candidates. A newer copy cancels pending selection and paste actions.
+• History shows the newest copies first. Pinned items are also available in their own section in the sidebar.
+
+0.16.1
+• The history picker opens from the menu bar or the current display’s upper-right corner when the icon is unavailable.
+• The picker takes keyboard focus while keeping the destination app in front for pasting.
+• The menu bar’s right-click menu shows the active history shortcut, including any fallback when another app owns the configured shortcut.
+
+0.16.0
+• New manual collections start in time order. Drag to arrange clips, then use Sort by Time to return to chronological order.
+• Existing collections keep their saved order. Search results within a collection follow time order.
+
+0.15.0
+• Build smart collections with repeatable conditions and choose whether all or any must match. Creation date can match an exact day or a calendar period.
+• Add or remove multiple selected clips from a manual collection in one operation. Drag a selection onto a manual collection to add the whole selection.
+
+0.14.0
+• Choose Command, Option, Control, or Shift for the panel’s digit shortcuts. The first ten candidates show their active shortcuts.
+• Return to the configured history shortcut when a conflicting app exits and the shortcut becomes available.
+• When a copy supplies its data asynchronously, the latest-item plain-text shortcut gives it time to arrive. A newer copy cancels the pending paste.
+
+0.13.0
+• On a first interactive launch, show the history picker with instructions for recording the first clip.
+• Paste to the app that was active when you selected a clip, including when the picker stays open. When direct paste is unavailable, keep the clip ready for Command-V without opening a dialog.
+• If macOS blocks clipboard reading, open the clipboard privacy settings from the history panel.
+
+0.12.0
+• Open the clipboard picker directly below the menu bar icon. If the configured global history shortcut is taken, use the available shortcut shown in Settings.
+• Create exclusion rules from a clip’s file extension, containing folder, or image type. Exclude future copies from the source app directly from a clip.
+• Find files recorded in history using Show in Finder.
+• Copy a selection from rich text preview with its original styles and attachments. New preview windows fit the available screen space.
+• Rename a clip directly in the history list or grid with Command-T.
+
+0.11.0
+• Confirm batch deletion from the history panel and undo it from the same place.
+• Detailed and grid views render common rich text styles and can adapt their colors to Dark Mode.
+• Press Command-J to search and jump to a collection. Choose a system sound for successful saves in Settings.
+
+0.10.0
+• Edit images from history with macOS Markup.
+• Batch paste can combine common HTML formatting, RTF, and RTFD attachments into a single rich clipboard item.
+• Privacy settings can filter Universal Clipboard copies and automatically generated copies. Exact rules for registered clipboard formats also match their subtypes.
+
+0.9.0
+• Reopen history with the previous search, selection, and scroll position. Choose when the panel restores or resets its view.
+• Place the panel at the display center, near the pointer, under the menu bar icon, or at the last window position.
+• Edit common HTML formatting offline. Save edits as RTF or explicitly choose plain text.
+
+0.8.0
+• Reuse supported small images copied from Finder after the source file moves. Preview files individually inside a grouped clip.
+• Improve Quick Look for ICNS files and HDR screenshots.
+• Use Command-T to rename, Command-E to edit text, and Command-R to reset the history view.
+• Word and Pages batch paste can combine browser formatting, saved Finder images, and inline RTFD images.
+
+0.7.0
+• Choose a modifier to hold for temporary plain-text paste. A separate optional shortcut clears ordinary history after confirmation.
+• Drag images from history into Finder to save them as files.
+• Preview RTFD attachments and common HTML formatting without opening a browser.
+• History searches run outside the main UI thread while you type. Refreshing results preserves the order in which items were selected.
+
+0.6.0
+• Choose content exclusion rules by text, filename, path, or pasteboard format. Start from a clip or import and export rules as JSON.
+• Drag selected clips into a new position within a manual collection, including in the grid.
+• Edit RTF and RTFD clips without flattening their formatting, or explicitly convert them to plain text.
+
+0.5.0
+• Smart collections can filter copied files by extension.
+• Rich-text previews adapt to Dark Mode. Exact clipboard data stays intact.
+• Compatible batches of text and images can be pasted together in Word and Pages.
+• Unreadable entries are isolated, and a new history can be started while preserving the original database.
+• Preserve browser link titles and optionally retrieve missing ones over HTTPS.
+
+0.4.0
+• Share clip links, remember panel sizes per display, and keep a pinned panel open for repeated pastes.
+• Inspect dropped clipboard formats and retry delayed clipboard data.
+• Paste links as Markdown and optionally clear the system clipboard with a shortcut.
+
+0.3.0
+• Browse and search the clipboard database and use Simplified Chinese.
+• Remember the last collection and respond to system memory pressure.
+• Pause recovery after repeated short-lived launches.
+
+0.2.0
+• Open several independent pinned previews and select matches across pages.
+• Save copied files as separate clips and pause or resume capture through AppleScript.
+
+0.1.0
+• Native macOS clipboard history, collections, search, keyboard navigation, previews, and local archives.
