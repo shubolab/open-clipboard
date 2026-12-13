@@ -113,6 +113,9 @@ public final class HistoryStore: @unchecked Sendable {
             PRAGMA secure_delete = FAST;
             PRAGMA trusted_schema = OFF;
             PRAGMA cache_size = -1024;
+            -- Allow dirty pages to reach the WAL before a large capture commits.
+            -- Some system SQLite builds disable spilling even with a small cache.
+            PRAGMA cache_spill = ON;
             CREATE INDEX IF NOT EXISTS clips_chronological ON clips(created_at DESC, id DESC);
             CREATE INDEX IF NOT EXISTS clips_fingerprint_recency ON clips(fingerprint, created_at DESC, id DESC);
             DROP INDEX IF EXISTS clips_fingerprint;
@@ -148,8 +151,7 @@ public final class HistoryStore: @unchecked Sendable {
 
     @discardableResult
     public func record(_ draft: ClipDraft) throws -> Int64 {
-        let payload = try Self.encodePayload(draft.payload)
-        return try transaction { try record(draft, encoded: payload) }
+        try transaction { try writeClip(draft).id }
     }
 
     @discardableResult
@@ -164,9 +166,7 @@ public final class HistoryStore: @unchecked Sendable {
     }
 
     private func writeBatch(_ drafts: some Sequence<ClipDraft>) throws -> [Int64] {
-        try drafts.map { draft in
-            try record(draft, encoded: Self.encodePayload(draft.payload))
-        }
+        try drafts.map { try writeClip($0).id }
     }
 
     /// Saves one drop, including its optional destination and relative order, in a single transaction.
@@ -208,7 +208,7 @@ public final class HistoryStore: @unchecked Sendable {
             var newClips: Int64 = 0
             var recopiedIDs: [Int64] = []
             let ids = try drafts.map { draft in
-                let saved = try writeClip(draft, encoded: Self.encodePayload(draft.payload), exclusionTypes: identifiers)
+                let saved = try writeClip(draft, exclusionTypes: identifiers)
                 if saved.isNew { newClips += 1 }
                 else { recopiedIDs.append(saved.id) }
                 return saved.id
@@ -688,15 +688,12 @@ public final class HistoryStore: @unchecked Sendable {
         return try work()
     }
 
-    func record(_ draft: ClipDraft, encoded: Data) throws -> Int64 {
-        try writeClip(draft, encoded: encoded).id
-    }
-
-    private func writeClip(_ draft: ClipDraft, encoded: Data, exclusionTypes: Data? = nil) throws -> (id: Int64, isNew: Bool) {
+    func writeClip(_ draft: ClipDraft, exclusionTypes: Data? = nil,
+                   knownMatch: SQLiteStatement? = nil) throws -> (id: Int64, isNew: Bool) {
         let fingerprint = Self.fingerprint(draft.payload)
         let date = draft.createdAt.timeIntervalSince1970
         let groupText = draft.kind == .link ? groupedLinkTextProvider?(draft.payload) : nil
-        let exactMatch = try matchingClip(payload: draft.payload, encoded: encoded, fingerprint: fingerprint)
+        let exactMatch = try knownMatch ?? matchingClip(payload: draft.payload, fingerprint: fingerprint)
         if let matching = try exactMatch ?? matchingPlainTextClip(draft) {
             let id = matching.integer(0)
             try restoreStagedClip(id)
@@ -716,12 +713,13 @@ public final class HistoryStore: @unchecked Sendable {
                 """, [.text(metadata), .textOrNull(draft.sourceApp), .textOrNull(draft.sourceBundleID), .real(date), .integer(id)])
             return (id, false)
         }
-        let id = try insertClip(draft, encoded: encoded, fingerprint: fingerprint, groupText: groupText)
+        let id = try insertClip(draft, fingerprint: fingerprint, groupText: groupText)
         if let exclusionTypes { try saveExclusionTypes(exclusionTypes, id: id) }
         return (id, true)
     }
 
-    func insertClip(_ draft: ClipDraft, encoded: Data, fingerprint: Int64, groupText: String? = nil) throws -> Int64 {
+    func insertClip(_ draft: ClipDraft, fingerprint: Int64, groupText: String? = nil) throws -> Int64 {
+        let encoded = try PayloadInsert(draft.payload)
         let text = groupText ?? draft.text
         let excerpt = text.map { Self.bounded($0, bytes: 4_096) }
         let searchText = Self.searchable(text ?? "")
@@ -735,7 +733,7 @@ public final class HistoryStore: @unchecked Sendable {
                   .real(draft.createdAt.timeIntervalSince1970), .integer(Int64(encoded.count)),
                   .integer(fingerprint)])
         let id = sqlite3_last_insert_rowid(connection.handle)
-        try connection.run("INSERT INTO clip_payloads(clip_id, data) VALUES (?, ?)", [.integer(id), .blob(encoded)])
+        try encoded.write(id: id, to: connection)
         try indexPayloadLayout(draft.payload, id: id)
         try replaceSearchOverflow(text, id: id, clearingExisting: false)
         if draft.kind == .file { try indexFileSuffixes(draft.payload, id: id) }
@@ -979,23 +977,28 @@ public final class HistoryStore: @unchecked Sendable {
         return payload
     }
 
-    func matchingClip(payload: ClipboardPayload, encoded: Data, fingerprint: Int64) throws -> SQLiteStatement? {
-        // Binding a BLOB makes SQLite copy it. Most large captures have no
-        // matching fingerprint and need only the indexed lookup before insert.
-        if encoded.count > 512 * 1024,
-           try connection.scalar("SELECT 1 FROM clips WHERE fingerprint = ? LIMIT 1", [.integer(fingerprint)]) == nil {
-            return nil
-        }
+    func matchingClip(payload: ClipboardPayload, fingerprint: Int64) throws -> SQLiteStatement? {
         let matches = try connection.statement("""
             SELECT c.id, c.title, c.custom_title, c.created_at, c.pinned,
-                CASE WHEN p.data <> ? THEN p.data END,
+                CASE WHEN length(p.data) <= 65536 THEN p.data END,
                 c.kind = 'richText' AND c.excerpt IS NULL, c.kind
             FROM clips c JOIN clip_payloads p ON p.clip_id = c.id WHERE c.fingerprint = ?
                 AND c.id NOT IN (SELECT clip_id FROM quarantined_payloads)
             ORDER BY c.created_at DESC, c.id DESC
-            """, [.blob(encoded), .integer(fingerprint)])
+            """, [.integer(fingerprint)])
         while try matches.next() {
-            guard let candidate = matches.blob(5) else { return matches }
+            let candidate: Data
+            if let small = matches.blob(5) {
+                candidate = small
+            } else {
+                let blob = try PayloadBlob(reader: connection, id: matches.integer(0))
+                if let same = try blob.matches(payload) {
+                    if same { return matches }
+                    continue
+                }
+                // A legacy plist outside the indexed schema can still be valid.
+                candidate = try blob.data(0..<blob.size)
+            }
             if let decoded = try? Self.decodePayload(candidate) {
                 if decoded == payload { return matches }
             } else {

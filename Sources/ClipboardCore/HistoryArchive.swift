@@ -246,7 +246,7 @@ extension HistoryStore {
                     try copyArchivedSearchOverflow(from: archive, sourceID: sourceID, id: id)
                 }
             }
-            if let existing = try matchingClip(payload: payload, encoded: encoded, fingerprint: fingerprint) {
+            if let existing = try matchingClip(payload: payload, fingerprint: fingerprint) {
                 let entryID = existing.integer(0)
                 try restoreStagedClip(entryID)
                 ids[sourceID] = entryID
@@ -309,7 +309,7 @@ extension HistoryStore {
                     """, fields(title: title, metadata: metadata, excerpt: excerpt, search: search)
                         + [.integer(hasCustomTitle ? 1 : 0), .integer(Int64(encoded.count)), .integer(fingerprint)])
                 let entryID = sqlite3_last_insert_rowid(connection.handle)
-                try connection.run("INSERT INTO clip_payloads(clip_id, data) VALUES (?, ?)", [.integer(entryID), .blob(encoded)])
+                try PayloadInsert.insertEncoded(encoded, id: entryID, into: connection)
                 try indexPayloadLayout(payload, id: entryID)
                 if rawKind == ClipKind.file.rawValue { try indexFileSuffixes(payload, id: entryID) }
                 try updateMatchFields(id: entryID, excerpt: excerpt)

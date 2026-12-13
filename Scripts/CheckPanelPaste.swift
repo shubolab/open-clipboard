@@ -171,6 +171,8 @@ struct CheckPanelPaste {
         }
         let board = writer.inspectionPasteboard
         defer { board.releaseGlobally() }
+        try check(preferences.quickPasteSource == .latest, "Fresh quick paste should target the newest clip")
+        preferences.quickPasteSource = .firstResult
         try await checkWelcome(delegate, preferences: preferences, board: board, keys: keys, button: button)
         let digit = ClipboardShortcut(keyCode: UInt16(kVK_ANSI_1), modifiers: NSEvent.ModifierFlags.command.rawValue)
         preferences.clearClipboardShortcut = digit
@@ -597,6 +599,7 @@ struct CheckPanelPaste {
         try await checkDatabaseReset(delegate, store: store, writer: writer, preferences: preferences, keys: keys,
                                      button: button, listID: listID)
         try await checkManualCaptureMenu(delegate, store: store, writer: writer, preferences: preferences)
+        try await checkQuickPasteSource(delegate, store: store, board: board, preferences: preferences, keys: keys)
         try await checkBookmarkGroup(store, writer: writer, button: button)
         try await checkLongSearch(delegate, store: store, writer: writer, button: button)
         try await checkGroupedImageEditing(delegate, store: store, writer: writer, button: button)
@@ -1046,6 +1049,46 @@ struct CheckPanelPaste {
         print("PASS collection and layout changes during writes, long search, highlighted text paging and full copy")
     }
 
+    private static func checkQuickPasteSource(_ delegate: AppDelegate, store: HistoryStore, board: NSPasteboard,
+                                              preferences: AppPreferences, keys: PanelKeys) async throws {
+        try check(board.name != .general && !preferences.pasteImmediately, "Expected isolated manual paste")
+        if let history = NSApp.keyWindow?.windowController as? HistoryWindow { history.dismiss() }
+        let shortcut = preferences.quickPasteShortcut, source = preferences.quickPasteSource
+        let order = preferences.sidebarOrder, mode = preferences.historyReopenMode
+        let combo = ClipboardShortcut(keyCode: UInt16(kVK_ANSI_V), modifiers: NSEvent.ModifierFlags([.option, .command]).rawValue)
+        let list = try store.createList(name: "Quick paste fixture")
+        defer {
+            preferences.quickPasteShortcut = shortcut
+            preferences.quickPasteSource = source
+            preferences.sidebarOrder = order
+            preferences.historyReopenMode = mode
+            try? store.deleteList(list)
+        }
+        let older = "First in list", latest = "Latest in history"
+        let id = try store.record(AppDelegate.textDraft(older, createdAt: Date(timeIntervalSinceNow: -2)))
+        try store.setMembership(true, entryID: id, listID: list)
+        let rich = ClipboardRepresentation(type: "public.html", data: Data("<b>Latest in history</b>".utf8))
+        try store.record(AppDelegate.textDraft(latest, formatted: rich))
+        preferences.historyReopenMode = .reset
+        preferences.sidebarOrder = [HistoryFilter.list(list).preferenceKey, "all"]
+        preferences.quickPasteShortcut = combo
+        guard let press = keys.handlers[combo] else { throw Failure(reason: "Quick paste key was not installed") }
+        let version = board.changeCount
+        preferences.quickPasteSource = .latest
+        press()
+        try await wait("Quick paste did not bypass the custom list") {
+            board.changeCount != version && board.string(forType: .string) == latest
+        }
+        try check(board.data(forType: .html) == nil, "Quick paste retained the HTML alternate")
+        let after = board.changeCount
+        preferences.quickPasteSource = .firstResult
+        press()
+        try await wait("Quick paste did not honor the custom list") {
+            board.changeCount != after && board.string(forType: .string) == older
+        }
+        print("PASS quick paste switches between latest history and custom first collection, stripping HTML")
+    }
+
     private static func checkBookmarkGroup(_ store: HistoryStore, writer: MacClipboard,
                                            button: NSStatusBarButton) async throws {
         let board = writer.inspectionPasteboard
@@ -1096,6 +1139,22 @@ struct CheckPanelPaste {
         try await wait("The Markdown action dropped or changed a link") {
             board.string(forType: .string) == "[Reports](\(first))\n[Reports](\(second))"
         }
+        let extra = "https://example.invalid/third"
+        let url = ClipboardRepresentation(type: NSPasteboard.PasteboardType.URL.rawValue, data: Data(extra.utf8))
+        let hidden = ClipboardRepresentation(type: MacClipboard.concealedType.rawValue, data: Data())
+        let image = ClipboardRepresentation(type: "public.tiff", data: Data(repeating: 42, count: 700_000))
+        let id = try store.record(.init(kind: .link, title: "Third", text: extra,
+                                        payload: .init(items: [.init(representations: [image, url, hidden])])))
+        guard let third = try store.entry(for: id), let group = try store.entries(search: "other-report").first else {
+            throw Failure(reason: "Missing links for Markdown conversion")
+        }
+        let expected = "[Third](\(extra))\n[Reports](\(first))\n[Reports](\(second))"
+        history.onAction?(.copyMarkdown, [third, group])
+        try await wait("Multi-link Markdown lost a group, changed order or dropped the private marker") {
+            board.string(forType: .string) == expected && board.data(forType: MacClipboard.concealedType) != nil
+                && board.data(forType: .tiff) == nil
+        }
+        print("PASS multi-link Markdown preserves display order, grouped titles and concealment without images")
         print("PASS native menu bar picker, grouped link search, Command-O link selection and Markdown copy")
     }
 

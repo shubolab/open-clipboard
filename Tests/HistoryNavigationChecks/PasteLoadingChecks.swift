@@ -119,12 +119,95 @@ extension HistoryNavigationChecks {
         print("PASS selective plain text loading, private markers, mixed formats, fallback and live size limits")
     }
 
+    private static func checkReferenceLoading(in store: HistoryStore) async throws {
+        let image = ClipboardRepresentation(type: NSPasteboard.PasteboardType.tiff.rawValue,
+                                            data: Data(repeating: 7, count: 1_100_000))
+        let marker = ClipboardRepresentation(type: MacClipboard.concealedType.rawValue, data: Data([8, 5]))
+        let urls = ["https://example.invalid/a", "https://example.invalid/b"]
+        let first = ClipboardRepresentation(type: NSPasteboard.PasteboardType.URL.rawValue, data: Data(urls[0].utf8))
+        let fallback = ClipboardRepresentation(type: NSPasteboard.PasteboardType.string.rawValue,
+                                               data: Data("https://example.invalid/fallback".utf8))
+        let bookmarks = ClipboardRepresentation(type: LinkTitles.webURLsWithTitles[1],
+            data: try PropertyListSerialization.data(fromPropertyList: [urls, ["A", "B"]], format: .binary, options: 0))
+        let path = ClipboardRepresentation(type: NSPasteboard.PasteboardType.fileURL.rawValue,
+                                           data: Data("file:///fixture/first%20file.png".utf8))
+        let paths = ["/fixture/二.txt", "/fixture/third.pdf"]
+        let legacy = ClipboardRepresentation(type: ClipPresentation.legacyFileType,
+            data: try PropertyListSerialization.data(fromPropertyList: paths, format: .binary, options: 0))
+        let group = ClipboardItem(representations: [image, first, marker, bookmarks, fallback])
+        let file = ClipboardItem(representations: [fallback, marker, image, path])
+        let reducedGroup = ClipboardItem(representations: [first, marker, bookmarks, fallback])
+        let reducedFile = ClipboardItem(representations: [marker, path])
+        let projections = [(ClipReference.file, file, reducedFile), (ClipReference.link, group, reducedGroup)]
+        for (reference, source, expected) in projections {
+            let formats = source.representations
+            let selected = try reference.item(types: formats.map(\.type)) { index in
+                guard formats[index].type != image.type else { throw Failure(message: "Requested an unrelated TIFF") }
+                return formats[index].data
+            }
+            try expect(selected == expected, "Request only reference data and preserve marker bytes and format order")
+        }
+        let files = ClipboardPayload(items: [file, .init(representations: [legacy])])
+        let links = ClipboardPayload(items: [group])
+        let single = ClipboardPayload(items: [.init(representations: [fallback, image, first])])
+        let expectedFiles = ClipboardPayload(items: [reducedFile, .init(representations: [legacy])])
+        let expectedLinks = ClipboardPayload(items: [reducedGroup])
+        let expectedSingle = ClipboardPayload(items: [.init(representations: [fallback, first])])
+        let ids = try store.recordBatch([
+            .init(kind: .file, title: "Files", payload: files),
+            .init(kind: .link, title: "Group", payload: links),
+            .init(kind: .link, title: "Single", payload: single)
+        ])
+        let entries = try ids.compactMap { try store.entry(for: $0) }
+        try expect(entries.count == 3 && entries.allSatisfy { $0.byteCount > 1_048_576 },
+                   "Each reference fixture exceeds the menu read limit")
+        let menuFiles = try ClipReference.read(entries[0], in: store, forMenu: true)
+        let menuGroups = try ClipReference.read(entries[1], in: store, forMenu: true)
+        let openedLink = try ClipReference.read(entries[2], in: store)
+        try expect(menuFiles == expectedFiles && menuGroups == expectedLinks && openedLink == expectedSingle,
+                   "Menu and open actions can read paths and links without retrieving stored snapshots")
+
+        let loader = PasteSelectionLoader()
+        defer { loader.cancel() }
+        func load(_ selection: [ClipSummary], as reference: ClipReference) async throws -> [ClipboardPayload] {
+            var result: PasteSelectionLoader.Output?
+            loader.load(selection, from: store, limit: 4 * 1024 * 1024, reference: reference) { result = $0 }
+            try expect(loader.isPending, "Read large references off the main thread")
+            for _ in 0..<500 {
+                if !loader.isPending { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard let values = try result?.get(), values.count == selection.count else {
+                throw Failure(message: "Missing reference selection")
+            }
+            return values
+        }
+        let loadedFiles = try await load([entries[0]], as: .file)
+        try expect(loadedFiles == [expectedFiles] && ClipPresentation.fileURLs(loadedFiles[0]).map(\.path)
+                   == ["/fixture/first file.png"] + paths, "Preserve Finder URL and legacy path order without the TIFF")
+        let loadedLinks = try await load([entries[2], entries[1]], as: .link)
+        try expect(loadedLinks == [expectedSingle, expectedLinks]
+                   && LinkTitles.markdown(for: loadedLinks[0], title: "Single") == "[Single](\(urls[0]))"
+                   && LinkTitles.markdown(for: loadedLinks[1], title: "Group") == "[A](\(urls[0]))\n[B](\(urls[1]))",
+                   "Keep reversed selection order, prefer the original URL and convert all grouped bookmarks")
+        // Small selections can still contain icons after the synchronous load.
+        let originals = [(entries[2], single), (entries[1], links)]
+        try expect(DocumentPasteSequence.mode(for: originals, targetBundleID: nil) == .images
+                   && DocumentPasteSequence.mode(for: originals, targetBundleID: nil, markdown: true) == nil
+                   && DocumentPasteSequence.mode(for: originals, targetBundleID: "com.microsoft.Word", markdown: true)
+                       == .withSeparators, "Markdown uses text delivery even when every link also has an image")
+        let unchanged = try store.payload(for: ids[1])
+        try expect(unchanged == links, "Selecting link formats must not rewrite the original clip")
+        print("PASS selective Finder and link reads, privacy markers, grouped Markdown and image delivery exclusion")
+    }
+
     static func checkPasteLoading() async throws {
         try checkListFormatting()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
         try await checkPlainTextLoading(in: store)
+        try await checkReferenceLoading(in: store)
         let drafts = (0..<24).map { i -> ClipDraft in
             let text = "Private fixture \(i)"
             let rep = ClipboardRepresentation(type: "public.utf8-plain-text", data: Data(text.utf8))

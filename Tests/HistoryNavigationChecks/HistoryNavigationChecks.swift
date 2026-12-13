@@ -250,37 +250,70 @@ struct HistoryNavigationChecks {
                    && fresh.pointerShortcut == nil && fresh.pauseShortcut == nil
                    && fresh.clearClipboardShortcut == nil && fresh.clearHistoryShortcut == nil,
                    "Fresh installations register only the history shortcut")
+        try expect(fresh.quickPasteSource == .latest, "New installations quick paste the most recent history item")
         fresh.hasOpenedHistory = true
         let nextLaunch = AppPreferences(defaults: freshDefaults)
-        try expect(nextLaunch.panelShortcut(for: action) == nil && nextLaunch.quickPasteShortcut == nil,
-                   "Opening history for the first time does not install legacy bindings on the next launch")
+        try expect(nextLaunch.panelShortcut(for: action) == nil && nextLaunch.quickPasteShortcut == nil
+                   && nextLaunch.quickPasteSource == .latest,
+                   "Opening history for the first time preserves fresh bindings and quick paste source")
 
         legacyDefaults.set(true, forKey: "hasOpenedHistory")
         let legacy = AppPreferences(defaults: legacyDefaults)
         let commandJ = ClipboardShortcut(keyCode: UInt16(kVK_ANSI_J), modifiers: NSEvent.ModifierFlags.command.rawValue)
         let optionCommandV = ClipboardShortcut(keyCode: UInt16(kVK_ANSI_V),
                                               modifiers: NSEvent.ModifierFlags([.option, .command]).rawValue)
-        try expect(legacy.panelShortcut(for: action) == commandJ && legacy.quickPasteShortcut == optionCommandV,
-                   "Existing installations retain Command-J and Option-Command-V")
+        try expect(legacy.panelShortcut(for: action) == commandJ && legacy.quickPasteShortcut == optionCommandV
+                   && legacy.quickPasteSource == .firstResult,
+                   "Existing installations retain Command-J and Option-Command-V with the current view's first result")
         // A previous background launch wrote the quick-select preference without opening history.
         legacyDefaults.removeObject(forKey: "hasOpenedHistory")
         legacyDefaults.removeObject(forKey: "quickPasteShortcut")
+        legacyDefaults.removeObject(forKey: "quickPasteSource")
         let background = AppPreferences(defaults: legacyDefaults)
-        try expect(background.quickPasteShortcut == optionCommandV,
-                   "Updating a background-only installation retains the old implicit quick paste binding")
+        try expect(background.quickPasteShortcut == optionCommandV && background.quickPasteSource == .firstResult,
+                   "A background-only installation retains the old implicit binding and first-result behavior")
         let custom = ClipboardShortcut(keyCode: UInt16(kVK_ANSI_G), modifiers: NSEvent.ModifierFlags([.option, .command]).rawValue)
         let customPaste = ClipboardShortcut(keyCode: UInt16(kVK_ANSI_P), modifiers: custom.modifiers)
         background.setPanelShortcut(custom, for: action)
         background.quickPasteShortcut = customPaste
+        background.quickPasteSource = .latest
         let reopened = AppPreferences(defaults: legacyDefaults)
-        try expect(reopened.panelShortcut(for: action) == custom && reopened.quickPasteShortcut == customPaste,
-                   "Custom local and global bindings survive reopening preferences")
+        try expect(reopened.panelShortcut(for: action) == custom && reopened.quickPasteShortcut == customPaste
+                   && reopened.quickPasteSource == .latest,
+                   "Custom bindings and a changed quick paste source survive reopening preferences")
         reopened.setPanelShortcut(nil, for: action)
         reopened.quickPasteShortcut = nil
         let cleared = AppPreferences(defaults: legacyDefaults)
         try expect(cleared.panelShortcut(for: action) == nil && cleared.quickPasteShortcut == nil
-                   && cleared.panelShortcut == .panelDefault,
-                   "Clearing the old bindings persists and leaves the activation shortcut intact")
+                   && cleared.panelShortcut == .panelDefault && cleared.quickPasteSource == .latest,
+                   "Clearing old bindings leaves the activation shortcut and explicit source intact")
+
+        // Even an explicitly cleared shortcut is evidence of a pre-source installation.
+        legacyDefaults.removePersistentDomain(forName: legacyName)
+        legacyDefaults.set(Data(), forKey: "quickPasteShortcut")
+        let unbound = AppPreferences(defaults: legacyDefaults)
+        try expect(unbound.quickPasteSource == .firstResult && unbound.quickPasteShortcut == nil,
+                   "Migrate a previously unbound shortcut without assigning it")
+
+        let settings = PreferencesWindowController(preferences: nextLaunch)
+        defer { settings.close() }
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let titles = [QuickPasteSource.latest.title, QuickPasteSource.firstResult.title]
+        guard let tabs = settings.window?.contentViewController as? NSTabViewController,
+              let pane = tabs.tabViewItems.first(where: { $0.label == settingsText("Shortcuts") })?.viewController?.view,
+              let popup = descendants(pane).compactMap({ $0 as? NSPopUpButton }).first(where: { $0.itemTitles == titles })
+        else { throw Failure(message: "Missing quick paste source popup in Shortcuts") }
+        var changes = 0
+        nextLaunch.onChange = { changes += 1 }
+        for source in [QuickPasteSource.firstResult, .latest] {
+            popup.selectItem(withTitle: source.title)
+            try expect(popup.sendAction(popup.action, to: popup.target), "Missing quick paste source binding")
+            let saved = AppPreferences(defaults: freshDefaults)
+            try expect(saved.quickPasteSource == source && saved.quickPasteShortcut == nil,
+                       "Changing the quick paste source persists without binding a shortcut")
+        }
+        try expect(changes == 2, "Each quick paste source change should notify the app once")
+        print("PASS quick paste source defaults, migration, shortcut independence and settings popup")
     }
 
     private static func checkCollectionMenu() throws {

@@ -165,22 +165,21 @@ extension HistoryStore {
 
     private func importPasteNowClip(_ draft: ClipDraft, customTitle: String?) throws
         -> (id: Int64, adoptsNativeFields: Bool, isNew: Bool) {
-        let encoded = try Self.encodePayload(draft.payload)
         let fingerprint = Self.fingerprint(draft.payload)
-        if let match = try matchingClip(payload: draft.payload, encoded: encoded, fingerprint: fingerprint) {
+        if let match = try matchingClip(payload: draft.payload, fingerprint: fingerprint) {
             let id = match.integer(0)
             let hasCustomTitle = match.integer(2) != 0
             let timestamp = draft.createdAt.timeIntervalSince1970
             let recordedAt = match.real(3)
             if timestamp > recordedAt {
-                _ = try record(draft, encoded: encoded)
+                _ = try writeClip(draft, knownMatch: match)
             } else {
                 try restoreStagedClip(id)
             }
             if let customTitle, !hasCustomTitle { try updateCustomTitle(customTitle, id: id) }
             return (id, timestamp >= recordedAt, false)
         }
-        let id = try insertClip(draft, encoded: encoded, fingerprint: fingerprint)
+        let id = try insertClip(draft, fingerprint: fingerprint)
         if customTitle != nil {
             try connection.run("UPDATE clips SET custom_title = 1 WHERE id = ?", [.integer(id)])
         }

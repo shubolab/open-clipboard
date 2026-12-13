@@ -295,6 +295,17 @@ enum CandidatePasteModifier: String, CaseIterable {
     }
 }
 
+enum QuickPasteSource: String, CaseIterable {
+    case latest, firstResult
+
+    var title: String {
+        switch self {
+        case .latest: return settingsText("Most recent history item")
+        case .firstResult: return settingsText("First result in the current view")
+        }
+    }
+}
+
 enum TextPasteFormat: String, CaseIterable {
     case original, plainText
 
@@ -442,9 +453,14 @@ final class AppPreferences {
         // The previous version saved a quick-select preference even on background
         // launches. Check it before initializing it here. Empty data means unbound.
         let quickSelect = PanelShortcutAction.jumpToCollection.defaultsKey
+        let upgrading = hasOpenedHistory || defaults.object(forKey: quickSelect) != nil
+            || defaults.object(forKey: "lastHistoryPanelLocation") != nil
+            || defaults.object(forKey: "quickPasteShortcut") != nil
+        if defaults.object(forKey: "quickPasteSource") == nil {
+            // Do this before writing the empty shortcut on first launch.
+            defaults.set((upgrading ? QuickPasteSource.firstResult : .latest).rawValue, forKey: "quickPasteSource")
+        }
         if defaults.object(forKey: "quickPasteShortcut") == nil {
-            let upgrading = hasOpenedHistory || defaults.object(forKey: quickSelect) != nil
-                || defaults.object(forKey: "lastHistoryPanelLocation") != nil
             let oldShortcut = ClipboardShortcut(keyCode: UInt16(kVK_ANSI_V),
                                                 modifiers: NSEvent.ModifierFlags([.option, .command]).rawValue)
             let migrated = upgrading ? try? JSONEncoder().encode(oldShortcut) : nil
@@ -867,6 +883,11 @@ final class AppPreferences {
 
     func setPanelShortcut(_ value: ClipboardShortcut?, for action: PanelShortcutAction) {
         setShortcut(value, for: action.defaultsKey, previous: panelShortcut(for: action))
+    }
+
+    var quickPasteSource: QuickPasteSource {
+        get { defaults.string(forKey: "quickPasteSource").flatMap(QuickPasteSource.init(rawValue:)) ?? .firstResult }
+        set { set(newValue.rawValue, for: "quickPasteSource", previous: quickPasteSource.rawValue) }
     }
 
     var quickPasteShortcut: ClipboardShortcut? {
@@ -1345,7 +1366,10 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         shortcutIssue.textColor = .systemRed
         shortcutIssue.isHidden = true
         var views: [NSView] = [heading(settingsText("Global shortcuts"))]
-        views.append(contentsOf: ShortcutAction.globalCases.map(shortcutRow))
+        for action in ShortcutAction.globalCases {
+            views.append(shortcutRow(action))
+            if action == .quickPaste { views.append(quickPasteSourceRow()) }
+        }
         views.append(help(settingsText("Click a shortcut to replace it. Press Escape to cancel recording.")))
         views.append(shortcutFallback)
         views.append(shortcutIssue)
@@ -1416,6 +1440,22 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         textPasteHint.stringValue = modifier.isHeld(in: preferences.candidatePasteModifier.flags)
             ? settingsText("%@ Number shortcuts share this key and always use this format.", hint)
             : hint
+    }
+
+    private func quickPasteSourceRow() -> NSView {
+        let popup = NSPopUpButton()
+        let choices = QuickPasteSource.allCases
+        popup.addItems(withTitles: choices.map(\.title))
+        popup.setAccessibilityLabel(settingsText("Quick paste source"))
+        bind(popup) { [weak self] sender in
+            guard let index = (sender as? NSPopUpButton)?.indexOfSelectedItem, choices.indices.contains(index) else { return }
+            self?.preferences.quickPasteSource = choices[index]
+        }
+        refreshActions.append { [weak self, weak popup] in
+            guard let self, let index = choices.firstIndex(of: preferences.quickPasteSource) else { return }
+            popup?.selectItem(at: index)
+        }
+        return row(settingsText("Quick paste source"), popup)
     }
 
     private func candidatePasteModifierRow() -> NSView {

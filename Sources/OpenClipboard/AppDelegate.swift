@@ -111,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var captureHUD: CaptureStatusHUD?
     private var memorySource: (any DispatchSourceMemoryPressure)?
     private var memoryPressure: DispatchSource.MemoryPressureEvent = .normal
+    private let diagnosticEvents = DiagnosticEvents()
     private var deleteTimer: Timer?
     private var deletedCount = 0
     private var undoIncludesHiddenClips = false
@@ -175,7 +176,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         board?.onExclusion = { [weak self] ruleID, version in
             self?.recordEarlyExclusion(ruleID, clipboardVersion: version)
         }
-        recovery?.onStateChange = { [weak self] in self?.settings?.refreshRecoveryControl() }
+        recovery?.onStateChange = { [weak self] in
+            guard let self else { return }
+            settings?.refreshRecoveryControl()
+            diagnosticEvents.observe(.recovery(recovery?.state ?? .unavailable))
+        }
         recovery?.onError = { [weak self] error in
             if let settings = self?.settings { settings.reportRecoveryError(error) }
             else { self?.logger.error("Could not activate clipboard crash recovery") }
@@ -284,6 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browser?.automaticPasteAvailable = MacClipboard.canPostEvents
         settings?.refreshPasteAccess()
         recoverShortcuts()
+        observeDiagnosticStatus()
         updateWelcome()
     }
 
@@ -963,8 +969,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browser?.setMonitoring(preferences.monitorEnabled, needsAccess: board?.accessStatus == .denied)
         updateStatus()
         updateShortcuts()
+        observeDiagnosticStatus()
         updateWelcome()
         schedulePrune(onlyIfLimitsChanged: !runMaintenance)
+    }
+
+    private func observeDiagnosticStatus() {
+        guard let board else { return }
+        diagnosticEvents.observe(.capture(!board.isPaused))
+        diagnosticEvents.observe(.interval(board.pollingInterval))
+        diagnosticEvents.observe(.access(board.accessStatus))
+        diagnosticEvents.observe(.automaticPaste(preferences.pasteImmediately))
+        diagnosticEvents.observe(.sendKeyEvents(MacClipboard.canPostEvents))
+        diagnosticEvents.observe(.recovery(recovery?.state ?? .unavailable))
+        diagnosticEvents.observe(.memory(memoryPressure))
     }
 
     private var panelNavigationShortcuts: [PanelShortcutAction: ClipboardShortcut] {
@@ -1054,6 +1072,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateShortcutPresentation() {
+        let state: DiagnosticReport.Shortcut = effectivePanelShortcut.map {
+            $0 == preferences.panelShortcut ? .registered : .fallback
+        } ?? .unavailable
+        diagnosticEvents.observe(.shortcut(state))
         updateNavigationShortcuts()
         updateWelcome()
         browser?.shortcutLabel = effectivePanelShortcut?.displayLabel
@@ -1459,8 +1481,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.onPasteAccess = { [weak self] in self?.openAccessibilitySettings() }
         settings.onDiagnosticReport = { [weak self] in
             guard let self, let board = self.board else { return nil }
+            observeDiagnosticStatus()
             return DiagnosticReport(board: board, preferences: preferences, activeShortcut: effectivePanelShortcut,
-                                    recovery: recovery?.state ?? .unavailable)
+                                    recovery: recovery?.state ?? .unavailable, events: diagnosticEvents)
         }
         settings.onTestClipboard = { [weak self] in self?.board?.testContentExclusions() ?? .init(.unavailable) }
         return settings
@@ -1682,6 +1705,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         else { return }
         guard level != memoryPressure else { return }
         memoryPressure = level
+        diagnosticEvents.observe(.memory(level))
         if level != .normal {
             thumbnailGeneration &+= 1
             thumbnails.removeAllObjects()
@@ -2021,9 +2045,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .open:
                 if entries.count == 1, let first { openDestination(for: first, in: store) }
             case .revealInFinder:
-                if let first, let payload = try store.payload(for: first.id) {
-                    revealInFinder(payload)
-                }
+                if let first { revealInFinder(first, in: store) }
             case .clearMemberships:
                 try store.clearMemberships(for: entries.map(\.id))
                 refreshBrowser()
@@ -2153,8 +2175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private nonisolated static func openApplicationName(for entry: ClipSummary, in store: HistoryStore?) -> String? {
-        // Keep the generic label for large Finder previews. Opening still uses the full payload.
-        guard let payload = try? store?.payload(for: entry.id, maximumEncodedBytes: 1024 * 1024),
+        guard let store, let payload = try? ClipReference.read(entry, in: store, forMenu: true),
               let destination = ClipPresentation.openDestination(for: entry.kind, in: payload),
               let app = NSWorkspace.shared.urlForApplication(toOpen: destination) else { return nil }
         let name = FileManager.default.displayName(atPath: app.path)
@@ -2167,7 +2188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // File records can contain large Finder previews. Decode only on explicit
         // action and keep file system checks off the main thread.
         DispatchQueue.global(qos: .userInitiated).async { [weak self, weak history = browser] in
-            let payload = try? store.payload(for: entry.id)
+            let payload = try? ClipReference.read(entry, in: store)
             let group = entry.kind == .link ? payload.flatMap(LinkTitles.webKitGroup(in:)) : nil
             let url = group == nil ? payload.flatMap { ClipPresentation.openDestination(for: entry.kind, in: $0) } : nil
             let missing = url.map { $0.isFileURL && !FileManager.default.fileExists(atPath: $0.path) } ?? false
@@ -2198,14 +2219,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func revealInFinder(_ payload: ClipboardPayload) {
-        let files = ClipPresentation.fileURLs(payload)
+    private func revealInFinder(_ entry: ClipSummary, in store: HistoryStore) {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let payload = try? ClipReference.read(entry, in: store)
+            let files = payload.map(ClipPresentation.fileURLs) ?? []
             let existing = files.filter { FileManager.default.fileExists(atPath: $0.path) }
             DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
                 if existing.isEmpty {
-                    self?.showStatus(uiText("The original files could not be found"), symbol: "exclamationmark.circle")
-                } else {
+                    showStatus(uiText("The original files could not be found"), symbol: "exclamationmark.circle")
+                } else if !testing {
                     NSWorkspace.shared.activateFileViewerSelecting(existing)
                 }
             }
@@ -2687,6 +2710,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                              reportsCopy: reportsCopy, submissionOwner: submissionOwner, editor: editor)
         }
         let origin = sourcePreview == nil ? picker : nil
+        let reference: ClipReference? = switch action {
+        case .pastePath, .copyPath: .file
+        case .pasteMarkdown, .copyMarkdown: .link
+        default: nil
+        }
         let listStyle: PlainTextListStyle? = switch action {
         case .copyTextList(let style), .pasteTextList(let style): style
         default: nil
@@ -2704,7 +2732,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         pasteLoader.afterCapture(on: board, version: submissionOwner, in: origin) { [weak self, weak origin] in
             self?.pasteLoader.load(entries, from: store, limit: limit, in: origin, listStyle: listStyle,
-                                   plainTextIDs: plainTextIDs, completion: submit)
+                                   plainTextIDs: plainTextIDs, reference: reference, completion: submit)
         }
     }
 
@@ -2729,7 +2757,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             let clips = Array(zip(entries, payloads))
             if let target, maySequence,
-               let mode = DocumentPasteSequence.mode(for: clips, targetBundleID: target.bundleIdentifier),
+               let mode = DocumentPasteSequence.mode(for: clips, targetBundleID: target.bundleIdentifier,
+                                                     markdown: action.isMarkdown),
                MacClipboard.canPostEvents {
                 let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
                 guard board.changeCount == submissionOwner, !target.isTerminated,
@@ -2979,6 +3008,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func quickPasteQuery(_ displayed: HistoryWindow.Query?, in store: HistoryStore) async -> HistoryWindow.Query? {
+        if preferences.quickPasteSource == .latest { return HistoryWindow.Query(filter: .all, text: "") }
         if let displayed { return displayed }
         func resolve(lists: () -> [ClipList]) -> HistoryWindow.Query {
             let reopen = preferences.historyReopenMode
@@ -3007,6 +3037,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !resettingDatabase, let store, let board else { return }
         quickPasteTask?.cancel()
         let history = quickPasteHistory
+        let source = preferences.quickPasteSource
         let historyQuery = history?.quickPasteQuery
         guard NSApp.modalWindow == nil, history == nil || historyQuery != nil else { return }
         cancelPasteDelivery()
@@ -3038,9 +3069,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                               limit: 1, store: store).first)
                 }
             }
-            guard !Task.isCancelled, let entry, board.changeCount == version,
+            guard !Task.isCancelled, let entry, board.changeCount == version, preferences.quickPasteSource == source,
                   await quickPasteQuery(historyQuery, in: store) == query,
-                  !Task.isCancelled, board.changeCount == version, NSApp.modalWindow == nil,
+                  !Task.isCancelled, board.changeCount == version, preferences.quickPasteSource == source, NSApp.modalWindow == nil,
                   quickPasteHistory === history, history?.mode == mode, history?.quickPasteQuery == historyQuery,
                   history?.keyboardFocusVersion == focusVersion, history?.window?.isKeyWindow == wasKey,
                   (history?.isPinnedPanel == true) == pinnedPanel,
@@ -3560,6 +3591,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 private extension ClipAction {
+    var isMarkdown: Bool {
+        if case .pasteMarkdown = self { return true }
+        if case .copyMarkdown = self { return true }
+        return false
+    }
+
     var supportsDocumentSequence: Bool {
         switch self {
         case .paste, .pasteUsingTextFormat, .pasteMarkdown: return true

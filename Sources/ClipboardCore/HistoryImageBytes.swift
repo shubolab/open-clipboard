@@ -51,6 +51,38 @@ final class PayloadBlob {
         }
     }
 
+    /// A fingerprint only selects candidates. Compare every byte without
+    /// materializing a second copy of the original representation.
+    func equals(_ range: Range<Int>, _ data: Data) throws -> Bool {
+        guard range.count == data.count else { return false }
+        if data.isEmpty { return true }
+        let size = min(range.count, 64 * 1024)
+        var buffer = Data(count: size)
+        return try data.withUnsafeBytes { (source: UnsafeRawBufferPointer) in
+            try buffer.withUnsafeMutableBytes { target in
+                for offset in stride(from: 0, to: range.count, by: size) {
+                    let count = min(size, range.count - offset)
+                    let start = range.lowerBound + offset
+                    try read(start..<(start + count), to: target)
+                    if memcmp(target.baseAddress!, source.baseAddress!.advanced(by: offset), count) != 0 { return false }
+                }
+                return true
+            }
+        }
+    }
+
+    func matches(_ payload: ClipboardPayload) throws -> Bool? {
+        guard let items = try formats() else { return nil }
+        guard items.count == payload.items.count else { return false }
+        for (formats, item) in zip(items, payload.items) {
+            guard formats.count == item.representations.count else { return false }
+            for (format, value) in zip(formats, item.representations) {
+                guard format.type == value.type, try equals(format.range, value.data) else { return false }
+            }
+        }
+        return true
+    }
+
     func payload(id: Int64, cancellation: HistorySearchCancellation,
                  projecting: HistoryStore.ItemProjection) throws -> ClipboardPayload? {
         guard let items = try formats(cancellation: cancellation) else {

@@ -4120,7 +4120,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         return parent
     }
 
-    private func formatMenu(pasting: Bool, single: Bool, paths: Bool, link: Bool) -> NSMenuItem {
+    private func formatMenu(pasting: Bool, single: Bool, paths: Bool, links: Bool) -> NSMenuItem {
         let menu = EntryDetailMenu()
         menu.pasting = pasting
         if single || pasting {
@@ -4135,13 +4135,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             menu.addItem(choice)
         }
         if paths { menu.addItem(item(uiText("Full Path"), pasting ? .pastePath : .copyPath)) }
-        if single {
-            if link { menu.addItem(item("Markdown", pasting ? .pasteMarkdown : .copyMarkdown)) }
-            if !pasting {
-                menu.addItem(.separator())
-                menu.addItem(item(uiText("Copy Link to Clip"), .copyLink))
-                menu.addItem(item(uiText("Share Clip Link…"), .shareLink))
-            }
+        if links { menu.addItem(item("Markdown", pasting ? .pasteMarkdown : .copyMarkdown)) }
+        if single && !pasting {
+            menu.addItem(.separator())
+            menu.addItem(item(uiText("Copy Link to Clip"), .copyLink))
+            menu.addItem(item(uiText("Share Clip Link…"), .shareLink))
         }
         return submenu(pasting ? uiText("Paste As") : uiText("Copy As"), menu)
     }
@@ -4200,17 +4198,18 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         context.selection = selected
         let single = selected.count == 1
         let paths = selected.allSatisfy { $0.kind == .file }
+        let links = selected.allSatisfy { $0.kind == .link }
         let count = Int64(selected.count)
         if mode == .panel, pastesSelection, let target, !target.isEmpty {
             let title = single ? uiText("Paste to “%@”", target) : uiText("Paste %lld Items to “%@”", count, target)
             let paste = item(title, .paste, key: "\r")
             paste.keyEquivalentModifierMask = []
             menu.addItem(paste)
-            menu.addItem(formatMenu(pasting: true, single: single, paths: paths, link: first.kind == .link))
+            menu.addItem(formatMenu(pasting: true, single: single, paths: paths, links: links))
         }
         menu.addItem(item(single ? uiText("Copy") : uiText("Copy %lld Items", count), .copy, key: "c"))
-        if single || paths {
-            menu.addItem(formatMenu(pasting: false, single: single, paths: paths, link: first.kind == .link))
+        if single || paths || links {
+            menu.addItem(formatMenu(pasting: false, single: single, paths: paths, links: links))
         }
         if single { deferListStyles(in: menu, for: first, context: context) }
         menu.addItem(.separator())

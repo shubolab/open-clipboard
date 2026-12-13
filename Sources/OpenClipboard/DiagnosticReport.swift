@@ -5,25 +5,37 @@ import UniformTypeIdentifiers
 /// enter the report. The save operation uses the exact snapshot shown on screen.
 @MainActor
 struct DiagnosticReport {
-    enum Shortcut { case registered, fallback, unavailable }
+    enum Shortcut: Equatable { case registered, fallback, unavailable }
 
     let rows: [(name: String, value: String)]
+    private let events: DiagnosticEvents?
+    private let snapshot: DiagnosticEvents.Snapshot?
+    private var heading: String { settingsText("Recent Status Changes") }
+    private var changes: String {
+        guard let snapshot, !snapshot.lines.isEmpty else { return settingsText("No status changes recorded.") }
+        return snapshot.lines.joined(separator: "\n")
+    }
+
     var text: String {
-        rows.map { $0.name + "\t" + $0.value }.joined(separator: "\n") + "\n"
+        let summary = rows.map { $0.name + "\t" + $0.value }.joined(separator: "\n") + "\n"
+        return snapshot == nil ? summary : summary + "\n" + heading + "\n" + changes + "\n"
     }
 
     init(board: MacClipboard, preferences: AppPreferences, activeShortcut: ClipboardShortcut?,
-         recovery: BackgroundRecovery.State) {
+         recovery: BackgroundRecovery.State, events: DiagnosticEvents? = nil) {
         let state: Shortcut = activeShortcut.map {
             $0 == preferences.panelShortcut ? .registered : .fallback
         } ?? .unavailable
         self.init(monitoring: !board.isPaused, interval: board.pollingInterval,
                   access: board.accessStatus, shortcut: state, automatic: preferences.pasteImmediately,
-                  canPost: MacClipboard.canPostEvents, hasPasteKey: board.pasteKeyCode != nil, recovery: recovery)
+                  canPost: MacClipboard.canPostEvents, hasPasteKey: board.pasteKeyCode != nil, recovery: recovery, events: events)
     }
 
     init(monitoring: Bool, interval: ClipboardPollingInterval, access: MacClipboard.AccessStatus,
-         shortcut: Shortcut, automatic: Bool, canPost: Bool, hasPasteKey: Bool, recovery: BackgroundRecovery.State) {
+         shortcut: Shortcut, automatic: Bool, canPost: Bool, hasPasteKey: Bool, recovery: BackgroundRecovery.State,
+         events: DiagnosticEvents? = nil) {
+        self.events = events
+        snapshot = events?.snapshot()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
         let system = ProcessInfo.processInfo.operatingSystemVersion
@@ -32,23 +44,6 @@ struct DiagnosticReport {
         #else
         let architecture = "x86_64"
         #endif
-        let capture: String = switch access {
-        case .systemDefault: settingsText("System Default")
-        case .ask: settingsText("Ask")
-        case .allowed: settingsText("Allowed")
-        case .denied: settingsText("Denied")
-        }
-        let historyKey: String = switch shortcut {
-        case .registered: settingsText("Registered")
-        case .fallback: settingsText("Using fallback")
-        case .unavailable: settingsText("Unavailable")
-        }
-        let restart: String = switch recovery {
-        case .enabled: settingsText("Enabled")
-        case .disabled: settingsText("Disabled")
-        case .requiresApproval: settingsText("Requires Approval")
-        case .unavailable: settingsText("Unavailable")
-        }
         let paste: String
         if !automatic { paste = settingsText("Manual") }
         else if !canPost { paste = settingsText("Permission required") }
@@ -60,11 +55,11 @@ struct DiagnosticReport {
             ("macOS", "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)"),
             (settingsText("App memory"), memory ?? settingsText("Unavailable")),
             (settingsText("Capture"), monitoring ? interval.title : settingsText("Paused")),
-            (settingsText("Clipboard access"), capture),
-            (settingsText("History shortcut"), historyKey),
+            (settingsText("Clipboard access"), DiagnosticEvents.Status.access(access).title),
+            (settingsText("History shortcut"), DiagnosticEvents.Status.shortcut(shortcut).title),
             (settingsText("Auto-paste"), paste),
-            (settingsText("Send key events"), canPost ? settingsText("Allowed") : settingsText("Denied")),
-            (settingsText("Crash recovery"), restart)
+            (settingsText("Send key events"), DiagnosticEvents.Status.sendKeyEvents(canPost).title),
+            (settingsText("Crash recovery"), DiagnosticEvents.Status.recovery(recovery).title)
         ]
     }
 
@@ -96,16 +91,73 @@ struct DiagnosticReport {
         grid.columnSpacing = 15
         grid.rowSpacing = 7
         grid.setFrameSize(grid.fittingSize)
-        alert.accessoryView = grid
         alert.addButton(withTitle: settingsText("Done"))
         alert.addButton(withTitle: settingsText("Export Report…"))
+        if let snapshot {
+            alert.informativeText = settingsText("The last 100 status changes stay in memory until you quit or clear them. Export saves only the information shown below.")
+            let title = NSTextField(labelWithString: heading)
+            title.font = .boldSystemFont(ofSize: NSFont.smallSystemFontSize)
+            let scroll = NSTextView.scrollableTextView()
+            scroll.widthAnchor.constraint(equalToConstant: max(440, grid.fittingSize.width)).isActive = true
+            scroll.heightAnchor.constraint(equalToConstant: snapshot.lines.isEmpty ? 40 : 112).isActive = true
+            scroll.hasVerticalScroller = true
+            scroll.autohidesScrollers = true
+            scroll.borderType = .bezelBorder
+            if let field = scroll.documentView as? NSTextView {
+                field.isEditable = false
+                field.isSelectable = true
+                field.textContainerInset = NSSize(width: 5, height: 7)
+                field.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+                field.string = changes
+                field.setAccessibilityLabel(heading)
+            }
+            let content = NSStackView(views: [grid, title, scroll])
+            content.orientation = .vertical
+            content.alignment = .leading
+            content.spacing = 8
+            content.setFrameSize(content.fittingSize)
+            alert.accessoryView = content
+            alert.addButton(withTitle: settingsText("Clear Changes…")).isEnabled = !snapshot.lines.isEmpty
+        } else {
+            alert.accessoryView = grid
+        }
         return alert
+    }
+
+    func clearConfirmation() -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = settingsText("Clear the displayed status changes?")
+        alert.informativeText = settingsText("Clipboard history, newer changes and previously exported files will be kept.")
+        alert.addButton(withTitle: settingsText("Cancel"))
+        alert.addButton(withTitle: settingsText("Clear")).hasDestructiveAction = true
+        return alert
+    }
+
+    func clearIfConfirmed(_ response: NSApplication.ModalResponse) {
+        guard response == .alertSecondButtonReturn, let snapshot else { return }
+        events?.clear(snapshot)
     }
 
     func present(in window: NSWindow) {
         let alert = preview()
         alert.beginSheetModal(for: window) { [weak window] response in
-            guard response == .alertSecondButtonReturn, let window else { return }
+            guard let window else { return }
+            if response == .alertThirdButtonReturn, snapshot?.lines.isEmpty == false {
+                let confirm = clearConfirmation()
+                confirm.beginSheetModal(for: window) { [weak window] response in
+                    clearIfConfirmed(response)
+                    if response != .alertSecondButtonReturn, let window { present(in: window) }
+                }
+                // AppKit assigns default keys during presentation. Neither
+                // Return nor Escape should activate the destructive action.
+                let cancel = confirm.buttons[0]
+                confirm.window.defaultButtonCell = cancel.cell as? NSButtonCell
+                cancel.keyEquivalent = "\u{1b}"
+                confirm.buttons[1].keyEquivalent = ""
+                return
+            }
+            guard response == .alertSecondButtonReturn else { return }
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.plainText]
             panel.nameFieldStringValue = "Open Clipboard Diagnostics.txt"

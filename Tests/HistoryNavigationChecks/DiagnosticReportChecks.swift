@@ -65,5 +65,76 @@ extension HistoryNavigationChecks {
                        "Distinguish the fallback shortcut, keyboard layout and paste permission")
         }
         print("PASS on-demand diagnostics, no pasteboard reads, private settings excluded and exact preview export")
+        try checkDiagnosticEvents(board: board, preferences: preferences, token: token, file: file)
+        try expect(!provider.wasRead && pasteboard.changeCount == owner, "Status changes must not read or modify the clipboard")
+    }
+
+    private static func checkDiagnosticEvents(board: MacClipboard, preferences: AppPreferences, token: String,
+                                              file: URL) throws {
+        let events = DiagnosticEvents()
+        func report() -> DiagnosticReport {
+            DiagnosticReport(board: board, preferences: preferences, activeShortcut: preferences.panelShortcut,
+                             recovery: .enabled, events: events)
+        }
+        let initial: [DiagnosticEvents.Status] = [
+            .capture(true), .interval(.normal), .access(.allowed), .shortcut(.registered),
+            .automaticPaste(true), .sendKeyEvents(true), .recovery(.enabled), .memory(.normal)
+        ]
+        for status in initial + initial { events.observe(status) }
+        let empty = report().preview()
+        try expect(events.snapshot().lines.isEmpty && empty.buttons.count == 3 && !empty.buttons[2].isEnabled,
+                   "Initial observations and repeated samples should not create changes")
+
+        let changed: [DiagnosticEvents.Status] = [
+            .capture(false), .interval(.adaptive), .access(.ask), .shortcut(.fallback),
+            .automaticPaste(false), .sendKeyEvents(false), .recovery(.requiresApproval), .memory(.warning)
+        ]
+        for status in changed + changed { events.observe(status) }
+        let entries = events.snapshot().lines
+        try expect(entries.count == changed.count && zip(entries, changed.reversed()).allSatisfy { line, event in
+            line.contains(settingsText(event.field.rawValue)) && line.hasSuffix(event.title)
+        }, "Only transitions are recorded in reverse chronological order")
+        let captured = report()
+        let preview = captured.preview()
+        preview.layout()
+        guard let body = preview.accessoryView as? NSStackView,
+              let grid = body.arrangedSubviews.first as? NSGridView,
+              let title = body.arrangedSubviews[1] as? NSTextField,
+              let scroll = body.arrangedSubviews.last as? NSScrollView,
+              let editor = scroll.documentView as? NSTextView else {
+            throw Failure(message: "Expected summary and a scrollable status log")
+        }
+        try expect(grid.numberOfRows == 9 && preview.buttons[2].isEnabled && scroll.hasVerticalScroller &&
+                   !editor.isEditable && editor.isSelectable && !scroll.bounds.isEmpty &&
+                   editor.string == entries.joined(separator: "\n") && !captured.text.contains(token),
+                   "The change log must be visible, read-only and free of private settings")
+        let fields = (0..<grid.numberOfRows).map { row in
+            (0..<2).map { (grid.cell(atColumnIndex: $0, rowIndex: row).contentView as? NSTextField)?.stringValue ?? "" }
+                .joined(separator: "\t") + "\n"
+        }.joined()
+        let visible = fields + "\n" + title.stringValue + "\n" + editor.string + "\n"
+        events.observe(.memory(.critical))
+        try captured.save(to: file)
+        let saved = try String(contentsOf: file, encoding: .utf8)
+        try expect(saved == visible && saved == captured.text, "An export excludes any updates after the displayed snapshot")
+        let confirm = captured.clearConfirmation()
+        try expect(confirm.buttons.first?.title == settingsText("Cancel") && confirm.buttons.last?.hasDestructiveAction == true,
+                   "Clearing status changes must offer a separate confirmation with Cancel first")
+        captured.clearIfConfirmed(.alertFirstButtonReturn)
+        try expect(events.snapshot().lines.count == entries.count + 1, "Cancel must leave every change intact")
+        captured.clearIfConfirmed(.alertSecondButtonReturn)
+        events.observe(.memory(.critical))
+        let remaining = events.snapshot().lines
+        try expect(remaining.count == 1 && remaining[0].hasSuffix(settingsText("Critical")) &&
+                   captured.text == saved, "Clear removes only displayed changes and preserves the current baseline")
+
+        let older = report()
+        for index in 0..<125 { events.observe(.capture(index.isMultiple(of: 2))) }
+        older.clearIfConfirmed(.alertSecondButtonReturn)
+        let latest = events.snapshot().lines
+        try expect(latest.count == 100 && latest.first?.hasSuffix(settingsText("Enabled")) == true &&
+                   latest.last?.hasSuffix(settingsText("Paused")) == true && DiagnosticEvents().snapshot().lines.isEmpty,
+                   "Keep the newest 100 transitions in memory, even if an old confirmation arrives after eviction")
+        print("PASS private status transitions, bounded session history, snapshot export and confirmed clearing")
     }
 }

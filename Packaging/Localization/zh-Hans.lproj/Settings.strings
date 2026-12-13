@@ -358,3 +358,16 @@
 "Unavailable" = "不可用";
 "Using fallback" = "正在使用备用键";
 "“%@” is a standard macOS shortcut. Choose another shortcut." = "“%@”是 macOS 的常用快捷键，请换一个组合。";
+"Recent Status Changes" = "最近的状态变化";
+"No status changes recorded." = "暂无状态变化。";
+"The last 100 status changes stay in memory until you quit or clear them. Export saves only the information shown below." = "最近 100 次状态变化只保存在内存中，退出或清除后移除。导出时只保存下方显示的信息。";
+"Clear Changes…" = "清除状态记录…";
+"Clear the displayed status changes?" = "清除当前显示的状态记录吗？";
+"Clipboard history, newer changes and previously exported files will be kept." = "剪贴板历史、新增的状态记录和已导出的文件都会保留。";
+"Memory pressure" = "内存压力";
+"Normal" = "正常";
+"Warning" = "警告";
+"Critical" = "严重";
+"Quick paste source" = "快速粘贴来源";
+"Most recent history item" = "历史最新一条";
+"First result in the current view" = "当前分组或搜索的第一条";

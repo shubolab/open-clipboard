@@ -7,8 +7,9 @@ case "${1:-}" in
     --record-demo) sources=(Scripts/RecordDemo.swift) ;;
     --check-panel-paste) sources=(Scripts/CheckPanelPaste.swift) ;;
     --measure-drag) sources=(Scripts/CheckDragMemory.swift) ;;
+    --measure-capture) sources=(Scripts/CheckCaptureMemory.swift) ;;
     --measure-images) sources=(Scripts/CheckImageMemory.swift) ;;
-    *) echo "Usage: $0 [--record-demo|--check-panel-paste|--measure-drag|--measure-images]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--record-demo|--check-panel-paste|--measure-drag|--measure-images|--measure-capture]" >&2; exit 2 ;;
 esac
 
 # Link the current macOS target without launching its menu bar entry point.
@@ -54,6 +55,12 @@ if [[ "${1:-}" == --record-demo ]]; then
     mkdir -p Docs
     mv "$work/history-panel.gif" Docs/history-panel.gif
     mv "$work/history-panel.jpg" Docs/history-panel.jpg
+elif [[ "${1:-}" == --measure-capture ]]; then
+    for kind in image text; do
+        for mode in new repeat changed; do
+            run_checks capture "$kind" "$mode" "$work"
+        done
+    done
 elif [[ "${1:-}" == --measure-images ]]; then
     for mode in seed card tiff preview whole edit text list plain original full richcard richpreview textpage; do
         run_checks image "$mode" "$work"

@@ -24,9 +24,9 @@ enum DocumentPasteSequence {
         let completed: Bool
     }
 
-    static func mode(for clips: [(ClipSummary, ClipboardPayload)], targetBundleID: String?) -> Mode? {
+    static func mode(for clips: [(ClipSummary, ClipboardPayload)], targetBundleID: String?, markdown: Bool = false) -> Mode? {
         guard clips.count > 1, targetBundleID?.lowercased() != FinderImageSnapshot.finderBundleID else { return nil }
-        if isImageBatch(clips) { return .images }
+        if !markdown && isImageBatch(clips) { return .images }
         return DocumentBatchPaste.supportsTarget(targetBundleID) ? .withSeparators : nil
     }
 

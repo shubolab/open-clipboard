@@ -1,3 +1,9 @@
+0.19.47
+• Choose a quick paste source in Settings → Shortcuts. New installations use the most recent history item. Upgrades keep the first result of the current collection or search.
+• Copy or paste multiple links as Markdown. Groups of bookmarks expand in their original order.
+• Reduce peak memory use when saving large images, long text and duplicates. Opening files, revealing them in Finder and copying paths can skip alternate images.
+• Review the last 100 status changes in Settings → Privacy → Diagnostic Report. Export or clear them at any time. Changes are discarded on quit.
+
 0.19.46
 • Press Space after searching to see the matching text in the preview. Use ⌘G and ⇧⌘G for the next or previous match in the current section.
 • Long text loads one section at a time. Use Left and Right to browse, or the toolbar to jump to the beginning or end. Copying or pasting a result still uses the entire clip.

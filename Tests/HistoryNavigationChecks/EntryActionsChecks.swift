@@ -55,6 +55,7 @@ extension HistoryNavigationChecks {
         }
         let text = try make(.text, "alpha")
         let link = try make(.link, "https://example.org")
+        let secondLink = try make(.link, "https://example.org/docs")
         let file1 = try make(.file, "file:///tmp/fixture1")
         let file2 = try make(.file, "file:///tmp/fixture2")
         let history = HistoryWindow()
@@ -162,10 +163,14 @@ extension HistoryNavigationChecks {
                    "Single membership is checked")
         history.pastesSelection = false
         try expect(menu([text]).items.first?.title == uiText("Copy"), "Disabling automatic paste hides paste actions")
+        let copyLinks = menu([link, secondLink])
+        try expect(copyLinks.item(withTitle: uiText("Paste As")) == nil &&
+                   copyLinks.item(withTitle: uiText("Copy As"))?.submenu?.items.map(\.title) == ["Markdown"],
+                   "Manual mode offers Markdown for multiple links without any single-clip actions")
         if case .editImage? = HistoryItemCommand.editText.action(for: .image) {} else {
             try expect(false, "Command-E edits images")
         }
-        try checkEntryMenuSelection(link: link, firstFile: file1, secondFile: file2)
+        try checkEntryMenuSelection(link: link, secondLink: secondLink, firstFile: file1, secondFile: file2)
         try checkDeferredMenuDetails(history, store: store, entry: text, listID: group)
     }
 
@@ -244,12 +249,13 @@ extension HistoryNavigationChecks {
         print("PASS deferred menu reads, cancellation and selection safety, busy store \(Int(elapsed * 1000)) ms")
     }
 
-    private static func checkEntryMenuSelection(link: ClipSummary, firstFile: ClipSummary, secondFile: ClipSummary) throws {
+    private static func checkEntryMenuSelection(link: ClipSummary, secondLink: ClipSummary,
+                                                firstFile: ClipSummary, secondFile: ClipSummary) throws {
         let history = HistoryWindow()
         guard let window = history.window, let root = window.contentView else { throw Failure(message: "Missing history window") }
         window.alphaValue = 0
         window.ignoresMouseEvents = true
-        history.onFilter = { _, search, _, _ in search.isEmpty ? [link, firstFile, secondFile] : [link] }
+        history.onFilter = { _, search, _, _ in search.isEmpty ? [link, firstFile, secondFile, secondLink] : [link] }
         var calls: [(ClipAction, [Int64])] = []
         history.onAction = { action, clips in calls.append((action, clips.map(\.id))) }
         history.present(anchor: .centered, lists: [], startIn: .all)
@@ -326,6 +332,25 @@ extension HistoryNavigationChecks {
         table.selectRowIndexes(IndexSet([0, 2]), byExtendingSelection: false)
         try expect(history.selectedEntries() == [link, secondFile], "Change only the second selected item")
         try reject([none], after: "changing a batch without changing its size or first ID")
+
+        table.selectRowIndexes(IndexSet([0, 3]), byExtendingSelection: false)
+        let links = NSMenu()
+        history.populateEntryMenu(links, selected: history.selectedEntries(), target: "Fixture", option: false)
+        guard let copyMenu = links.item(withTitle: uiText("Copy As"))?.submenu,
+              let pasteMenu = links.item(withTitle: uiText("Paste As"))?.submenu,
+              let copyLinks = copyMenu.item(withTitle: "Markdown"),
+              let pasteLinks = pasteMenu.item(withTitle: "Markdown") else {
+            throw Failure(message: "Missing Markdown actions for a noncontiguous selection of links")
+        }
+        copyMenu.performActionForItem(at: copyMenu.indexOfItem(withTitle: copyLinks.title))
+        pasteMenu.performActionForItem(at: pasteMenu.indexOfItem(withTitle: pasteLinks.title))
+        guard calls.count == 2, case .copyMarkdown = calls[0].0, case .pasteMarkdown = calls[1].0,
+              calls.allSatisfy({ $0.1 == [link.id, secondLink.id] }) else {
+            throw Failure(message: "Both Markdown actions must dispatch every link in display order")
+        }
+        table.selectRowIndexes(IndexSet([0, 2]), byExtendingSelection: false)
+        try reject([copyLinks, pasteLinks], after: "replacing the second selected link with a file")
+        print("PASS ordered multi-link Markdown menus, manual mode and stale selection rejection")
     }
 
     static func checkQuickExclusions() throws {
