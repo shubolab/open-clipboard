@@ -9,10 +9,8 @@ enum RichTextPreview {
     private static let html = NSPasteboard.PasteboardType.html.rawValue
     private static let textLimit = 1_048_576
     private static let excerptLength = 320
-    private static let excerptRepresentationBytes = 32 * 1024
+    private static let excerptRepresentationBytes = RichCardSource.maximumRepresentationBytes
     static let maximumSearchableRTFDBytes = excerptRepresentationBytes
-    // The encoded plist also contains type names and any alternate pasteboard representations.
-    static let maximumExcerptPayloadBytes = 96 * 1024
 
     // Cocoa wraps these RTFD references with an extra group and a 0xAC placeholder.
     private static let attachmentReference = NSRegularExpression(
@@ -44,7 +42,7 @@ enum RichTextPreview {
 
     static func excerpt(_ payload: ClipboardPayload) -> NSAttributedString? {
         for item in payload.items {
-            for type in [rtfd, rtf, html] {
+            for type in RichCardSource.types {
                 guard let representation = item.representations.first(where: { $0.type == type }),
                       representation.data.count <= excerptRepresentationBytes else { continue }
                 let attributed: NSAttributedString?

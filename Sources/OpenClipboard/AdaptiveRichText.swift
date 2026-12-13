@@ -12,6 +12,7 @@ final class AdaptiveRichTextView: NSTextView {
     }
 
     func setPreview(_ contents: NSAttributedString) {
+        PreviewTextMatches.apply(nil, to: self)
         original = contents
         renderedDarkAppearance = nil
         updateRichTextAppearance(force: true)
@@ -71,6 +72,7 @@ final class AdaptiveRichTextView: NSTextView {
             }
         }
         textStorage?.setAttributedString(text)
+        PreviewTextMatches.refresh(in: self)
         selectedRanges = selection
         if let scrollOrigin, let scroll = enclosingScrollView {
             scroll.contentView.scroll(to: scrollOrigin)

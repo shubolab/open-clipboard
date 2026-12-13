@@ -189,7 +189,7 @@ extension HistoryNavigationChecks {
         print("PASS asynchronous file lookup, snapshot fallback and stale selection cancellation")
         let fileID = try store.record(.init(kind: .file, title: "File group", payload: references))
         guard let summary = try store.entry(for: fileID) else { throw Failure(message: "Missing file summary") }
-        guard let content = try await ClipPreviewLoader.shared.load(fileID, in: store, fileQuery: "png MOVED"),
+        guard let content = try await ClipPreviewLoader.shared.load(fileID, in: store, query: "png MOVED"),
               let matched = content.files else { throw Failure(message: "Missing file search result") }
         try expect(matched.initialIndex == 1 && matched.entries[1].retainedImage == wide &&
                    matched.entries.map(\.url) == originalGroup.entries.map(\.url) &&

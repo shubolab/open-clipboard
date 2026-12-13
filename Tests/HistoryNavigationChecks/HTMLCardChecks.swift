@@ -91,6 +91,48 @@ extension HistoryNavigationChecks {
         let bounded = try card("<span style='font-family: ui-monospace'>\(String(repeating: "x", count: 319))&#x1f600;</span>")
         try expect(bounded.length == 319 && RichTextPreview.excerpt(payload(String(repeating: "x", count: 32 * 1024))) == nil,
                    "HTML card limits respect surrogate pairs and reject oversized representations")
+        try checkRichCardSource(html: payload(indented), expected: snippet)
         print("PASS offline HTML code colors, alpha, monospace inheritance, whitespace, resource filtering and bounds")
+    }
+
+    private static func checkRichCardSource(html: ClipboardPayload, expected: NSAttributedString) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
+        let mixed = ClipboardPayload(items: [.init(representations: [
+            .init(type: "public.tiff", data: Data(repeating: 0, count: 2_000_000)),
+            .init(type: "public.rtf", data: Data(repeating: 0, count: 32 * 1024 + 1)),
+            .init(type: "public.utf8-plain-text", data: Data(expected.string.utf8)),
+            html.items[0].representations[0]
+        ])])
+        let id = try store.record(.init(kind: .richText, title: "Code", text: expected.string, payload: mixed))
+        guard let entry = try store.entry(for: id), let selected = try RichCardSource.read(entry, in: store),
+              let excerpt = RichTextPreview.excerpt(selected) else {
+            throw Failure(message: "A large TIFF hid the short HTML excerpt")
+        }
+        try expect(selected == html && excerpt.isEqual(to: expected),
+                   "Only read the small HTML representation and preserve its syntax colors and indentation")
+
+        let history = HistoryWindow()
+        history.resolveStyle = { _ in .rich }
+        history.onFilter = { _, _, _, _ in [entry] }
+        var requested: Int64?
+        history.onRichTextExcerpt = { requested = $0.id; return excerpt }
+        history.navigate(.all)
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        guard let root = history.window?.contentView,
+              let table = descendants(root).compactMap({ $0 as? NSTableView }).first(where: { $0.doubleAction != nil })
+        else { throw Failure(message: "Missing rich history list") }
+        _ = history.tableView(table, viewFor: nil, row: 0)
+        try expect(requested == id, "The history list requests styling even when the combined clip is large")
+
+        let items = (0..<4).map { index in
+            let bytes = Data(repeating: UInt8(65 + index), count: 25 * 1024)
+            return ClipboardItem(representations: [.init(type: "public.html", data: bytes)])
+        }
+        let group = try store.record(.init(kind: .link, title: "Large group", payload: .init(items: items)))
+        guard let link = try store.entry(for: group) else { throw Failure(message: "Missing link group") }
+        let oversized = try RichCardSource.read(link, in: store)
+        try expect(oversized == nil, "Enforce the 96 KiB budget across all eligible items in a card")
     }
 }

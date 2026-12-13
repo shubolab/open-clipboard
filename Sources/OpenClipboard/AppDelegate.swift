@@ -12,12 +12,8 @@ private actor HistoryExcerptReader {
         autoreleasepool { try? store.searchContext(for: entry, term: term) }
     }
 
-    func read(_ id: Int64, maximumEncodedBytes limit: Int, in store: HistoryStore) -> ClipboardPayload? {
-        autoreleasepool {
-            guard !Task.isCancelled, let payload = try? store.payload(for: id, maximumEncodedBytes: limit),
-                  !Task.isCancelled else { return nil }
-            return payload
-        }
+    func read(_ entry: ClipSummary, in store: HistoryStore) -> ClipboardPayload? {
+        autoreleasepool { try? RichCardSource.read(entry, in: store) }
     }
 }
 
@@ -2517,8 +2513,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func loadPreview(_ entry: ClipSummary, into controller: ClipPreview) {
         guard let store else { return }
-        let fileQuery = entry.kind == .file ? browser?.previewFileQuery : nil
-        controller.load(entry, in: store, using: previewLoader, fileQuery: fileQuery) { [weak self] controller, result in
+        let query = browser?.previewQuery(for: entry)
+        controller.load(entry, in: store, using: previewLoader, query: query) { [weak self] controller, result in
             guard let self else { return }
             if controller.isPinned {
                 guard pinnedPreviews[entry.id] === controller else { return }
@@ -2641,7 +2637,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if preview.entryID == entry.id { preview.reposition(at: history.previewRect(for: entry.id)) }
         let requested = preview.loadingEntry ?? preview.entry
         if preview.isLoading || preview.window != nil, requested.id == entry.id, requested.title == entry.title,
-           entry.kind != .file || preview.fileQuery == history.previewFileQuery,
+           preview.query == history.previewQuery(for: entry),
            requested.kind == entry.kind, requested.text == entry.text, requested.byteCount == entry.byteCount { return }
         loadPreview(entry, into: preview)
     }
@@ -3460,13 +3456,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func loadRichTextExcerpt(for entry: ClipSummary) async -> NSAttributedString? {
-        let limit = RichTextPreview.maximumExcerptPayloadBytes
         guard !Task.isCancelled, memoryPressure == .normal, let store, browser?.isPresented == true,
-              entry.kind == .richText || entry.kind == .link, entry.byteCount <= limit else { return nil }
+              entry.kind == .richText || entry.kind == .link else { return nil }
         let key = NSNumber(value: entry.id)
         if let cached = richTextExcerpts.object(forKey: key) { return cached.length > 0 ? cached : nil }
         let generation = excerptGeneration
-        let payload = await excerptReader.read(entry.id, maximumEncodedBytes: limit, in: store)
+        let payload = await excerptReader.read(entry, in: store)
         guard !Task.isCancelled, generation == excerptGeneration, memoryPressure == .normal,
               browser?.isPresented == true else { return nil }
         let excerpt = autoreleasepool { payload.flatMap(RichTextPreview.excerpt) ?? NSAttributedString() }

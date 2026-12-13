@@ -82,11 +82,18 @@ actor ClipPreviewLoader {
         let combinedText: String?
         let imageGroup: ImageGroup?
         let files: FilePreviewGroup?
+        let query: String?
+        let textPage: TextPreviewPage?
+        let pageStore: HistoryStore?
 
         init(entry: ClipSummary, payload: ClipboardPayload, imageGroup: ImageGroup? = nil,
-             renderedImage: NSImage? = nil, fileQuery: String? = nil) {
+             renderedImage: NSImage? = nil, query: String? = nil, textPage: TextPreviewPage? = nil,
+             pageStore: HistoryStore? = nil) {
             self.entry = entry
-            files = entry.kind == .file ? FilePreviewGroup(payload: payload, query: fileQuery) : nil
+            self.query = query
+            self.textPage = textPage
+            self.pageStore = pageStore
+            files = entry.kind == .file ? FilePreviewGroup(payload: payload, query: query) : nil
             if files != nil {
                 self.imageGroup = nil
                 combinedText = nil
@@ -149,9 +156,35 @@ actor ClipPreviewLoader {
         }
     }
 
-    func load(_ id: Int64, in store: HistoryStore, fileQuery: String? = nil) throws -> Content? {
+    func loadPage(for entry: ClipSummary, in store: HistoryStore, from page: TextPreviewPage,
+                  index: Int) throws -> TextPreviewPage? {
+        try autoreleasepool {
+            try store.textPreviewPage(for: entry, from: page, index: index)
+        }
+    }
+
+    private static func previewFormat(_ type: String, count: Int) -> Bool {
+        switch type {
+        case NSPasteboard.PasteboardType.rtfd.rawValue: return count <= 4 * Content.textPreviewLimit
+        case NSPasteboard.PasteboardType.rtf.rawValue: return count <= Content.textPreviewLimit
+        case NSPasteboard.PasteboardType.html.rawValue: return count <= 256 * 1024
+        case NSPasteboard.PasteboardType.fileURL.rawValue, ClipPresentation.legacyFileType: return true
+        default: return EditableClipText.accepts(type)
+        }
+    }
+
+    func load(_ id: Int64, in store: HistoryStore, query: String? = nil) throws -> Content? {
         try autoreleasepool {
             guard !Task.isCancelled, let entry = try store.entry(for: id), !Task.isCancelled else { return nil }
+            if entry.byteCount > TextPreviewPage.byteLimit, [.text, .richText, .link].contains(entry.kind) {
+                if let page = try store.textPreviewPage(for: entry, query: query) {
+                    return Content(entry: entry, payload: .init(items: []), query: query, textPage: page, pageStore: store)
+                }
+                if let payload = try store.previewFormats(for: entry, including: Self.previewFormat,
+                                                           maximumBytes: 7 * Content.textPreviewLimit) {
+                    return Content(entry: entry, payload: payload, query: query)
+                }
+            }
             if let group = try ImageGroup.indexedGroup(for: entry, in: store) {
                 return Content(entry: entry, payload: .init(items: []), imageGroup: group)
             }
@@ -168,7 +201,7 @@ actor ClipPreviewLoader {
             }
             guard !Task.isCancelled, let payload = try store.payload(for: id),
                   !Task.isCancelled else { return nil }
-            return Content(entry: entry, payload: payload, fileQuery: fileQuery)
+            return Content(entry: entry, payload: payload, query: query)
         }
     }
 }

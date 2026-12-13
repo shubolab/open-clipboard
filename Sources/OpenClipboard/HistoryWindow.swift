@@ -332,7 +332,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     var onLoadRichTextExcerpt: HistoryExcerptRequest?
     var onLoadSearchContext: HistoryContextRequest?
     private var cardSearch: HistoryCardSearch?
-    var previewFileQuery: String? { cardSearch?.query }
+    func previewQuery(for entry: ClipSummary) -> String? {
+        [.text, .richText, .link, .file].contains(entry.kind) ? cardSearch?.query : nil
+    }
     var onLoadSelection: (([Int64], HistorySearchCancellation, @escaping ([ClipSummary]?) -> Void) -> Void)?
     var onMemberships: (([Int64], HistorySearchCancellation, @escaping ([Int64: Int]?) -> Void) -> Void)?
     var onTextListStyles: ((Int64, HistorySearchCancellation, @escaping ([PlainTextListStyle]) -> Void) -> Void)?
@@ -2825,8 +2827,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     private func richTextExcerpt(for entry: ClipSummary, in layout: HistoryPanelStyle)
         -> (cached: NSAttributedString?, load: HistoryExcerptRequest?) {
-        guard style == layout, entry.kind == .richText || entry.kind == .link,
-              entry.byteCount <= RichTextPreview.maximumExcerptPayloadBytes else { return (nil, nil) }
+        guard style == layout, entry.kind == .richText || entry.kind == .link else { return (nil, nil) }
         if let cached = onRichTextExcerpt?(entry) {
             // An empty result remembers formats that could not produce a preview.
             return (cached.length > 0 ? cached : nil, nil)

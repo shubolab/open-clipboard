@@ -1,3 +1,8 @@
+0.19.46
+• Press Space after searching to see the matching text in the preview. Use ⌘G and ⇧⌘G for the next or previous match in the current section.
+• Long text loads one section at a time. Use Left and Right to browse, or the toolbar to jump to the beginning or end. Copying or pasting a result still uses the entire clip.
+• Rich text cards and previews can skip large alternate images to reduce memory use.
+
 0.19.45
 • Search now highlights a matching filename or folder in a group of files. Space starts the preview at that file. Copy and paste keep the entire group in its original order.
 • If the list refreshes during a double-click, both clicks must still point to the same clip.

@@ -2,6 +2,86 @@ import ClipboardCore
 import Foundation
 
 extension ClipboardCoreChecks {
+    func testTextPreviewPages(_ directory: URL) throws {
+        struct Failure: Error { let line: Int }
+        func check(_ value: Bool, line: Int = #line) throws {
+            if !value { throw Failure(line: line) }
+        }
+        func require<T>(_ value: T?, line: Int = #line) throws -> T {
+            guard let value else { throw Failure(line: line) }
+            return value
+        }
+
+        let store = try HistoryStore(url: directory.appendingPathComponent("preview-pages.sqlite"))
+        let size = 65_536
+        let hit = "Café４２"
+        // A 4 KiB lookbehind from "needle" would start one byte into the first scalar.
+        let prefix = "📄\n" + String(repeating: "a", count: 4_092) + "needle"
+        // Fixed-size reads end inside the é, then inside the first scalar of the joined emoji.
+        var body = prefix + String(repeating: "a", count: size - 4 - prefix.utf8.count) + hit
+        body += String(repeating: "b", count: 2 * size - body.utf8.count - 2)
+        body += "🧑🏽‍💻\ne\u{301}\r\n" + String(repeating: "档", count: 27_000) + "End"
+        let plain = ClipboardRepresentation(type: "public.utf8-plain-text", data: Data(body.utf8))
+        let payload = ClipboardPayload(items: [.init(representations: [plain])])
+        let id = try store.record(.init(kind: .text, title: "📄", text: body, payload: payload))
+        let entry = try require(store.entry(for: id))
+        let early = try require(store.textPreviewPage(for: entry, query: "needle"))
+        try check(!early.hasPrevious && early.index == 0 && early.text.hasPrefix(prefix))
+        let match = try require(store.textPreviewPage(for: entry, query: "cafe42"))
+        try check(match.hasPrevious && match.text.contains(hit) && match.text.utf8.count <= 80 * 1024)
+
+        let first = try require(store.textPreviewPage(for: entry))
+        try check(first.index == 0 && first.count == 4 && !first.hasPrevious && first.hasNext)
+        for start in [first, match] {
+            var page = start
+            var bytes = Data()
+            var sawEmoji = false
+            for index in 0..<start.count {
+                if page.index != index {
+                    page = try require(store.textPreviewPage(for: entry, from: page, index: index))
+                }
+                try check(page.index == index && page.count == start.count)
+                try check(page.hasPrevious == (index > 0) && page.hasNext == (index + 1 < start.count))
+                try check(!page.text.isEmpty && page.text.utf8.count <= 80 * 1024)
+                if page.text.contains("🧑🏽‍💻") { sawEmoji = true }
+                bytes.append(contentsOf: page.text.utf8)
+            }
+            try check(sawEmoji && bytes == plain.data)
+            try check(try store.textPreviewPage(for: entry, from: page, index: page.count) == nil)
+        }
+
+        // A middle-only edit keeps the summary, length and sampled fingerprint identical.
+        let edited = body.replacingOccurrences(of: hit, with: "Café４３")
+        try check(try store.editText(edited, id: id))
+        try check(try store.entry(for: id) == entry)
+        try check(try store.textPreviewPage(for: entry, from: first, index: 1) == nil)
+        let updated = try require(store.textPreviewPage(for: entry, query: "cafe43"))
+        try check(updated.text.contains("Café４３") && !updated.text.contains(hit))
+        try store.delete(id)
+        try check(try store.textPreviewPage(for: entry, from: updated, index: 0) == nil)
+        try check(try store.textPreviewPage(for: entry) == nil)
+
+        let html = ClipboardRepresentation(type: "public.html", data: Data("<b>Log</b>".utf8))
+        let image = ClipboardRepresentation(type: "public.tiff", data: Data(repeating: 0x20, count: 1_000_000))
+        let mixed = ClipboardPayload(items: [.init(representations: [image, html, plain])])
+        let richID = try store.record(.init(kind: .richText, title: "Log", text: body, payload: mixed))
+        let rich = try require(store.entry(for: richID))
+        let richPage = try require(store.textPreviewPage(for: rich, query: "cafe42"))
+        try check(richPage.text.contains(hit) && richPage.count == match.count)
+        let selected = ClipboardPayload(items: [.init(representations: [html, plain])])
+        func formats(limit: Int) throws -> ClipboardPayload? {
+            try store.previewFormats(for: rich, including: { type, count in
+                (type == html.type || type == plain.type) && count <= plain.data.count
+            }, maximumBytes: limit)
+        }
+        try check(try formats(limit: selected.byteCount) == selected)
+        try check(try formats(limit: selected.byteCount - 1) == nil)
+        try check(try store.payload(for: richID) == mixed)
+        try store.stageDeletion([richID])
+        try check(try formats(limit: selected.byteCount) == nil)
+        try check(try store.textPreviewPage(for: rich, from: richPage, index: 0) == nil)
+    }
+
     func testFileSearchContext(_ directory: URL) throws {
         let store = try HistoryStore(url: directory.appendingPathComponent("file-context.sqlite"))
         let folder = "/Sample/" + String(repeating: "文件夹/", count: 14)

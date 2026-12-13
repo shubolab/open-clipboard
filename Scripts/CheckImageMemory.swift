@@ -40,6 +40,16 @@ struct CheckImageMemory {
         try store.record(.init(kind: .richText, title: "rich", text: "Caption", payload: rich))
     }
 
+    private static func seedLongText(_ store: HistoryStore) throws {
+        let text = String(repeating: "0123456789abcde\n", count: 6 * 65_536 - 1) + "Café４２"
+        let format = ClipboardRepresentation(type: "public.utf8-plain-text", data: Data(text.utf8))
+        let payload = ClipboardPayload(items: [.init(representations: [format])])
+        let id = try store.record(.init(kind: .text, title: "long", text: text, payload: payload))
+        guard try store.entries(search: "cafe42", searchScope: .titleAndBody).first?.id == id else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+    }
+
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let arguments = CommandLine.arguments
@@ -49,6 +59,39 @@ struct CheckImageMemory {
         let store = try HistoryStore(url: url)
         if mode == "seed" {
             try seed(store)
+            try seedLongText(store)
+        } else if mode == "richcard" || mode == "richpreview" {
+            let row = try store.entries().first { $0.title == "rich" }!
+            precondition(row.byteCount > 24 * 1_048_576)
+            let base = peakMiB()
+            let source: ClipboardPayload?
+            if mode == "richcard" {
+                source = try RichCardSource.read(row, in: store)
+            } else {
+                source = try await ClipPreviewLoader.shared.load(row.id, in: store)?.payload
+            }
+            guard let source, source.items.count == 1,
+                  source.items[0].representations.contains(where: { $0.type == "public.html" }),
+                  !source.items[0].representations.contains(where: { $0.type == "public.tiff" }) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let styled = mode == "richcard" ? RichTextPreview.excerpt(source) : RichTextPreview.decode(source)
+            guard styled?.string == "Caption" else { throw CocoaError(.fileReadCorruptFile) }
+            let peak = peakMiB()
+            print(String(format: "Image %@, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
+                         mode, Double(row.byteCount) / 1_048_576, peak, peak - base))
+        } else if mode == "textpage" {
+            let row = try store.entries().first { $0.title == "long" }!
+            precondition(row.byteCount > 6 * 1_048_576)
+            let base = peakMiB()
+            guard let loaded = try await ClipPreviewLoader.shared.load(row.id, in: store, query: "cafe42"),
+                  let page = loaded.textPage, page.hasPrevious, page.text.utf8.count <= 80 * 1_024,
+                  page.text.contains("Café４２"), loaded.payload.items.isEmpty else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let peak = peakMiB()
+            print(String(format: "Image textpage, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
+                         Double(row.byteCount) / 1_048_576, peak, peak - base))
         } else if mode == "plain" || mode == "original" || mode == "full" {
             let row = try store.entries().first { $0.title == "rich" }!
             precondition(row.byteCount > 24 * 1_048_576)

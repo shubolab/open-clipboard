@@ -207,7 +207,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     var entryID: Int64 { entry.id }
     var title: String { entry.title }
     private(set) var loadingEntry: ClipSummary?
-    private(set) var fileQuery: String?
+    private(set) var query: String?
     private var loadTask: Task<Void, Never>? {
         didSet {
             for button in contentActions { button.isEnabled = !isLoading }
@@ -271,17 +271,17 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
     }
 
-    func load(_ requested: ClipSummary, in store: HistoryStore, using loader: ClipPreviewLoader, fileQuery: String? = nil,
+    func load(_ requested: ClipSummary, in store: HistoryStore, using loader: ClipPreviewLoader, query: String? = nil,
               completion: @escaping @MainActor (ClipPreview, Result<ClipPreviewLoader.Content?, Error>) -> Void) {
         guard !closed, !isPinned || requested.id == entryID else { return }
         loadTask?.cancel()
         cancelScheduledWebPageLoad()
         contentVersion &+= 1
         loadingEntry = requested
-        self.fileQuery = fileQuery
+        self.query = query
         loadTask = Task { [weak self] in
             let result: Result<ClipPreviewLoader.Content?, Error>
-            do { result = .success(try await loader.load(requested.id, in: store, fileQuery: fileQuery)) }
+            do { result = .success(try await loader.load(requested.id, in: store, query: query)) }
             catch { result = .failure(error) }
             guard !Task.isCancelled, let self, !closed else { return }
             loadTask = nil
@@ -302,6 +302,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         contentVersion &+= 1
         let sameEntry = entryID == loaded.entry.id
         entry = loaded.entry
+        query = loaded.query
         panel?.title = title
         guard let outgoing = previewContent else {
             previewContent = content(for: loaded, frame: NSRect(x: 0, y: 0, width: 600, height: 400))
@@ -309,6 +310,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         }
         if sameEntry, entry.kind == .link, let linkPreview = outgoing as? LinkClipPreview,
            ClipPresentation.linkText(loaded.payload).flatMap(LinkClipPreview.pageURL) == linkPreview.url {
+            if let address = linkPreview.addressTextView { PreviewTextMatches.apply(query, to: address) }
             loadWebPageIfNeeded(after: .milliseconds(120))
             return
         }
@@ -490,7 +492,9 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.fullScreenAuxiliary]
         panel.delegate = self
-        panel.editImage = { [weak self] event in self?.handleImageEditKey(event) == true }
+        panel.previewKey = { [weak self] event in
+            self?.handleImageEditKey(event) == true || self?.handleMatchKey(event) == true
+        }
         panel.contentView = previewContent
         panel.level = .floating
         installPreviewActions(on: panel)
@@ -580,6 +584,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     }
 
     private func closeEmbeddedContent(_ content: NSView?) {
+        (content as? PagedTextPreview)?.close()
         (content as? ImageGroupPreview)?.close()
         (content as? FileClipPreview)?.close()
         (content as? LinkClipPreview)?.close()
@@ -603,7 +608,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     // request is made, before the first popover or its next page appears.
     func handleResultKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, !closed, !isPinned else { return false }
-        if handleShareKey(event) { return true }
+        if handleShareKey(event) || handleMatchKey(event) { return true }
         guard event.modifierFlags.intersection([.command, .option, .shift, .control]).isEmpty else { return false }
         switch Int(event.keyCode) {
         case kVK_UpArrow: return onNavigate?(-1) == true
@@ -619,8 +624,11 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     // During a selection change a horizontal key must not page the outgoing
     // group or fall through to a different collection in the picker.
     private var blocksStaleGroupKeys: Bool {
-        (previewContent is ImageGroupPreview || (previewContent as? FileClipPreview)?.hasMultipleFiles == true
-            || loadingEntry?.kind == .image || loadingEntry?.kind == .file) && !canUseContent
+        (previewContent is ImageGroupPreview || previewContent is PagedTextPreview
+            || (previewContent as? FileClipPreview)?.hasMultipleFiles == true
+            || loadingEntry?.kind == .image || loadingEntry?.kind == .file
+            || (loadingEntry?.kind.canEditText == true && (loadingEntry?.byteCount ?? 0) > TextPreviewPage.byteLimit))
+            && !canUseContent
     }
 
     private func handleGroupArrow(_ event: NSEvent) -> Bool {
@@ -628,7 +636,19 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
               event.modifierFlags.intersection([.command, .option, .shift, .control]).isEmpty else { return false }
         if blocksStaleGroupKeys { return true }
         if let group = previewContent as? ImageGroupPreview { return group.handleArrow(event) }
+        if let text = previewContent as? PagedTextPreview { return text.move(by: event.keyCode == kVK_LeftArrow ? -1 : 1) }
         return (previewContent as? FileClipPreview)?.moveSelection(by: event.keyCode == kVK_LeftArrow ? -1 : 1) == true
+    }
+
+    private func handleMatchKey(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard event.type == .keyDown, modifiers == .command || modifiers == [.command, .shift],
+              event.charactersIgnoringModifiers?.lowercased() == "g", canUseContent, query != nil else { return false }
+        let text = (previewContent as? PagedTextPreview)?.textView
+            ?? ((previewContent as? NSScrollView)?.documentView as? NSTextView)
+            ?? (previewContent as? LinkClipPreview)?.addressTextView
+        guard let text, text.window != nil, !text.isHiddenOrHasHiddenAncestor else { return false }
+        return PreviewTextMatches.move(in: text, backwards: modifiers.contains(.shift))
     }
 
     // Use the unmodified letter because Option-K can be a dead key.
@@ -667,7 +687,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
             view = candidate.superview
         }
         if (firstResponder as? NSTextView)?.isEditable != true,
-           handleShareKey(event) || handleGroupArrow(event) { return true }
+           handleShareKey(event) || handleGroupArrow(event) || handleMatchKey(event) { return true }
         if event.keyCode == 36 || event.keyCode == 76 {
             return event.isARepeat || !canUseContent || onConfirmSelection?(modifiers) == true
         }
@@ -692,6 +712,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         case "h", "l":
             guard canUseContent else { return false }
             if let group = previewContent as? ImageGroupPreview { return group.handleVimKey(key) }
+            if let text = previewContent as? PagedTextPreview { return text.move(by: key == "h" ? -1 : 1) }
             return (previewContent as? FileClipPreview)?.moveSelection(by: key == "h" ? -1 : 1) == true
         default: return false
         }
@@ -747,6 +768,9 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     }
 
     private func content(for loaded: ClipPreviewLoader.Content, frame: NSRect, imageIndex: Int = 0) -> NSView {
+        if let page = loaded.textPage, let store = loaded.pageStore {
+            return PagedTextPreview(frame: frame, entry: loaded.entry, page: page, store: store, query: loaded.query)
+        }
         if let group = loaded.imageGroup {
             let view = ImageGroupPreview(frame: frame, group: group, initialIndex: imageIndex)
             configureImageEdit(for: view)
@@ -804,6 +828,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
                     editor.usesAdaptiveColorMappingForDarkAppearance = false
                     editor.adaptsToDarkAppearance = adaptsRichTextInDarkMode
                     editor.setPreview(formatted)
+                    PreviewTextMatches.apply(query, to: editor)
                     return preview
                 }
             }
@@ -830,6 +855,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         if let link {
             text.textStorage?.addAttribute(.link, value: link, range: NSRange(location: 0, length: (text.string as NSString).length))
         }
+        PreviewTextMatches.apply(query, to: text)
         return scrollView
     }
 
@@ -842,7 +868,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
 }
 
 private final class ClipPreviewPanel: NSPanel {
-    var editImage: ((NSEvent) -> Bool)?
+    var previewKey: ((NSEvent) -> Bool)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
@@ -852,7 +878,14 @@ private final class ClipPreviewPanel: NSPanel {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if isKeyWindow || event.windowNumber == windowNumber, editImage?(event) == true { return true }
+        if isKeyWindow || event.windowNumber == windowNumber {
+            if previewKey?(event) == true { return true }
+            if let text = contentView as? PagedTextPreview, event.type == .keyDown,
+               event.keyCode == kVK_LeftArrow || event.keyCode == kVK_RightArrow,
+               event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty {
+                return text.move(by: event.keyCode == kVK_LeftArrow ? -1 : 1)
+            }
+        }
         if event.type == .keyDown, isKeyWindow || event.windowNumber == windowNumber,
            event.characters?.lowercased() == "w",
            event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command {

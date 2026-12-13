@@ -30,6 +30,7 @@ final class LinkClipPreview: NSView, WKNavigationDelegate {
 
     private let browsers: Browsers
     private let addressView: NSView
+    var addressTextView: NSTextView? { (addressView as? NSScrollView)?.documentView as? NSTextView }
     private let body = NSView()
     private let toolbar = NSStackView()
     private let action = NSButton()

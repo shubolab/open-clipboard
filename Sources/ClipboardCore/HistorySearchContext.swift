@@ -59,12 +59,12 @@ extension HistoryStore {
         }
     }
 
-    private struct ContextVersion: Equatable {
+    struct ContextVersion: Equatable, Sendable {
         let fingerprint: Int64
         let revision: String?
     }
 
-    private func contextVersion(for entry: ClipSummary, on database: SQLiteConnection) throws -> ContextVersion? {
+    func contextVersion(for entry: ClipSummary, on database: SQLiteConnection) throws -> ContextVersion? {
         let row = try database.statement("""
             SELECT \(Self.summaryColumns), c.fingerprint, l.revision FROM clips c
             LEFT JOIN clip_payload_layouts l ON l.clip_id = c.id
@@ -119,9 +119,16 @@ extension HistoryStore {
     }
 
     private static func context(in blob: PayloadBlob, range: Range<Int>, term: String) throws -> String? {
+        try scanText(blob, range: range, termBytes: term.utf8.count) { text, offset, last in
+            context(in: text, term: term, first: offset == 0, last: last)
+        }
+    }
+
+    static func scanText<T>(_ blob: PayloadBlob, range: Range<Int>, termBytes: Int,
+                            find: (String, Int, Bool) -> T?) throws -> T? {
         // Overlap includes room for width/diacritic variations, the match
         // and its surrounding graphemes, even when a scalar straddles a read.
-        let overlap = 4_096 + 8 * term.utf8.count
+        let overlap = 4_096 + 8 * min(4_096, termBytes)
         var start = range.lowerBound
         while start < range.upperBound {
             try Task.checkCancellation()
@@ -133,11 +140,11 @@ extension HistoryStore {
                 while count > 0, bytes[count] & 0xc0 == 0x80 { count -= 1 }
             }
             guard let text = String(data: bytes.prefix(count), encoding: .utf8) else { return nil }
-            let first = start == range.lowerBound
+            let offset = start - range.lowerBound
             #if canImport(Darwin)
-            let result = autoreleasepool { context(in: text, term: term, first: first, last: last) }
+            let result = autoreleasepool { find(text, offset, last) }
             #else
-            let result = context(in: text, term: term, first: first, last: last)
+            let result = find(text, offset, last)
             #endif
             if let result { return result }
             guard !last, count > overlap else { break }
@@ -148,12 +155,16 @@ extension HistoryStore {
         return nil
     }
 
-    private static func context(in text: String, term: String, first: Bool, last: Bool) -> String? {
+    static func matchRange(in text: String, term: String) -> Range<String.Index>? {
         let source = text as NSString
         let hit = source.range(of: term, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
                                range: NSRange(location: 0, length: source.length), locale: Locale(identifier: "en_US_POSIX"))
-        guard hit.location != NSNotFound, hit.length > 0,
-              let match = Range(source.rangeOfComposedCharacterSequences(for: hit), in: text) else { return nil }
+        guard hit.location != NSNotFound, hit.length > 0 else { return nil }
+        return Range(source.rangeOfComposedCharacterSequences(for: hit), in: text)
+    }
+
+    private static func context(in text: String, term: String, first: Bool, last: Bool) -> String? {
+        guard let match = matchRange(in: text, term: term) else { return nil }
         let lower = text.index(match.lowerBound, offsetBy: -6, limitedBy: text.startIndex) ?? text.startIndex
         let upper = text.index(match.upperBound, offsetBy: 160, limitedBy: text.endIndex) ?? text.endIndex
         // Retry near the boundary in the next window with its complete suffix.

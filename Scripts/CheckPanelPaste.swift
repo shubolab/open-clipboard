@@ -598,7 +598,7 @@ struct CheckPanelPaste {
                                      button: button, listID: listID)
         try await checkManualCaptureMenu(delegate, store: store, writer: writer, preferences: preferences)
         try await checkBookmarkGroup(store, writer: writer, button: button)
-        try await checkLongSearch(store, writer: writer, button: button)
+        try await checkLongSearch(delegate, store: store, writer: writer, button: button)
         try await checkGroupedImageEditing(delegate, store: store, writer: writer, button: button)
         try await checkMixedGridPreview(delegate, store: store, board: board, button: button)
     }
@@ -928,11 +928,11 @@ struct CheckPanelPaste {
         print("PASS matching file after 4 KiB, Unicode highlight, preview start and unchanged file order")
     }
 
-    private static func checkLongSearch(_ store: HistoryStore, writer: MacClipboard,
+    private static func checkLongSearch(_ delegate: AppDelegate, store: HistoryStore, writer: MacClipboard,
                                         button: NSStatusBarButton) async throws {
         let board = writer.inspectionPasteboard
         try check(board.name != .general, "Search checks require a private pasteboard")
-        let body = String(repeating: "周报 📆\n", count: 16_000) + "项目笔记 Café４２ 完成"
+        let body = String(repeating: "周报 📆\n", count: 16_000) + "项目笔记 Café４２ 完成\n确认 CAFE42"
         board.clearContents()
         try check(board.setString(body, forType: .string), "Cannot write the long fixture")
         let version = board.changeCount
@@ -982,11 +982,68 @@ struct CheckPanelPaste {
             }
             try await wait("Lost match after changing layout") { history.visibleEntries.count == 1 && showsMatch() }
         }
-        history.onAction?(.copy, history.selectedEntries())
+        guard let id = history.selectedEntries().first?.id,
+              let list = history.shareAnchor(for: id)?.enclosingScrollView?.documentView as? NSTableView,
+              panel.makeFirstResponder(list) else { throw Failure(reason: "Cannot focus long search result") }
+        func preview() -> PagedTextPreview? {
+            guard let preview = delegate.panelTestPreview, preview.entryID == id, preview.popover?.isShown == true,
+                  let surface = preview.popover?.contentViewController?.view as? QuickPreviewSurface else { return nil }
+            return surface.content as? PagedTextPreview
+        }
+        func showsOriginalHit() -> Bool {
+            guard let content = preview(), content.page.count > 1, content.page.index > 0,
+                  content.page.text.contains("Café４２") else { return false }
+            let view = content.textView
+            let hit = (view.string as NSString).range(of: "Café４２")
+            guard hit.location != NSNotFound, let layout = view.layoutManager, let container = view.textContainer,
+                  layout.temporaryAttribute(.backgroundColor, atCharacterIndex: hit.location,
+                                            effectiveRange: nil) != nil else { return false }
+            let glyphs = layout.glyphRange(forCharacterRange: hit, actualCharacterRange: nil)
+            let origin = view.textContainerOrigin
+            let rect = layout.boundingRect(forGlyphRange: glyphs, in: container).offsetBy(dx: origin.x, dy: origin.y)
+            return view.visibleRect.intersects(rect)
+        }
+        try key(kVK_Space, " ", in: panel)
+        try await wait("Space did not reveal and highlight the original match on a later text page", until: showsOriginalHit)
+        delegate.panelTestPreview?.resizeQuick(to: NSSize(width: 600, height: 400), finished: false)
+        await Task.yield()
+        try await wait("Resizing hid the original match", until: showsOriginalHit)
+        guard let index = preview()?.page.index else { throw Failure(reason: "Long preview closed early") }
+        try check(panel.firstResponder === list, "Space moved focus away from long search results")
+        func marker(_ term: String) -> NSColor? {
+            guard let text = preview()?.textView else { return nil }
+            let range = (text.string as NSString).range(of: term)
+            guard range.location != NSNotFound else { return nil }
+            return text.layoutManager?.temporaryAttribute(.backgroundColor, atCharacterIndex: range.location,
+                                                          effectiveRange: nil) as? NSColor
+        }
+        guard let active = marker("Café４２"), let other = marker("CAFE42"), active != other else {
+            throw Failure(reason: "Expected separate current and additional matches")
+        }
+        try key(kVK_ANSI_G, "g", .command, in: panel)
+        try await wait("Command-G missed the next match") { marker("CAFE42") == active }
+        try key(kVK_ANSI_G, "G", [.command, .shift], in: panel)
+        try await wait("Shift-Command-G missed the previous match") { marker("Café４２") == active }
+        try key(kVK_LeftArrow, "\u{f702}", in: panel)
+        try await wait("Left did not show the previous text page") {
+            guard let content = preview() else { return false }
+            return content.page.index == index - 1 && content.textView.string == content.page.text
+                && content.page.text.contains("周报 📆") && !content.page.text.contains("Café４２")
+        }
+        try key(kVK_RightArrow, "\u{f703}", in: panel)
+        try await wait("Right did not return to the matching text page") {
+            guard let content = preview() else { return false }
+            return content.page.index == index && content.textView.string.contains("Café４２")
+        }
+        try key(kVK_Escape, "\u{1b}", in: panel)
+        try await wait("Escape did not close the text preview") { delegate.panelTestPreview == nil }
+        try check(panel.isKeyWindow && panel.firstResponder === list && history.pasteContext?.ids == [id]
+                  && board.changeCount == version, "Paging changed focus, selection or clipboard")
+        try key(kVK_ANSI_C, "c", .command, in: panel)
         try await wait("Copying a search result returned an excerpt") {
             board.changeCount != version && board.string(forType: .string) == body
         }
-        print("PASS empty query collection switch and layout changes during writes, long search marks and original copy")
+        print("PASS collection and layout changes during writes, long search, highlighted text paging and full copy")
     }
 
     private static func checkBookmarkGroup(_ store: HistoryStore, writer: MacClipboard,

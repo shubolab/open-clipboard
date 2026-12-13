@@ -489,3 +489,9 @@
 "Open in “%@”" = "在“%@”中打开";
 "Open File in “%@”" = "在“%@”中打开文件";
 "Paused %@ to keep standard macOS shortcuts available. Choose different shortcuts to resume." = "为保留 macOS 常用快捷键，已暂停 %@。请改用其他组合以恢复。";
+"First Section" = "第一段";
+"Previous Section" = "上一段";
+"Next Section" = "下一段";
+"Last Section" = "最后一段";
+"Section %lld of %lld" = "第 %lld 段，共 %lld 段";
+"Unable to load this section. Reopen the preview to try again." = "无法读取这段内容，请重新打开预览后再试。";

@@ -47,6 +47,7 @@ struct HistoryNavigationChecks {
         try checkPanelAppearance()
         try checkCellLayout()
         try checkHTMLCardStyles()
+        try checkPreviewMatchHighlights()
         try checkRichCards()
         try checkCardSearch()
         try checkQuickPreview()
