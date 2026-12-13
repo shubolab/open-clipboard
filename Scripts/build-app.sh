@@ -11,6 +11,32 @@ esac
 mkdir -p dist
 staging=$(mktemp -d "$PWD/dist/.staging.XXXXXXXX")
 trap 'rm -rf "$staging"' EXIT
+
+# Opt in per checkout by creating .git/open-clipboard-releases. Keep local
+# source snapshots when several universal builds finish between releases.
+queue="$PWD/.git/open-clipboard-releases"
+release_inputs() (
+    export GIT_INDEX_FILE="$staging/release.index"
+    git read-tree --empty &&
+        git add -- Package.swift Packaging Scripts Sources Tests &&
+        git write-tree
+)
+queue_release() (
+    export GIT_INDEX_FILE="$staging/release.index"
+    local version tree
+    [[ "$(release_inputs)" = "$inputs" ]] || return 1
+    version=$(plutil -extract CFBundleShortVersionString raw "$1/Contents/Info.plist") || return 1
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+    git add -- README.md Docs || return 1
+    tree=$(git write-tree) || return 1
+    git archive --format=tar.gz --output="$staging/source.tar.gz" "$tree" || return 1
+    mv "$staging/source.tar.gz" "$queue/$version-$tree.tar.gz"
+)
+inputs=
+if [[ "${1:-}" = --universal && -d "$queue" ]]; then
+    inputs=$(release_inputs) || echo "Unable to snapshot release inputs" >&2
+fi
+
 app="$staging/Open Clipboard.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Packaging/Info.plist "$app/Contents/Info.plist"
@@ -67,5 +93,9 @@ if ! mv "$app" "dist/Open Clipboard.app"; then
         mv "$staging/previous.app" "dist/Open Clipboard.app"
     fi
     exit 1
+fi
+if [[ -n "$inputs" ]]; then
+    queue_release "dist/Open Clipboard.app" ||
+        echo "Skipped release snapshot: build inputs changed or archive failed" >&2
 fi
 printf '%s\n' "$PWD/dist/Open Clipboard.app"
