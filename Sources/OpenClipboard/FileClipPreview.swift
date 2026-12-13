@@ -23,6 +23,8 @@ final class FileClipPreview: NSView {
     private let entries: [Entry]
     private let content = NSView()
     private let picker = NSPopUpButton(frame: .zero, pullsDown: false)
+    private var closed = false
+    var hasMultipleFiles: Bool { entries.count > 1 }
     private var preview: QLPreviewView?
     private var displayedView: NSView?
     private var request: Task<Void, Never>?
@@ -52,7 +54,7 @@ final class FileClipPreview: NSView {
             content.trailingAnchor.constraint(equalTo: trailingAnchor),
             content.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
-        if entries.count > 1 {
+        if hasMultipleFiles {
             installPicker()
         } else {
             content.topAnchor.constraint(equalTo: topAnchor).isActive = true
@@ -64,6 +66,7 @@ final class FileClipPreview: NSView {
     deinit { request?.cancel() }
 
     func close() {
+        closed = true
         request?.cancel()
         request = nil
         spinner.stopAnimation(nil)
@@ -100,7 +103,18 @@ final class FileClipPreview: NSView {
         ])
     }
 
+    // Keep keyboard navigation and the popup on the same cancellable request.
+    func moveSelection(by offset: Int) -> Bool {
+        guard !closed, hasMultipleFiles, offset == 1 || offset == -1 else { return false }
+        let next = picker.indexOfSelectedItem + offset
+        guard entries.indices.contains(next) else { return true }
+        picker.selectItem(at: next)
+        showSelectedFile()
+        return true
+    }
+
     @objc private func showSelectedFile() {
+        guard !closed else { return }
         let index = max(0, picker.indexOfSelectedItem)
         guard entries.indices.contains(index) else { return }
         let entry = entries[index]

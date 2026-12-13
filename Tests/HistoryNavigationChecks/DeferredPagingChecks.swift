@@ -186,6 +186,30 @@ extension HistoryNavigationChecks {
                        "Closing the quick preview cancels its queued steps")
 
             try begin()
+            let preview = ClipPreview(entry: rows[79])
+            preview.onNavigate = { [weak history] in history?.moveQuickPreviewSelection(by: $0) == true }
+            history.onPreviewSelectionChange = { _ in }
+            history.onPreviewKey = preview.handleResultKey
+            let savedAction = history.onAction
+            history.onAction = { [weak history] action, entries in
+                guard case .preview = action, entries.isEmpty else { return }
+                history?.onPreviewSelectionChange = nil
+                history?.onPreviewKey = nil
+                preview.close()
+            }
+            try expect(window.makeFirstResponder(style == .grid ? grid : table) && history.selectContextTarget(at: 79),
+                       "Focus the last clip before a deferred preview step")
+            try key(kVK_DownArrow, "\u{f701}")
+            let boundary = try pending(79, 82)
+            try expect(history.isPagingPreview, "The pending page belongs to the preview, even for a text item")
+            try key(kVK_Escape, "\u{1b}")
+            deliver(boundary)
+            try expect(boundary.token.isCancelled && !history.isPagingPreview && window.isKeyWindow &&
+                       history.selectedEntries() == [rows[79]] && history.onPreviewKey == nil && pastes.isEmpty,
+                       "Escape closes a text preview and cannot move a row after a late page reply")
+            history.onAction = savedAction
+
+            try begin()
             try key(kVK_End, "\u{f72b}")
             try key(kVK_ANSI_2, "2", .command)
             let oldPage = try pending(0, 81, fromEnd: true)

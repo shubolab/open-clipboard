@@ -1,3 +1,8 @@
+0.19.44
+• After you press Space in a grid, Up and Down move one clip at a time, even while a preview loads or changes from images to text.
+• Use Left and Right or the menu above the preview to browse files in a group. With Vim keys enabled, H and L also browse grouped images and files from the results.
+• Keep your place when resizing the grid changes its column count. Switching back to the floating panel returns focus from a hidden sidebar to search.
+
 0.19.43
 • Use View Releases on GitHub to open the project’s release page in your browser. Reading these notes works offline.
 

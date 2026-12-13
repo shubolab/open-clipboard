@@ -160,6 +160,15 @@ extension HistoryNavigationChecks {
         try await waitFor("missing file path", in: browser) { views in
             views.contains { ($0 as? NSTextView)?.string.contains("missing.png") == true }
         }
+        try expect(browser.moveSelection(by: -1) && picker.indexOfSelectedItem == 0 &&
+                   browser.moveSelection(by: 1) && browser.moveSelection(by: 1) &&
+                   picker.indexOfSelectedItem == 1 && picker.toolTip?.hasSuffix("/moved.png") == true,
+                   "Arrow navigation follows file order, updates the picker and stops at both ends")
+        try await waitFor("keyboard snapshot", in: browser) { views in
+            views.contains { ($0 as? NSImageView)?.image?.size == NSSize(width: 180, height: 90) }
+        }
+        try expect(browser.moveSelection(by: -1) && picker.indexOfSelectedItem == 0,
+                   "The previous file can still be opened")
         @MainActor func select(_ index: Int) {
             picker.selectItem(at: index)
             picker.sendAction(picker.action, to: picker.target)
@@ -172,9 +181,28 @@ extension HistoryNavigationChecks {
         }
         select(0)
         browser.close()
+        try expect(!browser.moveSelection(by: 1), "A closed file group cannot start a new request")
         try await Task.sleep(nanoseconds: 20_000_000)
         try expect(!children(browser).contains { $0 is NSImageView || $0 is NSTextView },
                    "Pending file metadata cannot reopen closed content")
         print("PASS asynchronous file lookup, snapshot fallback and stale selection cancellation")
+        let fileID = try store.record(.init(kind: .file, title: "File group", payload: references))
+        guard let summary = try store.entry(for: fileID) else { throw Failure(message: "Missing file summary") }
+        let filesPreview = ClipPreview(entry: summary)
+        defer { filesPreview.close() }
+        var steps = [Int]()
+        filesPreview.onNavigate = { steps.append($0); return true }
+        try expect(filesPreview.handleResultKey(key(kVK_DownArrow)) && filesPreview.handleResultKey(key(kVK_UpArrow)) &&
+                   !filesPreview.handleResultKey(key(kVK_DownArrow, modifiers: .shift)) && steps == [1, -1],
+                   "Vertical navigation works before the first payload arrives without taking Shift selection")
+        filesPreview.update(entry: summary, payload: references)
+        filesPreview.isVimNavigationEnabled = { true }
+        try expect(filesPreview.handleResultKey(right) && filesPreview.handleVimKey("h") &&
+                   !filesPreview.handleResultKey(key(kVK_RightArrow, modifiers: .shift)),
+                   "A file group owns plain horizontal keys and Vim keys")
+        filesPreview.update(entry: summary, payload: .init(items: [references.items[0]]))
+        try expect(!filesPreview.handleResultKey(right) && !filesPreview.handleVimKey("h"),
+                   "A single file leaves horizontal keys to the history panel")
+        print("PASS quick preview navigation before display, grouped file keys and single-file fallback")
     }
 }

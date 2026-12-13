@@ -459,6 +459,13 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private var standaloneHidden = false
     private var switchingWindow = false
     private var applyingDisplayFrame = false
+    private struct ResizeAnchor {
+        let revision: UInt64
+        let first: Int
+        let offset: CGFloat
+        let lead: (row: Int, visibleHeight: CGFloat)?
+    }
+    private var liveResizeAnchor: ResizeAnchor?
     private var initialPlacement: Task<Void, Never>?
     private var sharingPicker: NSSharingServicePicker?
     private var monitoring = true
@@ -703,7 +710,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         if let viewport {
             restoreViewport(viewport)
         }
-        if !incoming.makeFirstResponder(focus) { incoming.makeFirstResponder(search) }
+        // The standalone sidebar can own the keyboard even though it will
+        // be hidden in a floating panel. Don't send typing to an invisible row.
+        if focus.isHiddenOrHasHiddenAncestor || !incoming.makeFirstResponder(focus) {
+            incoming.makeFirstResponder(search)
+        }
         if let editorRange, let field = focus as? NSTextField, let editor = field.currentEditor() as? NSTextView {
             let length = editor.string.utf16.count
             let location = min(editorRange.location, length)
@@ -718,9 +729,17 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     func windowWillStartLiveResize(_ notification: Notification) {
         initialPlacement?.cancel()
+        liveResizeAnchor = resizeAnchor()
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {
+        if let anchor = liveResizeAnchor {
+            restoreResizeAnchor(anchor)
+            liveResizeAnchor = nil
+            updateTitleEditorPosition()
+            refreshVisibleShortcuts()
+            loadMoreIfNeeded()
+        }
         guard !applyingDisplayFrame, let window else { return }
         if mode == .standalone {
             savePanelLocation()
@@ -734,11 +753,47 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     func windowDidResize(_ notification: Notification) {
         guard !switchingWindow else { return }
         if style == .grid { grid.collectionViewLayout?.invalidateLayout() }
+        if let anchor = liveResizeAnchor { restoreResizeAnchor(anchor) }
         scheduleCandidateShortcutsUpdate()
         schedulePreviewSelectionUpdate()
         guard titleEdit != nil else { return }
         window?.contentView?.layoutSubtreeIfNeeded()
-        updateTitleEditorPosition()
+        updateTitleEditorPosition(commitIfHidden: liveResizeAnchor == nil)
+    }
+
+    // Keep the original row through the entire drag. Rebasing on every
+    // frame loses an odd-indexed anchor when a grid changes to two columns.
+    private func resizeAnchor() -> ResizeAnchor? {
+        guard hasReadyResults, let visible = visibleRows, let first = rowFrame(visible.lowerBound) else { return nil }
+        let viewport = (style == .grid ? gridScroll : listScroll).documentVisibleRect
+        let lead = selectionOrder.last.flatMap { row -> (Int, CGFloat)? in
+            guard visible.contains(row), let frame = rowFrame(row) else { return nil }
+            return (row, frame.intersection(viewport).height)
+        }
+        return ResizeAnchor(revision: selectionRevision, first: visible.lowerBound,
+                            offset: viewport.minY - first.minY, lead: lead)
+    }
+
+    private func restoreResizeAnchor(_ anchor: ResizeAnchor) {
+        // A new query, selection or reordered page supersedes the drag.
+        guard selectionRevision == anchor.revision, hasReadyResults else { return }
+        window?.contentView?.layoutSubtreeIfNeeded()
+        let scroll = style == .grid ? gridScroll : listScroll
+        let clip = scroll.contentView
+        guard let first = rowFrame(anchor.first), !clip.bounds.isEmpty else { return }
+        var target = clip.bounds
+        target.origin.y = first.minY + min(anchor.offset, max(0, first.height - 1))
+        // Keep a visible selection in view if it would drop below the
+        // fold. A deliberately offscreen selection must not pull us back.
+        if let lead = anchor.lead, let frame = rowFrame(lead.row) {
+            let height = min(lead.visibleHeight, frame.height, target.height)
+            target.origin.y = min(max(target.minY, frame.minY + height - target.height), frame.maxY - height)
+        }
+        let origin = clip.constrainBoundsRect(target).origin
+        if origin != clip.bounds.origin {
+            clip.scroll(to: origin)
+            scroll.reflectScrolledClipView(clip)
+        }
     }
 
     func repositionAfterDisplayChange() {
@@ -1555,6 +1610,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             let observer = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification,
                 object: scroll.contentView, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    // Ignore intermediate geometry until the original anchor
+                    // has been applied. Prefetch once after the drag.
+                    guard self?.liveResizeAnchor == nil else { return }
                     self?.updateTitleEditorPosition()
                     self?.loadMoreIfNeeded()
                     self?.refreshVisibleShortcuts()
@@ -3119,7 +3177,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
                 if editingSearch, !modifiers.isEmpty, !searchText.isEmpty { return event }
                 if window?.firstResponder === sidebar, modifiers.isEmpty { return event }
                 navigation = Int(event.keyCode) == kVK_DownArrow ? 1 : -1
-                byRow = browsing
+                // Space can already be queued while the incoming page is still
+                // loading. Preview navigation follows clips, not grid rows.
+                byRow = browsing && !(modifiers.isEmpty && (hasQueuedPreview || onPreviewSelectionChange != nil))
             case kVK_LeftArrow, kVK_RightArrow:
                 guard browsing, modifiers.isEmpty || modifiers == .shift else { return event }
                 // Don't let AppKit move the old grid's selection while a list loads.
@@ -3372,7 +3432,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         guard offset == -1 || offset == 1, window?.isVisible == true, window?.attachedSheet == nil,
               titleEdit == nil, pendingDeletion == nil else { return false }
         if isWaitingForPage {
-            if isPagingPreview, searchInput.previewSteps.count < pageSize { searchInput.previewSteps.append(offset) }
+            // End or Page Down may be loading for the results view. Let that
+            // view queue the step behind its own request.
+            guard isPagingPreview else { return false }
+            if searchInput.previewSteps.count < pageSize { searchInput.previewSteps.append(offset) }
             return true
         }
         guard hasReadyResults else { return false }

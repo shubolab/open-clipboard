@@ -378,6 +378,8 @@ extension HistoryNavigationChecks {
         defer { history.dismiss() }
         let preview = ClipPreview(entry: first, payload: payload)
         defer { preview.close() }
+        let textPayload = try store.payload(for: rows[0].id)!
+        preview.isVimNavigationEnabled = { [weak history] in history?.vimNavigation == true }
         preview.onNavigate = { [weak history] step in history?.moveQuickPreviewSelection(by: step) ?? false }
         history.onAction = { [weak history] action, entries in
             guard case .preview = action, let history else { return }
@@ -386,7 +388,10 @@ extension HistoryNavigationChecks {
                 history.onPreviewKey = nil
                 history.onPreviewSelectionChange = nil
             } else {
-                history.onPreviewSelectionChange = { _ in }
+                history.onPreviewSelectionChange = { [weak preview] entry in
+                    guard let entry, preview?.entryID != entry.id else { return }
+                    preview?.update(entry: entry, payload: entry.id == id ? payload : textPayload)
+                }
                 history.onPreviewKey = preview.handleResultKey
                 preview.present(relativeTo: window, rect: history.previewRect(for: id))
             }
@@ -415,7 +420,24 @@ extension HistoryNavigationChecks {
                    "Image navigation stops at the beginning of the group")
         try press(kVK_DownArrow, "\u{f701}")
         try expect(history.selectedEntries() == [rows[0]], "Down advances one record while browsing the gallery")
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        try expect(preview.entryID == rows[0].id && preview.selectedImagePage == nil,
+                   "The next item replaces the image group with a text preview")
         try press(kVK_UpArrow, "\u{f700}")
+        try expect(history.selectedEntries() == [first], "Up returns to the gallery after the text finishes loading")
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        history.vimNavigation = true
+        try press(kVK_ANSI_L, "l")
+        try expect(preview.selectedImagePage?.index == 1 && history.filter == .all,
+                   "Vim L pages the visible group while results have focus")
+        preview.isCurrentSelection = { _ in false }
+        try press(kVK_ANSI_H, "h")
+        try expect(preview.selectedImagePage?.index == 1 && history.filter == .all,
+                   "A stale group cannot redirect H into collection navigation")
+        preview.isCurrentSelection = nil
+        try press(kVK_ANSI_H, "h")
+        try expect(preview.selectedImagePage?.index == 0, "H returns to the first image")
+        history.vimNavigation = false
         try press(kVK_Escape, "\u{1b}")
         try expect(window.isKeyWindow && preview.window == nil && history.selectedEntries() == [first],
                    "Escape returns to the selected grid item")

@@ -200,6 +200,14 @@ extension HistoryNavigationChecks {
         }
         print("PASS initial Space focus and Escape while awaiting search results in both layouts")
 
+        try begin("gallery", filter: .pinned)
+        try down()
+        try key(kVK_Space, " ")
+        try down()
+        try pending("gallery").reply(matches)
+        try expect(previews == [[matches[2]]] && history.selectedEntries() == [matches[2]],
+                   "An arrow after a queued preview advances one clip, even before the grid loads")
+
         try begin("first")
         try confirm()
         let stale = try pending("first")

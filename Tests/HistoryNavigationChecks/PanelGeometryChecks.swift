@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import ClipboardCore
 @testable import OpenClipboard
 
@@ -125,5 +126,99 @@ extension HistoryNavigationChecks {
             }
         }
         print("PASS panel margins, preview anchors and grid spacing with legacy and overlay scrollers")
+        try checkLiveResize(history, rows: rows, table: table, grid: grid)
+        try checkSidebarReturnToPanel(rows: rows)
+    }
+
+    private static func checkLiveResize(_ history: HistoryWindow, rows: [ClipSummary],
+                                        table: NSTableView, grid: NSCollectionView) throws {
+        let window = history.window!
+        let root = window.contentView!
+        let tools = history.historyToolsMenu()
+        let index = tools.indexOfItem(withTitle: uiText("Show Collections Sidebar"))
+        try expect(index >= 0, "Missing sidebar toggle")
+        tools.performActionForItem(at: index)
+        var reads = 0
+        history.onFilter = { _, _, offset, limit in
+            reads += 1
+            return Array(rows.dropFirst(offset).prefix(limit))
+        }
+        func resize(_ width: CGFloat, _ height: CGFloat = 520) {
+            window.setContentSize(NSSize(width: width, height: height))
+            history.windowDidResize(Notification(name: NSWindow.didResizeNotification, object: window))
+            root.layoutSubtreeIfNeeded()
+        }
+        let start = Notification(name: NSWindow.willStartLiveResizeNotification, object: window)
+        let end = Notification(name: NSWindow.didEndLiveResizeNotification, object: window)
+        for layout in HistoryPanelStyle.allCases {
+            history.resolveStyle = { _ in layout }
+            history.hidesStatusBar = layout == .compact
+            history.navigate(.all)
+            resize(400)
+            let scroll = (layout == .grid ? grid.enclosingScrollView : table.enclosingScrollView)!
+            func frame(_ row: Int) -> NSRect {
+                if layout != .grid { return table.rect(ofRow: row) }
+                return grid.layoutAttributesForItem(at: IndexPath(item: row, section: 0))?.frame ?? .zero
+            }
+            let clip = scroll.contentView
+            // 400 and 404 points straddle the one/two-column threshold
+            // with the 143-point sidebar. Start partway through an odd row.
+            clip.scroll(to: NSPoint(x: 0, y: frame(19).minY + 11))
+            scroll.reflectScrolledClipView(clip)
+            let count = reads
+            history.windowWillStartLiveResize(start)
+            for width: CGFloat in [404, 490, 400, 404] {
+                resize(width)
+                let first = layout == .grid && width >= 403 ? 18 : 19
+                let snapshot = history.panelSnapshot()
+                try expect(snapshot?.firstVisibleID == rows[first].id && abs((snapshot?.visibleOffset ?? 0) - 11) <= 1,
+                           "Keep the same clipped card through a resize in \(layout) at \(width)")
+            }
+            history.windowDidEndLiveResize(end)
+            try expect(history.selectedEntries() == [rows[0]], "Offscreen selection survives resizing")
+            try expect(history.selectContextTarget(at: 21) && frame(21).intersects(clip.bounds),
+                       "Missing visible selection before narrowing")
+            history.windowWillStartLiveResize(start)
+            resize(400, 300)
+            history.windowDidEndLiveResize(end)
+            try expect(history.selectedEntries() == [rows[21]] && frame(21).intersection(clip.bounds).height >= 75,
+                       "Keep the visible selection when the window shrinks in \(layout)")
+            try expect(reads == count, "Resizing should not reload history in \(layout)")
+        }
+        print("PASS live resize anchors, visible and offscreen selections, grid reflow and hidden footer")
+    }
+
+    private static func checkSidebarReturnToPanel(rows: [ClipSummary]) throws {
+        let history = HistoryWindow(mode: .standalone)
+        defer { history.dismiss() }
+        let window = history.window!
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        history.onFilter = { _, _, _, _ in Array(rows.prefix(4)) }
+        history.navigate(.all, search: "Fixture")
+        window.orderBack(nil)
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let views = descendants(window.contentView!)
+        guard let sidebar = views.compactMap({ $0 as? HistoryCollectionStrip }).first?.sidebar,
+              let search = views.compactMap({ $0 as? NSSearchField }).first,
+              window.makeFirstResponder(sidebar), window.firstResponder === sidebar else {
+            throw Failure(message: "Cannot focus standalone sidebar")
+        }
+        history.savedSize = { [weak history] _ in
+            history?.window?.ignoresMouseEvents = true
+            history?.window?.alphaValue = 0
+            return NSSize(width: 360, height: 520)
+        }
+        try expect(history.switchMode(to: .panel, anchor: .centered), "Cannot return to floating history")
+        let panel = history.window!
+        try expect(sidebar.isHiddenOrHasHiddenAncestor && search.stringValue == "Fixture" &&
+                   (panel.firstResponder === search || (search.currentEditor() != nil && panel.firstResponder === search.currentEditor())),
+                   "Return to a visible search field when the sidebar disappears")
+        let down = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: panel.windowNumber, context: nil, characters: "\u{f701}", charactersIgnoringModifiers: "\u{f701}",
+            isARepeat: false, keyCode: UInt16(kVK_DownArrow))!
+        try expect(history.handleKey(down) == nil && history.selectedEntries() == [rows[1]] && history.filter == .all,
+                   "Down moves a candidate instead of changing a hidden collection")
+        print("PASS standalone sidebar focus returns to panel search and candidate navigation")
     }
 }

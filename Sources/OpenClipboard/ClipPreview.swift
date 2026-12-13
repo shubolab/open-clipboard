@@ -597,25 +597,36 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         }
     }
 
-    // Space keeps the results view focused. Only the image group owns the
-    // unmodified arrows, so Shift selection and regular grid navigation survive.
+    // Space keeps the results view focused. Clip navigation starts when the
+    // request is made, before the first popover or its next page appears.
     func handleResultKey(_ event: NSEvent) -> Bool {
-        guard event.type == .keyDown, popover?.isShown == true else { return false }
+        guard event.type == .keyDown, !closed, !isPinned else { return false }
         if handleShareKey(event) { return true }
-        guard previewContent is ImageGroupPreview,
-              event.modifierFlags.intersection([.command, .option, .shift, .control]).isEmpty else { return false }
+        guard event.modifierFlags.intersection([.command, .option, .shift, .control]).isEmpty else { return false }
         switch Int(event.keyCode) {
         case kVK_UpArrow: return onNavigate?(-1) == true
         case kVK_DownArrow: return onNavigate?(1) == true
-        default: return handleImageArrow(event)
+        case kVK_LeftArrow, kVK_RightArrow: return handleGroupArrow(event)
+        default:
+            guard let key = event.characters?.lowercased() else { return false }
+            if key == "h" || key == "l", isVimNavigationEnabled?() == true, blocksStaleGroupKeys { return true }
+            return handleVimKey(key)
         }
     }
 
-    private func handleImageArrow(_ event: NSEvent) -> Bool {
-        guard let group = previewContent as? ImageGroupPreview,
-              event.keyCode == kVK_LeftArrow || event.keyCode == kVK_RightArrow,
+    // During a selection change a horizontal key must not page the outgoing
+    // group or fall through to a different collection in the picker.
+    private var blocksStaleGroupKeys: Bool {
+        (previewContent is ImageGroupPreview || (previewContent as? FileClipPreview)?.hasMultipleFiles == true
+            || loadingEntry?.kind == .image || loadingEntry?.kind == .file) && !canUseContent
+    }
+
+    private func handleGroupArrow(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.keyCode == kVK_LeftArrow || event.keyCode == kVK_RightArrow,
               event.modifierFlags.intersection([.command, .option, .shift, .control]).isEmpty else { return false }
-        return !canUseContent || group.handleArrow(event)
+        if blocksStaleGroupKeys { return true }
+        if let group = previewContent as? ImageGroupPreview { return group.handleArrow(event) }
+        return (previewContent as? FileClipPreview)?.moveSelection(by: event.keyCode == kVK_LeftArrow ? -1 : 1) == true
     }
 
     // Use the unmodified letter because Option-K can be a dead key.
@@ -645,7 +656,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         let firstResponder = window.firstResponder
         if (firstResponder as? NSTextView)?.isFieldEditor == true { return false }
         if handleImageEditKey(event) { return true }
-        if handleImageArrow(event) { return true }
+        if previewContent is ImageGroupPreview, handleGroupArrow(event) { return true }
         if modifiers == .command, event.characters?.lowercased() == "c", !canUseContent { return true }
         var view = firstResponder as? NSView
         while let candidate = view {
@@ -653,7 +664,8 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
             if candidate is NSControl && event.keyCode != 53 { return false }
             view = candidate.superview
         }
-        if (firstResponder as? NSTextView)?.isEditable != true, handleShareKey(event) { return true }
+        if (firstResponder as? NSTextView)?.isEditable != true,
+           handleShareKey(event) || handleGroupArrow(event) { return true }
         if event.keyCode == 36 || event.keyCode == 76 {
             return event.isARepeat || !canUseContent || onConfirmSelection?(modifiers) == true
         }
@@ -676,8 +688,9 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         switch key {
         case "j", "k": return onNavigate?(key == "j" ? 1 : -1) == true
         case "h", "l":
-            guard let group = previewContent as? ImageGroupPreview, canUseContent else { return false }
-            return group.handleVimKey(key)
+            guard canUseContent else { return false }
+            if let group = previewContent as? ImageGroupPreview { return group.handleVimKey(key) }
+            return (previewContent as? FileClipPreview)?.moveSelection(by: key == "h" ? -1 : 1) == true
         default: return false
         }
     }

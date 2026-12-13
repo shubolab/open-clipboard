@@ -600,6 +600,7 @@ struct CheckPanelPaste {
         try await checkBookmarkGroup(store, writer: writer, button: button)
         try await checkLongSearch(store, writer: writer, button: button)
         try await checkGroupedImageEditing(delegate, store: store, writer: writer, button: button)
+        try await checkMixedGridPreview(delegate, store: store, board: board, button: button)
     }
 
     private static func checkWelcome(_ delegate: AppDelegate, preferences: AppPreferences, board: NSPasteboard,
@@ -826,6 +827,71 @@ struct CheckPanelPaste {
                   "Markup did not read, replace and redisplay only the middle image")
         try check(board.changeCount == version, "Editing changed the clipboard")
         print("PASS grouped image Command-E, stale edit cancellation, single-page save and pinned preview refresh")
+    }
+
+    private static func checkMixedGridPreview(_ delegate: AppDelegate, store: HistoryStore, board: NSPasteboard,
+                                              button: NSStatusBarButton) async throws {
+        try check(board.name != .general, "Expected an isolated preview clipboard")
+        let version = board.changeCount
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let items = ["First", "Second"].map { folder -> ClipboardItem in
+            let url = root.appendingPathComponent(folder).appendingPathComponent("note.txt")
+            return .init(representations: [.init(type: "public.file-url", data: Data(url.absoluteString.utf8))])
+        }
+        let query = "mixedgridfixture", now = Date()
+        let files = try store.record(.init(kind: .file, title: query, payload: .init(items: items), createdAt: now))
+        let text = try store.record(.init(kind: .text, title: query, text: query,
+            payload: .init(items: [.init(representations: [.init(type: "public.utf8-plain-text", data: Data(query.utf8))])]),
+            createdAt: now.addingTimeInterval(-1)))
+        button.performClick(nil)
+        try await wait("No picker for file group") { NSApp.keyWindow?.windowController is HistoryWindow }
+        guard let panel = NSApp.keyWindow, let history = panel.windowController as? HistoryWindow else {
+            throw Failure(reason: "Missing file group history")
+        }
+        defer { history.dismiss() }
+        history.navigate(.all, search: query)
+        let layout = history.layoutMenu()
+        let index = layout.indexOfItem(withTitle: HistoryPanelStyle.grid.title)
+        try check(index >= 0, "Missing grid style")
+        layout.performActionForItem(at: index)
+        try await wait("Missing file and text candidates") {
+            history.visibleEntries.map(\.id) == [files, text] && history.shareAnchor(for: files) != nil
+        }
+        guard let grid = history.shareAnchor(for: files)?.enclosingScrollView?.documentView as? NSCollectionView,
+              panel.makeFirstResponder(grid) else { throw Failure(reason: "Cannot focus mixed grid") }
+        history.vimNavigation = true
+        try await withLockedStore(store) {
+            try key(kVK_Space, " ", in: panel)
+            try await wait("Missing pending preview") { delegate.panelTestPreview?.loadingEntry?.id == files }
+            try key(kVK_DownArrow, "\u{f701}", in: panel)
+            try await wait("Down before the popover appeared skipped the next clip") {
+                delegate.panelTestPreview?.loadingEntry?.id == text
+            }
+        }
+        try await wait("Text preview did not open") {
+            delegate.panelTestPreview?.entryID == text && delegate.panelTestPreview?.canUseContent == true
+        }
+        try key(kVK_UpArrow, "\u{f700}", in: panel)
+        func filePicker() -> NSPopUpButton? {
+            let surface = delegate.panelTestPreview?.popover?.contentViewController?.view as? QuickPreviewSurface
+            return surface?.content.subviews.compactMap { $0 as? NSPopUpButton }.first
+        }
+        try await wait("Up after loading text failed to restore the file group") {
+            filePicker()?.indexOfSelectedItem == 0 && history.pasteContext?.ids == [files]
+        }
+        try key(kVK_RightArrow, "\u{f703}", in: panel)
+        try await wait("Right did not update the file picker") {
+            filePicker()?.indexOfSelectedItem == 1 && filePicker()?.toolTip?.hasSuffix("Second/note.txt") == true
+        }
+        try key(kVK_ANSI_H, "h", in: panel)
+        try await wait("Vim H did not select the previous file") { filePicker()?.indexOfSelectedItem == 0 }
+        try key(kVK_Escape, "\u{1b}", in: panel)
+        try await wait("Escape did not close mixed preview") { delegate.panelTestPreview == nil }
+        try key(kVK_RightArrow, "\u{f703}", in: panel)
+        try await wait("Right did not resume grid navigation") { history.pasteContext?.ids == [text] }
+        try check(board.changeCount == version && history.filter == .all && panel.firstResponder === grid,
+                  "Preview navigation changed the clipboard, switched collections or lost focus")
+        print("PASS delayed mixed grid preview, file group paging, Vim, Escape and normal grid navigation")
     }
 
     private static func checkLongSearch(_ store: HistoryStore, writer: MacClipboard,
