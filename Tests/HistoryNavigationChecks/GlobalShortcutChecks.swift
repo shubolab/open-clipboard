@@ -123,6 +123,19 @@ extension HistoryNavigationChecks {
             try expect(chord(Int(key)).isStandardMenuShortcut, "Protect the layout's actual Paste key")
         }
         let digit = chord(kVK_ANSI_1), allowed = chord(kVK_ANSI_C, [.command, .option])
+        let oldDigit = chord(kVK_ANSI_1, [.command, .capsLock, .function])
+        let oldFallback = ClipboardShortcut.panelFallbacks[0]
+        let markedFallback = ClipboardShortcut(keyCode: oldFallback.keyCode,
+                                               modifiers: oldFallback.modifiers | NSEvent.ModifierFlags.numericPad.rawValue)
+        try expect(Set([oldDigit, digit, chord(kVK_ANSI_1, [.command, .shift]), chord(kVK_ANSI_Keypad1)]).count == 3,
+                   "Ignore incidental flags for shortcut identity while retaining modifiers and physical key codes")
+        let reservedKeys = TestKeys()
+        reservedKeys.occupied = [ClipboardShortcut.panelDefault]
+        var legacy = GlobalShortcutBindings(history: (.panelDefault, {}), other: [], reserved: [markedFallback])
+        legacy.registerMissing(using: reservedKeys)
+        try expect(legacy.activeHistory == ClipboardShortcut.panelFallbacks[1] &&
+                   !reservedKeys.attempts.contains(oldFallback), "Skip a fallback reserved with incidental flags")
+        print("PASS shortcut equality, physical keypad distinction and legacy fallback reservations")
         try expect(!digit.conflictsWithStandardMenu(commandKey: "1")
                    && !chord(kVK_ANSI_J).conflictsWithStandardMenu(commandKey: "J")
                    && !chord(kVK_ANSI_R).conflictsWithStandardMenu(commandKey: "R")

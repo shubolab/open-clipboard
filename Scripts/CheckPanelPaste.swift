@@ -1384,6 +1384,26 @@ struct CheckPanelPaste {
                   "Reassignment must remove the conflict without invoking the clipboard action")
         print("PASS shortcut recorder duplicate error, Escape, retained suspension and valid reassignment")
 
+        let oldDigit = ClipboardShortcut(keyCode: digit.keyCode, modifiers: digit.modifiers | NSEvent.ModifierFlags.capsLock.rawValue)
+        preferences.pauseShortcut = oldDigit
+        let duplicatePause = settingsText("Already assigned to “%@”.", settingsText("Pause or resume recording"))
+        shortcut.performClick(nil)
+        try key(kVK_ANSI_1, "1", .command, in: settings)
+        try await wait("The recorder did not recognize the suspended legacy shortcut") {
+            error.stringValue == duplicatePause && !footer.isHidden
+        }
+        try key(kVK_Escape, "\u{1b}", in: settings)
+        try await wait("Cancelling duplicate recording did not restore the active binding") {
+            keys.handlers[replacement] != nil && footer.isHidden
+        }
+        preferences.candidatePasteModifier = .control
+        try check(keys.handlers[digit] != nil && keys.handlers[replacement] == nil
+                  && preferences.pauseShortcut?.modifiers == oldDigit.modifiers && board.changeCount == version,
+                  "Only the newly released binding should resume, without rewriting the legacy preference")
+        preferences.candidatePasteModifier = .command
+        preferences.pauseShortcut = nil
+        print("PASS suspended legacy digit rejection and independent recovery after switching candidate modifiers")
+
         // Send keys only to the test recorder, with no registered system hotkeys.
         guard let pasteKey = KeyboardLayout.current?.commandVKeyCode else {
             throw Failure(reason: "Missing Paste key for shortcut recording")
@@ -1410,8 +1430,9 @@ struct CheckPanelPaste {
                   && shortcut.title == settingsText("%@ (paused)", paste.displayLabel),
                   "A previously saved menu command stays visible but cannot clear the clipboard")
         let legacy = ClipboardShortcut(keyCode: pasteKey, modifiers: paste.modifiers | NSEvent.ModifierFlags.capsLock.rawValue)
+        preferences.clearClipboardShortcut = nil
         preferences.clearClipboardShortcut = legacy
-        try check(preferences.clearClipboardShortcut == legacy && !warning.isHidden && warning.stringValue == suspended
+        try check(preferences.clearClipboardShortcut?.modifiers == legacy.modifiers && !warning.isHidden && warning.stringValue == suspended
                   && keys.handlers[legacy] == nil && shortcut.title == settingsText("%@ (paused)", paste.displayLabel),
                   "An incidental Caps Lock flag in stored settings must never register Command-V")
         shortcut.performClick(nil)

@@ -96,7 +96,7 @@ final class HistoryNavigationItem: NSMenuItem {
         title = command.title
         keyEquivalent = ""
         guard let shortcut = shortcuts[action] else { return }
-        let modifiers = NSEvent.ModifierFlags(rawValue: shortcut.modifiers)
+        let modifiers = shortcut.bindingFlags
         let label = KeyboardLayout.current?.displayLabel(for: shortcut.keyCode, includesCommand: modifiers.contains(.command))
         if let key = label?.lowercased(), key.utf16.count == 1, !shortcut.isFunctionKey {
             keyEquivalent = key

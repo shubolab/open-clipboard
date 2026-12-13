@@ -57,7 +57,8 @@ enum HistoryDialogs {
             if !isExistingClip, editor.string.isEmpty { return false }
             if editor.isRichText != wasRichText { return true }
             if let original { return !editor.attributedString().isEqual(to: original) }
-            return editor.string != initial
+            // Canonically equivalent strings can have different clipboard bytes.
+            return !editor.string.utf8.elementsEqual(initial.utf8)
         }
         let dialog = ClipboardDialog(title: title, primary: settingsText("Save"), standalone: true) { dialog in
             if isExistingClip && !changed() && !(requiresConversion && editor.isEditable) { return true }

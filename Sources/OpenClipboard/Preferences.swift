@@ -86,8 +86,19 @@ struct ClipboardShortcut: Codable, Hashable {
     // Match the four modifiers Carbon registers, even if an older saved
     // shortcut also contains caps lock, keypad or device-specific flags.
     static let bindingModifiers: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
-    private var bindingFlags: NSEvent.ModifierFlags {
+    var bindingFlags: NSEvent.ModifierFlags {
         NSEvent.ModifierFlags(rawValue: modifiers).intersection(Self.bindingModifiers)
+    }
+
+    // Keep the original flags in saved settings. The recorder, menus and
+    // global registrations must agree on which combinations are identical.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.keyCode == rhs.keyCode && lhs.bindingFlags == rhs.bindingFlags
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(keyCode)
+        hasher.combine(bindingFlags.rawValue)
     }
 
     static let panelDefault = Self(

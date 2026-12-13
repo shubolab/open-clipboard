@@ -237,5 +237,18 @@ extension HistoryNavigationChecks {
             throw Failure(message: "An unreadable sibling must prevent overwriting the original")
         } catch ClipEditError.incompleteText {}
         print("PASS complete multi-item plain conversion and protection against partial text edits")
+
+        let composed = "caf\u{e9}"
+        let decomposed = "cafe\u{301}"
+        let plain = ClipboardRepresentation(type: NSPasteboard.PasteboardType.string.rawValue,
+                                            data: Data(composed.utf8))
+        let unicode = make(composed, data: plain)
+        let unicodeField = unicode.window!.initialFirstResponder as! NSTextView
+        unicodeField.string = decomposed
+        unicode.primaryButton.performClick(nil)
+        let written = try saved.last.flatMap { try store.payload(for: $0) }
+        try expect(saved.count == 5 && written?.items.first?.representations.first?.data == Data(decomposed.utf8),
+                   "Changing only the Unicode representation must still save the exact edited bytes")
+        print("PASS plain text editor preserves Unicode normalization changes")
     }
 }

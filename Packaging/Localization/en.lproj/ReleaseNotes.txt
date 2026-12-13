@@ -1,3 +1,6 @@
+0.19.37
+• Plain text edits now preserve Unicode normalization changes. Shortcut conflict checks ignore incidental flags such as Caps Lock in older settings.
+
 0.19.36
 • Command-E loads text clips in the background. Select a different clip before the read completes to cancel opening the editor.
 • Right-click the editor toolbar to customize buttons and spacing. Pinch to zoom from 25% to 400%, or press Command-0 to reset.
