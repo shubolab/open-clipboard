@@ -69,7 +69,7 @@ struct RecordDemo {
         window.orderBack(nil)
         defer { window.orderOut(nil) }
 
-        let delays = [1.10, 1.10, 1.20, 0.65, 0.95, 0.65, 0.85, 1.10, 1.15, 0.55, 1.10, 0.65,
+        let delays = [1.10, 1.35, 1.10, 1.20, 0.65, 0.95, 0.65, 0.85, 1.10, 1.15, 0.55, 1.10, 0.65,
                       0.30, 0.25, 0.25, 0.25, 1.05, 0.70, 0.85, 1.35, 0.55]
         let url = directory.appendingPathComponent("history-panel.gif")
         guard let gif = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString,
@@ -120,12 +120,25 @@ struct RecordDemo {
             guard index >= 0 else { throw CocoaError(.featureUnsupported) }
             menu.performActionForItem(at: index)
         }
+        func sidebar(_ visible: Bool) throws {
+            let menu = history.historyToolsMenu()
+            let index = menu.indexOfItem(withTitle: uiText(visible ? "Show Collections Sidebar" : "Hide Collections Sidebar"))
+            guard index >= 0 else { throw CocoaError(.featureUnsupported) }
+            menu.performActionForItem(at: index)
+            view.layoutSubtreeIfNeeded()
+        }
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let controls = descendants(view)
         guard let search = controls.compactMap({ $0 as? NSSearchField }).first,
               let list = controls.compactMap({ $0 as? NSTableView }).first(where: { $0.doubleAction != nil }),
               let scroll = list.enclosingScrollView else { throw CocoaError(.featureUnsupported) }
         try capture(selection: 0)
+        let fullWidth = scroll.bounds.width
+        try sidebar(true)
+        try capture(selection: 0)
+        guard scroll.bounds.width < fullWidth - 100 else { throw CocoaError(.featureUnsupported) }
+        try sidebar(false)
+        guard scroll.bounds.width == fullWidth else { throw CocoaError(.featureUnsupported) }
         history.updateCandidateModifiers(.command)
         try capture(selection: 0)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 60))
@@ -234,6 +247,8 @@ struct RecordDemo {
                              createdAt: today.addingTimeInterval(Double(seconds)))
         }
         let ids = try store.recordBatch(drafts)
+        try store.rename(ids[0], title: "设计评审")
+        try store.rename(ids[6], title: "Swift 官网")
         try store.setPinned(true, entryIDs: [ids[1], ids[4]])
         return ids
     }

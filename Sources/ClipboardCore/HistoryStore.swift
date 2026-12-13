@@ -493,24 +493,30 @@ public final class HistoryStore: @unchecked Sendable {
         return result
     }
 
-    /// Reorder the recently used clips together, preserving manual list positions.
+    /// Reorder a reuse batch without displacing a more recent copy that
+    /// arrived while delivery was in progress. Manual positions are unchanged.
     public func touch(_ ids: [Int64], at date: Date = .now) throws {
         guard let first = ids.first else { return }
         guard ids.count > 1 else { try touch(first, at: date); return }
         try transaction {
-            let update = try connection.statement("UPDATE clips SET created_at = ? WHERE id = ?")
+            let update = try connection.statement("UPDATE clips SET created_at = ? WHERE id = ? AND created_at <= ?")
+            let cutoff = date.timeIntervalSince1970
+            var timestamp = cutoff
             var seen = Set<Int64>()
-            for (index, id) in ids.enumerated() where seen.insert(id).inserted {
-                let timestamp = date.addingTimeInterval(-Double(index) * 0.001)
-                try update.reset(with: [.real(timestamp.timeIntervalSince1970), .integer(id)])
+            for id in ids where seen.insert(id).inserted {
+                try update.reset(with: [.real(timestamp), .integer(id), .real(cutoff)])
                 _ = try update.next()
+                // Keep adjacent rows distinct without spreading a large
+                // selection over several seconds of unrelated history.
+                timestamp = timestamp.nextDown
             }
         }
     }
 
     public func touch(_ id: Int64, at date: Date = .now) throws {
         try lock.withLock {
-            try connection.run("UPDATE clips SET created_at = ? WHERE id = ?", [.real(date.timeIntervalSince1970), .integer(id)])
+            try connection.run("UPDATE clips SET created_at = ?1 WHERE id = ?2 AND created_at <= ?1",
+                               [.real(date.timeIntervalSince1970), .integer(id)])
         }
     }
 

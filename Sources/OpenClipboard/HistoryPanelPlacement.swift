@@ -57,7 +57,7 @@ enum HistoryPanelPlacement {
             position = NSPoint(x: pointer.x - 24, y: pointer.y - size.height + 20)
         case .menuBar(let button, _):
             if let button {
-                position = NSPoint(x: button.midX - size.width / 2,
+                position = NSPoint(x: button.minX,
                                    y: min(button.minY, screen.maxY) - size.height - 4)
             } else {
                 position = NSPoint(x: screen.maxX - size.width, y: screen.maxY - size.height)

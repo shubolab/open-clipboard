@@ -298,6 +298,20 @@ struct CheckPanelPaste {
                 panel = replacement
             }
             try check(history.pasteTarget?.processIdentifier == receiver.processIdentifier, "Incorrect paste destination")
+            if round == 1 || round == 3 {
+                guard let host = button.window, let screen = host.screen else {
+                    throw Failure(reason: "Status item has no screen")
+                }
+                let icon = host.convertToScreen(button.convert(button.bounds, to: nil))
+                let area = screen.visibleFrame.insetBy(dx: 8, dy: 8)
+                let valid = HistoryPanelPlacement.containsMenuBarButton(icon, screen: screen.frame,
+                                                                        menuBarHeight: NSStatusBar.system.thickness)
+                if valid {
+                    let x = min(max(icon.minX, area.minX), area.maxX - panel.frame.width)
+                    try check(abs(panel.frame.minX - x) <= 1 && panel.frame.maxY <= icon.minY,
+                              "Menu click and shortcut should open under the status item in round \(round): \(icon), \(panel.frame)")
+                }
+            }
             if round == 1 {
                 try await checkLockedPaging(delegate, store: store, history: history, panel: panel, board: board)
             }
@@ -604,6 +618,85 @@ struct CheckPanelPaste {
         try await checkLongSearch(delegate, store: store, writer: writer, button: button)
         try await checkGroupedImageEditing(delegate, store: store, writer: writer, button: button)
         try await checkMixedGridPreview(delegate, store: store, board: board, button: button)
+        try await checkDelayedReorder(delegate, store: store, preferences: preferences, board: board, button: button)
+    }
+
+    private static func checkDelayedReorder(_ delegate: AppDelegate, store: HistoryStore, preferences: AppPreferences,
+                                            board: NSPasteboard, button: NSStatusBarButton) async throws {
+        if let picker = NSApp.keyWindow?.windowController as? HistoryWindow { picker.dismiss() }
+        let oldMode = preferences.historyReopenMode, oldMove = preferences.movePastedToTop
+        let oldStyle = preferences.style(for: .all)
+        defer {
+            preferences.historyReopenMode = oldMode
+            preferences.movePastedToTop = oldMove
+            preferences.setStyle(oldStyle, for: .all)
+        }
+        preferences.historyReopenMode = .restore
+        preferences.movePastedToTop = true
+        preferences.setStyle(.rich, for: .all)
+        let query = "reorderFixture"
+        let texts = (0..<4).map { query + String($0) }
+        let now = Date()
+        let ids = try store.recordBatch(texts.enumerated().map { index, text in
+            AppDelegate.textDraft(text, createdAt: now.addingTimeInterval(-Double(index + 2)))
+        })
+        button.performClick(nil)
+        try await wait("Missing reuse picker") { NSApp.keyWindow?.windowController is HistoryWindow }
+        guard let panel = NSApp.keyWindow, let history = panel.windowController as? HistoryWindow,
+              let filter = history.onFilter else { throw Failure(reason: "Missing history readers") }
+        history.navigate(.all, search: query)
+        try await wait("Missing reuse rows") { history.visibleEntries.map(\.id) == ids }
+        try key(kVK_DownArrow, "\u{f701}", in: panel)
+        try key(kVK_DownArrow, "\u{f701}", in: panel)
+        try key(kVK_UpArrow, "\u{f700}", .shift, in: panel)
+        try await wait("Expected a reverse selection") { history.pasteContext?.ids == [ids[2], ids[1]] }
+        var syncReads = 0
+        history.onFilter = { group, text, offset, limit in
+            syncReads += 1
+            return filter(group, text, offset, limit)
+        }
+        // Block the serial writer without locking SQLite: a stale read would
+        // succeed here. No dispatch to the user's general pasteboard.
+        let release = DispatchSemaphore(value: 0), timedOut = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        delegate.enqueuePanelWriteForTesting {
+            if release.wait(timeout: .now() + 3) == .timedOut { timedOut.signal() }
+        }
+        // Reopen in the dismissal turn, before the deferred controller cleanup.
+        // The old write must not cancel a command queued for the new presentation.
+        let dismiss = history.onDismiss
+        var reopenedImmediately = false
+        history.onDismiss = { [weak history] state in
+            history?.onDismiss = dismiss
+            dismiss?(state)
+            guard history?.isPresented == false else { return }
+            button.performClick(nil)
+            reopenedImmediately = true
+        }
+        let before = board.changeCount
+        try key(kVK_Return, "\r", in: panel)
+        try await wait("Reuse delayed confirmation or reversed the pasted text") {
+            reopenedImmediately && board.changeCount != before && board.string(forType: .string) == texts[1] + "\n" + texts[2]
+        }
+        let pending = try store.entries(search: query, pinnedFirst: false)
+        try check(syncReads == 0 && pending.map(\.id) == ids, "Reuse queried or reordered history synchronously")
+        let version = board.changeCount
+        try await wait("Reopening blocked on the queued reorder") { NSApp.keyWindow?.windowController is HistoryWindow }
+        guard let reopened = NSApp.keyWindow, let next = reopened.windowController as? HistoryWindow, next === history else {
+            throw Failure(reason: "Expected the same picker to reopen immediately")
+        }
+        try key(kVK_ANSI_1, "1", .command, in: reopened)
+        try await Task.sleep(for: .milliseconds(120))
+        try check(next.visibleEntries.isEmpty && board.changeCount == version && timedOut.wait(timeout: .now()) == .timedOut,
+                  "A quick pick after reopening used the previous display order")
+        release.signal()
+        try await wait("The first numbered slot missed the newly reused row") {
+            !reopened.isVisible && board.changeCount != version && board.string(forType: .string) == texts[1]
+        }
+        await delegate.waitForPanelWritesForTesting()
+        let order = try store.entries(search: query, pinnedFirst: false).map(\.id)
+        try check(order == [ids[1], ids[2], ids[0], ids[3]], "Unexpected order after rapid reopen")
+        print("PASS reverse multi-selection, delayed background reuse, immediate reopen and Command-1")
     }
 
     private static func checkWelcome(_ delegate: AppDelegate, preferences: AppPreferences, board: NSPasteboard,

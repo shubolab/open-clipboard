@@ -332,6 +332,7 @@
 "Use the packaged Open Clipboard app to enable crash recovery." = "请使用打包后的 Open Clipboard 启用崩溃恢复。";
 "macOS has enabled the background item, but this Open Clipboard instance is still running manually." = "macOS 已启用后台项目，当前实例仍为手动启动。";
 "Open Clipboard could not switch back to a manually launched instance." = "Open Clipboard 无法切回手动启动的实例。";
+"Finish editing or saving your clips, then try changing crash recovery again." = "请先完成剪辑的编辑或保存，再重试更改崩溃恢复设置。";
 "Search content or source" = "搜索内容或来源";
 "Search by clip ID" = "按条目 ID 搜索";
 "Content" = "内容";

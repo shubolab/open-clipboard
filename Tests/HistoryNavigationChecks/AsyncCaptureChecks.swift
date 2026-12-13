@@ -7,6 +7,9 @@ import ClipboardCore
 private final class SlowProvider: NSObject, NSPasteboardItemDataProvider {
     static let prefix = "dev.openclipboard.test.slow."
     static let text = "Complete promised content 🌱\nSecond line"
+    static let richRows = (0..<18).map { "item-\($0) " + String(repeating: "x", count: 16 * 1024) }
+    static func rtf(_ row: String) -> Data { Data("{\\rtf1\\ansi \\b \(row)\\b0}".utf8) }
+    enum Command: UInt8 { case delayed, richBatch }
     enum Signal: UInt8 { case ready, published, reading, finished }
 
     static func send(_ event: Signal) {
@@ -31,7 +34,19 @@ extension HistoryNavigationChecks {
         let board = NSPasteboard(name: .init(name))
         let provider = SlowProvider()
         let input = FileHandle.standardInput
-        let publish: @MainActor @Sendable () -> Void = {
+        let publish: @MainActor @Sendable (SlowProvider.Command) -> Void = { command in
+            if command == .richBatch {
+                // AppKit advertises lazy plain-text alternates for RTF. Keep
+                // those promises in the source process, like a text editor.
+                let items = SlowProvider.richRows.map { row in
+                    let item = NSPasteboardItem()
+                    item.setData(SlowProvider.rtf(row), forType: .rtf)
+                    return item
+                }
+                board.clearContents()
+                if board.writeObjects(items) { SlowProvider.send(.published) }
+                return
+            }
             let item = NSPasteboardItem()
             guard item.setDataProvider(provider, forTypes: [.string]),
                   item.setString("", forType: .init("org.nspasteboard.source")) else { return }
@@ -41,7 +56,10 @@ extension HistoryNavigationChecks {
         input.readabilityHandler = { handle in
             let commands = handle.availableData
             if commands.isEmpty { handle.readabilityHandler = nil; return }
-            DispatchQueue.main.async { publish() }
+            for byte in commands {
+                guard let command = SlowProvider.Command(rawValue: byte) else { continue }
+                DispatchQueue.main.async { publish(command) }
+            }
         }
         defer { input.readabilityHandler = nil }
         SlowProvider.send(.ready)
@@ -51,7 +69,6 @@ extension HistoryNavigationChecks {
 
     static func checkAsyncCapture() async throws {
         try await checkManualCapture()
-        try await checkDepartureCapture()
 
         let name = SlowProvider.prefix + UUID().uuidString
         let board = NSPasteboard(name: .init(name))
@@ -81,6 +98,10 @@ extension HistoryNavigationChecks {
             try expect(signal == event.rawValue, "Expected slow clipboard provider event \(event)")
         }
         try await require(.ready)
+        try await checkDepartureCapture(on: board) {
+            try commands.fileHandleForWriting.write(contentsOf: Data([SlowProvider.Command.richBatch.rawValue]))
+            try await require(.published)
+        }
 
         var captures = [(draft: ClipDraft, version: Int)]()
         let monitor = MacClipboard(pasteboard: board) { draft, _, version in captures.append((draft, version)) }
@@ -89,7 +110,7 @@ extension HistoryNavigationChecks {
         defer { monitor.stop() }
 
         func publish() async throws -> Int {
-            try commands.fileHandleForWriting.write(contentsOf: Data([1]))
+            try commands.fileHandleForWriting.write(contentsOf: Data([SlowProvider.Command.delayed.rawValue]))
             try await require(.published)
             let start = ContinuousClock.now
             let opening = monitor.refreshForHistoryOpening()
@@ -212,9 +233,7 @@ extension HistoryNavigationChecks {
         print("PASS explicit launch clipboard capture, reliable sources, exclusions, ownership and deduplication")
     }
 
-    private static func checkDepartureCapture() async throws {
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
+    private static func checkDepartureCapture(on board: NSPasteboard, publishBatch: () async throws -> Void) async throws {
         var captures = [ClipDraft]()
         let monitor = MacClipboard(pasteboard: board) { draft, _, _ in captures.append(draft) }
         monitor.pollingInterval = .normal
@@ -265,25 +284,28 @@ extension HistoryNavigationChecks {
 
         // The main-thread HTML/RTFD fallback budget must not truncate RTF
         // text used for indexing or for a rule added during capture.
-        let rows = (0..<18).map { "item-\($0) " + String(repeating: "x", count: 16 * 1024) }
-        let items = try rows.map { row -> NSPasteboardItem in
-            let item = NSPasteboardItem()
-            let data = Data("{\\rtf1\\ansi \\b \(row)\\b0}".utf8)
-            try expect(item.setData(data, forType: .rtf), "Prepare an RTF-only item")
-            return item
-        }
-        board.clearContents()
-        try expect(board.writeObjects(items), "Publish a batch of RTF-only items")
+        let rows = SlowProvider.richRows
+        try await publishBatch()
         let richVersion = board.changeCount
         depart()
         let rule = ClipboardExclusionRule(field: .text, operation: .contains, pattern: "item-17 ")
         monitor.contentExclusions = ClipboardExclusionMatcher([rule])
         let settled = await monitor.waitForCapture(expectedChangeCount: richVersion)
         guard let draft = captures.last else { throw Failure(message: "Missing RTF-only copy") }
+        let originals = draft.payload.items.compactMap { item in
+            item.representations.first { $0.type == NSPasteboard.PasteboardType.rtf.rawValue }
+        }
         try expect(settled && captures.count == 3 && draft.kind == .richText
                    && draft.text == rows.joined(separator: "\n") && draft.payload.items.count == rows.count
+                   && originals.map(\.data) == rows.map(SlowProvider.rtf)
                    && monitor.contentExclusions.firstMatchingRule(draft)?.id == rule.id,
                    "Retain all RTF rows in order for search and the current exclusion rules")
-        print("PASS app-switch capture, source markers, repeated notifications, pause and RTF-only batches")
+        // Exercise the actual RTF fallback even on systems that automatically
+        // provide an extra UTF-8 representation when reading the named board.
+        let extracted = await Task.detached {
+            ClipPresentation.plainText(ClipboardPayload(items: originals.map { ClipboardItem(representations: [$0]) }))
+        }.value
+        try expect(extracted == rows.joined(separator: "\n"), "Decode the same batch without synthesized plain text")
+        print("PASS app-switch capture, source markers, repeated notifications, pause and cross-process RTF batches")
     }
 }

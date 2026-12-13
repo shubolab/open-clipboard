@@ -96,6 +96,13 @@ enum ClipAction {
         default: return false
         }
     }
+
+    fileprivate var usesDisplayOrder: Bool {
+        switch self {
+        case .copy, .copyUsingTextFormat, .copyPath, .copyMarkdown, .copyTextList: return true
+        default: return isPaste
+        }
+    }
 }
 
 struct HistorySection: Equatable {
@@ -156,7 +163,7 @@ struct HistoryPanelSnapshot: Equatable {
     let filter: HistoryFilter
     let query: String
     let selection: [Int64]?
-    let firstVisibleID: Int64?
+    var firstVisibleID: Int64?
     let visibleOffset: CGFloat
     let scrollY: CGFloat
     let requiredRows: Int
@@ -3625,8 +3632,14 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         default: break
         }
         withSelection(onExpired: onExpired) { history, selection in
-            history.onAction?(action, selection)
+            history.dispatchSelection(action, selection)
         }
+    }
+
+    private func dispatchSelection(_ action: ClipAction, _ selection: [ClipSummary]) {
+        // Preserve selection order for validation, preview and deletion. Only
+        // arrange the outgoing clipboard contents after the last ID check.
+        onAction?(action, action.usesDisplayOrder ? orderedForDocumentPaste(selection) : selection)
     }
 
     private func cancelSelectionRead() {
@@ -3698,7 +3711,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         finishTitleEditing(save: true)
         withSelection(onExpired: onExpired) { history, selection in
             guard !selection.isEmpty else { return }
-            history.onAction?(action, history.orderedForDocumentPaste(selection))
+            history.dispatchSelection(action, selection)
         }
     }
 
@@ -4059,7 +4072,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         // A refresh can run between menu validation and AppKit dispatching the click.
         guard accepts(context), !action.isPaste || context.destination == pasteDestination?.processIdentifier else { return }
         // Reading off-page summaries a second time would wait on the database while dispatching the click.
-        onAction?(action, context.selection)
+        dispatchSelection(action, context.selection)
     }
 
     private func accepts(_ context: EntryMenuContext) -> Bool {

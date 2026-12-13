@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let logger = Logger(subsystem: "dev.openclipboard.app", category: "Application")
     private let work = DispatchQueue(label: "dev.openclipboard.persistence", qos: .utility)
     private let searchQueue = DispatchQueue(label: "dev.openclipboard.search", qos: .userInitiated)
+    private var pendingReorder: DispatchGroup?
+    private weak var reorderRefreshTarget: HistoryWindow?
     private lazy var originalDataExportQueue = DispatchQueue(label: "dev.openclipboard.original-data-export", qos: .utility)
     private var store: HistoryStore?
     private var resettingDatabase = false
@@ -97,6 +99,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func waitForPanelWritesForTesting() async {
         guard testing else { return }
         await Self.waitForCaptureWrites(on: work)
+    }
+    func enqueuePanelWriteForTesting(_ operation: @escaping @Sendable () -> Void) {
+        guard testing else { return }
+        work.async(execute: operation)
     }
     var onTestPasteAccessAlert: ((NSAlert) -> Void)?
 
@@ -179,7 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recovery?.onStateChange = { [weak self] in
             guard let self else { return }
             settings?.refreshRecoveryControl()
-            diagnosticEvents.observe(.recovery(recovery?.state ?? .unavailable))
+            observeRecoveryStatus()
         }
         recovery?.onError = { [weak self] error in
             if let settings = self?.settings { settings.reportRecoveryError(error) }
@@ -488,13 +494,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.async { completion(name) }
             }
         }
-        history.onSearch = { [store, searchQueue] query, offset, limit, fromEnd, cancellation, completion in
-            searchQueue.async {
+        history.onSearch = { [weak self, store, searchQueue] query, offset, limit, fromEnd, cancellation, completion in
+            let read = DispatchWorkItem {
+                guard !cancellation.isCancelled else { return }
                 let results = Self.searchPage(query.filter, search: query.text, offset: offset, limit: limit,
                                               fromEnd: fromEnd, store: store, cancellation: cancellation)
                 guard !cancellation.isCancelled else { return }
                 DispatchQueue.main.async { completion(results) }
             }
+            // A newly opened picker can accept keystrokes immediately, but
+            // its numbered slots must reflect the last confirmed selection.
+            if let reorder = self?.pendingReorder { reorder.notify(queue: searchQueue, work: read) }
+            else { searchQueue.async(execute: read) }
         }
         history.onMatchCount = { [store, searchQueue] filter, text, cancellation, completion in
             searchQueue.async {
@@ -597,6 +608,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         history.onDismiss = { [weak self, weak history] state in
             self?.returningToMenuBar = nil
+            // The same controller may reopen before the next run-loop turn.
+            // Its new search already waits for the write, so refreshing again
+            // would cancel input queued for the newly opened picker.
+            if self?.reorderRefreshTarget === history { self?.reorderRefreshTarget = nil }
             self?.cancelOpeningCapture()
             if self?.browser === history { self?.cancelTextEditRead() }
             if let history { self?.pasteLoader.cancel(in: history) }
@@ -617,7 +632,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func rememberHistoryPanel(_ state: HistoryPanelSnapshot?) {
-        if let state { previousPanel = (state, captureCount) }
+        guard var state else { return }
+        if pendingReorder != nil, !state.loadedFromEnd, state.scrollY <= 0 {
+            // The old first clip is about to move down. Keep the viewport
+            // at the top, still restoring the selected clip by identity.
+            state.firstVisibleID = nil
+        }
+        previousPanel = (state, captureCount)
     }
 
     private func setHistoryActivationPolicy(for mode: HistoryWindow.Mode) {
@@ -981,7 +1002,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         diagnosticEvents.observe(.access(board.accessStatus))
         diagnosticEvents.observe(.automaticPaste(preferences.pasteImmediately))
         diagnosticEvents.observe(.sendKeyEvents(MacClipboard.canPostEvents))
-        diagnosticEvents.observe(.recovery(recovery?.state ?? .unavailable))
+        observeRecoveryStatus()
         diagnosticEvents.observe(.memory(memoryPressure))
     }
 
@@ -1373,6 +1394,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openAbout() {
         dismissTransientPicker()
         let controller = about ?? AboutWindowController()
+        controller.onDiagnosticReport = { [weak self] in self?.makeDiagnosticReport() }
         controller.onClose = { [weak self] in self?.about = nil }
         about = controller
         controller.present()
@@ -1470,6 +1492,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    private func observeRecoveryStatus() {
+        diagnosticEvents.observe(.recovery(recovery?.state ?? .unavailable, paused: recovery?.canRetryRecovery == true))
+    }
+
+    private func makeDiagnosticReport() -> DiagnosticReport? {
+        guard let board else { return nil }
+        observeDiagnosticStatus()
+        return DiagnosticReport(board: board, preferences: preferences, activeShortcut: effectivePanelShortcut,
+                                recovery: recovery?.state ?? .unavailable,
+                                recoveryPaused: recovery?.canRetryRecovery == true, events: diagnosticEvents)
+    }
+
     private func settingsController() -> PreferencesWindowController {
         let settings = self.settings ?? PreferencesWindowController(preferences: preferences, recovery: recovery)
         self.settings = settings
@@ -1479,12 +1513,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.onReleaseNotes = { [weak self] in self?.openReleaseNotes() }
         settings.onQuit = { [weak self] in self?.quit() }
         settings.onPasteAccess = { [weak self] in self?.openAccessibilitySettings() }
-        settings.onDiagnosticReport = { [weak self] in
-            guard let self, let board = self.board else { return nil }
-            observeDiagnosticStatus()
-            return DiagnosticReport(board: board, preferences: preferences, activeShortcut: effectivePanelShortcut,
-                                    recovery: recovery?.state ?? .unavailable, events: diagnosticEvents)
-        }
+        settings.onDiagnosticReport = { [weak self] in self?.makeDiagnosticReport() }
         settings.onTestClipboard = { [weak self] in self?.board?.testContentExclusions() ?? .init(.unavailable) }
         return settings
     }
@@ -2829,6 +2858,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if submissionOwner == board.changeCount { NSSound.beep() }
                 return
             }
+            // Both local and external destinations snapshot the viewport on dismissal.
+            if preferences.movePastedToTop {
+                updateRecency(entries.map(\.id), in: store, at: .now)
+            }
             if action.isPaste, !copiesSelection, targetPID == getpid() {
                 // Use the app's own text system and pasteboard. A local edit
                 // never needs a synthetic key event or Accessibility access.
@@ -2836,16 +2869,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let inserted = automatically && board.writtenChangeCount == board.changeCount
                     && editor?.insert(from: board.inspectionPasteboard) == true
                 recordHistoryReuse(inserted ? .paste : .copy, in: store)
-                if preferences.movePastedToTop { updateRecency(entries.map(\.id), in: store, at: .now) }
                 if !inserted { showCopyConfirmation(for: action, count: entries.count, reportSingle: true) }
                 return
             }
             // For an external app, count a paste only after posting the event.
             if !action.isPaste || copiesSelection || !automatically || pasteEvents == nil {
                 recordHistoryReuse(.copy, in: store)
-            }
-            if preferences.movePastedToTop {
-                updateRecency(entries.map(\.id), in: store, at: .now)
             }
             guard action.isPaste, !copiesSelection else {
                 showCopyConfirmation(for: action, count: entries.count, reportSingle: reportsCopy || action.isPaste)
@@ -2882,12 +2911,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateRecency(_ ids: [Int64], in store: HistoryStore, at date: Date) {
-        do {
-            try store.touch(ids, at: date)
-            browser?.refresh()
-        } catch {
-            // A sort-order failure must not interrupt delivery after a successful copy.
-            logger.error("Unable to update history order after clipboard reuse")
+        guard !ids.isEmpty else { return }
+        // Order writes on the capture queue. Closing the picker and handing
+        // back keyboard focus must never wait for SQLite or another search.
+        let reorder = DispatchGroup()
+        pendingReorder = reorder
+        reorderRefreshTarget = browser?.isPresented == true ? browser : nil
+        work.async(group: reorder) { [logger] in
+            do { try store.touch(ids, at: date) }
+            catch { logger.error("Unable to update history order after clipboard reuse") }
+        }
+        reorder.notify(queue: .main) { [weak self] in
+            guard let self, pendingReorder === reorder else { return }
+            pendingReorder = nil
+            let history = reorderRefreshTarget
+            reorderRefreshTarget = nil
+            guard self.store === store, !resettingDatabase else { return }
+            if let history, history === browser, history.isPresented {
+                history.refreshAfterStorageChange()
+            }
+            database?.refresh()
         }
     }
 

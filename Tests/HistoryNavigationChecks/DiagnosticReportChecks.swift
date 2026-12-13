@@ -65,6 +65,23 @@ extension HistoryNavigationChecks {
                        "Distinguish the fallback shortcut, keyboard layout and paste permission")
         }
         print("PASS on-demand diagnostics, no pasteboard reads, private settings excluded and exact preview export")
+        let about = AboutWindowController()
+        about.onDiagnosticReport = {
+            snapshots.append(DiagnosticReport(board: board, preferences: preferences, activeShortcut: nil,
+                                               recovery: .enabled, recoveryPaused: true))
+            return nil
+        }
+        guard let root = about.window?.contentView, let action = button(in: root) else {
+            throw Failure(message: "Missing local diagnostics in About")
+        }
+        root.layoutSubtreeIfNeeded()
+        try expect(snapshots.count == 1 && !action.bounds.isEmpty && root.bounds.contains(action.convert(action.bounds, to: root)),
+                   "About must fit the action without taking a second snapshot")
+        action.performClick(nil)
+        try expect(snapshots.count == 2 && snapshots.last?.rows.last?.value == settingsText("Paused")
+                   && !provider.wasRead && pasteboard.changeCount == owner,
+                   "About requests a fresh snapshot and distinguishes paused recovery from enabled registration")
+        print("PASS About diagnostics on demand and paused crash recovery")
         try checkDiagnosticEvents(board: board, preferences: preferences, token: token, file: file)
         try expect(!provider.wasRead && pasteboard.changeCount == owner, "Status changes must not read or modify the clipboard")
     }

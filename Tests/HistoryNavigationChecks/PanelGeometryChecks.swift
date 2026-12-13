@@ -5,6 +5,18 @@ import ClipboardCore
 
 extension HistoryNavigationChecks {
     static func checkInitialMenuBarPlacement() async throws {
+        // On an external display the desktop origin can be negative. Match the
+        // leading edge when possible and move left only as far as necessary.
+        let display = NSRect(x: -1672, y: 8, width: 1664, height: 1034)
+        let desired = NSSize(width: 360, height: 840)
+        for (left, expectedLeft) in [(-641, -641), (-369, -369), (-367, -368), (-34, -368)] {
+            let button = NSRect(x: left, y: 1050, width: 24, height: 24)
+            let panel = HistoryPanelPlacement.frame(in: display, desired: desired, minimum: .zero,
+                                                     anchor: .menuBar(button))
+            try expect(panel.minX == CGFloat(expectedLeft) && display.contains(panel)
+                       && panel.maxY == display.maxY - 4 && panel.size == desired,
+                       "Menu bar alignment and right edge on a secondary display")
+        }
         let history = HistoryWindow()
         guard let window = history.window,
               let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main

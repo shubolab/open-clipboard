@@ -1,3 +1,9 @@
+0.19.48
+• Align the picker with the left edge of its menu bar icon and shift it inward at the screen edge. Narrow cards make room for titles, dates and thumbnails when the sidebar is open.
+• Copy and paste multiple items in display order even when selecting from the bottom up. This also applies to Markdown and file paths.
+• Move reused items to the top in the background. Number shortcuts wait for the new order when you reopen the picker immediately.
+• Protect unsaved edits during crash recovery changes. Open the local diagnostic report or release notes from About.
+
 0.19.47
 • Choose a quick paste source in Settings → Shortcuts. New installations use the most recent history item. Upgrades keep the first result of the current collection or search.
 • Copy or paste multiple links as Markdown. Groups of bookmarks expand in their original order.

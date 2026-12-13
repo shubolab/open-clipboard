@@ -443,12 +443,22 @@ final class ClipboardDialog: NSWindowController, NSWindowDelegate {
         }
     }
 
+    private var needsEditorDecision: Bool { isSaving || confirmDiscard?() == true }
+
+    // A switch between the managed and manual processes must not enter
+    // interactive quit handling while the replacement is waiting for our lock.
+    static var blocksRecoveryHandoff: Bool {
+        active.values.contains { dialog in
+            dialog.needsEditorDecision || (dialog.editorToolbar != nil && dialog.window?.attachedSheet != nil)
+        }
+    }
+
     static func confirmEditorTermination(_ app: NSApplication) -> NSApplication.TerminateReply {
         confirmEditorTermination { app.reply(toApplicationShouldTerminate: $0) }
     }
 
     static func confirmEditorTermination(reply: @escaping (Bool) -> Void) -> NSApplication.TerminateReply {
-        guard let dialog = active.values.first(where: { $0.isSaving || $0.confirmDiscard?() == true }) else {
+        guard let dialog = active.values.first(where: { $0.needsEditorDecision }) else {
             return .terminateNow
         }
         guard dialog.window?.attachedSheet == nil else { return .terminateCancel }

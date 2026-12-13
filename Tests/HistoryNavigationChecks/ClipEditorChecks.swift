@@ -175,10 +175,44 @@ extension HistoryNavigationChecks {
         let writing = window.initialFirstResponder as! NSTextView
         let format = try button(delayed, "Use Rich Text")
         let selection = NSRange(location: 1, length: 3)
+
+        // Exercise only the local request lifecycle. No service registration,
+        // replacement process or actual application termination is involved.
+        var handoffs = 0
+        var warnings: [String] = []
+        let busy = uiText("Finish editing or saving your clips, then try changing crash recovery again.")
+        guard let recovery = try BackgroundRecovery.start(in: temp, onHandoff: { handoffs += 1 }),
+              recovery.isManualLaunch else { throw Failure(message: "Could not acquire the test instance lock") }
+        recovery.onError = { warnings.append($0.localizedDescription) }
+        func expectHandoffBlocked(_ message: String) throws {
+            do {
+                _ = try recovery.prepareManualLaunch()
+                throw Failure(message: message)
+            } catch let error where error.localizedDescription == busy {}
+            try expect(!recovery.isTransitioning && handoffs == 0, message)
+        }
+        let sheet = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 160, height: 80),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+        sheet.alphaValue = 0
+        sheet.animationBehavior = .none
+        window.beginSheet(sheet)
+        try expectHandoffBlocked("A sheet blocks handoff even when the editor is unchanged")
+        window.endSheet(sheet)
+        try wait("Editor sheet closes") { window.attachedSheet == nil }
+        let request = try recovery.prepareManualLaunch()
+        try expect(request.isValid && recovery.isTransitioning, "An unchanged editor allows the initial request")
         writing.string = "First draft"
         writing.setSelectedRange(selection)
+        recovery.confirmManualLaunch(request)
+        recovery.confirmManualLaunch(request)
+        try expect(!request.isValid && !recovery.isTransitioning && handoffs == 0 && warnings == [busy] &&
+                   window.isVisible && window.attachedSheet == nil && writing.string == "First draft" &&
+                   writing.selectedRange() == selection && submissions.isEmpty,
+                   "Editing before confirmation revokes the request once and keeps the draft untouched")
+        try expectHandoffBlocked("Unsaved edits block the initial request")
         format.performClick(nil)
         try choose("Save", in: delayed) { pending != nil }
+        try expectHandoffBlocked("Saving also blocks handoff")
         try expect(delayed.isSaving && !writing.isEditable && !format.isEnabled && !delayed.primaryButton.isEnabled &&
                    delayed.primaryButton.title == settingsText("Saving…") && window.undoManager == nil,
                    "Saving freezes editing, formatting, undo and resubmission")
@@ -212,6 +246,15 @@ extension HistoryNavigationChecks {
         pending = nil
         try wait("Successful save dismisses the editor and completes quit") { !window.isVisible && replies == [false, true] }
         print("PASS pending editor write, undo protection, error recovery, retry and delayed quit")
+        let retry = try recovery.prepareManualLaunch()
+        recovery.confirmManualLaunch(request)
+        try expect(retry.isValid && recovery.isTransitioning && handoffs == 0 && warnings == [busy],
+                   "A stale confirmation cannot consume an explicit retry")
+        recovery.confirmManualLaunch(retry)
+        recovery.completeCleanExit()
+        try expect(handoffs == 1 && retry.isValid, "A successful handoff leaves the token for the replacement")
+        try retry.cancel()
+        print("PASS recovery handoff during edits, attached sheets, saving, cancellation and retry")
 
         let mixed = mixedTextFixture()
         let combined = EditableClipText(payload: mixed.payload, maximumBytes: limit, allowsHTMLFormatting: true)

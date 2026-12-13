@@ -40,6 +40,7 @@ final class BackgroundRecovery {
         case unavailable
         case managedLaunchFailed
         case manualLaunchFailed
+        case editorBusy
         case crashLoopPaused(lowDiskSpace: Bool)
         case launchHistoryUnavailable
 
@@ -51,6 +52,8 @@ final class BackgroundRecovery {
                 return uiText("macOS has enabled the background item, but this Open Clipboard instance is still running manually.")
             case .manualLaunchFailed:
                 return uiText("Open Clipboard could not switch back to a manually launched instance.")
+            case .editorBusy:
+                return uiText("Finish editing or saving your clips, then try changing crash recovery again.")
             case .crashLoopPaused(let lowDiskSpace):
                 return lowDiskSpace
                     ? uiText("Crash recovery paused after several rapid launches. Free some disk space, then retry here. Open Clipboard is running manually.")
@@ -95,7 +98,7 @@ final class BackgroundRecovery {
     var canRetryRecovery: Bool {
         guard !isManagedProcess, state == .enabled, let error = warning as? RecoveryError else { return false }
         switch error {
-        case .crashLoopPaused, .launchHistoryUnavailable, .managedLaunchFailed: return true
+        case .crashLoopPaused, .launchHistoryUnavailable, .managedLaunchFailed, .editorBusy: return true
         case .unavailable, .manualLaunchFailed: return false
         }
     }
@@ -201,6 +204,7 @@ final class BackgroundRecovery {
             reportActivationFailure(guardError)
             return
         }
+        guard canHandOffToManagedLaunch() else { return }
         let attempt = UUID()
         let connection = NSXPCConnection(machServiceName: Self.serviceName)
         connection.remoteObjectInterface = NSXPCInterface(with: RecoveryActivationProtocol.self)
@@ -226,6 +230,7 @@ final class BackgroundRecovery {
         connection = nil
         guard state == .enabled else { return }
         if confirmed {
+            guard canHandOffToManagedLaunch() else { return }
             reportedActivationFailure = false
             warning = nil
             onHandoff()
@@ -254,6 +259,14 @@ final class BackgroundRecovery {
         onStateChange?()
     }
 
+    private func canHandOffToManagedLaunch() -> Bool {
+        guard ClipboardDialog.blocksRecoveryHandoff else { return true }
+        // Wait for an explicit retry, even if the editor closes before the
+        // next activation notification.
+        reportActivationFailure(.editorBusy)
+        return false
+    }
+
     func setEnabled(_ enabled: Bool) throws {
         guard state != .unavailable else { throw RecoveryError.unavailable }
         guard !isTransitioning else { return }
@@ -263,7 +276,10 @@ final class BackgroundRecovery {
         reportedActivationFailure = false
         warning = nil
         if enabled {
-            if !isManagedProcess { try launchHistory.reset() }
+            if !isManagedProcess {
+                guard canHandOffToManagedLaunch() else { return }
+                try launchHistory.reset()
+            }
             suppressResume = false
             if state == .disabled {
                 do {
@@ -288,11 +304,18 @@ final class BackgroundRecovery {
         SMAppService.openSystemSettingsLoginItems()
     }
 
-    private func handOffToManualLaunch() throws {
+    func prepareManualLaunch() throws -> RecoveryDisableRequest {
+        guard !isTransitioning else { throw RecoveryError.manualLaunchFailed }
+        guard !ClipboardDialog.blocksRecoveryHandoff else { throw RecoveryError.editorBusy }
         let request = RecoveryDisableRequest(directory: directory, token: UUID())
         try request.create()
         pendingDisable = request
         isTransitioning = true
+        return request
+    }
+
+    private func handOffToManualLaunch() throws {
+        let request = try prepareManualLaunch()
         let launch = Process()
         launch.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         launch.arguments = ["-n", "-g", Bundle.main.bundleURL.path, "--args", Self.disableArgument, request.token.uuidString]
@@ -323,19 +346,24 @@ final class BackgroundRecovery {
         }
     }
 
-    private func confirmManualLaunch(_ request: RecoveryDisableRequest) {
+    func confirmManualLaunch(_ request: RecoveryDisableRequest) {
         guard pendingDisable == request else { return }
+        // An editor may have changed while the replacement was launching.
+        guard !ClipboardDialog.blocksRecoveryHandoff else {
+            failManualLaunch(request, reason: .editorBusy)
+            return
+        }
         // The replacement consumes the request after this process releases its lock.
         pendingDisable = nil
         disableWaitTask = nil
         onHandoff()
     }
 
-    private func failManualLaunch(_ request: RecoveryDisableRequest) {
+    private func failManualLaunch(_ request: RecoveryDisableRequest, reason: RecoveryError = .manualLaunchFailed) {
         guard pendingDisable == request else { return }
         abandonManualLaunch()
-        warning = RecoveryError.manualLaunchFailed
-        onError?(RecoveryError.manualLaunchFailed)
+        warning = reason
+        onError?(reason)
         onStateChange?()
     }
 

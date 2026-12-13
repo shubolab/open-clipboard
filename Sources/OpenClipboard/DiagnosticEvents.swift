@@ -23,7 +23,7 @@ final class DiagnosticEvents {
         case shortcut(DiagnosticReport.Shortcut)
         case automaticPaste(Bool)
         case sendKeyEvents(Bool)
-        case recovery(BackgroundRecovery.State)
+        case recovery(BackgroundRecovery.State, paused: Bool = false)
         case memory(DispatchSource.MemoryPressureEvent)
 
         var field: Field {
@@ -52,10 +52,10 @@ final class DiagnosticEvents {
             case .shortcut(.unavailable): settingsText("Unavailable")
             case .automaticPaste(let enabled): settingsText(enabled ? "Enabled" : "Manual")
             case .sendKeyEvents(let allowed): settingsText(allowed ? "Allowed" : "Denied")
-            case .recovery(.enabled): settingsText("Enabled")
-            case .recovery(.disabled): settingsText("Disabled")
-            case .recovery(.requiresApproval): settingsText("Requires Approval")
-            case .recovery(.unavailable): settingsText("Unavailable")
+            case .recovery(.enabled, let paused): settingsText(paused ? "Paused" : "Enabled")
+            case .recovery(.disabled, _): settingsText("Disabled")
+            case .recovery(.requiresApproval, _): settingsText("Requires Approval")
+            case .recovery(.unavailable, _): settingsText("Unavailable")
             case .memory(.critical): settingsText("Critical")
             case .memory(.warning): settingsText("Warning")
             case .memory: settingsText("Normal")

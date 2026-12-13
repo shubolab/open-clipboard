@@ -66,6 +66,7 @@ extension HistoryNavigationChecks {
                    && pin?.frame.intersects(body.frame) == false && !body.frame.intersects(hint.frame),
                    "Pin, candidate key and two-line content fit together")
         try expect(cell.bounds.contains(cell.titleEditorFrame(in: cell)), "Inline title editor stays inside its row")
+        try checkNarrowCards(named: named)
 
         let item = HistoryCard()
         item.view.frame = NSRect(x: 0, y: 0, width: 160, height: 165)
@@ -113,6 +114,69 @@ extension HistoryNavigationChecks {
         try checkFilePaths(store: store)
         try checkThumbnailTasks(store: store, text: plain)
         print("PASS candidate card layout, titles, dates, shortcuts, selection and reuse")
+    }
+
+    private static func checkNarrowCards(named: ClipSummary) throws {
+        let clock = named.createdAt.formatted(date: .omitted, time: .shortened)
+        let date = named.createdAt.formatted(date: .numeric, time: .omitted)
+        let image = NSImage(size: NSSize(width: 110, height: 48))
+        let thumbnails: [NSImage?] = [nil, image]
+        let row = HistoryCell()
+        let tile = HistoryCard()
+        guard let listCard = row.subviews.first else { throw Failure(message: "Missing list card") }
+        for style in HistoryPanelStyle.allCases {
+            let grid = style == .grid
+            let card = grid ? tile.view : listCard
+            // The sidebar takes 143 pt, plus 30 pt for both card margins.
+            // Exercise both sides of the source-icon size change and reuse
+            // the same row after the sidebar is collapsed.
+            let widths: [CGFloat] = grid ? [110, 146, 160] : [147, 187, 209, 210, 247, 248, 330]
+            for width in widths {
+                if grid { card.frame.size = NSSize(width: width, height: width + 5) }
+                else { row.frame.size = NSSize(width: width + 30, height: 90) }
+                for thumbnail in thumbnails {
+                    if grid { tile.update(named, image: thumbnail) }
+                    else { row.update(named, rich: style == .rich, thumbnail: thumbnail) }
+                    for (stamp, now, clipped) in [(date, Date.now, false), (clock, named.createdAt, true)] {
+                        let cut = clipped ? card.frame.height - 53 : 0
+                        if grid {
+                            tile.refreshTimestamp(now: now)
+                            tile.setCandidateShortcut("⌘ 1", bottomInset: cut)
+                            card.layoutSubtreeIfNeeded()
+                        } else {
+                            row.refreshTimestamp(now: now)
+                            row.setCandidateShortcut("⌘ 1", bottomInset: cut)
+                            row.layoutSubtreeIfNeeded()
+                        }
+                        let visible = card.subviews.filter { !$0.isHidden }
+                        let labels = visible.compactMap { $0 as? NSTextField }
+                        let images = visible.compactMap { $0 as? NSImageView }
+                        guard let title = labels.first(where: { $0.stringValue == named.title }),
+                              let time = labels.first(where: { $0.stringValue == stamp }),
+                              let shortcut = labels.first(where: { $0.stringValue == "⌘ 1" }) else {
+                            throw Failure(message: "Missing labels at \(width) pt in \(style)")
+                        }
+                        try expect(title.frame.width >= (grid ? 30 : 42) && time.frame.width >= time.fittingSize.width
+                                   && shortcut.frame.maxY <= card.bounds.maxY - cut,
+                                   "Readable title, timestamp and visible shortcut at \(width) pt in \(style)")
+                        let icons = images.filter { $0.image !== image }
+                        try expect(icons.count == (style == .rich ? 2 : 1),
+                                   "Keep the pin and only show a source icon in rich rows")
+                        if let thumbnail {
+                            let frame = images.first(where: { $0.image === thumbnail })?.frame ?? .zero
+                            try expect(frame.height >= (grid && clipped ? 4 : 8) && frame.maxY <= card.bounds.maxY - cut
+                                       && abs(frame.width * 48 - frame.height * 110) < 0.01,
+                                       "Visible, proportional thumbnail at \(width) pt in \(style): \(frame)")
+                        }
+                        for (index, view) in visible.enumerated() {
+                            try expect(!view.frame.isEmpty && card.bounds.contains(view.frame)
+                                       && !visible.dropFirst(index + 1).contains { view.frame.intersects($0.frame) },
+                                       "No collisions at \(width) pt in \(style): \(visible.map(\.frame))")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private static func checkClippedThumbnail(_ item: HistoryCard, preview: NSImageView, pinned: ClipSummary) throws {

@@ -4,6 +4,7 @@ import ClipboardCore
 @MainActor
 final class AboutWindowController: NSWindowController, NSWindowDelegate {
     var onClose: (() -> Void)?
+    var onDiagnosticReport: (() -> DiagnosticReport?)?
 
     private let statisticsHeading = NSTextField(labelWithString: uiText("Loading statistics…"))
     private let copies = NSTextField(labelWithString: "—")
@@ -12,7 +13,7 @@ final class AboutWindowController: NSWindowController, NSWindowDelegate {
 
     init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 396, height: 274),
+            contentRect: NSRect(x: 0, y: 0, width: 396, height: 310),
             styleMask: [.titled, .closable], backing: .buffered, defer: true
         )
         super.init(window: window)
@@ -74,7 +75,17 @@ final class AboutWindowController: NSWindowController, NSWindowDelegate {
         statistics.orientation = .vertical
         statistics.alignment = .leading
         statistics.spacing = 10
-        let body = NSStackView(views: [header, separator, statistics])
+        let notes = DialogActionButton(uiText("Release Notes…")) { [weak window] in
+            guard let window, window.attachedSheet == nil else { return }
+            ReleaseNotes.present(relativeTo: window)
+        }
+        let diagnostics = DialogActionButton(settingsText("Diagnostic Report…")) { [weak self] in
+            guard let self, let window = self.window, window.attachedSheet == nil else { return }
+            onDiagnosticReport?()?.present(in: window)
+        }
+        let actions = NSStackView(views: [notes, diagnostics])
+        actions.distribution = .equalSpacing
+        let body = NSStackView(views: [header, separator, statistics, actions])
         body.orientation = .vertical
         body.alignment = .leading
         body.spacing = 18
@@ -90,6 +101,7 @@ final class AboutWindowController: NSWindowController, NSWindowDelegate {
             body.centerYAnchor.constraint(equalTo: content.centerYAnchor),
             separator.widthAnchor.constraint(equalTo: body.widthAnchor),
             statistics.widthAnchor.constraint(equalTo: body.widthAnchor),
+            actions.widthAnchor.constraint(equalTo: body.widthAnchor),
         ] + rows.map { $0.widthAnchor.constraint(equalTo: statistics.widthAnchor) })
     }
 

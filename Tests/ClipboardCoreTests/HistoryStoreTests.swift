@@ -34,6 +34,7 @@ struct ClipboardCoreChecks {
             ("capture batch is atomic and ordered", suite.testCaptureBatch),
             ("drop batches preserve order and commit placement with membership and pins", suite.testDroppedBatch),
             ("cross-page summaries and paste selections preserve order, limits, cancellation and atomic recency", suite.testPasteSelection),
+            ("delayed reuse preserves newer copies and keeps large selections together", suite.testDelayedReuse),
             ("selective paste reads preserve item boundaries, snapshots and encoded limits", suite.testProjectedPaste),
             ("captured clips and manual list membership commit together", suite.testCapturedListMembership),
             ("capture exclusion types stay private, bounded and current", suite.testCapturedExclusionTypes),
@@ -188,6 +189,24 @@ struct ClipboardCoreChecks {
         try expectEqual(try store.summaries(for: ids, cancellation: token), nil)
         try expect(try store.entry(for: ids[0]) == nil)
         try expect(try store.entry(for: ids[1]) != nil)
+    }
+
+    private func testDelayedReuse(_ directory: URL) throws {
+        let store = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let old = now.addingTimeInterval(-40)
+        let ids = try store.recordBatch((0..<300).map { plain("reuse-\($0)", date: old) })
+        let prior = try store.record(plain("just before", date: now.addingTimeInterval(-0.01)))
+        let later = now.addingTimeInterval(2)
+        let newer = try store.record(plain("reuse-14", date: later))
+        try expectEqual(newer, ids[14])
+        try store.touch(newer, at: now)
+        try expectEqual(try store.entry(for: newer)?.createdAt, later)
+        try store.touch([ids[0]] + ids, at: now)
+        let results = try store.entries(pinnedFirst: false, limit: ids.count + 1)
+        try expectEqual(results.map(\.id), [newer] + ids.filter { $0 != newer } + [prior])
+        try expectEqual(results.first?.createdAt, later)
+        try expectEqual(results[1].createdAt, now)
     }
 
     private func testProjectedPaste(_ directory: URL) throws {

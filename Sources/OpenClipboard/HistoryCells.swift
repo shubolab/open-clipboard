@@ -567,15 +567,25 @@ private final class ClipCardView: NSView {
     override func layout() {
         super.layout()
         let grid = style == .grid
-        let showIcon = style == .rich && bounds.width >= 210
+        // The sidebar leaves just 147 pt per row at minimum panel width.
+        // Put the small source icon below the heading so the entire first
+        // line is available for the title and date, even in the rich list.
+        let narrow = !grid && bounds.width < 248
+        let inset: CGFloat = narrow ? 12 : 20
+        let iconSize: CGFloat = narrow ? 22 : 32
+        let showIcon = style == .rich && bounds.width >= 140
         icon?.isHidden = !showIcon
-        if showIcon { icon?.frame = NSRect(x: 20, y: floor(bounds.midY) - 16, width: 32, height: 32) }
-        let left: CGFloat = showIcon ? 20 + 32 + 15 : (grid ? 15 : 20)
-        let right = bounds.maxX - 20
+        if showIcon {
+            icon?.frame = NSRect(x: inset, y: floor(bounds.midY) - iconSize / 2, width: iconSize, height: iconSize)
+        }
+        let left: CGFloat = showIcon ? inset + iconSize + (narrow ? 8 : 15) : (grid ? 15 : inset)
+        let right = bounds.maxX - inset
         let width = max(0, right - left)
+        let headingLeft = narrow ? inset : left
+        let headingY: CGFloat = narrow ? 8 : 10
         // NSTextField's intrinsic width excludes the cell's horizontal padding.
-        let timeWidth = min(width, ceil(time.cell?.cellSize.width ?? time.fittingSize.width))
-        time.frame = NSRect(x: right - timeWidth, y: 10, width: timeWidth, height: 15)
+        let timeWidth = min(max(0, right - headingLeft), ceil(time.cell?.cellSize.width ?? time.fittingSize.width))
+        time.frame = NSRect(x: right - timeWidth, y: headingY, width: timeWidth, height: 15)
 
         // Follow the visible bottom of a partially clipped row while scrolling.
         let badgeY = max(26, bounds.maxY - shortcutBottomInset - (grid ? 25 : 21))
@@ -585,14 +595,15 @@ private final class ClipCardView: NSView {
 
         // Only the heading shares a line with the timestamp. Keep body text
         // below it full width even for a long local date or an active shortcut.
-        let headingWidth = time.frame.minX - 20 - left
-        let stacked = grid && headingWidth < 44 && !title.isHidden
-        let titleY: CGFloat = stacked ? 28 : 10
+        let headingWidth = time.frame.minX - (narrow ? 6 : 20) - headingLeft
+        let stacked = (grid || narrow) && headingWidth < 44 && !title.isHidden
+        let titleY: CGFloat = stacked ? (grid ? 28 : 24) : headingY
         let footer = !pin.isHidden || !shortcut.isHidden
         let badgeLeft = (pin.isHidden ? shortcut.frame.minX : pin.frame.minX) - 4
         let besideBadge = max(0, min(width, badgeLeft - left))
         let titleWidth = footer && badgeY < titleY + 17 ? besideBadge : width
-        title.frame = NSRect(x: left, y: titleY, width: stacked ? titleWidth : max(0, headingWidth), height: 17)
+        title.frame = NSRect(x: stacked ? left : headingLeft, y: titleY,
+                             width: stacked ? titleWidth : max(0, headingWidth), height: 17)
         if let search, let fullHeading {
             let font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
             let value = fullHeading.fitting(width: title.frame.width, height: 17, lines: 1, font: font)
@@ -607,10 +618,13 @@ private final class ClipCardView: NSView {
         }
 
         if let artwork, !artwork.isHidden {
-            let centerY = bounds.midY + (title.isHidden ? 0 : 3)
             let top = title.isHidden ? 20 : title.frame.maxY + 2
+            // When the date uses a whole line, center in the remaining
+            // space rather than shrinking against the title's lower edge.
+            let bottom = narrow && stacked && !pin.isHidden ? bounds.maxY - 22 : bounds.maxY - inset
+            let centerY = narrow && stacked ? (top + bottom) / 2 : bounds.midY + (title.isHidden ? 0 : 3)
             let halfWidth = max(0, bounds.midX - max(20, left))
-            let halfHeight = max(0, min(centerY - top, bounds.maxY - 20 - centerY))
+            let halfHeight = max(0, min(centerY - top, bottom - centerY))
             let size = artwork.image?.size ?? .zero
             var scale = min(halfWidth * 2 / max(1, size.width), halfHeight * 2 / max(1, size.height))
             // Avoid shrinking every preview just because a corner contains a date or a badge.
@@ -658,7 +672,7 @@ private final class ClipCardView: NSView {
 
         let lines = grid ? min(20, max(2, Int((bounds.height / 25).rounded()))) : 2
         if body.maximumNumberOfLines != lines { body.maximumNumberOfLines = lines }
-        let top: CGFloat = title.isHidden ? 25 : title.frame.maxY + (grid ? 10 : 5)
+        let top: CGFloat = title.isHidden ? 25 : title.frame.maxY + (grid ? 10 : narrow ? 2 : 5)
         let reserveBottom = grid && footer && badgeY - top >= 18
         let bottom = reserveBottom ? badgeY - 1 : bounds.maxY - 8
         let available = max(0, bottom - top)

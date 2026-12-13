@@ -333,7 +333,42 @@ extension HistoryNavigationChecks {
         try expect(history.selectedEntries() == [link, secondFile], "Change only the second selected item")
         try reject([none], after: "changing a batch without changing its size or first ID")
 
-        table.selectRowIndexes(IndexSet([0, 3]), byExtendingSelection: false)
+        try expect(window.makeFirstResponder(table), "Focus the candidate list for Edit > Copy")
+        table.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: true)
+        let reversedFiles = [secondFile, firstFile]
+        try expect(history.selectedEntries() == reversedFiles, "Select files from bottom to top")
+        let files = NSMenu()
+        history.populateEntryMenu(files, selected: reversedFiles, target: "Fixture", option: false)
+        guard let copy = EditingMenus.edit().item(withTitle: uiText("Copy")), let copyAction = copy.action,
+              history.validateMenuItem(copy), NSApp.sendAction(copyAction, to: history, from: copy),
+              let copyFileAs = files.item(withTitle: uiText("Copy As"))?.submenu,
+              let pasteFileAs = files.item(withTitle: uiText("Paste As"))?.submenu,
+              let copyPaths = copyFileAs.item(withTitle: uiText("Full Path")),
+              let pastePaths = pasteFileAs.item(withTitle: uiText("Full Path")),
+              let removeFiles = files.item(withTitle: uiText("Remove %lld Items from History…", Int64(2))) else {
+            throw Failure(message: "Missing actions for the selected files")
+        }
+        files.performActionForItem(at: 0)
+        copyFileAs.performActionForItem(at: copyFileAs.indexOfItem(withTitle: copyPaths.title))
+        pasteFileAs.performActionForItem(at: pasteFileAs.indexOfItem(withTitle: pastePaths.title))
+        guard calls.count == 4, case .copyUsingTextFormat = calls[0].0, case .paste = calls[1].0,
+              case .copyPath = calls[2].0, case .pastePath = calls[3].0,
+              calls.allSatisfy({ $0.1 == [firstFile.id, secondFile.id] }) else {
+            throw Failure(message: "Edit > Copy, Paste and both path actions must use display order")
+        }
+        files.performActionForItem(at: files.indexOfItem(withTitle: removeFiles.title))
+        guard calls.count == 5, case .delete = calls[4].0, calls[4].1 == reversedFiles.map(\.id),
+              history.selectedEntries() == reversedFiles else {
+            throw Failure(message: "Deletion confirmation must still receive the original selection order")
+        }
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        table.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: true)
+        try reject([copyPaths, pastePaths, removeFiles], after: "reselecting the same files in another order")
+
+        table.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: false)
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: true)
+        try expect(history.selectedEntries() == [secondLink, link], "Select noncontiguous links in reverse order")
         let links = NSMenu()
         history.populateEntryMenu(links, selected: history.selectedEntries(), target: "Fixture", option: false)
         guard let copyMenu = links.item(withTitle: uiText("Copy As"))?.submenu,

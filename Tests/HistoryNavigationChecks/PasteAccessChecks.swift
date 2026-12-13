@@ -159,8 +159,8 @@ extension HistoryNavigationChecks {
                 _ = history.handleKey(key(kVK_UpArrow, "\u{f700}", .shift))
             }
             let selection = history.selectedEntries()
-            try expect(selection.count == 2 && history.selectContextTarget(at: 4) && history.selectedEntries() == selection,
-                       "Context click outside a multiple selection preserves the selected clips")
+            try expect(selection == [rows[2], rows[1]] && history.selectContextTarget(at: 4) && history.selectedEntries() == selection,
+                       "Context click outside a multiple selection preserves reverse selection order")
             var submitted: [[ClipSummary]] = []
             history.onAction = { _, clips in submitted.append(clips) }
             // The confirmation requires a visible window. Keep it transparent and noninteractive.
@@ -187,8 +187,19 @@ extension HistoryNavigationChecks {
             try expect(submitted == [ordered, ordered], "Double click and Return use the whole selection in display order")
             history.activateCandidate(at: -1)
             try expect(submitted.count == 2, "Empty space cannot activate a previous selection")
+            submitted.removeAll()
+            _ = history.handleKey(key(kVK_ANSI_C, "c", .command))
+            guard let menu = history.entryMenu(at: 1, option: false),
+                  let copy = menu.item(withTitle: uiText("Copy %lld Items", Int64(selection.count))) else {
+                throw Failure(message: "Missing Copy action for the reverse selection")
+            }
+            menu.performActionForItem(at: menu.indexOfItem(withTitle: copy.title))
+            try expect(submitted == [ordered, ordered] && history.selectedEntries() == selection,
+                       "Command-C and context Copy use display order without reordering the selection in \(style)")
+            _ = history.handleKey(key(kVK_Space, " ", []))
+            try expect(submitted.last == [rows[2]], "Preview still starts on the first selected clip")
             _ = history.handleKey(key(kVK_ANSI_3, "3", .control))
-            try expect(submitted.last == [rows[2]], "Digit selection works with no hint animation in flight")
+            try expect(submitted.count == 4 && submitted.last == [rows[2]], "Digit selection works with no hint animation in flight")
         }
         print("PASS held digit modifiers, right-click selection and ordered double-click activation in all three layouts")
     }

@@ -22,18 +22,19 @@ struct DiagnosticReport {
     }
 
     init(board: MacClipboard, preferences: AppPreferences, activeShortcut: ClipboardShortcut?,
-         recovery: BackgroundRecovery.State, events: DiagnosticEvents? = nil) {
+         recovery: BackgroundRecovery.State, recoveryPaused: Bool = false, events: DiagnosticEvents? = nil) {
         let state: Shortcut = activeShortcut.map {
             $0 == preferences.panelShortcut ? .registered : .fallback
         } ?? .unavailable
         self.init(monitoring: !board.isPaused, interval: board.pollingInterval,
                   access: board.accessStatus, shortcut: state, automatic: preferences.pasteImmediately,
-                  canPost: MacClipboard.canPostEvents, hasPasteKey: board.pasteKeyCode != nil, recovery: recovery, events: events)
+                  canPost: MacClipboard.canPostEvents, hasPasteKey: board.pasteKeyCode != nil,
+                  recovery: recovery, recoveryPaused: recoveryPaused, events: events)
     }
 
     init(monitoring: Bool, interval: ClipboardPollingInterval, access: MacClipboard.AccessStatus,
          shortcut: Shortcut, automatic: Bool, canPost: Bool, hasPasteKey: Bool, recovery: BackgroundRecovery.State,
-         events: DiagnosticEvents? = nil) {
+         recoveryPaused: Bool = false, events: DiagnosticEvents? = nil) {
         self.events = events
         snapshot = events?.snapshot()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
@@ -59,7 +60,7 @@ struct DiagnosticReport {
             (settingsText("History shortcut"), DiagnosticEvents.Status.shortcut(shortcut).title),
             (settingsText("Auto-paste"), paste),
             (settingsText("Send key events"), DiagnosticEvents.Status.sendKeyEvents(canPost).title),
-            (settingsText("Crash recovery"), DiagnosticEvents.Status.recovery(recovery).title)
+            (settingsText("Crash recovery"), DiagnosticEvents.Status.recovery(recovery, paused: recoveryPaused).title)
         ]
     }
 
