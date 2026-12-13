@@ -103,7 +103,13 @@ extension HistoryNavigationChecks {
         item.view.layoutSubtreeIfNeeded()
         try expect(preview.isHidden && !gridBody.isHidden && gridBody.stringValue == "Styled",
                    "Reused grid items replace previous thumbnails with rich text")
-        try checkPlainListThumbnail(store: store, text: plain, image: image)
+        let png = ClipboardRepresentation(type: NSPasteboard.PasteboardType.png.rawValue, data: Data([1]))
+        let imageID = try store.record(.init(kind: .image, title: "Image preview",
+                                              payload: .init(items: [.init(representations: [png])]),
+                                              createdAt: named.createdAt))
+        guard let photo = try store.entry(for: imageID) else { throw CocoaError(.fileReadCorruptFile) }
+        try checkPlainListThumbnail(photo: photo, text: plain, image: image)
+        try checkVisibleTimestamps(named: named, photo: photo, image: image)
         try checkFilePaths(store: store)
         try checkThumbnailTasks(store: store, text: plain)
         print("PASS candidate card layout, titles, dates, shortcuts, selection and reuse")
@@ -266,11 +272,70 @@ extension HistoryNavigationChecks {
                    "A visible image gets its bounded preview from the SQLite payload")
     }
 
-    private static func checkPlainListThumbnail(store: HistoryStore, text: ClipSummary, image: NSImage) throws {
-        let png = ClipboardRepresentation(type: NSPasteboard.PasteboardType.png.rawValue, data: Data([1]))
-        let id = try store.record(.init(kind: .image, title: "Image preview",
-                                        payload: .init(items: [.init(representations: [png])])))
-        guard let photo = try store.entry(for: id) else { throw CocoaError(.fileReadCorruptFile) }
+    private static func checkVisibleTimestamps(named: ClipSummary, photo: ClipSummary, image: NSImage) throws {
+        let date = named.createdAt.formatted(date: .numeric, time: .omitted)
+        let clock = named.createdAt.formatted(date: .omitted, time: .shortened)
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: named.createdAt)!
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        for style in HistoryPanelStyle.allCases {
+            let history = HistoryWindow()
+            guard let window = history.window, let root = window.contentView,
+                  let table = descendants(root).compactMap({ $0 as? NSTableView }).first(where: { $0.doubleAction != nil }),
+                  let grid = descendants(root).compactMap({ $0 as? NSCollectionView }).first
+            else { throw Failure(message: "Missing history controls") }
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.setContentSize(NSSize(width: 446, height: 460))
+            var reads = 0, thumbnails = 0
+            history.resolveStyle = { _ in style }
+            history.onFilter = { _, _, _, _ in reads += 1; return [named, photo] }
+            history.onThumbnail = { _ in thumbnails += 1; return image }
+            history.navigate(.all, search: style == .rich ? "Notes" : "")
+            window.orderBack(nil)
+            defer { window.orderOut(nil) }
+            root.layoutSubtreeIfNeeded()
+            func card(_ row: Int) -> NSView? {
+                if style == .grid { return grid.item(at: IndexPath(item: row, section: 0))?.view }
+                return table.view(atColumn: 0, row: row, makeIfNecessary: true)
+            }
+            guard let first = card(0), let second = card(1), thumbnails > 0 else {
+                throw Failure(message: "Missing timestamp fixtures in \(style)")
+            }
+            let labels = [first, second].flatMap(descendants).compactMap { $0 as? NSTextField }
+                .filter { !$0.isHidden && $0.stringValue == date }
+            let requests = (reads, thumbnails)
+            let tip = first.toolTip
+            history.updateCandidateModifiers(.command)
+            history.refreshVisibleTimestamps(now: named.createdAt)
+            root.layoutSubtreeIfNeeded()
+            try expect(labels.count == 2 && labels.allSatisfy { $0.stringValue == clock }
+                       && history.candidateShortcut(at: 0) == "⌘ 1" && history.selectedEntries() == [named],
+                       "A date change restores the clock on existing \(style) cards without changing selection")
+
+            var saved = false
+            history.beginTitleEditing(named) { _ in saved = true }
+            guard let field = descendants(root).compactMap({ $0 as? NSTextField }).first(where: {
+                $0.placeholderString == settingsText("Clip title")
+            }), let host = field.superview, let editor = field.currentEditor() else {
+                throw Failure(message: "Missing inline title editor in \(style)")
+            }
+            editor.string = "Unsaved"
+            history.refreshVisibleTimestamps(now: tomorrow)
+            root.layoutSubtreeIfNeeded()
+            let expected = style == .grid
+                ? (grid.item(at: IndexPath(item: 0, section: 0)) as? HistoryCard)?.titleEditorFrame(in: host)
+                : (first as? HistoryCell)?.titleEditorFrame(in: host)
+            try expect(field.frame == expected && field.currentEditor() === editor && editor.string == "Unsaved" && !saved,
+                       "The inline title editor follows the new date width and keeps its draft in \(style)")
+            try expect(labels.allSatisfy { $0.stringValue == date && $0.frame.width >= $0.fittingSize.width }
+                       && first.toolTip == tip && tip?.contains("Fixture") == true
+                       && card(0) === first && card(1) === second && (reads, thumbnails) == requests,
+                       "Midnight updates existing labels without requesting history or previews in \(style)")
+        }
+        print("PASS visible timestamps across midnight, preserved selection, previews and active inline title edit")
+    }
+
+    private static func checkPlainListThumbnail(photo: ClipSummary, text: ClipSummary, image: NSImage) throws {
         let history = HistoryWindow()
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         guard let window = history.window, let root = window.contentView,
@@ -301,7 +366,7 @@ extension HistoryNavigationChecks {
             let views = descendants(row)
             let images = views.compactMap { $0 as? NSImageView }.filter { !$0.isHidden }
             let showsTitle = views.compactMap { $0 as? NSTextField }.contains { !$0.isHidden && $0.stringValue == photo.title }
-            try expect(requested == [id] && showsTitle == !enabled, "Only images request thumbnails, with a text fallback")
+            try expect(requested == [photo.id] && showsTitle == !enabled, "Only images request thumbnails, with a text fallback")
             try expect(enabled ? images.count == 1 && images.first?.image === image : images.isEmpty,
                        "Plain rows show the thumbnail without a source icon and refresh as memory pressure changes")
         }

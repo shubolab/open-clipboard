@@ -5,6 +5,7 @@ import Foundation
 @MainActor
 final class PasteSelectionLoader {
     typealias Output = Result<[ClipboardPayload]?, Error>
+    enum PreparationError: Error { case textList }
     private lazy var queue = DispatchQueue(label: "dev.openclipboard.paste-read", qos: .userInitiated)
     private var pending: HistorySearchCancellation?
     private var awaitingCapture: Task<Void, Never>?
@@ -66,6 +67,7 @@ final class PasteSelectionLoader {
     }
 
     func load(_ entries: [ClipSummary], from store: HistoryStore, limit: Int, in history: HistoryWindow? = nil,
+              listStyle: PlainTextListStyle? = nil,
               completion: @escaping @MainActor (Output) -> Void) {
         cancel()
         var available = limit
@@ -78,7 +80,7 @@ final class PasteSelectionLoader {
         }
         let ids = entries.map(\.id)
         let immediateLimit = min(limit, 512 * 1024)
-        if ids.count <= 16, limit - available <= immediateLimit {
+        if listStyle == nil, ids.count <= 16, limit - available <= immediateLimit {
             // A summary can outlive an edit. Bound the actual SQLite read as
             // well as its estimate. Release the lock before calling AppKit.
             let immediate: Output? = store.ifAvailable {
@@ -100,7 +102,18 @@ final class PasteSelectionLoader {
         track(history)
         queue.async { [weak self] in
             guard !token.isCancelled else { return }
-            let result = Result { try store.payloads(for: ids, maximumEncodedBytes: limit, cancellation: token) }
+            let result = Output {
+                guard let listStyle else {
+                    return try store.payloads(for: ids, maximumEncodedBytes: limit, cancellation: token)
+                }
+                guard ids.count == 1 else { throw PreparationError.textList }
+                guard let source = try BatchPaste.textListSource(for: ids[0], in: store, limit: limit,
+                                                                cancellation: token) else { return nil }
+                guard let list = BatchPaste.textListPayload(source, style: listStyle, cancellation: token) else {
+                    throw PreparationError.textList
+                }
+                return [list]
+            }
             guard !token.isCancelled else { return }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.pending === token else { return }

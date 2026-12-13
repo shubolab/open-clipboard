@@ -1,3 +1,8 @@
+0.19.38
+• Keep history for calendar months or a year, or continue using your saved day limit. Changing shortcuts or sounds no longer triggers extra cleanup.
+• Cards update dates and times at midnight and after a time zone change while preserving selection, title drafts and thumbnails.
+• Text list formatting runs in the background. Removing markers preserves matching characters in the text, and Windows line endings count as one line break.
+
 0.19.37
 • Plain text edits now preserve Unicode normalization changes. Shortcut conflict checks ignore incidental flags such as Caps Lock in older settings.
 

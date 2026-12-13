@@ -68,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pinnedPreviews: [Int64: ClipPreview] = [:]
     private var previewShares: [UUID: PreviewShare] = [:]
     private var retentionTimer: Timer?
+    private var lastScheduledRetention: Retention?
     private var captureRules: [NSRegularExpression] = []
     private var contentExclusions = ClipboardExclusionMatcher([])
     private let thumbnails = NSCache<NSNumber, NSImage>()
@@ -194,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.updateShortcuts()
             }
         }
-        applyPreferences()
+        applyPreferences(runMaintenance: true)
         board?.start()
         startMemoryPressureMonitoring()
         keyboardLayoutObserver = DistributedNotificationCenter.default().addObserver(
@@ -210,7 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.applyPreferences()
+                self?.applyPreferences(runMaintenance: true)
                 self?.recoverShortcuts()
             }
         }
@@ -806,7 +807,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let observer = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.database?.refresh()
-                    guard let self, let browser = self.browser, browser.isPresented, browser.hasDateDependentFilter else { return }
+                    guard let self, let browser = self.browser, browser.isPresented else { return }
+                    browser.refreshVisibleTimestamps()
+                    guard browser.hasDateDependentFilter else { return }
                     self.quickPasteTask?.cancel()
                     browser.refresh()
                 }
@@ -867,27 +870,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private struct Retention: Sendable {
+    private struct Retention: Sendable, Equatable {
         let count: Int
-        let age: TimeInterval?
+        let age: HistoryAgeLimit
         let bytes: Int?
 
         func apply(to store: HistoryStore) throws -> Bool {
-            try store.prune(maxCount: count, maxAge: age, maxBytes: bytes)
+            let now = Date.now
+            return try store.prune(maxCount: count, maxAge: age.maximumAge(at: now), maxBytes: bytes, now: now)
         }
     }
 
     private var retention: Retention {
-        let days = preferences.historyAgeDays
         let megabytes = preferences.historyStorageMB
         return Retention(count: preferences.historyLimit == 0 ? Int.max : preferences.historyLimit,
-                         age: days == 0 ? nil : Double(days) * 86400,
+                         age: preferences.historyAgeLimit,
                          bytes: megabytes == 0 ? nil : megabytes * 1024 * 1024)
     }
 
-    private func schedulePrune() {
+    private func schedulePrune(onlyIfLimitsChanged: Bool = false) {
         let retention = retention
         guard let store else { return }
+        if onlyIfLimitsChanged, retention == lastScheduledRetention { return }
+        lastScheduledRetention = retention
         work.async { [weak self, logger] in
             var changed = false
             do {
@@ -906,7 +911,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func applyPreferences() {
+    private func applyPreferences(runMaintenance: Bool = false) {
         if !preferences.fetchLinkTitles { cancelTitleRequests() }
         browser?.adaptsRichTextInDarkMode = preferences.adaptRichTextInDarkMode
         browser?.showsPinButton = preferences.showsPinButton
@@ -944,7 +949,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browser?.setMonitoring(preferences.monitorEnabled, needsAccess: board?.accessStatus == .denied)
         updateStatus()
         updateShortcuts()
-        schedulePrune()
+        schedulePrune(onlyIfLimitsChanged: !runMaintenance)
     }
 
     private var panelNavigationShortcuts: [PanelShortcutAction: ClipboardShortcut] {
@@ -2632,8 +2637,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                              reportsCopy: reportsCopy, submissionOwner: submissionOwner, editor: editor)
         }
         let origin = sourcePreview == nil ? picker : nil
+        let listStyle: PlainTextListStyle? = switch action {
+        case .copyTextList(let style), .pasteTextList(let style): style
+        default: nil
+        }
         pasteLoader.afterCapture(on: board, version: submissionOwner, in: origin) { [weak self, weak origin] in
-            self?.pasteLoader.load(entries, from: store, limit: limit, in: origin, completion: submit)
+            self?.pasteLoader.load(entries, from: store, limit: limit, in: origin, listStyle: listStyle, completion: submit)
         }
     }
 
@@ -2697,13 +2706,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     return
                 }
                 written = board.writeText(links.joined(separator: "\n"), concealed: concealed, expectingChangeCount: submissionOwner)
-            case .copyTextList(let style), .pasteTextList(let style):
-                guard payloads.count == 1, let source = payloads.first,
-                      let text = BatchPaste.textList(source, style: style) else {
-                    showStatus(uiText("Could not format the clip as a text list"), symbol: "exclamationmark.circle")
-                    return
-                }
-                written = board.writeText(text, concealed: concealed, expectingChangeCount: submissionOwner)
+            case .copyTextList, .pasteTextList:
+                written = board.write(payload, expectingChangeCount: submissionOwner)
             case .quickPastePlainText:
                 let source = entries.first?.sourceBundleID
                 let keepsFinderFormats = automatically && destinationBundleID == FinderImageSnapshot.finderBundleID
@@ -2775,6 +2779,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if result == .needsPermission, self?.offerPasteAccessIfNeeded(returningTo: target) == true { return }
                 self?.showStatus(uiText("Copied. Press ⌘V in the destination app."), symbol: "doc.on.clipboard")
             }
+        } catch PasteSelectionLoader.PreparationError.textList {
+            showStatus(uiText("Could not format the clip as a text list"), symbol: "exclamationmark.circle")
         } catch HistoryStoreError.selectionTooLarge {
             let alert = NSAlert()
             alert.messageText = uiText("The selected clips are too large to copy together")

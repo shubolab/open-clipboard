@@ -8,7 +8,7 @@ enum PlainTextListStyle: CaseIterable, Sendable {
 @MainActor
 enum BatchPaste {
     private static let richTypes = [NSPasteboard.PasteboardType.rtfd, .rtf, .html].map(\.rawValue)
-    private static let maximumTextListBytes = 32 * 1_024 * 1_024
+    private nonisolated static let maximumTextListBytes = 32 * 1_024 * 1_024
 
     nonisolated static func plainText(_ payload: ClipboardPayload, requiringEveryItem: Bool = true) -> String? {
         let text = payload.items.compactMap { item -> String? in
@@ -25,9 +25,22 @@ enum BatchPaste {
         return text.joined(separator: "\n")
     }
 
+    /// The list submenu and the final conversion need the same text formats,
+    /// even if the source application also supplied a large image.
+    nonisolated static func textListSource(for id: Int64, in store: HistoryStore,
+                                          limit: Int = .max, cancellation: HistorySearchCancellation) throws -> ClipboardPayload? {
+        if cancellation.isCancelled { throw CancellationError() }
+        if let layout = try store.payloadLayout(for: id, maximumEncodedBytes: limit) {
+            if cancellation.isCancelled { throw CancellationError() }
+            return try store.payload(matching: layout, including: EditableClipText.accepts)
+        }
+        // Older, small and file-based records may not have a layout index.
+        return try store.payloads(for: [id], maximumEncodedBytes: limit, cancellation: cancellation)?.first
+    }
+
     nonisolated static func textListStyles(for payload: ClipboardPayload,
                                           cancellation: HistorySearchCancellation? = nil) -> [PlainTextListStyle] {
-        guard let text = plainText(payload) else { return [] }
+        guard cancellation?.isCancelled != true, let text = plainText(payload) else { return [] }
         let reachedEnd = visitListLines(in: text, cancellation: cancellation) { line, lineNumber in
             line.isEmpty || bulletPrefix(in: line.trimmingCharacters(in: .whitespacesAndNewlines), lineNumber: lineNumber) == nil
         }
@@ -35,58 +48,73 @@ enum BatchPaste {
         return reachedEnd ? [.dash, .star, .numbered] : [.withoutBullet]
     }
 
-    static func textList(_ payload: ClipboardPayload, style: PlainTextListStyle) -> String? {
-        guard let text = plainText(payload) else { return nil }
-        var result = ""
-        var remainingBytes = maximumTextListBytes
-        let reachedEnd = visitListLines(in: text) { line, lineNumber in
+    // Build the pasteboard representation on the reader queue. This avoids a
+    // second large string and UTF-8 conversion on the main thread.
+    nonisolated static func textListPayload(_ payload: ClipboardPayload, style: PlainTextListStyle,
+                                            cancellation: HistorySearchCancellation? = nil,
+                                            maximumBytes: Int = maximumTextListBytes) -> ClipboardPayload? {
+        guard cancellation?.isCancelled != true, let text = plainText(payload) else { return nil }
+        var result = Data()
+        var remainingBytes = min(maximumBytes, maximumTextListBytes)
+        let reachedEnd = visitListLines(in: text, cancellation: cancellation) { line, lineNumber in
             let trimmed = line.isEmpty ? "" : line.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty && style != .withoutBullet { return true }
             let prefix: String
-            let body: String
+            var body = trimmed[...]
             switch style {
             case .withoutBullet:
                 prefix = ""
-                let bullet = bulletPrefix(in: trimmed, lineNumber: lineNumber)
-                body = bullet.map { trimmed.replacingOccurrences(of: $0, with: "") } ?? trimmed
+                if let bullet = bulletPrefix(in: trimmed, lineNumber: lineNumber) {
+                    body = trimmed.dropFirst(bullet.count)
+                }
             case .dash:
                 prefix = "- "
-                body = trimmed
             case .star:
                 prefix = "* "
-                body = trimmed
             case .numbered:
                 prefix = "\(lineNumber). "
-                body = trimmed
             }
             let lineBytes = prefix.utf8.count + body.utf8.count + 1
             guard lineBytes <= remainingBytes else { return false }
             remainingBytes -= lineBytes
-            result.append(prefix)
-            result.append(body)
-            result.append("\n")
+            result.append(contentsOf: prefix.utf8)
+            result.append(contentsOf: body.utf8)
+            result.append(10)
             return true
         }
-        return reachedEnd ? result : nil
+        guard reachedEnd, cancellation?.isCancelled != true else { return nil }
+        var formats = [ClipboardRepresentation(type: NSPasteboard.PasteboardType.string.rawValue, data: result)]
+        let concealed = MacClipboard.concealedType.rawValue
+        if payload.items.contains(where: { $0.representations.contains { $0.type == concealed } }) {
+            formats.append(.init(type: concealed, data: Data()))
+        }
+        return ClipboardPayload(items: [.init(representations: formats)])
     }
 
     nonisolated private static func visitListLines(in text: String, cancellation: HistorySearchCancellation? = nil,
                                                    _ visit: (Substring, Int) -> Bool) -> Bool {
-        // Splitting on individual scalars keeps empty components, even between CR and LF.
+        // Count blank source lines, but treat CRLF as one line ending.
         let scalars = text.unicodeScalars
         let newlines = CharacterSet.newlines
         var lineStart = scalars.startIndex
         var lineNumber = 1
         var scanned = 0
-        for index in scalars.indices {
+        var index = lineStart
+        while index != scalars.endIndex {
             scanned &+= 1
             if scanned & 0x3fff == 0 && cancellation?.isCancelled == true { return false }
-            guard newlines.contains(scalars[index]) else { continue }
-            guard visit(text[lineStart..<index], lineNumber) else { return false }
-            lineStart = scalars.index(after: index)
+            let end = index
+            let scalar = scalars[index]
+            scalars.formIndex(after: &index)
+            guard newlines.contains(scalar) else { continue }
+            guard visit(text[lineStart..<end], lineNumber) else { return false }
+            if scalar == "\r", index != scalars.endIndex, scalars[index] == "\n" {
+                scalars.formIndex(after: &index)
+            }
+            lineStart = index
             lineNumber += 1
         }
-        return visit(text[lineStart...], lineNumber)
+        return lineStart == scalars.endIndex || visit(text[lineStart...], lineNumber)
     }
 
     nonisolated private static func bulletPrefix(in line: String, lineNumber: Int) -> String? {

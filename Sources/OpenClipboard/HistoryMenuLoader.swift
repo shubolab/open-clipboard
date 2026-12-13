@@ -19,7 +19,8 @@ struct HistoryMenuLoader {
     func listStyles(_ id: Int64, cancellation: HistorySearchCancellation,
                     completion: @escaping ([PlainTextListStyle]) -> Void) {
         read(cancellation, {
-            guard let payload = try? store.payload(for: id), !cancellation.isCancelled else { return [] }
+            guard let payload = try? BatchPaste.textListSource(for: id, in: store, cancellation: cancellation),
+                  !cancellation.isCancelled else { return [] }
             return BatchPaste.textListStyles(for: payload, cancellation: cancellation)
         }, completion)
     }

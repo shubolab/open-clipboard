@@ -57,6 +57,20 @@ struct CheckImageMemory {
             let peak = peakMiB()
             print(String(format: "Image text, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
                          Double(row.byteCount) / 1_048_576, peak, peak - base))
+        } else if mode == "list" {
+            let row = try store.entries().first { $0.title == "caption" }!
+            precondition(row.byteCount > 24 * 1_048_576)
+            let base = peakMiB()
+            guard let input = try BatchPaste.textListSource(for: row.id, in: store, cancellation: .init()),
+                  input.items.first?.representations.count == 1,
+                  BatchPaste.textListStyles(for: input).contains(.numbered),
+                  let list = BatchPaste.textListPayload(input, style: .numbered),
+                  list.items.first?.representations.first?.data == Data("1. Caption\n".utf8) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let peak = peakMiB()
+            print(String(format: "Image list, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
+                         Double(row.byteCount) / 1_048_576, peak, peak - base))
         } else if mode == "edit" {
             let row = try store.entries().first { $0.title == "group" }!
             precondition(row.byteCount > 24 * 1_048_576)

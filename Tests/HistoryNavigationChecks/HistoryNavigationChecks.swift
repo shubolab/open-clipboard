@@ -37,6 +37,7 @@ struct HistoryNavigationChecks {
         try checkEditorFont()
         try checkTextEditInput()
         try checkHistoryStorage()
+        try checkHistoryAgeLimit()
         try checkEditingMenus()
         try checkSmartDates()
         try checkToolbar()

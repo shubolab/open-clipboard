@@ -49,6 +49,7 @@ struct ClipboardCoreChecks {
             ("smart file extension filters and archive compatibility", suite.testSmartFileExtensions),
             ("composed smart conditions, dates and archive compatibility", suite.testComposedSmartRules),
             ("retention, editing and stable IDs", suite.testPruningAndEditKeepSavedIdentity),
+            ("calendar retention, month ends, leap years, DST and exact cutoff", suite.testCalendarRetention),
             ("oversized clips do not displace retainable history", suite.testOversizedClipRetention),
             ("clip titles skip empty lines and preserve creation, editing and import limits", suite.testClipTitles),
             ("hex color recognition, historical display and text editing", suite.testHexColors),
@@ -2235,6 +2236,50 @@ struct ClipboardCoreChecks {
         try expect(try store.membershipIDs(for: kept).isEmpty)
         try expectEqual(try HistoryStore(url: url).entry(for: kept)?.isHiddenFromHistory, true)
         try expectEqual(try store.usageStatistics(), initialStats)
+    }
+
+    private func testCalendarRetention(_ directory: URL) throws {
+        let zone = try unwrap(TimeZone(identifier: "America/Los_Angeles"))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        func local(_ year: Int, _ month: Int, _ day: Int) throws -> Date {
+            try unwrap(calendar.date(from: .init(year: year, month: month, day: day, hour: 11, minute: 15)))
+        }
+        let now = try local(2024, 3, 31)
+        let feb = try local(2024, 2, 29)
+        let age = try unwrap(HistoryAgeLimit.calendarMonths(1).maximumAge(at: now, timeZone: zone))
+        try expectEqual(age, 31 * 86_400 - 3_600)
+        try expectEqual(now.addingTimeInterval(-age), feb)
+        try expectEqual(HistoryAgeLimit.days(30).maximumAge(at: now, timeZone: zone), 30 * 86_400)
+        try expect(HistoryAgeLimit.unlimited.maximumAge(at: now) == nil)
+        try expect(HistoryAgeLimit.calendarMonths(0).maximumAge(at: now) == nil)
+        for (months, date, expected) in [
+            (1, try local(2025, 3, 31), try local(2025, 2, 28)),
+            (2, now, try local(2024, 1, 31)),
+            (6, now, try local(2023, 9, 30)),
+            (12, feb, try local(2023, 2, 28)),
+            (1, try local(2024, 11, 30), try local(2024, 10, 30))
+        ] {
+            let interval = try unwrap(HistoryAgeLimit.calendarMonths(months).maximumAge(at: date, timeZone: zone))
+            try expectEqual(date.addingTimeInterval(-interval), expected)
+        }
+
+        let store = try HistoryStore(url: directory.appendingPathComponent("dates.sqlite"))
+        let old = feb.addingTimeInterval(-1)
+        let expired = try store.record(plain("Expired", date: old))
+        let boundary = try store.record(plain("At cutoff", date: feb))
+        let saved = try store.record(plain("Saved", date: old))
+        let pinned = try store.record(plain("Pinned", date: old))
+        let list = try store.createList(name: "Keep")
+        try store.setMembership(true, entryIDs: [saved], listID: list)
+        try store.setPinned(true, id: pinned)
+        try expect(try store.prune(maxCount: .max, maxAge: age, now: now))
+        try expect(try !store.prune(maxCount: .max, maxAge: age, now: now))
+        try expect(try store.entry(for: expired) == nil)
+        try expectEqual(try store.entry(for: boundary)?.isHiddenFromHistory, false)
+        try expectEqual(try store.entry(for: saved)?.isHiddenFromHistory, true)
+        try expectEqual(try store.entries(listID: list).map(\.id), [saved])
+        try expectEqual(try store.entry(for: pinned)?.isHiddenFromHistory, false)
     }
 
     private func testHistoryVisibilityRetention(_ directory: URL) throws {

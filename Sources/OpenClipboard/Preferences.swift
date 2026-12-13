@@ -464,9 +464,30 @@ final class AppPreferences {
         get { defaults.integer(forKey: "historyLimit") }
         set { set(max(0, newValue), for: "historyLimit", previous: historyLimit) }
     }
-    var historyAgeDays: Int {
-        get { defaults.integer(forKey: "historyAgeDays") }
-        set { set(max(0, newValue), for: "historyAgeDays", previous: historyAgeDays) }
+    var historyAgeLimit: HistoryAgeLimit {
+        get {
+            let months = defaults.integer(forKey: "historyAgeMonths")
+            if [1, 2, 6, 12].contains(months) { return .calendarMonths(months) }
+            let days = defaults.integer(forKey: "historyAgeDays")
+            return days > 0 ? .days(days) : .unlimited
+        }
+        set {
+            guard newValue != historyAgeLimit else { return }
+            switch newValue {
+            case .calendarMonths(let months):
+                guard [1, 2, 6, 12].contains(months) else { return }
+                defaults.set(months, forKey: "historyAgeMonths")
+            case .days(let days):
+                guard (1...3_650).contains(days) else { return }
+                defaults.set(days, forKey: "historyAgeDays")
+                defaults.removeObject(forKey: "historyAgeMonths")
+            case .unlimited:
+                defaults.set(0, forKey: "historyAgeDays")
+                defaults.removeObject(forKey: "historyAgeMonths")
+            }
+            // Don't schedule cleanup with intermediate settings when changing units.
+            onChange?()
+        }
     }
     var historyStorageMB: Int {
         get { defaults.integer(forKey: "historyStorageMB") }
@@ -1494,13 +1515,11 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             row(settingsText("Maximum history clips"), NumberSetting(
                 range: 0...1_000_000, read: { prefs.historyLimit }, write: { prefs.historyLimit = $0 }
             )),
-            row(settingsText("Keep history for (days)"), NumberSetting(
-                range: 0...3_650, read: { prefs.historyAgeDays }, write: { prefs.historyAgeDays = $0 }
-            )),
+            historyAgeRow(),
             row(settingsText("Maximum history payload (MiB)"), NumberSetting(
                 range: 0...32_768, read: { prefs.historyStorageMB }, write: { prefs.historyStorageMB = $0 }
             )),
-            help(settingsText("Open Clipboard removes the oldest history first. Enter 0 for no limit.")),
+            help(settingsText("Months and years use the local calendar. Enter 0 for no limit. Count and size limits still apply when time-based cleanup is off.")),
             separator(),
             heading(settingsText("Capture limit")),
             row(settingsText("Maximum new clip (MiB)"), NumberSetting(
@@ -1552,6 +1571,12 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             }
         }
         return total
+    }
+
+    private func historyAgeRow() -> NSView {
+        let control = HistoryAgeControl(preferences: preferences)
+        refreshActions.append { [weak control] in control?.refresh() }
+        return row(settingsText("Keep history for"), control)
     }
 
     private func historyReopenModeRow() -> NSView {

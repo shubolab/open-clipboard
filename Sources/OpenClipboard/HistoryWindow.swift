@@ -1244,6 +1244,23 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         schedulePreviewSelectionUpdate()
     }
 
+    // Update AppKit's existing cells, including the rows it keeps just beyond the viewport.
+    // Reloading them would also restart thumbnail, excerpt and search context requests.
+    func refreshVisibleTimestamps(now: Date = .now) {
+        guard isPresented else { return }
+        if style == .grid {
+            for case let card as HistoryCard in grid.visibleItems() {
+                card.refreshTimestamp(now: now)
+            }
+        } else {
+            timeline.enumerateAvailableRowViews { row, _ in
+                guard row.numberOfColumns > 0 else { return }
+                (row.view(atColumn: 0) as? HistoryCell)?.refreshTimestamp(now: now)
+            }
+        }
+        updateTitleEditorPosition(commitIfHidden: false)
+    }
+
     func reloadVisiblePreviews() {
         guard window?.isVisible == true else { return }
         if style == .grid {
@@ -2877,11 +2894,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         return frame
     }
 
-    private func updateTitleEditorPosition() {
+    private func updateTitleEditorPosition(commitIfHidden: Bool = true) {
         guard !switchingWindow, let edit = titleEdit else { return }
         guard let index = entries.firstIndex(where: { $0.id == edit.entry.id }),
               let frame = titleEditorFrame(for: index) else {
-            finishTitleEditing(save: true)
+            if commitIfHidden { finishTitleEditing(save: true) }
             return
         }
         edit.field.frame = frame

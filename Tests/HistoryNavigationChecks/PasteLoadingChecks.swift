@@ -3,7 +3,47 @@ import AppKit
 @testable import OpenClipboard
 
 extension HistoryNavigationChecks {
+    private static func checkListFormatting() throws {
+        func plain(_ text: String) -> ClipboardPayload {
+            AppDelegate.textDraft(text).payload
+        }
+        let marked = plain("1. 版本 1. 发布\r\n- 设计 - 开发\r\n* 2 * 3\r\n\r\n5. 完成\r\n")
+        let expected = "版本 1. 发布\n设计 - 开发\n2 * 3\n\n完成\n"
+        try expect(BatchPaste.textListStyles(for: marked) == [.withoutBullet] &&
+                   BatchPaste.textListPayload(marked, style: .withoutBullet) == plain(expected),
+                   "Strip just one leading marker, keep matching text in the body and count CRLF once")
+        let lines = plain("first\r\n \r\nthird\rfourth\u{2028}fifth")
+        try expect(BatchPaste.textListPayload(lines, style: .numbered) ==
+                   plain("1. first\n3. third\n4. fourth\n5. fifth\n"),
+                   "Numbering follows source line numbers, including empty lines and Unicode line breaks")
+        let numbered = plain("first\r\n2. second")
+        try expect(BatchPaste.textListStyles(for: numbered) == [.withoutBullet],
+                   "The menu recognizes the second line's marker after CRLF")
+        let text = plain("猫\n🌱")
+        let exact = "* 猫\n* 🌱\n"
+        try expect(BatchPaste.textListPayload(text, style: .star, maximumBytes: exact.utf8.count) == plain(exact) &&
+                   BatchPaste.textListPayload(text, style: .star, maximumBytes: exact.utf8.count - 1) == nil,
+                   "Markers, UTF-8 characters and final newline all count toward the output limit")
+        let token = HistorySearchCancellation()
+        token.cancel()
+        try expect(BatchPaste.textListPayload(text, style: .star, cancellation: token) == nil &&
+                   BatchPaste.textListStyles(for: text, cancellation: token).isEmpty,
+                   "Cancelled menu and formatting requests never return partial output")
+        let hidden = ClipboardItem(representations: [
+            .init(type: NSPasteboard.PasteboardType.string.rawValue, data: Data("secret".utf8)),
+            .init(type: MacClipboard.concealedType.rawValue, data: Data())
+        ])
+        let group = ClipboardPayload(items: plain("visible").items + [hidden])
+        let converted = BatchPaste.textListPayload(group, style: .dash)
+        try expect(converted?.items.count == 1 && converted?.items.first?.representations ==
+                   [.init(type: NSPasteboard.PasteboardType.string.rawValue, data: Data("- visible\n- secret\n".utf8)),
+                    .init(type: MacClipboard.concealedType.rawValue, data: Data())],
+                   "Conceal the entire formatted clip if one of its items is marked private")
+        print("PASS list marker removal, mixed line endings, source numbering, byte budget and concealment")
+    }
+
     static func checkPasteLoading() async throws {
+        try checkListFormatting()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
@@ -16,6 +56,27 @@ extension HistoryNavigationChecks {
         let ids = try store.recordBatch(drafts)
         let entries = try ids.compactMap { try store.entry(for: $0) }
         let limit = 2 * 1024 * 1024
+        let withImage = ClipboardItem(representations: [
+            .init(type: NSPasteboard.PasteboardType.tiff.rawValue, data: Data(repeating: 7, count: 256 * 1024)),
+            .init(type: NSPasteboard.PasteboardType.string.rawValue, data: Data("- Design - Build".utf8)),
+            .init(type: MacClipboard.concealedType.rawValue, data: Data())
+        ])
+        let indexedID = try store.record(.init(kind: .text, title: "Indexed list", payload: .init(items: [withImage])))
+        guard let textOnly = try BatchPaste.textListSource(for: indexedID, in: store, limit: limit, cancellation: .init()) else {
+            throw Failure(message: "Missing indexed text list")
+        }
+        try expect(textOnly.items.first?.representations == Array(withImage.representations.dropFirst()) &&
+                   BatchPaste.textListStyles(for: textOnly) == [.withoutBullet],
+                   "Select just the text and privacy marker for the menu and final paste")
+        do {
+            _ = try BatchPaste.textListSource(for: indexedID, in: store, limit: 1024, cancellation: .init())
+            throw Failure(message: "A small text alternative cannot bypass the paste budget")
+        } catch HistoryStoreError.selectionTooLarge {}
+        try store.stageDeletion([indexedID])
+        let removed = try BatchPaste.textListSource(for: indexedID, in: store, limit: limit, cancellation: .init())
+        try expect(removed == nil, "An indexed list cannot be prepared after deletion")
+        try store.commitDeletion()
+        print("PASS indexed list preparation keeps privacy, skips images and respects storage and size guards")
         let loader = PasteSelectionLoader()
         var result: PasteSelectionLoader.Output?
         loader.load([entries[0]], from: store, limit: limit) { result = $0 }
@@ -120,10 +181,28 @@ extension HistoryNavigationChecks {
         let initial = picker.pasteContext
         try expect(initial != nil && picker.selectContextTarget(at: 4) && picker.pasteContext != initial,
                    "Changing the selected row invalidates a pending paste")
+        picker.onInvalidatePaste = { loader.cancel(in: $0) }
         let selected = picker.pasteContext
+        loader.load([entries[4]], from: store, limit: limit, in: picker, listStyle: .dash) { _ in staleCalls += 1 }
+        try expect(loader.isPending, "Even small list conversions must leave the main actor")
         try expect(picker.selectContextTarget(at: 3) && picker.selectContextTarget(at: 4)
-                   && picker.pasteContext?.ids == selected?.ids && picker.pasteContext != selected,
+                   && picker.pasteContext?.ids == selected?.ids && picker.pasteContext != selected && !loader.isPending,
                    "Moving away and back cannot resurrect a pending paste")
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let writer = MacClipboard(pasteboard: board) { _, _, _ in }
+        let owner = board.changeCount
+        result = nil
+        loader.load([entries[4]], from: store, limit: limit, in: picker, listStyle: .dash) { result = $0 }
+        try expect(writer.writeText("newer copy"), "Set a new clipboard owner while formatting")
+        try await settle()
+        guard let prepared = try result?.get()?.first else { throw Failure(message: "Missing prepared list") }
+        try expect(staleCalls == 0 && !writer.write(prepared, expectingChangeCount: owner)
+                   && board.string(forType: .string) == "newer copy", "A pending list cannot overwrite a newer copy")
+        try expect(writer.write(prepared, expectingChangeCount: board.changeCount)
+                   && board.string(forType: .string) == "- Private fixture 4\n",
+                   "The current owner can publish the prepared UTF-8 list directly")
+        print("PASS asynchronous list preparation, picker cancellation and private clipboard ownership")
         let beforeRefresh = picker.pasteContext
         picker.onFilter = { _, _, _, _ in Array(entries.dropFirst()) }
         picker.refresh()

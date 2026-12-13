@@ -205,6 +205,7 @@ private final class ClipCardView: NSView {
     private let title = NSTextField(labelWithString: "")
     private let body = NSTextField(wrappingLabelWithString: "")
     private let time = NSTextField(labelWithString: "")
+    private var timestamp: (date: Date, toolTipPrefix: String)?
     private let pin = NSImageView()
     private let shortcut = CandidateShortcutLabel()
     private var icon: NSImageView?
@@ -343,6 +344,7 @@ private final class ClipCardView: NSView {
         fullBody = nil
         excerpt = nil
         excerptBackground = nil
+        timestamp = nil
         filePath = nil
         swatch = nil
         body.stringValue = ""
@@ -367,6 +369,21 @@ private final class ClipCardView: NSView {
         contextTask?.cancel()
     }
 
+    func refreshTimestamp(now: Date) {
+        guard let timestamp else { return }
+        let date = timestamp.date
+        let label = Calendar.current.isDate(date, inSameDayAs: now)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(date: .numeric, time: .omitted)
+        if time.stringValue != label {
+            time.stringValue = label
+            needsLayout = true
+        }
+        // A time zone change can affect the tooltip even when the numeric date is unchanged.
+        let details = timestamp.toolTipPrefix + date.formatted(date: .abbreviated, time: .shortened)
+        if toolTip != details { toolTip = details }
+    }
+
     func update(_ entry: ClipSummary, style: HistoryPanelStyle, thumbnail: NSImage?, loadThumbnail: HistoryThumbnailRequest?,
                 excerpt: NSAttributedString?, loadExcerpt: HistoryExcerptRequest? = nil,
                 search: HistoryCardSearch? = nil,
@@ -383,9 +400,6 @@ private final class ClipCardView: NSView {
         title.stringValue = hasTitle ? (search?.snippet(caption, heading: true) ?? caption) : ""
         fullHeading = search != nil && hasTitle ? .init(caption, compact: title.stringValue) : nil
         title.isHidden = !hasTitle
-        time.stringValue = Calendar.current.isDateInToday(entry.createdAt)
-            ? entry.createdAt.formatted(date: .omitted, time: .shortened)
-            : entry.createdAt.formatted(date: .numeric, time: .omitted)
         pin.isHidden = !entry.isPinned
         let preview: String
         let hasPaths = entry.kind == .file && text.hasPrefix("/")
@@ -449,9 +463,9 @@ private final class ClipCardView: NSView {
         }
         configureSourceIcon(entry)
         setAccessibilityLabel(hasPaths && entry.hasCustomTitle ? caption + "\n" + (filePath ?? preview) : filePath ?? caption)
-        let date = entry.createdAt.formatted(date: .abbreviated, time: .shortened)
-        let details = [entry.kind.label, entry.sourceApp, date].compactMap { $0 }.joined(separator: " · ")
-        toolTip = singleFile ? text + "\n" + details : details
+        let source = [entry.kind.label, entry.sourceApp].compactMap { $0 }.joined(separator: " · ")
+        timestamp = (entry.createdAt, (singleFile ? text + "\n" : "") + source + " · ")
+        refreshTimestamp(now: .now)
         refreshCardAppearance()
         needsLayout = true
     }
@@ -728,6 +742,11 @@ final class HistoryCell: NSTableCellView {
         card.prepareForReuse()
     }
 
+    func refreshTimestamp(now: Date) {
+        card.refreshTimestamp(now: now)
+        if toolTip != card.toolTip { toolTip = card.toolTip }
+    }
+
     func setCandidateShortcut(_ hint: String?, animated: Bool = false, bottomInset: CGFloat = 0) {
         card.setCandidateShortcut(hint, animated: animated, bottomInset: bottomInset)
     }
@@ -772,6 +791,10 @@ final class HistoryCard: NSCollectionViewItem {
         super.prepareForReuse()
         card.prepareForReuse()
         card.onMenu = nil
+    }
+
+    func refreshTimestamp(now: Date) {
+        card.refreshTimestamp(now: now)
     }
 
     func setCandidateShortcut(_ hint: String?, animated: Bool = false, bottomInset: CGFloat = 0) {
