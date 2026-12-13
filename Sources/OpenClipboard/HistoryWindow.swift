@@ -181,6 +181,13 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let text: String
     }
 
+    private struct ClickedCandidate: Equatable {
+        let id: Int64
+        let query: Query
+        let style: HistoryPanelStyle
+        let windowNumber: Int
+    }
+
     private struct PendingDeletion {
         let query: Query
         let ids: [Int64]
@@ -325,6 +332,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     var onLoadRichTextExcerpt: HistoryExcerptRequest?
     var onLoadSearchContext: HistoryContextRequest?
     private var cardSearch: HistoryCardSearch?
+    var previewFileQuery: String? { cardSearch?.query }
     var onLoadSelection: (([Int64], HistorySearchCancellation, @escaping ([ClipSummary]?) -> Void) -> Void)?
     var onMemberships: (([Int64], HistorySearchCancellation, @escaping ([Int64: Int]?) -> Void) -> Void)?
     var onTextListStyles: ((Int64, HistorySearchCancellation, @escaping ([PlainTextListStyle]) -> Void) -> Void)?
@@ -443,6 +451,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private weak var dragAnchorEvent: NSEvent?
     private var dragAnchorRow: Int?
     private var pressedClip: (row: Int, id: Int64)?
+    private var candidateClick: (target: ClickedCandidate, secondModifiers: NSEvent.ModifierFlags?)?
     private var liftedClip: (sequence: Int, id: Int64)?
     private var selectionRevision: UInt64 = 0
     private var selectionOrder: [Int] = []
@@ -1009,6 +1018,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     func windowDidResignKey(_ notification: Notification) {
         guard notification.object as? NSWindow === window else { return }
+        candidateClick = nil
         updateCandidateModifiers([])
         discardQueuedOpeningInput()
         dismissIfFocusLeft()
@@ -1726,9 +1736,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         grid.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
         grid.registerForDraggedTypes(dragTypes)
         grid.register(HistoryCard.self, forItemWithIdentifier: HistoryCard.identifier)
-        let doubleClick = NSClickGestureRecognizer(target: self, action: #selector(activateCard(_:)))
-        doubleClick.numberOfClicksRequired = 2
-        grid.addGestureRecognizer(doubleClick)
+        grid.onDoubleClick = { [weak self] row in self?.activateCandidate(at: row) }
         gridScroll.documentView = grid
         gridScroll.hasVerticalScroller = true
         gridScroll.verticalScroller?.controlSize = .small
@@ -1981,6 +1989,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private func openingQueryDidChange() {
+        candidateClick = nil
         keyboardFocusVersion &+= 1
         openingPage = nil
         openingCapture?.changedQuery = true
@@ -2855,12 +2864,13 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     func handlePanelEvent(_ event: NSEvent) -> NSEvent? {
         guard let window else { return event }
         if event.type == .leftMouseUp { pressedClip = nil }
+        if event.type == .leftMouseDown, event.window !== window { candidateClick = nil }
         if event.type == .flagsChanged {
             if window.isKeyWindow { updateCandidateModifiers(event.modifierFlags) }
         } else if event.window === window {
             if event.type == .keyDown { return handleKey(event) }
             if event.type == .leftMouseDown {
-                recordDragOrigin(at: event.locationInWindow)
+                recordCandidatePress(event)
                 if search.bounds.contains(search.convert(event.locationInWindow, from: nil)) {
                     // Leave caret placement in the field editor to AppKit.
                     invalidatePendingPaste()
@@ -2873,6 +2883,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private func removeKeyMonitor() {
+        candidateClick = nil
         updateCandidateModifiers([])
         if let localEventMonitor { NSEvent.removeMonitor(localEventMonitor) }
         localEventMonitor = nil
@@ -3100,6 +3111,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             return nil
         }
         if resultsHaveFocus, pendingDeletion == nil, onPreviewKey?(event) == true { return nil }
+        if commandKey == "v", modifiers == [.command, .option, .shift],
+           canPasteSelectedClip || (!hasReadyResults && acceptsResultPaste) {
+            pasteFromKeyboard(.pasteUsingTextFormat(.plainText), target: .singleSelection, event: event)
+            return nil
+        }
         if modifiers == .command {
             if switchesTextFormat, event.keyCode == 36 || event.keyCode == 76 {
                 pasteFromKeyboard(pasteAction, event: event)
@@ -3313,6 +3329,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     @objc(paste:) func pasteSelectedClip(_ sender: Any?) {
         guard window?.isKeyWindow == true, canPasteSelectedClip else { return }
         confirmSelection(returnPasteAction(modifiers: []))
+    }
+
+    @objc(pasteAsPlainText:) func pasteSelectedClipAsPlainText(_ sender: Any?) {
+        guard window?.isKeyWindow == true, canPasteSelectedClip else { return }
+        confirmSelection(.pasteUsingTextFormat(.plainText))
     }
 
     private var singleSelectedEntry: ClipSummary? {
@@ -3685,12 +3706,14 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     func activateCandidate(at row: Int) {
-        guard hasReadyResults, entries.indices.contains(row) else { return }
+        let click = candidateClick
+        candidateClick = nil
+        guard let click, let modifiers = click.secondModifiers, clickedCandidate(at: row) == click.target else { return }
         if !selectionRange.contains(row) {
             keyboardSelectionRange = nil
             select(IndexSet(integer: row))
         }
-        confirmSelection(returnPasteAction(modifiers: NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags))
+        confirmSelection(returnPasteAction(modifiers: modifiers))
     }
     @objc private func openClipboardPermissions() { perform(.clipboardPermissions) }
     @objc private func undoDelete() {
@@ -3713,11 +3736,6 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         withSelection(onExpired: nil) { _, selection in
             if selection.map(\.id) == request.ids { request.confirm(selection) }
         }
-    }
-
-    @objc private func activateCard(_ gesture: NSClickGestureRecognizer) {
-        guard let index = grid.indexPathForItem(at: gesture.location(in: grid)) else { return }
-        activateCandidate(at: index.item)
     }
 
     private func updateModeControls() {
@@ -4375,14 +4393,30 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         return onMoveEntries?(filter, ids, next, previous) == true
     }
 
-    private func recordDragOrigin(at point: NSPoint) {
+    private func clickedCandidate(at row: Int) -> ClickedCandidate? {
+        guard let window, hasReadyResults, acceptsHistoryCommand, entries.indices.contains(row) else { return nil }
+        return ClickedCandidate(id: entries[row].id, query: currentQuery, style: style, windowNumber: window.windowNumber)
+    }
+
+    private func recordCandidatePress(_ event: NSEvent) {
+        let previous = candidateClick
+        candidateClick = nil
         pressedClip = nil
         let view: NSView = style == .grid ? grid : timeline
-        let location = view.convert(point, from: nil)
+        let location = view.convert(event.locationInWindow, from: nil)
         guard view.visibleRect.contains(location) else { return }
         let row = style == .grid ? grid.indexPathForItem(at: location)?.item : timeline.row(at: location)
         guard let row, entries.indices.contains(row) else { return }
         pressedClip = (row, entries[row].id)
+
+        // A capture can replace the row between clicks or before AppKit
+        // dispatches the double action. Keep the first identity across mouse-up.
+        guard let target = clickedCandidate(at: row) else { return }
+        if event.clickCount == 1 {
+            candidateClick = (target, nil)
+        } else if event.clickCount == 2, previous?.target == target, previous?.secondModifiers == nil {
+            candidateClick = (target, event.modifierFlags)
+        }
     }
 
     private func dragWriter(at row: Int) -> NSPasteboardWriting? {
@@ -4419,6 +4453,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     // clip ID across scrolling, view reuse and inserts during the gesture.
     func beginClipDrag(at row: Int, sequence: Int) {
         guard entries.indices.contains(row) else { return }
+        candidateClick = nil
         invalidatePendingPaste()
         let id = entries[row].id
         if let liftedClip { endClipDrag(sequence: liftedClip.sequence) }
@@ -4540,6 +4575,8 @@ extension HistoryWindow: NSMenuDelegate, NSMenuItemValidation {
         switch menuItem.action {
         case #selector(saveSelection(_:)):
             return focused && canSaveSelection
+        case #selector(pasteSelectedClip(_:)), #selector(pasteSelectedClipAsPlainText(_:)):
+            return focused && canPasteSelectedClip
         case #selector(findInHistory(_:)):
             return focused && canFocusHistorySearch && menuItem.tag == Int(NSTextFinder.Action.showFindInterface.rawValue)
         case #selector(copySelectedClips(_:)), #selector(deleteSelectedClips(_:)):
@@ -4547,9 +4584,6 @@ extension HistoryWindow: NSMenuDelegate, NSMenuItemValidation {
         case #selector(selectAllFromMenu(_:)):
             return canEditResults
         default: break
-        }
-        if menuItem.action == #selector(pasteSelectedClip(_:)) {
-            return window?.isKeyWindow == true && canPasteSelectedClip
         }
         guard let item = menuItem as? HistoryNavigationItem else { return true }
         if item.command == .statusBar { item.state = hidesStatusBar ? .off : .on }

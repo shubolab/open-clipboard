@@ -193,7 +193,7 @@ enum ClipPresentation {
               let paths = try? PropertyListSerialization.propertyList(from: legacy.data, format: nil) as? [String] else {
             return []
         }
-        return paths.map { URL(fileURLWithPath: $0) }
+        return paths.map { URL(fileURLWithPath: $0, isDirectory: $0.hasSuffix("/")) }
     }
 
     private static func decodeString(_ data: Data) -> String? {
@@ -207,6 +207,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     var entryID: Int64 { entry.id }
     var title: String { entry.title }
     private(set) var loadingEntry: ClipSummary?
+    private(set) var fileQuery: String?
     private var loadTask: Task<Void, Never>? {
         didSet {
             for button in contentActions { button.isEnabled = !isLoading }
@@ -270,16 +271,17 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
     }
 
-    func load(_ requested: ClipSummary, in store: HistoryStore, using loader: ClipPreviewLoader,
+    func load(_ requested: ClipSummary, in store: HistoryStore, using loader: ClipPreviewLoader, fileQuery: String? = nil,
               completion: @escaping @MainActor (ClipPreview, Result<ClipPreviewLoader.Content?, Error>) -> Void) {
         guard !closed, !isPinned || requested.id == entryID else { return }
         loadTask?.cancel()
         cancelScheduledWebPageLoad()
         contentVersion &+= 1
         loadingEntry = requested
+        self.fileQuery = fileQuery
         loadTask = Task { [weak self] in
             let result: Result<ClipPreviewLoader.Content?, Error>
-            do { result = .success(try await loader.load(requested.id, in: store)) }
+            do { result = .success(try await loader.load(requested.id, in: store, fileQuery: fileQuery)) }
             catch { result = .failure(error) }
             guard !Task.isCancelled, let self, !closed else { return }
             loadTask = nil
@@ -776,7 +778,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
                 return container
             }
         case .file:
-            if let preview = FileClipPreview(frame: frame, payload: payload) { return preview }
+            if let files = loaded.files { return FileClipPreview(frame: frame, files: files) }
         case .color:
             let text = ClipPresentation.plainText(payload) ?? entry.text
             if let value = ColorClipPresentation.nativeColor(in: payload)

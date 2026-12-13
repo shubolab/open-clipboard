@@ -1,3 +1,8 @@
+0.19.45
+• Search now highlights a matching filename or folder in a group of files. Space starts the preview at that file. Copy and paste keep the entire group in its original order.
+• If the list refreshes during a double-click, both clicks must still point to the same clip.
+• Press ⌥⇧⌘V on a single result to paste plain text. Shortcut settings now also protect Paste and Match Style, Redo, Find Previous, Find and Replace, and Hide Others.
+
 0.19.44
 • After you press Space in a grid, Up and Down move one clip at a time, even while a preview loads or changes from images to text.
 • Use Left and Right or the menu above the preview to browse files in a group. With Vim keys enabled, H and L also browse grouped images and files from the results.

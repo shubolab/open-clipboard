@@ -149,9 +149,18 @@ struct ClipboardShortcut: Codable, Hashable {
     }
 
     func conflictsWithStandardMenu(commandKey: @autoclosure () -> String?) -> Bool {
-        guard bindingFlags == .command, Self.candidateDigits[keyCode] == nil else { return false }
-        if let key = commandKey() { return Self.standardMenuKeys.values.contains(key) }
-        return Self.standardMenuKeys[Int(keyCode)] != nil
+        let flags = bindingFlags
+        guard flags.contains(.command), !flags.contains(.control), Self.candidateDigits[keyCode] == nil,
+              let key = commandKey() ?? Self.standardMenuKeys[Int(keyCode)] else { return false }
+        // Match the full menu equivalent. Shift-Command-V opens history
+        // and Option-Command-V can still be assigned to quick paste.
+        switch flags {
+        case .command: return Self.standardMenuKeys.values.contains(key)
+        case [.command, .shift]: return key == "Z" || key == "G"
+        case [.command, .option]: return key == "F" || key == "H"
+        case [.command, .option, .shift]: return key == "V"
+        default: return false
+        }
     }
 
     var isReservedInHistoryPanel: Bool {
@@ -164,8 +173,8 @@ struct ClipboardShortcut: Codable, Hashable {
             return true
         }
         let commandLabel = keyLabel(includesCommand: true)
-        if flags == .command, Self.standardMenuKeys.values.contains(commandLabel)
-            || ["E", "T", "/"].contains(commandLabel) { return true }
+        if conflictsWithStandardMenu(commandKey: commandLabel) { return true }
+        if flags == .command, ["E", "T", "/"].contains(commandLabel) { return true }
         return modifierCount <= 2 && commandLabel == "C"
     }
 

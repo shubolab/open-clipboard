@@ -1,12 +1,42 @@
 import CSQLite
 import Foundation
 
+/// Pick the same file for the search card and the initial preview. Prefer
+/// more of the query, then hits in the filename, then clipboard order.
+package struct FileSearchMatch {
+    private let words: [String]
+    package private(set) var path: String?
+    private var score = (0, 0)
+
+    package init(_ query: String) {
+        words = HistoryStore.searchTerms(query).prefix(16).map(String.init)
+    }
+
+    @discardableResult
+    package mutating func include(_ candidate: String) -> Bool {
+        guard !words.isEmpty, candidate.hasPrefix("/"), candidate.utf8.count <= 16_384 else { return false }
+        let name = HistoryStore.fold((candidate as NSString).lastPathComponent)
+        let full = HistoryStore.fold(candidate)
+        var hits = 0, filenameHits = 0
+        for word in words {
+            if full.contains(word) { hits += 1 }
+            if name.contains(word) { filenameHits += 1 }
+        }
+        guard (hits, filenameHits) > score else { return false }
+        score = (hits, filenameHits)
+        path = candidate
+        return true
+    }
+
+    package var isComplete: Bool { score.1 == words.count }
+}
+
 extension HistoryStore {
     /// Resolve one visible search hit off the UI thread. The folded search
     /// index cannot supply either the original characters or their offsets.
     package func searchContext(for entry: ClipSummary, term: String) throws -> String? {
         try Task.checkCancellation()
-        guard [.text, .richText, .link].contains(entry.kind),
+        guard [.text, .richText, .link, .file].contains(entry.kind),
               term.utf8.count <= 4_096, term.contains(where: { !$0.isWhitespace }) else { return nil }
         do {
             guard let reader = try ifAvailable({ try databaseReader(cancellation: nil) }),
@@ -60,6 +90,27 @@ extension HistoryStore {
 
         let blob = try PayloadBlob(reader: reader, id: entry.id)
         guard let items = try blob.formats() else { return nil }
+        if entry.kind == .file {
+            // A file search needs all the terms to choose among similarly
+            // named paths. Never decode image snapshots or plain fallbacks.
+            var match = FileSearchMatch(term)
+            var budget = 1_048_576
+            for item in items {
+                try Task.checkCancellation()
+                var references: [ClipboardRepresentation] = []
+                for format in item where format.type == "public.file-url" || format.type == "NSFilenamesPboardType" {
+                    guard format.range.count <= budget else { return match.path }
+                    budget -= format.range.count
+                    references.append(.init(type: format.type, data: try blob.data(format.range)))
+                }
+                for path in Self.legacyFilePaths(references) {
+                    try Task.checkCancellation()
+                    match.include(path)
+                    if match.isComplete { return match.path }
+                }
+            }
+            return match.path
+        }
         for item in items {
             guard let plain = item.first(where: { $0.type == "public.utf8-plain-text" }) else { continue }
             if let result = try Self.context(in: blob, range: plain.range, term: term) { return result }

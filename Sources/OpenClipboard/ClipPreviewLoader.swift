@@ -81,9 +81,19 @@ actor ClipPreviewLoader {
         let image: NSImage?
         let combinedText: String?
         let imageGroup: ImageGroup?
+        let files: FilePreviewGroup?
 
-        init(entry: ClipSummary, payload: ClipboardPayload, imageGroup: ImageGroup? = nil, renderedImage: NSImage? = nil) {
+        init(entry: ClipSummary, payload: ClipboardPayload, imageGroup: ImageGroup? = nil,
+             renderedImage: NSImage? = nil, fileQuery: String? = nil) {
             self.entry = entry
+            files = entry.kind == .file ? FilePreviewGroup(payload: payload, query: fileQuery) : nil
+            if files != nil {
+                self.imageGroup = nil
+                combinedText = nil
+                self.payload = ClipboardPayload(items: [])
+                image = nil
+                return
+            }
             if entry.kind == .image, imageGroup != nil || payload.items.count > 1 {
                 self.imageGroup = imageGroup ?? .embedded(ImageGroup.images(in: payload))
                 combinedText = nil
@@ -139,7 +149,7 @@ actor ClipPreviewLoader {
         }
     }
 
-    func load(_ id: Int64, in store: HistoryStore) throws -> Content? {
+    func load(_ id: Int64, in store: HistoryStore, fileQuery: String? = nil) throws -> Content? {
         try autoreleasepool {
             guard !Task.isCancelled, let entry = try store.entry(for: id), !Task.isCancelled else { return nil }
             if let group = try ImageGroup.indexedGroup(for: entry, in: store) {
@@ -158,7 +168,7 @@ actor ClipPreviewLoader {
             }
             guard !Task.isCancelled, let payload = try store.payload(for: id),
                   !Task.isCancelled else { return nil }
-            return Content(entry: entry, payload: payload)
+            return Content(entry: entry, payload: payload, fileQuery: fileQuery)
         }
     }
 }

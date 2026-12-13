@@ -2,6 +2,36 @@ import ClipboardCore
 import Foundation
 
 extension ClipboardCoreChecks {
+    func testFileSearchContext(_ directory: URL) throws {
+        let store = try HistoryStore(url: directory.appendingPathComponent("file-context.sqlite"))
+        let folder = "/Sample/" + String(repeating: "文件夹/", count: 14)
+        let target = "/Sample/归档/Cafe\u{301}４２.pdf"
+        let paths = (0..<36).map { folder + "\($0).pdf" } + [target, "/Sample/Cafe42.pdf"]
+        let legacy = try PropertyListSerialization.data(fromPropertyList: paths, format: .binary, options: 0)
+        let modern = paths.map { path -> ClipboardItem in
+            let url = URL(fileURLWithPath: path, isDirectory: false)
+            return .init(representations: [.init(type: "public.file-url", data: Data(url.absoluteString.utf8))])
+        }
+        let old = ClipboardItem(representations: [
+            .init(type: "NSFilenamesPboardType", data: legacy),
+            .init(type: "public.utf8-plain-text", data: Data("privatefallback".utf8)),
+            .init(type: "public.png", data: Data(repeating: 0x41, count: 2_000_000))
+        ])
+        for items in [modern, [old]] {
+            let payload = ClipboardPayload(items: items)
+            let id = try store.record(.init(kind: .file, title: "File group",
+                                            text: paths.joined(separator: "\n"), payload: payload))
+            guard let entry = try store.entries(search: "pdf cafe42", searchScope: .titleAndBody).first,
+                  entry.id == id, entry.text?.contains("归档") == false,
+                  try store.searchContext(for: entry, term: "pdf cafe42") == target,
+                  try store.searchContext(for: entry, term: "归档") == target,
+                  try store.searchContext(for: entry, term: "privatefallback") == nil,
+                  try store.payload(for: id) == payload else { throw CocoaError(.fileReadCorruptFile) }
+            try store.delete(id)
+            guard try store.searchContext(for: entry, term: "cafe42") == nil else { throw CocoaError(.fileReadUnknown) }
+        }
+    }
+
     func testSearchContext(_ directory: URL) throws {
         struct Failure: Error { let line: Int }
         func check(_ value: Bool, line: Int = #line) throws {

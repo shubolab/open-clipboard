@@ -29,6 +29,26 @@ extension HistoryNavigationChecks {
         let long = try clip(String(repeating: "笔记 ", count: 1_300) + "only-tail")
         let url = "https://developer.apple.com/swift/"
         let link = try clip(url)
+        func files(_ paths: [String], renamed: Bool = false) throws -> ClipSummary {
+            let items = paths.map { path -> ClipboardItem in
+                let url = URL(fileURLWithPath: path, isDirectory: false)
+                return .init(representations: [.init(type: "public.file-url", data: Data(url.absoluteString.utf8))])
+            }
+            let id = try store.record(.init(kind: .file, title: (paths[0] as NSString).lastPathComponent,
+                text: paths.joined(separator: "\n"), payload: .init(items: items)))
+            if renamed { try store.rename(id, title: "Project files") }
+            guard let entry = try store.entry(for: id) else { throw Failure(message: "Missing file fixture") }
+            return entry
+        }
+        let folder = "/Sample/预算/" + String(repeating: "长路径/", count: 16)
+        let single = try files([folder + "report.pdf"])
+        let group = try files(["/Sample/first.pdf", "/Sample/" + combined + ".pdf"])
+        let sameName = try files(["/Sample/April/report.pdf", "/Sample/May/report.pdf"])
+        let deep = try files((0..<40).map { folder + "report-\($0).pdf" } + ["/Sample/" + combined + ".pdf"], renamed: true)
+        let fileSearch = HistoryCardSearch("pdf cafe42") { entry, term in
+            guard entry.id == deep.id, term.contains("cafe42") else { return nil }
+            return "/Sample/" + combined + ".pdf"
+        }
         let first = HistoryCardSearch("CAFE42 \n预算 项目 cafe42")
         try expect(HistoryCardSearch(" \t\n") == nil && first?.matches(combined) == true,
                    "Use the search index's fold and whitespace rules")
@@ -57,6 +77,22 @@ extension HistoryNavigationChecks {
                 let labels = (layout == .grid ? view.subviews : row.subviews.first?.subviews ?? [])
                 return labels.compactMap { $0 as? NSTextField }.first { !$0.isHidden && $0.stringValue.contains(term) }
             }
+            update(group, fileSearch)
+            try expect(marked(field(combined), combined) && field("first.pdf") == nil,
+                       "Show the matching file in a group in \(layout)")
+            update(sameName, HistoryCardSearch("may pdf"))
+            try expect(marked(field("May"), "May") && marked(field("report.pdf"), "pdf") && field("April") == nil,
+                       "Show the matching directory along with the common filename in \(layout)")
+            update(single, HistoryCardSearch("预算"))
+            try expect(marked(field("预算"), "预算") && field("report.pdf") != nil,
+                       "Keep the matched parent and filename visible in \(layout)")
+            update(deep, fileSearch)
+            try waitFor { field(combined) != nil }
+            try expect(marked(field(combined), combined) && field("Project files") != nil,
+                       "Search past the file excerpt without replacing a custom title")
+            update(group, nil)
+            try expect(field(combined) == nil && field("first.pdf") != nil,
+                       "Clearing file search restores the original caption")
             update(link, HistoryCardSearch("swift"))
             try expect(marked(field(url), "swift"), "A complete short URL should fit in \(layout)")
             update(short, first, excerpt: NSAttributedString(string: "No match"))

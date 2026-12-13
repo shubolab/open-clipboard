@@ -13,12 +13,39 @@ private actor FilePreviewReader {
     }
 }
 
-@MainActor
-final class FileClipPreview: NSView {
-    private struct Entry {
+/// Decode paths and rank matches on the preview worker, before creating
+/// any Quick Look views. Navigation keeps the original clipboard order.
+struct FilePreviewGroup {
+    struct Entry {
         let url: URL
         let retainedImage: ClipboardRepresentation?
     }
+    let entries: [Entry]
+    let initialIndex: Int
+
+    init?(payload: ClipboardPayload, query: String? = nil) {
+        var entries: [Entry] = []
+        var index = 0
+        var match = query.map(FileSearchMatch.init)
+        for item in payload.items {
+            guard !Task.isCancelled else { return nil }
+            let urls = ClipPresentation.fileURLs(ClipboardPayload(items: [item]))
+            let retainedImage = urls.count == 1 ? FinderImageSnapshot.image(in: item) : nil
+            for url in urls {
+                if match?.include(url.path) == true { index = entries.count }
+                if match?.isComplete == true { match = nil }
+                entries.append(Entry(url: url, retainedImage: retainedImage))
+            }
+        }
+        guard !entries.isEmpty else { return nil }
+        self.entries = entries
+        initialIndex = index
+    }
+}
+
+@MainActor
+final class FileClipPreview: NSView {
+    private typealias Entry = FilePreviewGroup.Entry
 
     private let entries: [Entry]
     private let content = NSView()
@@ -30,13 +57,8 @@ final class FileClipPreview: NSView {
     private var request: Task<Void, Never>?
     private let spinner = NSProgressIndicator()
 
-    init?(frame: NSRect, payload: ClipboardPayload) {
-        entries = payload.items.flatMap { item -> [Entry] in
-            let urls = ClipPresentation.fileURLs(ClipboardPayload(items: [item]))
-            let retainedImage = urls.count == 1 ? FinderImageSnapshot.image(in: item) : nil
-            return urls.map { Entry(url: $0, retainedImage: retainedImage) }
-        }
-        guard !entries.isEmpty else { return nil }
+    init(frame: NSRect, files: FilePreviewGroup) {
+        entries = files.entries
         super.init(frame: frame)
 
         content.translatesAutoresizingMaskIntoConstraints = false
@@ -56,6 +78,7 @@ final class FileClipPreview: NSView {
         ])
         if hasMultipleFiles {
             installPicker()
+            picker.selectItem(at: files.initialIndex)
         } else {
             content.topAnchor.constraint(equalTo: topAnchor).isActive = true
         }
@@ -93,7 +116,6 @@ final class FileClipPreview: NSView {
             item.toolTip = entry.url.path
             picker.menu?.addItem(item)
         }
-        picker.selectItem(at: 0)
         addSubview(picker)
         NSLayoutConstraint.activate([
             picker.topAnchor.constraint(equalTo: topAnchor, constant: 8),

@@ -79,6 +79,10 @@ struct RecordDemo {
         func capture(selection: Int) throws {
             view.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(frame == 0 ? 0.7 : 0.32))
+            // In a hidden window a search may not lay out new rows until
+            // capture. Give their asynchronous source icons a drawing pass.
+            view.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.15))
             let selected = history.selectedEntries().first?.id
             guard !window.isKeyWindow, frame < delays.count, selected == ids[selection] else {
                 let actual = selected.flatMap { ids.firstIndex(of: $0) }
@@ -192,12 +196,24 @@ struct RecordDemo {
             ("晚霞", "Preview", .image), ("湖畔", "Preview", .image),
             ("云海", "Preview", .image), ("山谷", "Preview", .image),
             ("远山", "Preview", .image), ("沙丘", "Preview", .image),
-            ("月光", "Preview", .image)
+            ("月光", "Preview", .image),
+            ("Swift 速查表.pdf", "finder", .file)
         ]
         let today = Calendar.current.startOfDay(for: Date())
         var imageNumber = 0
         let drafts = try examples.enumerated().map { index, example -> ClipDraft in
             let (text, app, kind) = example
+            let seconds = index < 6 ? 46200 - index * 240 : -index * 10800
+            if kind == .file {
+                let paths = ["会议笔记.txt", text, "设计稿.pdf"].map { "/Demo/资料/" + $0 }
+                let items = paths.map { path -> ClipboardItem in
+                    let url = URL(fileURLWithPath: path, isDirectory: false)
+                    return .init(representations: [.init(type: "public.file-url", data: Data(url.absoluteString.utf8))])
+                }
+                return ClipDraft(kind: kind, title: "会议笔记.txt 等 3 个文件", text: paths.joined(separator: "\n"),
+                                 sourceApp: "Finder", sourceBundleID: "com.apple.finder",
+                                 payload: .init(items: items), createdAt: today.addingTimeInterval(Double(seconds)))
+            }
             let type = kind == .link ? "public.url" : "public.utf8-plain-text"
             var formats = [ClipboardRepresentation(type: type, data: Data(text.utf8))]
             if kind == .image {
@@ -212,7 +228,6 @@ struct RecordDemo {
                     """
                 formats.insert(.init(type: NSPasteboard.PasteboardType.html.rawValue, data: Data(html.utf8)), at: 0)
             }
-            let seconds = index < 6 ? 46200 - index * 240 : -index * 10800
             return ClipDraft(kind: kind, title: text, text: kind == .image ? nil : text,
                              sourceApp: app, sourceBundleID: "com.apple.\(app)",
                              payload: .init(items: [.init(representations: formats)]),

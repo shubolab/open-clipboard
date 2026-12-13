@@ -109,6 +109,24 @@ extension HistoryNavigationChecks {
             try expect(chord(kVK_ANSI_J).conflictsWithStandardMenu(commandKey: key),
                        "Protect the translated menu command \(key), regardless of its physical key")
         }
+        let modified: [(Int, String, NSEvent.ModifierFlags)] = [
+            (kVK_ANSI_V, "V", [.command, .option, .shift]),
+            (kVK_ANSI_Z, "Z", [.command, .shift]), (kVK_ANSI_G, "G", [.command, .shift]),
+            (kVK_ANSI_F, "F", [.command, .option]), (kVK_ANSI_H, "H", [.command, .option])
+        ]
+        for (code, label, flags) in modified {
+            try expect(chord(kVK_ANSI_J, flags.union(.capsLock)).conflictsWithStandardMenu(commandKey: label)
+                       && chord(code, flags).conflictsWithStandardMenu(commandKey: nil)
+                       && !chord(code, flags).conflictsWithStandardMenu(commandKey: "J")
+                       && !chord(code, flags.union(.control)).conflictsWithStandardMenu(commandKey: label),
+                       "Protect only the exact translated modifiers for \(label), falling back to ANSI without a layout")
+        }
+        try expect(!chord(kVK_ANSI_V, [.command, .option]).conflictsWithStandardMenu(commandKey: "V")
+                   && !chord(kVK_ANSI_F, [.command, .shift]).conflictsWithStandardMenu(commandKey: "F")
+                   && !chord(kVK_ANSI_G, [.command, .option]).conflictsWithStandardMenu(commandKey: "G")
+                   && !chord(kVK_ANSI_1, [.command, .shift]).conflictsWithStandardMenu(commandKey: "Z")
+                   && !chord(kVK_ANSI_Keypad1, [.command, .option]).conflictsWithStandardMenu(commandKey: "F"),
+                   "Keep quick paste, other modifier combinations and both sets of candidate keys available")
         let paste = chord(kVK_ANSI_Period), copy = chord(kVK_ANSI_C)
         try expect(chord(kVK_ANSI_C, [.command, .capsLock]).conflictsWithStandardMenu(commandKey: "C")
                    && chord(kVK_ANSI_Period, [.command, .function]).conflictsWithStandardMenu(commandKey: "V")

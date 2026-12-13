@@ -992,6 +992,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let shortcuts: [ClipboardShortcut?] = [panelShortcut] + otherShortcuts
         let candidates = [ClipboardShortcut.panelDefault] + ClipboardShortcut.panelFallbacks
         let reservedFallbacks = Set(panelNavigationShortcuts.values).intersection(candidates)
+            .union(candidates.filter(\.isStandardMenuShortcut))
         let assigned = shortcuts.compactMap { $0 }
         let conflicts = Set(assigned.filter(preferences.conflictsWithCandidatePaste))
         let menuConflicts = Set(assigned.filter(\.isStandardMenuShortcut))
@@ -2516,7 +2517,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func loadPreview(_ entry: ClipSummary, into controller: ClipPreview) {
         guard let store else { return }
-        controller.load(entry, in: store, using: previewLoader) { [weak self] controller, result in
+        let fileQuery = entry.kind == .file ? browser?.previewFileQuery : nil
+        controller.load(entry, in: store, using: previewLoader, fileQuery: fileQuery) { [weak self] controller, result in
             guard let self else { return }
             if controller.isPinned {
                 guard pinnedPreviews[entry.id] === controller else { return }
@@ -2639,6 +2641,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if preview.entryID == entry.id { preview.reposition(at: history.previewRect(for: entry.id)) }
         let requested = preview.loadingEntry ?? preview.entry
         if preview.isLoading || preview.window != nil, requested.id == entry.id, requested.title == entry.title,
+           entry.kind != .file || preview.fileQuery == history.previewFileQuery,
            requested.kind == entry.kind, requested.text == entry.text, requested.byteCount == entry.byteCount { return }
         loadPreview(entry, into: preview)
     }

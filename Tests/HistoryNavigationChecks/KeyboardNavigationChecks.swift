@@ -347,9 +347,21 @@ extension HistoryNavigationChecks {
         try expect(first == history.defaultTextPasteFormat && first == second &&
                    actions.allSatisfy { $0.1 == selection }, "Both commands use the same format and clip")
 
+        let plainFlags: NSEvent.ModifierFlags = [.command, .option, .shift]
+        let plain = key(kVK_ANSI_V, "v", plainFlags)
+        let plainMenu = NSMenuItem(title: "Paste and Match Style",
+                                   action: #selector(HistoryWindow.pasteSelectedClipAsPlainText(_:)), keyEquivalent: "v")
+        try expect(history.responds(to: plainMenu.action!) && !history.validateMenuItem(plainMenu),
+                   "Inactive windows cannot handle Paste and Match Style")
+        try expect(history.handleKey(plain) == nil && history.handleKey(key(kVK_ANSI_V, "v", plainFlags, repeating: true)) == nil,
+                   "Route the standard plain paste key only once")
+        guard actions.count == 3, case .pasteUsingTextFormat(.plainText) = actions[2].0, actions[2].1 == selection else {
+            throw Failure(message: "Paste and Match Style must explicitly use plain text in \(style)")
+        }
+        actions.removeLast()
         _ = history.handleKey(key(kVK_DownArrow, "\u{f701}", .shift))
         let multiple = history.selectedEntries()
-        try expect(multiple.count > 1 && history.handleKey(paste) === paste && actions.count == 2,
+        try expect(multiple.count > 1 && history.handleKey(paste) === paste && history.handleKey(plain) === plain && actions.count == 2,
                    "Command-V leaves multiple selections alone")
         _ = history.handleKey(key(kVK_ANSI_C, "c"))
         guard actions.count == 3, case .copyUsingTextFormat = actions[2].0, actions[2].1 == multiple else {
@@ -363,11 +375,13 @@ extension HistoryNavigationChecks {
         try expect(history.handleKey(key(kVK_ANSI_C, "c")) == nil && actions.count == 4
                    && actions.last?.1 == history.selectedEntries(), "A new key press can copy the new row")
         _ = history.handleKey(key(kVK_ANSI_F, "f"))
-        try expect(history.selectedEntries().count == 1 && history.handleKey(paste) === paste && actions.count == 4,
+        try expect(history.selectedEntries().count == 1 && history.handleKey(paste) === paste &&
+                   history.handleKey(plain) === plain && actions.count == 4,
                    "The search field retains its system paste behavior")
         let editor = NSTextView(frame: .zero)
         window.contentView?.addSubview(editor)
-        try expect(window.makeFirstResponder(editor) && history.handleKey(paste) === paste && actions.count == 4,
+        try expect(window.makeFirstResponder(editor) && history.handleKey(paste) === paste &&
+                   history.handleKey(plain) === plain && actions.count == 4,
                    "Text editors handle their own paste commands")
     }
 }

@@ -153,8 +153,9 @@ extension HistoryNavigationChecks {
             .init(representations: [missing("missing.png")]),
             .init(representations: [missing("moved.png"), wide])
         ])
-        guard let browser = FileClipPreview(frame: view.frame, payload: references),
-              let picker = browser.subviews.compactMap({ $0 as? NSPopUpButton }).first else {
+        guard let originalGroup = FilePreviewGroup(payload: references) else { throw Failure(message: "Missing file paths") }
+        let browser = FileClipPreview(frame: view.frame, files: originalGroup)
+        guard let picker = browser.subviews.compactMap({ $0 as? NSPopUpButton }).first else {
             throw Failure(message: "Missing multi-file picker")
         }
         try await waitFor("missing file path", in: browser) { views in
@@ -188,6 +189,18 @@ extension HistoryNavigationChecks {
         print("PASS asynchronous file lookup, snapshot fallback and stale selection cancellation")
         let fileID = try store.record(.init(kind: .file, title: "File group", payload: references))
         guard let summary = try store.entry(for: fileID) else { throw Failure(message: "Missing file summary") }
+        guard let content = try await ClipPreviewLoader.shared.load(fileID, in: store, fileQuery: "png MOVED"),
+              let matched = content.files else { throw Failure(message: "Missing file search result") }
+        try expect(matched.initialIndex == 1 && matched.entries[1].retainedImage == wide &&
+                   matched.entries.map(\.url) == originalGroup.entries.map(\.url) &&
+                   FilePreviewGroup(payload: references, query: "title-only")?.initialIndex == 0,
+                   "Select the best match without reordering, falling back to the first file for a title match")
+        let found = FileClipPreview(frame: view.frame, files: matched)
+        try await waitFor("search-selected image snapshot", in: found) { views in
+            views.contains { ($0 as? NSImageView)?.image?.size == NSSize(width: 180, height: 90) }
+        }
+        found.close()
+        print("PASS search-selected file preview with retained Finder image and stable order")
         let filesPreview = ClipPreview(entry: summary)
         defer { filesPreview.close() }
         var steps = [Int]()

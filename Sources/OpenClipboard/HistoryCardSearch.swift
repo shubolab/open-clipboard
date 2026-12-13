@@ -33,6 +33,7 @@ struct HistoryCardSearch {
     }
 
     private let terms: [String]
+    let query: String
     let load: HistoryContextRequest?
     private static let locale = Locale(identifier: "en_US_POSIX")
     private static let options: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
@@ -42,6 +43,7 @@ struct HistoryCardSearch {
         // Keep per-cell rendering bounded even when the user pastes an essay into search.
         terms = HistoryStore.searchTerms(query).prefix(16).map(String.init)
         guard !terms.isEmpty else { return nil }
+        self.query = String(decoding: query.utf8.prefix(4_096), as: UTF8.self)
         self.load = load
     }
 
@@ -54,9 +56,42 @@ struct HistoryCardSearch {
     }
 
     func missingTerm(in entry: ClipSummary, heading: String) -> String? {
-        guard load != nil, [.text, .richText, .link].contains(entry.kind),
-              let text = entry.text, text.utf8.count >= 4096 else { return nil }
+        guard load != nil, let text = entry.text, text.utf8.count >= 4096 else { return nil }
+        // A later file can match more terms than the first, even when
+        // every word occurs somewhere in the first few paths.
+        if entry.kind == .file { return text.hasPrefix("/") ? query : nil }
+        guard [.text, .richText, .link].contains(entry.kind) else { return nil }
         return terms.first { first($0, in: heading as NSString) == nil && first($0, in: text as NSString) == nil }
+    }
+
+    func matchingFile(in paths: String) -> String? {
+        var match = FileSearchMatch(query)
+        for (index, part) in paths.components(separatedBy: "\n/").enumerated() {
+            match.include(index == 0 ? part : "/" + part)
+            if match.isComplete { break }
+        }
+        return match.path
+    }
+
+    func fileCaption(_ path: String, in paths: String, truncated: Bool) -> String {
+        let name = (path as NSString).lastPathComponent
+        let count = paths.components(separatedBy: "\n/").count
+        let suffix = count > 1 ? " · " + uiText(truncated ? "%lld+ items" : "%lld items", Int64(count)) : ""
+        let parent = (path as NSString).deletingLastPathComponent
+        // A filename alone cannot distinguish e.g. "April/Report.pdf"
+        // from "May/Report.pdf" when the user searches for "May pdf".
+        for term in terms where first(term, in: name as NSString) == nil {
+            guard let hit = first(term, in: path as NSString),
+                  let range = Range(hit, in: path) else { continue }
+            if NSMaxRange(hit) > parent.utf16.count { return snippet(path) + suffix }
+            let before = path[..<range.lowerBound]
+            let after = path[range.upperBound...]
+            let start = before.lastIndex(of: "/").map { path.index(after: $0) } ?? path.startIndex
+            let end = after.firstIndex(of: "/") ?? path.endIndex
+            let folder = String(path[start..<end])
+            return snippet(folder, heading: true) + "/\n" + snippet(name) + suffix
+        }
+        return snippet(name) + suffix
     }
 
     func matches(_ value: String) -> Bool {

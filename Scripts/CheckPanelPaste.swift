@@ -892,6 +892,40 @@ struct CheckPanelPaste {
         try check(board.changeCount == version && history.filter == .all && panel.firstResponder === grid,
                   "Preview navigation changed the clipboard, switched collections or lost focus")
         print("PASS delayed mixed grid preview, file group paging, Vim, Escape and normal grid navigation")
+
+        let folder = String(repeating: "Example/", count: 18)
+        let names = (0..<28).map { folder + "note-\($0).txt" } + ["Desktop/Café４２.txt"]
+        let urls = names.map { root.appendingPathComponent($0, isDirectory: false) }
+        let payload = ClipboardPayload(items: urls.map {
+            .init(representations: [.init(type: "public.file-url", data: Data($0.absoluteString.utf8))])
+        })
+        let id = try store.record(.init(kind: .file, title: "Notes", text: urls.map(\.path).joined(separator: "\n"),
+                                        payload: payload))
+        history.navigate(.all, search: "cafe42 txt")
+        try await wait("Search did not highlight the file beyond the stored excerpt") {
+            guard let card = history.shareAnchor(for: id) else { return false }
+            return card.subviews.compactMap { $0 as? NSTextField }.contains { field in
+                let label = field.attributedStringValue
+                let range = (label.string as NSString).range(of: "Café４２")
+                return range.location != NSNotFound && label.attribute(.backgroundColor, at: range.location,
+                                                                      effectiveRange: nil) != nil
+            }
+        }
+        try check(panel.makeFirstResponder(grid), "Cannot focus file search result")
+        try key(kVK_Space, " ", in: panel)
+        try await wait("Search preview did not select the last matching file") {
+            filePicker()?.indexOfSelectedItem == urls.count - 1 && filePicker()?.toolTip == urls.last?.path
+        }
+        try key(kVK_LeftArrow, "\u{f702}", in: panel)
+        try await wait("Previous file after a search did not preserve original order") {
+            filePicker()?.indexOfSelectedItem == urls.count - 2
+        }
+        try key(kVK_Escape, "\u{1b}", in: panel)
+        try await wait("Search preview did not close") { delegate.panelTestPreview == nil }
+        let stored = try store.payload(for: id)
+        try check(board.changeCount == version && stored == payload && history.pasteContext?.ids == [id],
+                  "File search must not change a file group, selection or pasteboard")
+        print("PASS matching file after 4 KiB, Unicode highlight, preview start and unchanged file order")
     }
 
     private static func checkLongSearch(_ store: HistoryStore, writer: MacClipboard,
@@ -1590,12 +1624,21 @@ struct CheckPanelPaste {
         let reserved = settingsText("“%@” is a standard macOS shortcut. Choose another shortcut.", paste.displayLabel)
         let suspended = uiText("Paused %@ to keep standard macOS shortcuts available. Choose different shortcuts to resume.",
                                paste.displayLabel)
+        let matchStyle = ClipboardShortcut(keyCode: pasteKey,
+                                          modifiers: NSEvent.ModifierFlags([.command, .option, .shift]).rawValue)
+        let matchReserved = settingsText("“%@” is a standard macOS shortcut. Choose another shortcut.", matchStyle.displayLabel)
+        let matchSuspended = uiText("Paused %@ to keep standard macOS shortcuts available. Choose different shortcuts to resume.",
+                                    matchStyle.displayLabel)
         shortcut.performClick(nil)
         try check(keys.handlers.isEmpty && shortcut.title == settingsText("Press keys…"),
                   "Only the isolated recorder should receive Command-V")
         try key(Int(pasteKey), "v", .command, in: settings)
         try await wait("The recorder did not reject the current layout's Paste key") {
             error.stringValue == reserved && !footer.isHidden
+        }
+        try key(Int(pasteKey), "V", matchStyle.bindingFlags, in: settings)
+        try await wait("The recorder did not reject Paste and Match Style") {
+            error.stringValue == matchReserved && !footer.isHidden
         }
         try check(preferences.clearClipboardShortcut == replacement && keys.handlers.isEmpty,
                   "A protected key cannot overwrite the saved assignment or register during recording")
@@ -1613,10 +1656,14 @@ struct CheckPanelPaste {
         try check(preferences.clearClipboardShortcut?.modifiers == legacy.modifiers && !warning.isHidden && warning.stringValue == suspended
                   && keys.handlers[legacy] == nil && shortcut.title == settingsText("%@ (paused)", paste.displayLabel),
                   "An incidental Caps Lock flag in stored settings must never register Command-V")
+        preferences.clearClipboardShortcut = matchStyle
+        try check(preferences.clearClipboardShortcut == matchStyle && !warning.isHidden && warning.stringValue == matchSuspended
+                  && keys.handlers[matchStyle] == nil && shortcut.title == settingsText("%@ (paused)", matchStyle.displayLabel),
+                  "Keep a saved Paste and Match Style binding visible and suspended")
         shortcut.performClick(nil)
         try key(kVK_ANSI_1, "1", .control, in: settings)
         try await wait("Changing the protected assignment did not resume its action") {
-            warning.isHidden && keys.handlers[replacement] != nil && keys.handlers[paste] == nil
+            warning.isHidden && keys.handlers[replacement] != nil && keys.handlers[paste] == nil && keys.handlers[matchStyle] == nil
         }
         preferences.clearClipboardShortcut = nil
         preferences.panelShortcut = paste
@@ -1634,6 +1681,10 @@ struct CheckPanelPaste {
         try check(keys.handlers.isEmpty && local.title == settingsText("Press keys…"), "Start panel shortcut recording")
         try key(Int(pasteKey), "v", .command, in: settings)
         try await wait("The local recorder did not reject Command-V") { error.stringValue == reserved && !footer.isHidden }
+        try key(Int(pasteKey), "V", matchStyle.bindingFlags, in: settings)
+        try await wait("The local recorder did not reject Paste and Match Style") {
+            error.stringValue == matchReserved && !footer.isHidden && preferences.panelShortcut(for: .jumpToCollection) == paste
+        }
         try key(kVK_ANSI_1, "1", [.control, .option, .shift], in: settings)
         try await wait("A new panel shortcut did not clear the warning") {
             warning.isHidden && footer.isHidden && preferences.panelShortcut(for: .jumpToCollection) != paste

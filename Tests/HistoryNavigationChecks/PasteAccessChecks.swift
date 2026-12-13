@@ -117,6 +117,7 @@ extension HistoryNavigationChecks {
             ]))
         })
         let rows = try store.entries()
+        try checkCandidateActivation(rows: rows)
         for style in HistoryPanelStyle.allCases {
             let history = HistoryWindow()
             let window = history.window!
@@ -177,6 +178,9 @@ extension HistoryNavigationChecks {
                        "A digit cannot paste during delete confirmation")
             _ = history.handleKey(key(kVK_Escape, "\u{1b}", []))
             try expect(!deleted && history.selectedEntries() == selection, "Escape cancels deletion and preserves selection")
+            let point = try candidatePoint(history, id: rows[1].id)
+            try clickCandidate(history, at: point, count: 1)
+            try clickCandidate(history, at: point, count: 2)
             history.activateCandidate(at: 1)
             _ = history.handleKey(key(kVK_Return, "\r", []))
             let ordered = Array(rows[1...2])

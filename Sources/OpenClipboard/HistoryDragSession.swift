@@ -75,6 +75,19 @@ final class HistoryTableView: NSTableView {
 }
 
 final class HistoryGridView: NSCollectionView {
+    var onDoubleClick: ((Int) -> Void)?
+
+    // A selected, draggable item can consume the release while AppKit
+    // tracks it. Handle the second press as NSTableView.doubleAction does.
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2, !event.modifierFlags.contains(.control), let onDoubleClick,
+           let index = indexPathForItem(at: convert(event.locationInWindow, from: nil)) {
+            onDoubleClick(index.item)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
     override func beginDraggingSession(with items: [NSDraggingItem], event: NSEvent,
                                        source: NSDraggingSource) -> NSDraggingSession {
         super.beginDraggingSession(with: HistoryDragGroup.expand(items), event: event, source: source)

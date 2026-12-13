@@ -121,7 +121,7 @@ extension HistoryStore {
         }).flatMap { legacyDecodeText($0.data) }
     }
 
-    private static func legacyFilePaths(_ representations: [ClipboardRepresentation]) -> [String] {
+    static func legacyFilePaths(_ representations: [ClipboardRepresentation]) -> [String] {
         let paths = representations.compactMap { representation -> String? in
             guard representation.type == "public.file-url", let text = legacyDecodeText(representation.data),
                   let url = URL(string: text), url.isFileURL else { return nil }
@@ -131,7 +131,9 @@ extension HistoryStore {
               let array = (try? PropertyListSerialization.propertyList(from: legacy.data, format: nil)) as? [String] else {
             return paths
         }
-        return array.map { URL(fileURLWithPath: $0).path }
+        // Search may run while a remote volume is offline. Do not probe
+        // directories just to reconstruct the paths recorded on the board.
+        return array.map { URL(fileURLWithPath: $0, isDirectory: $0.hasSuffix("/")).path }
     }
 
     private static func legacyLink(in payload: ClipboardPayload) -> String? {

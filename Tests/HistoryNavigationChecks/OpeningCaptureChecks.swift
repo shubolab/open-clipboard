@@ -25,12 +25,15 @@ extension HistoryNavigationChecks {
         history.resolveStyle = { $0 == .pinned ? .grid : .rich }
         history.onFilter = { _, _, _, _ in rows }
         var committed = [[Int64]]()
+        var lastFormat: TextPasteFormat?
         var previews = [[Int64]]()
         var copies = [(format: TextPasteFormat, ids: [Int64])]()
         var edits = [(action: String, ids: [Int64])]()
         history.onAction = { action, entries in
             switch action {
-            case .pasteUsingTextFormat: committed.append(entries.map(\.id))
+            case .pasteUsingTextFormat(let format):
+                lastFormat = format
+                committed.append(entries.map(\.id))
             case .preview: previews.append(entries.map(\.id))
             case .copyUsingTextFormat(let format): copies.append((format, entries.map(\.id)))
             case .saveFile: edits.append(("save", entries.map(\.id)))
@@ -116,6 +119,20 @@ extension HistoryNavigationChecks {
         history.discardQueuedOpeningInput()
         try expect(finish() == nil, "A destination change cancels queued Command-V")
         print("PASS queued Command-V, single selection, repeats, field editor and destination changes")
+        for filter in [HistoryFilter.all, .pinned] {
+            try start(filter)
+            try down()
+            try key(kVK_ANSI_V, "v", [.command, .option, .shift])
+            try expect(finish() == [ids[1]] && lastFormat == .plainText,
+                       "A queued Paste and Match Style must not use the default rich format")
+            let plainMenu = NSMenuItem(title: "Paste and Match Style", action: #selector(HistoryWindow.pasteSelectedClipAsPlainText(_:)),
+                                       keyEquivalent: "v")
+            try expect(history.validateMenuItem(plainMenu), "Enable the plain paste menu when the result is ready")
+            history.pasteSelectedClipAsPlainText(plainMenu)
+            try expect(committed.last == [ids[1]] && lastFormat == .plainText, "Route the plain menu to the same selection")
+            committed.removeLast()
+        }
+        print("PASS queued plain paste and menu command in rich list and grid")
 
         let copy = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
             windowNumber: window.windowNumber, context: nil, characters: "c", charactersIgnoringModifiers: "c",

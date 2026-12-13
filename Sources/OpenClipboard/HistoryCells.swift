@@ -393,6 +393,7 @@ private final class ClipCardView: NSView {
         contextTask?.cancel()
         contextTask = nil
         let caption = entry.title.isEmpty ? entry.kind.label : entry.title
+        let source = [entry.kind.label, entry.sourceApp].compactMap { $0 }.joined(separator: " · ")
         let text = entry.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let hasTitle = entry.hasCustomTitle || (entry.kind == .link && !text.isEmpty && caption != text)
         let colorSample = ColorClipPresentation.swatch(for: entry)
@@ -404,18 +405,26 @@ private final class ClipCardView: NSView {
         let preview: String
         let hasPaths = entry.kind == .file && text.hasPrefix("/")
         let singleFile = hasPaths && !text.contains("\n/")
+        let truncated = (entry.text?.utf8.count ?? 0) >= 4_096
+        let matchedFile = hasPaths ? search?.matchingFile(in: text) : nil
         if let colorSample {
             preview = colorSample.hexString
+        } else if let search, let matchedFile {
+            preview = search.fileCaption(matchedFile, in: text, truncated: truncated)
         } else if hasPaths && entry.hasCustomTitle {
-            preview = Self.fileSummary(text, mayBeTruncated: (entry.text?.utf8.count ?? 0) >= 4_096)
+            preview = Self.fileSummary(text, mayBeTruncated: truncated)
         } else if !text.isEmpty, entry.kind != .file || entry.hasCustomTitle || (style == .rich && singleFile) {
             preview = search?.snippet(text) ?? String(text.prefix(512))
         } else {
             preview = hasTitle ? entry.kind.label : caption
         }
-        filePath = singleFile && style == .rich ? text : nil
-        fullBody = search != nil && !text.isEmpty && entry.kind != .file && colorSample == nil
-            ? .init(text, compact: preview) : nil
+        filePath = singleFile && style == .rich && matchedFile == nil ? text : nil
+        if singleFile, style == .rich, matchedFile != nil {
+            fullBody = .init(text, compact: preview)
+        } else {
+            fullBody = search != nil && !text.isEmpty && entry.kind != .file && colorSample == nil
+                ? .init(text, compact: preview) : nil
+        }
         filePathWidth = nil
         excerptTask?.cancel()
         excerptTask = nil
@@ -447,7 +456,14 @@ private final class ClipCardView: NSView {
                 self.excerptTask?.cancel()
                 self.excerpt = nil
                 self.fullBody = nil
-                self.body.stringValue = search.snippet(fragment)
+                if hasPaths {
+                    self.body.stringValue = search.fileCaption(fragment, in: text, truncated: truncated)
+                    self.setAccessibilityLabel(caption + "\n" + fragment)
+                    self.timestamp?.toolTipPrefix = fragment + "\n" + source + " · "
+                    self.refreshTimestamp(now: .now)
+                } else {
+                    self.body.stringValue = search.snippet(fragment)
+                }
                 self.refreshCardAppearance()
                 self.needsLayout = true
             }
@@ -462,9 +478,10 @@ private final class ClipCardView: NSView {
             }
         }
         configureSourceIcon(entry)
-        setAccessibilityLabel(hasPaths && entry.hasCustomTitle ? caption + "\n" + (filePath ?? preview) : filePath ?? caption)
-        let source = [entry.kind.label, entry.sourceApp].compactMap { $0 }.joined(separator: " · ")
-        timestamp = (entry.createdAt, (singleFile ? text + "\n" : "") + source + " · ")
+        if let matchedFile { setAccessibilityLabel(caption + "\n" + matchedFile) }
+        else { setAccessibilityLabel(hasPaths && entry.hasCustomTitle ? caption + "\n" + (filePath ?? preview) : filePath ?? caption) }
+        let hoverPath = matchedFile ?? (singleFile ? text : nil)
+        timestamp = (entry.createdAt, (hoverPath.map { $0 + "\n" } ?? "") + source + " · ")
         refreshTimestamp(now: .now)
         refreshCardAppearance()
         needsLayout = true
