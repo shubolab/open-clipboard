@@ -2,7 +2,7 @@
 
 <p align="center">
   <img src="Docs/history-panel.gif" alt="Open Clipboard 原生面板演示，按住 ⌘ 滚动查看候选编号，切换分组，用方向键选择图片，再搜索 swift，在列表和网格里查看标出的关键词" width="288"><br>
-  <sub>macOS 原生面板实录 · 0.19.42 · 使用模拟记录 · <a href="Docs/history-panel.gif">查看原图</a></sub><br>
+  <sub>macOS 原生面板实录 · 0.19.43 · 使用模拟记录 · <a href="Docs/history-panel.gif">查看原图</a></sub><br>
   <kbd>⇧⌘V</kbd> 呼出面板　<kbd>⌃ Tab</kbd> 切换分组　<kbd>↓</kbd> 选择条目　<kbd>⌘ R</kbd> 回到首组
 </p>
 
@@ -22,6 +22,8 @@ open "dist/Open Clipboard.app"
 ```
 
 `--universal` 会依次编译 Apple 芯片和 Intel 芯片版本，打包为通用应用。本机开发可以省略该参数。脚本默认使用 `-j 4`，复用仓库的 `.build` 缓存。请在构建结束后再运行测试，避免同时编译。生成的应用带本地签名，可移到「应用程序」后打开。
+
+右键点菜单栏图标，选择「更新记录」可离线阅读本机版本说明。点击「在 GitHub 查看发布版本」才会用默认浏览器打开本项目的发布页。应用不会在后台检查、下载或安装更新。
 
 ## 候选面板
 

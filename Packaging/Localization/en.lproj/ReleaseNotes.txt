@@ -1,3 +1,6 @@
+0.19.43
+• Use View Releases on GitHub to open the project’s release page in your browser. Reading these notes works offline.
+
 0.19.42
 • On a fresh install, the first manual launch shows your active keyboard shortcuts and paste mode. Reopen the welcome window from the menu bar icon, the gear menu or the Help menu.
 • Empty history now explains how to capture your first clip, resume capture or check clipboard access, even with the status bar hidden.

@@ -3,16 +3,47 @@ import AppKit
 @MainActor
 enum ReleaseNotes {
     static func present(relativeTo parent: NSWindow?) {
+        let alert = makeAlert { NSWorkspace.shared.open($0) }
+        if let parent, parent.isVisible, parent.attachedSheet == nil {
+            alert.beginSheetModal(for: parent)
+        } else {
+            NSApp.activate()
+            alert.runModal()
+        }
+    }
+
+    static func makeAlert(open: @escaping (URL) -> Bool) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = uiText("Release Notes")
         alert.addButton(withTitle: uiText("Done"))
 
+        // Keep the external action out of the alert's default and cancel paths.
+        let releases = URL(string: "https://github.com/shubolab/open-clipboard/releases")!
+        let status = NSTextField(labelWithString: "")
+        status.textColor = .secondaryLabelColor
+        let browse = DialogActionButton(uiText("View Releases on GitHub")) {
+            status.stringValue = open(releases) ? "" : uiText("Could not open the browser.")
+        }
+        browse.image = NSImage(systemSymbolName: "arrow.up.right.square", accessibilityDescription: nil)
+        browse.imagePosition = .imageTrailing
+        browse.toolTip = releases.absoluteString
+        let links = NSStackView(views: [browse, status])
+        links.alignment = .centerY
+        // Reserve space for a failed launch even in command-line builds
+        // where the bundled release notes may be unavailable.
+        let width: CGFloat = 480
+        links.widthAnchor.constraint(equalToConstant: width).isActive = true
+        let body = NSStackView()
+        body.orientation = .vertical
+        body.alignment = .leading
+        body.spacing = 10
         let fallback = Bundle.main.url(forResource: "ReleaseNotes", withExtension: "txt",
                                        subdirectory: nil, localization: "en")
         if let resource = Bundle.main.url(forResource: "ReleaseNotes", withExtension: "txt") ?? fallback,
            let contents = try? String(contentsOf: resource, encoding: .utf8) {
             let scroll = NSTextView.scrollableTextView()
-            scroll.frame = NSRect(x: 0, y: 0, width: 480, height: 315)
+            scroll.widthAnchor.constraint(equalToConstant: width).isActive = true
+            scroll.heightAnchor.constraint(equalToConstant: 315).isActive = true
             scroll.hasVerticalScroller = true
             if let editor = scroll.documentView as? NSTextView {
                 editor.isEditable = false
@@ -30,13 +61,11 @@ enum ReleaseNotes {
                 }
                 editor.textStorage?.setAttributedString(document)
             }
-            alert.accessoryView = scroll
+            body.addArrangedSubview(scroll)
         }
-        if let parent, parent.isVisible, parent.attachedSheet == nil {
-            alert.beginSheetModal(for: parent)
-        } else {
-            NSApp.activate()
-            alert.runModal()
-        }
+        body.addArrangedSubview(links)
+        body.setFrameSize(body.fittingSize)
+        alert.accessoryView = body
+        return alert
     }
 }

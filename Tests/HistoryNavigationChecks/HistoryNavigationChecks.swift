@@ -61,6 +61,7 @@ struct HistoryNavigationChecks {
         try checkSmartDates()
         try checkToolbar()
         try checkWelcome()
+        try checkReleaseNotes()
         try checkKeyboardNavigation()
         try checkDeferredSearch()
         try checkOpeningCapture()

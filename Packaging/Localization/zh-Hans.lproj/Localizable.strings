@@ -415,6 +415,8 @@
 "Batch paste stopped after %lld of %lld items" = "逐条粘贴已停止，已发送 %lld 项，共 %lld 项";
 "Release Notes…" = "更新记录…";
 "Release Notes" = "更新记录";
+"View Releases on GitHub" = "在 GitHub 查看发布版本";
+"Could not open the browser." = "无法打开浏览器。";
 "Done" = "完成";
 "The clipboard history database is unreadable" = "无法读取剪贴板历史数据库";
 "You can start a new local history. The original database and its journal files will stay where they are." = "可以新建一份本地历史。原数据库和日志文件会保留在原处。";
