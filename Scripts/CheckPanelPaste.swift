@@ -727,6 +727,17 @@ struct CheckPanelPaste {
             throw Failure(reason: "Missing image preview")
         }
         defer { preview.close() }
+        try key(kVK_RightArrow, "\u{f703}", in: panel)
+        try await wait("Right from results did not advance within the preview") {
+            page.selectedIndex == 1 && page.canEditCurrentImage
+        }
+        try key(kVK_LeftArrow, "\u{f702}", in: panel)
+        try await wait("Left from results did not restore the first image") {
+            page.selectedIndex == 0 && page.canEditCurrentImage
+        }
+        try check(panel.isKeyWindow && preview.entryID == id && board.changeCount == version,
+                  "Browsing pages from the list must not move focus or copy the clip")
+        print("PASS Left and Right browse the image group directly from the focused history results")
         try await withLockedStore(store) {
             let edit = try keyEvent(kVK_ANSI_E, "e", .command, in: quick)
             try check(preview.handlePreviewKey(edit) && delegate.isEditingImageForTesting,
@@ -1043,8 +1054,33 @@ struct CheckPanelPaste {
                 history.visibleEntries.elementsEqual(expected) && history.pasteContext?.ids == selection
             }
         }
-        try await locked("End") { try key(kVK_End, "\u{f72b}", in: panel) }
+        guard let search = descendants(root).compactMap({ $0 as? NSSearchField }).first,
+              search.stringValue.isEmpty, panel.makeFirstResponder(search) else {
+            throw Failure(reason: "Expected an empty search field for the first preview")
+        }
+        try key(kVK_Space, " ", in: panel)
+        try await wait("Direct Space should open the first preview with results focused") {
+            panel.isKeyWindow && panel.firstResponder === list && delegate.panelTestPreview?.entryID == selection.first &&
+                delegate.panelTestPreview?.popover?.isShown == true
+        }
+        try key(kVK_Escape, "\u{1b}", in: panel)
+        try await wait("Escape did not dismiss only the first preview") { delegate.panelTestPreview == nil }
+        try check(panel.isKeyWindow && panel.firstResponder === list && history.pasteContext?.ids == selection,
+                  "Escape must keep the current result and window")
+        try key(kVK_Space, " ", in: panel)
+        try await wait("Cannot reopen the first preview") { delegate.panelTestPreview?.popover?.isShown == true }
+        try await withLockedStore(store) {
+            requested = false
+            try key(kVK_End, "\u{f72b}", in: panel)
+            try await wait("End did not request a background page") { requested }
+            try key(kVK_Space, " ", in: panel)
+            try await wait("Space waited for the database to dismiss the preview") { delegate.panelTestPreview == nil }
+            try check(panel.isKeyWindow && board.changeCount == version, "End interrupted picker input")
+        }
         try await expectPage(rows.suffix(80), after: "End")
+        try check(delegate.panelTestPreview == nil && history.onPreviewKey == nil,
+                  "Finishing the page read reopened a cancelled preview")
+        print("PASS first Space from search, Escape back to results and closing a preview during a locked End read")
         do {
             guard let load = history.onLoadSelection, let action = history.onAction else {
                 throw Failure(reason: "Missing off-page selection handlers")
@@ -1308,9 +1344,18 @@ struct CheckPanelPaste {
         }
         try key(kVK_ANSI_K, "k", .option)
         try check(shares == [second.id, first.id], "Option-K did not follow the loaded candidate")
-        try key(kVK_Space, " ")
-        try check(delegate.panelTestPreview == nil && history.onPreviewShareKey == nil && board.changeCount == version,
+        try key(kVK_Escape, "\u{1b}")
+        try check(delegate.panelTestPreview == nil && history.onPreviewKey == nil && board.changeCount == version,
                   "Closing a preview must keep the user's clipboard unchanged")
+        try check(panel.isKeyWindow && panel.firstResponder === list && history.selectedEntries() == [first],
+                  "Escape must preserve the focused list and original selection")
+        try await withLockedStore(store) {
+            try key(kVK_Space, " ")
+            try await wait("Space did not reopen the preview") { delegate.panelTestPreview?.isLoading == true }
+            try key(kVK_Escape, "\u{1b}")
+            try check(delegate.panelTestPreview == nil && panel.isKeyWindow && panel.firstResponder === list,
+                      "Escape should cancel a pending preview without dismissing the panel")
+        }
         print("PASS Space, arrows and Option-K from the list, cancellation and stale preview protection")
     }
 

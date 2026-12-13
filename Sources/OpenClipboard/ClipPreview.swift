@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import ClipboardCore
 import ImageIO
 import PDFKit
@@ -596,9 +597,29 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         }
     }
 
-    // The picker normally retains keyboard focus when Space opens a popover.
+    // Space keeps the results view focused. Only the image group owns the
+    // unmodified arrows, so Shift selection and regular grid navigation survive.
+    func handleResultKey(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, popover?.isShown == true else { return false }
+        if handleShareKey(event) { return true }
+        guard previewContent is ImageGroupPreview,
+              event.modifierFlags.intersection([.command, .option, .shift, .control]).isEmpty else { return false }
+        switch Int(event.keyCode) {
+        case kVK_UpArrow: return onNavigate?(-1) == true
+        case kVK_DownArrow: return onNavigate?(1) == true
+        default: return handleImageArrow(event)
+        }
+    }
+
+    private func handleImageArrow(_ event: NSEvent) -> Bool {
+        guard let group = previewContent as? ImageGroupPreview,
+              event.keyCode == kVK_LeftArrow || event.keyCode == kVK_RightArrow,
+              event.modifierFlags.intersection([.command, .option, .shift, .control]).isEmpty else { return false }
+        return !canUseContent || group.handleArrow(event)
+    }
+
     // Use the unmodified letter because Option-K can be a dead key.
-    func handleShareKey(_ event: NSEvent) -> Bool {
+    private func handleShareKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, popover?.isShown == true,
               event.modifierFlags.intersection([.command, .option, .shift, .control]) == .option,
               event.charactersIgnoringModifiers?.lowercased() == "k",
@@ -624,7 +645,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         let firstResponder = window.firstResponder
         if (firstResponder as? NSTextView)?.isFieldEditor == true { return false }
         if handleImageEditKey(event) { return true }
-        if let group = previewContent as? ImageGroupPreview, group.handleArrow(event) { return true }
+        if handleImageArrow(event) { return true }
         if modifiers == .command, event.characters?.lowercased() == "c", !canUseContent { return true }
         var view = firstResponder as? NSView
         while let candidate = view {

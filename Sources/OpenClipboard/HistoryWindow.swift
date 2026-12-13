@@ -272,7 +272,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     var onPreviewSelectionChange: ((ClipSummary?) -> Void)? {
         didSet { if isPagingPreview { cancelPageRead() } }
     }
-    var onPreviewShareKey: ((NSEvent) -> Bool)?
+    var onPreviewKey: ((NSEvent) -> Bool)?
     var isPagingPreview: Bool { searchInput.previewAnchor != nil }
     var onDismiss: ((HistoryPanelSnapshot?) -> Void)?
     var onSwitchMode: (() -> Void)?
@@ -449,7 +449,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private var unloadedSelection: [Int64]?
     private var offPageEntry: ClipSummary?
     private var offPageOrder: [Int64] = []
-    private var selectionRead: HistorySearchCancellation?
+    private var selectionRead: (token: HistorySearchCancellation, forPreview: Bool)?
     private var keyboardSelectionRange: KeyboardSelectionRange?
     private var requiresReselection = false
     private var changingSelection = false
@@ -555,7 +555,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         searchTask?.cancel()
         searchRequest?.cancel()
         pageRead?.token.cancel()
-        selectionRead?.cancel()
+        selectionRead?.token.cancel()
         countRequest?.cancel()
         for observer in scrollObservers { NotificationCenter.default.removeObserver(observer) }
         if let localEventMonitor { NSEvent.removeMonitor(localEventMonitor) }
@@ -2536,7 +2536,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             if input.clipboardVersion == clipboardVersion?() {
                 perform(action, onExpired: input.capture?.onSuppressedPaste)
             }
-        case .preview: perform(.preview)
+        case .preview: previewFromKeyboard()
         case .item, .save: performSingleCommand(command, onExpired: input.capture?.onSuppressedPaste)
         case .navigate: break
         }
@@ -2550,10 +2550,6 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             // A later copy or edit must revoke even a numbered paste.
             switch command {
             case .navigate(let step): performResultNavigation(step)
-            case .preview:
-                if onPreviewSelectionChange != nil { openingCapture?.command = nil; return false }
-                if case .preview? = openingCapture?.command { openingCapture?.command = nil }
-                else { openingCapture?.command = command }
             default: openingCapture?.command = command
             }
             return true
@@ -2576,16 +2572,13 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             }
             if searchInput.navigation.count < pageSize { searchInput.navigation.append(step) }
             if case .step = step { window?.makeFirstResponder(style == .grid ? grid : timeline) }
-        case .preview:
-            if case .preview? = searchInput.command { searchInput.command = nil }
-            else { searchInput.command = .preview }
         case .paste, .copy:
             if searchInput.capture == nil {
                 searchInput.destination = pasteDestination?.processIdentifier
                 searchInput.clipboardVersion = clipboardVersion?()
             }
             searchInput.command = command
-        case .item, .save:
+        case .item, .save, .preview:
             searchInput.command = command
         }
         if !isWaitingForPage { startSearch() }
@@ -2958,6 +2951,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     func handleKey(_ event: NSEvent) -> NSEvent? {
         guard !isChoosing, sharingPicker == nil else { return event }
         if event.isARepeat, event.keyCode == consumedKey { return nil }
+        let resolvingPreview = selectionRead?.forPreview == true
         cancelSelectionRead()
         if !event.isARepeat { consumedKey = nil }
         let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
@@ -3038,8 +3032,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             performNavigation(.panel(panelAction))
             return nil
         }
-        if modifiers == .option, resultsHaveFocus, pendingDeletion == nil,
-           onPreviewShareKey?(event) == true { return nil }
+        if resultsHaveFocus, pendingDeletion == nil, onPreviewKey?(event) == true { return nil }
         if modifiers == .command {
             if switchesTextFormat, event.keyCode == 36 || event.keyCode == 76 {
                 pasteFromKeyboard(pasteAction, event: event)
@@ -3076,6 +3069,18 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         }
 
         let editingSearch = editing != nil || window?.firstResponder === search
+        // Space and Escape also work before the popover exists. Dismiss it
+        // without waiting for a slow query or looking up an off-page selection.
+        if modifiers.isEmpty, pendingDeletion == nil, !editingSearch || searchText.isEmpty,
+           event.keyCode == UInt16(kVK_Space) || event.keyCode == UInt16(kVK_Escape),
+           resolvingPreview || hasQueuedPreview || onPreviewSelectionChange != nil {
+            consumedKey = event.keyCode
+            keyboardFocusVersion &+= 1
+            openingCapture?.command = nil
+            searchInput.command = nil
+            if onPreviewSelectionChange != nil { onAction?(.preview, []) }
+            return nil
+        }
         if let scroll = HistoryResultNavigation.scrollKey(event.keyCode) {
             guard modifiers.isEmpty, !editingSearch || searchText.isEmpty else { return event }
             performResultNavigation(scroll)
@@ -3133,7 +3138,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         case 49 where editing == nil,
              49 where modifiers.isEmpty && searchText.isEmpty && editing === search.currentEditor():
             consumedKey = event.keyCode
-            if !waitForSearch(.preview) { perform(.preview) }
+            if !waitForSearch(.preview) { previewFromKeyboard() }
         case UInt16(kVK_Delete), UInt16(kVK_ForwardDelete):
             guard resultsHaveFocus else { return event }
             deleteSelectedClips(event)
@@ -3531,12 +3536,36 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private func cancelSelectionRead() {
-        selectionRead?.cancel()
+        selectionRead?.token.cancel()
         selectionRead = nil
     }
 
-    private func withSelection(onExpired: (() -> Void)?, submit: @escaping (HistoryWindow, [ClipSummary]) -> Void) {
-        guard let ids = unloadedSelection, let onLoadSelection else {
+    private var hasQueuedPreview: Bool {
+        if case .preview? = openingCapture?.command { return true }
+        if case .preview? = searchInput.command { return true }
+        return false
+    }
+
+    private func previewFromKeyboard() {
+        guard hasReadyResults else { return }
+        withSelection(forPreview: true, onExpired: nil) { history, selection in
+            guard let first = selection.first else { return }
+            // Only transfer focus once there is a clip to show. A cancelled
+            // preview or an empty history must leave the search field alone.
+            if history.search.currentEditor() != nil, history.searchText.isEmpty {
+                history.window?.makeFirstResponder(history.style == .grid ? history.grid : history.timeline)
+            }
+            history.onAction?(.preview, [first])
+        }
+    }
+
+    private func withSelection(forPreview: Bool = false, onExpired: (() -> Void)?,
+                               submit: @escaping (HistoryWindow, [ClipSummary]) -> Void) {
+        if forPreview, unloadedSelection == nil {
+            if let firstSelectedEntry { submit(self, [firstSelectedEntry]) }
+            return
+        }
+        guard let unloaded = unloadedSelection, let onLoadSelection else {
             let selection = hasReadyResults ? selectedEntries() : []
             if let unloadedSelection, selection.map(\.id) != unloadedSelection {
                 clearExpiredSelection()
@@ -3547,13 +3576,16 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             return
         }
         guard hasReadyResults, let context = pasteContext, context.isKey else { return }
+        // A preview only displays the first clip. A paste still needs every
+        // ID resolved in order, including records outside the visible page.
+        let ids = forPreview ? Array(unloaded.prefix(1)) : unloaded
         cancelSelectionRead()
         let request = HistorySearchCancellation()
         let target = pasteDestination?.processIdentifier
         let version = clipboardVersion?()
-        selectionRead = request
+        selectionRead = (request, forPreview)
         onLoadSelection(ids, request) { [weak self] clips in
-            guard let self, selectionRead === request, !request.isCancelled else { return }
+            guard let self, selectionRead?.token === request, !request.isCancelled else { return }
             selectionRead = nil
             guard hasReadyResults, pasteContext == context, clipboardVersion?() == version,
                   pasteDestination?.processIdentifier == target else { return }

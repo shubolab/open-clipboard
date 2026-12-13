@@ -358,6 +358,72 @@ extension HistoryNavigationChecks {
         try expect(dismissed.popover == nil && dismissed.window == nil && closes == 2,
                    "AppKit-driven dismissal releases the preview (closed \(closes), shown \(dismissed.popover?.isShown == true))")
         print("PASS live preview anchoring, selection, keyboard, resize, pinning, close and deallocation")
+        try checkGridPreviewKeys(store: store, rows: entries)
+    }
+
+    private static func checkGridPreviewKeys(store: HistoryStore, rows: [ClipSummary]) throws {
+        let payload = ClipboardPayload(items: try [36, 48, 64].map {
+            ClipboardItem(representations: [try bitmap(width: $0, height: 32)])
+        })
+        let id = try store.record(.init(kind: .image, title: "Gallery", payload: payload))
+        guard let first = try store.entry(for: id) else { throw Failure(message: "Missing gallery") }
+        let history = HistoryWindow()
+        let window = history.window!
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.setContentSize(NSSize(width: 360, height: 560))
+        history.resolveStyle = { _ in .grid }
+        history.onFilter = { _, _, _, _ in [first] + rows }
+        history.present(anchor: .centered, lists: [], startIn: .all)
+        defer { history.dismiss() }
+        let preview = ClipPreview(entry: first, payload: payload)
+        defer { preview.close() }
+        preview.onNavigate = { [weak history] step in history?.moveQuickPreviewSelection(by: step) ?? false }
+        history.onAction = { [weak history] action, entries in
+            guard case .preview = action, let history else { return }
+            if entries.isEmpty {
+                preview.close()
+                history.onPreviewKey = nil
+                history.onPreviewSelectionChange = nil
+            } else {
+                history.onPreviewSelectionChange = { _ in }
+                history.onPreviewKey = preview.handleResultKey
+                preview.present(relativeTo: window, rect: history.previewRect(for: id))
+            }
+        }
+        func press(_ code: Int, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text,
+                isARepeat: false, keyCode: UInt16(code))!
+            try expect(history.handlePanelEvent(event) == nil, "Missing grid key \(code)")
+        }
+        try press(kVK_Space, " ")
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.25))
+        try expect(preview.popover?.isShown == true && window.firstResponder is NSCollectionView,
+                   "The grid retains keyboard focus after previewing from empty search")
+        try press(kVK_RightArrow, "\u{f703}")
+        try expect(preview.selectedImagePage?.index == 1 && history.selectedEntries() == [first],
+                   "Right moves one image, not one card")
+        preview.isCurrentSelection = { _ in false }
+        try press(kVK_RightArrow, "\u{f703}")
+        try expect(preview.selectedImagePage?.index == 1 && history.selectedEntries() == [first],
+                   "A stale preview cannot change pages or redirect the grid")
+        preview.isCurrentSelection = nil
+        try press(kVK_LeftArrow, "\u{f702}")
+        try press(kVK_LeftArrow, "\u{f702}")
+        try expect(preview.selectedImagePage?.index == 0 && history.selectedEntries() == [first],
+                   "Image navigation stops at the beginning of the group")
+        try press(kVK_DownArrow, "\u{f701}")
+        try expect(history.selectedEntries() == [rows[0]], "Down advances one record while browsing the gallery")
+        try press(kVK_UpArrow, "\u{f700}")
+        try press(kVK_Escape, "\u{1b}")
+        try expect(window.isKeyWindow && preview.window == nil && history.selectedEntries() == [first],
+                   "Escape returns to the selected grid item")
+        try press(kVK_RightArrow, "\u{f703}", .shift)
+        try expect(history.selectedEntries() == [first, rows[0]], "Shift-Right extends the grid selection again")
+        try press(kVK_Escape, "\u{1b}")
+        try expect(!window.isVisible, "A second Escape dismisses the floating picker")
+        print("PASS first grid preview, horizontal image paging, vertical clip navigation and two-stage Escape")
     }
 
     static func checkGroupedPreviewShare() throws {

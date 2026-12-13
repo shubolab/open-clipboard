@@ -2464,8 +2464,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             history?.onPreviewSelectionChange = { [weak self] entry in
                 self?.updateQuickPreview(for: entry)
             }
-            history?.onPreviewShareKey = { [weak controller] event in
-                controller?.handleShareKey(event) == true
+            history?.onPreviewKey = { [weak controller] event in
+                controller?.handleResultKey(event) == true
             }
             preview = controller
             updateQuickPreview(for: entry)
@@ -2518,7 +2518,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard preview === controller else { return }
         preview = nil
         browser?.onPreviewSelectionChange = nil
-        browser?.onPreviewShareKey = nil
+        browser?.onPreviewKey = nil
     }
 
     private func copyPreviewedClip(_ preview: ClipPreview) {

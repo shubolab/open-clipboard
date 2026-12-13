@@ -315,6 +315,22 @@ extension HistoryNavigationChecks {
                    "A held confirmation key submits only once, a second deliberate press still works")
         print("PASS delayed capture, grid navigation, selection order, stale confirmation and key repeats")
 
+        previews.removeAll()
+        for filter in [HistoryFilter.all, .pinned] {
+            try start(filter)
+            try key(kVK_Space, " ")
+            try key(kVK_Escape, "\u{1b}")
+            try key(kVK_Escape, "\u{1b}", repeating: true)
+            try expect(window.isKeyWindow && history.isWaitingForOpeningCapture && finish() == nil && previews.isEmpty,
+                       "Escape cancels the queued preview, keeping the picker open for the incoming copy")
+            try start(filter)
+            try key(kVK_Space, " ")
+            try expect(finish() == nil && previews == [[ids[0]]] && history.panelSnapshot()?.focusesResults == true,
+                       "Space in empty search previews the first incoming item and moves focus to results")
+            previews.removeAll()
+        }
+        print("PASS preview of the first record from empty search and cancellation during capture in list and grid")
+
         typealias Page = (offset: Int, limit: Int, fromEnd: Bool, token: HistorySearchCancellation,
                           reply: ([ClipSummary]?) -> Void)
         var requests = [Page]()
@@ -413,6 +429,39 @@ extension HistoryNavigationChecks {
         try endAndConfirm(expected: ids[1])
         resolution?.reply([batch[0]])
         try expect(committed.isEmpty, "Scrolling to the end cannot bypass the latest captured ID check")
+        for (code, text) in [(kVK_Space, " "), (kVK_Escape, "\u{1b}")] {
+            try start(.all)
+            try key(kVK_End, "\u{f72b}")
+            try firstPage().reply(batch)
+            try page(81, fromEnd: true).reply(Array(batch.reversed()))
+            resolution = nil
+            try key(kVK_Space, " ")
+            guard let pending = resolution, pending.ids == [ids[0]] else {
+                throw Failure(message: "Expected a read of the selected off-page clip")
+            }
+            resolution = nil
+            try key(code, text)
+            pending.reply([batch[0]])
+            try expect(window.isKeyWindow && resolution == nil && previews.isEmpty &&
+                       history.panelSnapshot()?.selection == [ids[0]] && synchronousReads == 0,
+                       "Cancelling an off-page preview cannot request it twice, close the picker or move selection")
+        }
+        print("PASS Space and Escape cancel off-page preview lookup without starting a second read")
+        try start(.all)
+        try key(kVK_DownArrow, "\u{f701}", .shift)
+        try key(kVK_End, "\u{f72b}")
+        try firstPage().reply(batch)
+        try page(81, fromEnd: true).reply(Array(batch.reversed()))
+        try key(kVK_Space, " ")
+        try expect(resolution?.ids == [ids[0]], "Only request the first selected summary for a preview")
+        resolution?.reply([batch[0]])
+        try expect(previews == [[ids[0]]] && history.panelSnapshot()?.selection == Array(ids.prefix(2)),
+                   "Previewing the first off-page clip preserves the entire selection")
+        try confirm()
+        try expect(resolution?.ids == Array(ids.prefix(2)), "Return still validates both records after previewing")
+        resolution?.reply(Array(batch.prefix(2)))
+        try expect(committed == [Array(ids.prefix(2))], "Return keeps both records in display order")
+        print("PASS first-only preview read and all-or-nothing multi-selection confirmation across pages")
         history.onLoadSelection = nil
         history.onResolveEntry = nil
         print("PASS opening capture followed by End, deferred selection lookup and Return")

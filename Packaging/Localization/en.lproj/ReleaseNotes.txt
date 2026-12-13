@@ -1,3 +1,8 @@
+0.19.41
+• Press Space in an empty search field to preview the first result and start browsing with the arrow keys.
+• Escape or a second Space closes the preview without losing your search or selection, even while results are loading.
+• In a grouped image preview, Left and Right switch images. Up and Down move one clip at a time. Close the preview to resume grid navigation.
+
 0.19.40
 • When you switch collections, arrow keys and Shift selections follow the new layout even while its results are loading.
 • Clicking the current collection tab again cancels a pending paste and keeps your search and selection.

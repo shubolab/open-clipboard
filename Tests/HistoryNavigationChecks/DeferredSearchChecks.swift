@@ -183,6 +183,23 @@ extension HistoryNavigationChecks {
                    "Space types in a query but previews the deferred selection after Down")
         print("PASS deferred search navigation, confirmation, digit, preview and drag isolation")
 
+        for filter in [HistoryFilter.all, .pinned] {
+            try begin("", filter: filter)
+            try key(kVK_Space, " ")
+            try expect(previews == [[old[0]]] && history.panelSnapshot()?.focusesResults == true,
+                       "Direct Space on a fresh picker hands the keyboard to the first result")
+            try begin("preview", filter: filter)
+            try down()
+            try key(kVK_Space, " ")
+            let waiting = try pending("preview")
+            try key(kVK_Escape, "\u{1b}")
+            waiting.reply(matches)
+            try expect(window.isKeyWindow && !waiting.token.isCancelled && previews.isEmpty &&
+                       history.selectedEntries() == [matches[1]] && search.stringValue == "preview",
+                       "Escape revokes the preview but keeps the search and queued selection")
+        }
+        print("PASS initial Space focus and Escape while awaiting search results in both layouts")
+
         try begin("first")
         try confirm()
         let stale = try pending("first")
@@ -287,7 +304,7 @@ extension HistoryNavigationChecks {
         for (filter, results) in [(HistoryFilter.all, table as NSView), (.pinned, grid as NSView)] {
             try begin("", filter: filter)
             var shares = 0
-            history.onPreviewShareKey = { event in
+            history.onPreviewKey = { event in
                 guard event.charactersIgnoringModifiers == "k" else { return false }
                 shares += 1
                 return true
@@ -297,7 +314,7 @@ extension HistoryNavigationChecks {
             try expect(window.makeFirstResponder(results), "Focus the visible results")
             try key(kVK_ANSI_K, "k", .option)
             try expect(shares == 1 && window.firstResponder === results, "Forward Option-K from the results once")
-            history.onPreviewShareKey = nil
+            history.onPreviewKey = nil
             try key(kVK_ANSI_K, "k", .option, handled: nil)
             try expect(shares == 1, "Closing the preview disables its shortcut")
         }
