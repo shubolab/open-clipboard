@@ -1,3 +1,9 @@
+0.19.40
+• When you switch collections, arrow keys and Shift selections follow the new layout even while its results are loading.
+• Clicking the current collection tab again cancels a pending paste and keeps your search and selection.
+• Pressing Space to preview a clip keeps keyboard focus in the list or grid. Use the arrow keys to browse and ⌥K to open the share menu.
+• The Quick Preview toolbar now shows Pin, Copy and Share from left to right.
+
 0.19.39
 • Copying or pasting rich text as plain text can now skip large alternate images and attachments when a text copy is available. Privacy markers are preserved. Items that cannot be converted keep their original formats.
 • Copying large images or rich text from history now reads the original formats in chunks to reduce peak memory use.

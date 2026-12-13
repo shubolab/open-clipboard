@@ -30,6 +30,19 @@ final class QuickPreviewSurface: NSView {
     var onResize: ((NSSize, Bool) -> Void)?
     var onReset: (() -> Void)?
     private var showingTools = false
+    var isSharing = false {
+        didSet {
+            guard oldValue != isSharing else { return }
+            if isSharing {
+                // NSSharingServicePicker reads its anchor immediately, even
+                // when invoked by keyboard with the pointer outside the preview.
+                showingTools = true
+                toolbar.setFrameOrigin(.zero)
+            } else {
+                refreshToolsForPointer()
+            }
+        }
+    }
 
     init(content: NSView, size: NSSize, actions: [NSButton]) {
         self.content = content
@@ -44,7 +57,8 @@ final class QuickPreviewSurface: NSView {
         addSubview(toolbar)
         installContent(content)
         for (index, button) in actions.reversed().enumerated() {
-            button.frame = NSRect(x: size.width - 52 - CGFloat(index * 38), y: 4, width: 32, height: 32)
+            button.frame = NSRect(x: size.width - 52 - CGFloat(index * 47), y: 4, width: 32, height: 32)
+            button.refusesFirstResponder = true
             button.autoresizingMask = [.minXMargin]
             toolbar.addSubview(button)
         }
@@ -75,6 +89,10 @@ final class QuickPreviewSurface: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        refreshToolsForPointer()
+    }
+
+    private func refreshToolsForPointer() {
         if let window { setToolsVisible(bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))) }
     }
 
@@ -82,7 +100,7 @@ final class QuickPreviewSurface: NSView {
     override func mouseExited(with event: NSEvent) { setToolsVisible(false) }
 
     private func setToolsVisible(_ visible: Bool) {
-        guard visible != showingTools else { return }
+        guard !isSharing, visible != showingTools else { return }
         showingTools = visible
         let origin = NSPoint(x: 0, y: visible ? 0 : -40)
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {

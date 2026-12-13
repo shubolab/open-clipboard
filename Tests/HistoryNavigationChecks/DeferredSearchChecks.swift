@@ -70,12 +70,14 @@ extension HistoryNavigationChecks {
             drags.removeAll()
             typeQuery(text)
         }
-        func key(_ code: Int, _ text: String, _ flags: NSEvent.ModifierFlags = [], handled: Bool = true) throws {
+        func key(_ code: Int, _ text: String, _ flags: NSEvent.ModifierFlags = [], handled: Bool? = true) throws {
             let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, characters: text,
                 charactersIgnoringModifiers: text, isARepeat: false, keyCode: UInt16(code))!
             let result = history.handleKey(event)
-            try expect(handled ? result == nil : result === event, "Unexpected search handling for key \(code)")
+            if let handled {
+                try expect(handled ? result == nil : result === event, "Unexpected search handling for key \(code)")
+            }
         }
         func down() throws { try key(kVK_DownArrow, "\u{f701}") }
         func confirm() throws { try key(kVK_Return, "\r") }
@@ -233,24 +235,46 @@ extension HistoryNavigationChecks {
         try begin("", filter: .pinned)
         try key(kVK_ANSI_R, "r", .command)
         try down()
+        // A stale grid may swallow Right, but it must not advance the incoming list.
+        try key(kVK_RightArrow, "\u{f703}", handled: nil)
         try confirm()
         let blankAll = try pending("")
         try expect(blankAll.filter == .all, "Reset from an unfiltered grid requests the first collection")
         blankAll.reply(matches)
         try expect(history.visibleEntries == matches && history.selectedEntries() == [matches[1]]
                    && pastes == [[matches[1]]] && reads.isEmpty && requests.count == 1,
-                   "Down and Return during a collection switch apply only to the new list")
+                   "Only Down moves the selection when switching from a grid to a list")
         print("PASS unfiltered collection switches, cancellation and deferred list confirmation")
+
+        let arrows: [(Int, String, NSEvent.ModifierFlags, [ClipSummary])] = [
+            (kVK_LeftArrow, "\u{f702}", [], [matches[0]]),
+            (kVK_RightArrow, "\u{f703}", [], [matches[2]]),
+            (kVK_RightArrow, "\u{f703}", .shift, [matches[1], matches[2]])
+        ]
+        for (code, text, flags, expected) in arrows {
+            try begin("")
+            try key(kVK_Tab, "\t", .control)
+            try down()
+            try key(code, text, flags)
+            try confirm()
+            let incoming = try pending("")
+            incoming.reply(matches)
+            try expect(history.filter == .pinned && window.firstResponder === grid
+                       && history.selectedEntries() == expected && pastes == [expected] && reads.isEmpty,
+                       "Horizontal arrows follow the incoming grid after Down leaves the search field")
+        }
+        print("PASS queued grid arrows and range selection use the destination collection's layout")
 
         try begin("")
         history.vimNavigation = true
         try expect(window.makeFirstResponder(table), "Focus the unfiltered list")
         try key(kVK_ANSI_L, "l")
         let vimGrid = try pending("")
+        try key(kVK_RightArrow, "\u{f703}")
         try key(kVK_ANSI_V, "v", .command)
         vimGrid.reply(matches)
-        try expect(history.filter == .pinned && window.firstResponder === grid && pastes == [[matches[0]]],
-                   "A delayed grid inherits list focus and the queued selection command")
+        try expect(history.filter == .pinned && window.firstResponder === grid && pastes == [[matches[1]]],
+                   "Vim L, Right and Command-V target the second clip in the incoming grid")
         pastes.removeAll()
         try key(kVK_ANSI_H, "h")
         let vimList = try pending("", count: 2)
@@ -259,6 +283,25 @@ extension HistoryNavigationChecks {
                    "Collection navigation back to a list restores result focus")
         history.vimNavigation = false
         print("PASS result focus and queued Command-V across list and grid changes")
+
+        for (filter, results) in [(HistoryFilter.all, table as NSView), (.pinned, grid as NSView)] {
+            try begin("", filter: filter)
+            var shares = 0
+            history.onPreviewShareKey = { event in
+                guard event.charactersIgnoringModifiers == "k" else { return false }
+                shares += 1
+                return true
+            }
+            try key(kVK_ANSI_K, "k", .option, handled: false)
+            try expect(shares == 0 && search.currentEditor() != nil, "Keep Option input in the search field")
+            try expect(window.makeFirstResponder(results), "Focus the visible results")
+            try key(kVK_ANSI_K, "k", .option)
+            try expect(shares == 1 && window.firstResponder === results, "Forward Option-K from the results once")
+            history.onPreviewShareKey = nil
+            try key(kVK_ANSI_K, "k", .option, handled: nil)
+            try expect(shares == 1, "Closing the preview disables its shortcut")
+        }
+        print("PASS Option-K follows the preview only from list and grid results, preserving search input")
 
         do {
             let domain = "dev.openclipboard.deferred-layout.\(UUID().uuidString)"
@@ -309,6 +352,24 @@ extension HistoryNavigationChecks {
             replacedPage.reply(old)
             try expect(replacedPage.token.isCancelled && history.visibleEntries == matches && pastes.isEmpty
                        && reads.isEmpty && notifications == 0, "A second layout change cancels the old read and Return")
+
+            preferences.setStyle(.grid, for: .pinned)
+            try begin("")
+            try key(kVK_Tab, "\t", .control)
+            let loadingGrid = try pending("")
+            choose(.grid)
+            try expect(!loadingGrid.token.isCancelled && requests.count == 1,
+                       "Choosing the incoming layout does not restart the collection read")
+            try down()
+            try key(kVK_RightArrow, "\u{f703}")
+            try confirm()
+            choose(.rich)
+            let loadingList = try pending("", count: 2)
+            loadingList.reply(matches)
+            loadingGrid.reply(old)
+            try expect(loadingGrid.token.isCancelled && pastes.isEmpty && history.selectedEntries() == [matches[0]]
+                       && window.firstResponder === table && preferences.style(for: .pinned) == .rich,
+                       "Choosing the outgoing layout for a new collection revokes queued grid actions")
         }
         print("PASS asynchronous layout changes, result focus, same-layout selection and cancellation")
 

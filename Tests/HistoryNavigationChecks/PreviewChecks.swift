@@ -177,16 +177,30 @@ extension HistoryNavigationChecks {
         try expect(settings.quickPreviewContentSize == nil && settings.pinnedPreviewContentSize == large,
                    "Reset does not affect a pinned window")
         let first = NSView()
-        let surface = QuickPreviewSurface(content: first, size: large, actions: [])
+        let pin = NSButton(), copy = NSButton(), share = NSButton()
+        let actions = [pin, copy, share]
+        let surface = QuickPreviewSurface(content: first, size: large, actions: actions)
+        func checkActions() throws {
+            try expect(actions.allSatisfy { $0.refusesFirstResponder && $0.frame.size == NSSize(width: 32, height: 32) },
+                       "Preview actions preserve keyboard focus and use 32-point targets")
+            try expect(copy.frame.minX - pin.frame.maxX == 15 && share.frame.minX - copy.frame.maxX == 15 &&
+                       share.convert(share.bounds, to: surface).maxX == surface.bounds.maxX - 20,
+                       "Pin, Copy and Share stay right aligned with 15-point gaps")
+        }
         surface.layoutSubtreeIfNeeded()
+        try checkActions()
         try expect(first.frame == surface.bounds && surface.subviews.filter { $0.toolTip != nil }.count == 4,
                    "Quick preview covers its surface with four draggable edges")
         let second = NSView()
         surface.installContent(second)
         surface.setFrameSize(NSSize(width: 720, height: 415))
         surface.layoutSubtreeIfNeeded()
+        try checkActions()
         try expect(first.superview == nil && second.frame == surface.bounds,
                    "Changing selection removes the old preview and resizes its replacement")
+        surface.isSharing = true
+        try expect(share.convert(share.bounds, to: surface).minY == 4,
+                   "Keyboard sharing exposes the anchor before the system picker reads its position")
         print("PASS quick preview sizing, edge controls, independent preferences and content reuse")
         if ProcessInfo.processInfo.environment["OPEN_CLIPBOARD_CHECK_POPOVER"] == "1" {
             try checkPreviewPresentation()
@@ -245,15 +259,30 @@ extension HistoryNavigationChecks {
             preview?.onNavigate = { navigated += $0; return true }
             preview?.onConfirmSelection = { _ in confirmed += 1; return true }
             @MainActor func key(_ code: Int, _ text: String = "", modifiers: NSEvent.ModifierFlags = [],
-                                repeating: Bool = false) -> NSEvent {
+                                repeating: Bool = false, characters: String? = nil) -> NSEvent {
                 NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
-                    windowNumber: sourceWindow.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text,
-                    isARepeat: repeating, keyCode: UInt16(code))!
+                    windowNumber: sourceWindow.windowNumber, context: nil, characters: characters ?? text,
+                    charactersIgnoringModifiers: text, isARepeat: repeating, keyCode: UInt16(code))!
             }
             try expect(preview?.handlePreviewKey(key(kVK_DownArrow)) == true && navigated == 1 &&
                        preview?.handlePreviewKey(key(kVK_Return)) == true && confirmed == 1, "Preview forwards navigation and Return")
             try expect(preview?.handlePreviewKey(key(kVK_Return, repeating: true)) == true && confirmed == 1,
                        "Holding Return never submits the preview twice")
+            var shares = 0
+            var anchorX: CGFloat?
+            preview?.onShareClip = { _, anchor in
+                shares += 1
+                if let button = anchor as? NSButton { anchorX = button.convert(button.bounds, to: body).maxX }
+            }
+            // Option-K may be a dead key even though its unmodified character is K.
+            let shareKey = key(kVK_ANSI_K, "k", modifiers: .option, characters: "")
+            try expect(preview?.handlePreviewKey(shareKey) == true && shares == 1 && anchorX == body.bounds.maxX - 20,
+                       "Option-K shares once from the rightmost toolbar button")
+            _ = preview?.handlePreviewKey(key(kVK_ANSI_K, "k", modifiers: .option, repeating: true))
+            preview?.isCurrentSelection = { _ in false }
+            _ = preview?.handlePreviewKey(shareKey)
+            preview?.isCurrentSelection = nil
+            try expect(shares == 1, "Key repeats and stale selections cannot share a clip")
             let j = key(kVK_ANSI_J, "j"), k = key(kVK_ANSI_K, "k")
             preview?.isVimNavigationEnabled = { [weak history] in history?.vimNavigation == true }
             try expect(preview?.handlePreviewKey(j) == false && navigated == 1,
@@ -269,8 +298,10 @@ extension HistoryNavigationChecks {
             }
             let field = NSTextField(string: "")
             body.addSubview(field)
-            try expect(sourceWindow.makeFirstResponder(field) && preview?.handlePreviewKey(j) == false && navigated == 1,
+            try expect(sourceWindow.makeFirstResponder(field) && preview?.handlePreviewKey(j) == false && navigated == 1 &&
+                       preview?.handlePreviewKey(shareKey) == false && shares == 1,
                        "Editing controls retain letter input")
+            preview?.onShareClip = nil
             sourceWindow.makeFirstResponder(nil)
             field.removeFromSuperview()
             let old = body.content

@@ -272,6 +272,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     var onPreviewSelectionChange: ((ClipSummary?) -> Void)? {
         didSet { if isPagingPreview { cancelPageRead() } }
     }
+    var onPreviewShareKey: ((NSEvent) -> Bool)?
     var isPagingPreview: Bool { searchInput.previewAnchor != nil }
     var onDismiss: ((HistoryPanelSnapshot?) -> Void)?
     var onSwitchMode: (() -> Void)?
@@ -1359,6 +1360,12 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         return offPageEntry?.id == id ? offPageEntry : nil
     }
 
+    // Switching collections keeps the old rows on screen while the new page
+    // loads. Commands sent in the meantime belong to the destination layout.
+    private var destinationStyle: HistoryPanelStyle {
+        renderedQuery?.filter == filter ? style : resolveStyle?(filter) ?? style
+    }
+
     private func applyStyle(_ value: HistoryPanelStyle) {
         // A keyboard collection change can finish after the user has already
         // entered the results. Keep focus in the newly visible result view.
@@ -1373,6 +1380,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         if useGrid { window?.contentView?.layoutSubtreeIfNeeded() }
         style = value
         if moveFocus { window?.makeFirstResponder(useGrid ? grid : timeline) }
+        updateStyleButton(value)
+    }
+
+    private func updateStyleButton(_ value: HistoryPanelStyle) {
         styleButton.image = glyph(value.symbol, uiText("Switch History View"))
             .withSymbolConfiguration(.init(pointSize: 16, weight: .regular))
         styleButton.toolTip = uiText("%@ View · Switch this collection’s layout", value.title)
@@ -1754,6 +1765,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             sidebar.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
         }
         changingSelection = false
+        updateStyleButton(destinationStyle)
         updateCollectionPicker()
     }
 
@@ -3026,6 +3038,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             performNavigation(.panel(panelAction))
             return nil
         }
+        if modifiers == .option, resultsHaveFocus, pendingDeletion == nil,
+           onPreviewShareKey?(event) == true { return nil }
         if modifiers == .command {
             if switchesTextFormat, event.keyCode == 36 || event.keyCode == 76 {
                 pasteFromKeyboard(pasteAction, event: event)
@@ -3093,7 +3107,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
                 navigation = Int(event.keyCode) == kVK_DownArrow ? 1 : -1
                 byRow = browsing
             case kVK_LeftArrow, kVK_RightArrow:
-                guard browsing, style == .grid, modifiers.isEmpty || modifiers == .shift else { return event }
+                guard browsing, modifiers.isEmpty || modifiers == .shift else { return event }
+                // Don't let AppKit move the old grid's selection while a list loads.
+                guard destinationStyle == .grid else { return style == .grid ? nil : event }
                 navigation = Int(event.keyCode) == kVK_LeftArrow ? -1 : 1
             default: navigation = 0
             }
@@ -3699,8 +3715,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     @objc private func chooseLayout(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String, let layout = HistoryPanelStyle(rawValue: key) else { return }
         finishTitleEditing(save: true)
+        let previous = destinationStyle
         onStyleChange?(layout)
-        guard layout != style else { return }
+        guard layout != previous else { return }
         // Discard the old page and its confirmations before handing keyboard
         // focus to the new layout. A pending capture still owns the first read.
         cancelSearch()
@@ -3788,7 +3805,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             collectionStrip.revealSelection()
         }
         sidebar.scrollRowToVisible(index)
-        if focusSearch { window?.makeFirstResponder(search) }
+        if focusSearch { focusHistorySearch() }
     }
 
     private func closePicker() {

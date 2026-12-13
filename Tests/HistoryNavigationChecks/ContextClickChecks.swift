@@ -120,6 +120,13 @@ extension HistoryNavigationChecks {
             history.menuDidClose(sidebarMenu)
         }
         try checkCancellation { strip.onBeginMove?() }
+        try checkCancellation { tab.performClick(nil) }
+        history.present(anchor: .centered, lists: [], startIn: .all, waitsForOpeningCapture: true)
+        submitted.removeAll()
+        try expect(history.handleKey(enter) == nil, "Queue Return before reselecting the current tab")
+        tab.performClick(nil)
+        history.finishOpeningCapture(newCaptures: 1, resetsHistory: false, canPaste: true)
+        try expect(submitted.isEmpty, "Refocusing the current collection cancels the outstanding confirmation")
         history.present(anchor: .centered, lists: [], startIn: .all, waitsForOpeningCapture: true)
         submitted.removeAll()
         try expect(history.handleKey(enter) == nil, "Queue Return before the first page")
@@ -128,6 +135,6 @@ extension HistoryNavigationChecks {
         history.finishOpeningCapture(newCaptures: 1, resetsHistory: false, canPaste: true)
         try expect(submitted.isEmpty && history.handleKey(enter) == nil && submitted.count == 1,
                    "Opening a collection menu revokes the old Return and allows a fresh one")
-        print("PASS collection tab and sidebar menus cancel queued and in-flight pastes")
+        print("PASS current tab, collection and sidebar menus cancel queued and in-flight pastes")
     }
 }

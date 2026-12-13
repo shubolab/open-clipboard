@@ -346,10 +346,12 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
             let anchor = rect ?? root.bounds
             if popover != nil { reposition(at: anchor); return }
             let size = quickSize(savedQuickContentSize)
+            let share = actionButton("square.and.arrow.up", uiText("Share Clip…"), #selector(shareClip(_:)))
+            share.toolTip = uiText("Share Clip…") + "  ⌥K"
             let actions = [
-                actionButton("square.and.arrow.up", uiText("Share Clip…"), #selector(shareClip(_:))),
+                actionButton("pin", uiText("Pin Preview"), #selector(pin)),
                 actionButton("doc.on.doc", uiText("Copy Clip"), #selector(copyClip)),
-                actionButton("pin", uiText("Pin Preview"), #selector(pin))
+                share
             ]
             let body = QuickPreviewSurface(content: previewContent, size: size, actions: actions)
             body.onResize = { [weak self] size, finished in self?.resizeQuick(to: size, finished: finished) }
@@ -364,9 +366,16 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
             pop.contentSize = size
             popover = pop
             let restoreFocus = reference.isKeyWindow
+            let previous = reference.firstResponder as? NSView
             pop.show(relativeTo: anchor, of: root, preferredEdge: .minX)
             guard pop.isShown else { close(); return }
             if restoreFocus && !reference.isKeyWindow { reference.makeKey() }
+            // AppKit can move focus to the search field when returning the
+            // keyboard to a nonactivating panel. Keep the original result view.
+            if restoreFocus, reference.isKeyWindow, let previous, previous.window === reference,
+               previous is NSTableView || previous is NSCollectionView, reference.firstResponder !== previous {
+                reference.makeFirstResponder(previous)
+            }
             monitorQuickKeys()
         } else {
             close()
@@ -578,7 +587,24 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     }
 
     @objc private func shareClip(_ sender: NSButton) {
-        if canUseContent { onShareClip?(self, sender) }
+        if canUseContent, surface?.isSharing != true { onShareClip?(self, sender) }
+    }
+
+    func presentShare(_ share: PreviewShare, from anchor: NSView) {
+        share.show(relativeTo: anchor) { [weak surface] picker in
+            surface?.isSharing = picker != nil
+        }
+    }
+
+    // The picker normally retains keyboard focus when Space opens a popover.
+    // Use the unmodified letter because Option-K can be a dead key.
+    func handleShareKey(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, popover?.isShown == true,
+              event.modifierFlags.intersection([.command, .option, .shift, .control]) == .option,
+              event.charactersIgnoringModifiers?.lowercased() == "k",
+              let button = contentActions.first(where: { $0.action == #selector(shareClip(_:)) }) else { return false }
+        if !event.isARepeat, button.isEnabled { shareClip(button) }
+        return true
     }
 
     private func monitorQuickKeys() {
@@ -606,6 +632,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
             if candidate is NSControl && event.keyCode != 53 { return false }
             view = candidate.superview
         }
+        if (firstResponder as? NSTextView)?.isEditable != true, handleShareKey(event) { return true }
         if event.keyCode == 36 || event.keyCode == 76 {
             return event.isARepeat || !canUseContent || onConfirmSelection?(modifiers) == true
         }

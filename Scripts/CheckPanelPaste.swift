@@ -1262,11 +1262,11 @@ struct CheckPanelPaste {
               history.visibleEntries.count >= 3 else { throw Failure(reason: "Missing preview candidates") }
         let second = history.visibleEntries[1]
         let version = board.changeCount
-        func key(_ code: Int, _ text: String) throws {
-            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+        func key(_ code: Int, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
                 characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: UInt16(code)),
-                history.handleKey(event) == nil else { throw Failure(reason: "Preview key was not consumed") }
+                history.handleKey(event) == nil else { throw Failure(reason: "Preview key \(code) was not consumed") }
         }
         try await withLockedStore(store) {
             try key(kVK_Space, " ")
@@ -1286,11 +1286,19 @@ struct CheckPanelPaste {
             return preview.canUseContent && preview.entryID == second.id && preview.window?.isVisible == true
         }
         guard let preview = delegate.panelTestPreview else { throw Failure(reason: "Preview closed early") }
+        try check(panel.firstResponder === list, "Opening a preview moved the keyboard away from the results")
+        var shares = [Int64]()
+        preview.onShareClip = { showing, _ in shares.append(showing.entryID) }
+        try key(kVK_ANSI_K, "k", .option)
+        try check(shares == [second.id], "Option-K from the list must target the visible preview")
         try await withLockedStore(store) {
             try key(kVK_DownArrow, "\u{f701}")
+            try key(kVK_ANSI_K, "k", .option)
             try await wait("Preview did not start reloading") { preview.isLoading }
+            try key(kVK_ANSI_K, "k", .option)
             preview.pin()
-            try check(!preview.isPinned && !preview.canUseContent, "Could pin a stale preview")
+            try check(!preview.isPinned && !preview.canUseContent && shares == [second.id],
+                      "A previous clip cannot be pinned or shared while switching selections")
             try key(kVK_UpArrow, "\u{f700}")
             try key(kVK_UpArrow, "\u{f700}")
             try await wait("Preview missed the final selection") { preview.loadingEntry?.id == first.id }
@@ -1298,10 +1306,12 @@ struct CheckPanelPaste {
         try await wait("The last selection did not win") {
             preview.entryID == first.id && preview.canUseContent && preview.window?.isVisible == true
         }
+        try key(kVK_ANSI_K, "k", .option)
+        try check(shares == [second.id, first.id], "Option-K did not follow the loaded candidate")
         try key(kVK_Space, " ")
-        try check(delegate.panelTestPreview == nil && board.changeCount == version,
+        try check(delegate.panelTestPreview == nil && history.onPreviewShareKey == nil && board.changeCount == version,
                   "Closing a preview must keep the user's clipboard unchanged")
-        print("PASS Space and arrows while storage is locked, cancellation, stale pin suppression and final preview")
+        print("PASS Space, arrows and Option-K from the list, cancellation and stale preview protection")
     }
 
     private static func checkDatabaseReset(_ delegate: AppDelegate, store: HistoryStore, writer: MacClipboard,

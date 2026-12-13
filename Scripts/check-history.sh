@@ -70,5 +70,6 @@ elif [[ "${1:-}" == --check-panel-paste ]]; then
     run_checks "panel paste" --test-mode --data-directory "$work/history"
 else
     run_checks editor --editor
+    run_checks navigation --navigation
     run_checks history
 fi

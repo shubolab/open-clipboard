@@ -16,14 +16,33 @@ struct HistoryNavigationChecks {
             try receivePrivatePaste()
             return
         }
-        // The modal alert and sheet tests pump AppKit's run loop. Running them in the
-        // async suite can end the process at its first suspension on macOS.
+        // Modal dialogs and simulated clicks pump AppKit's run loop. Starting
+        // async checks in that same process can exit at the first suspension.
         if CommandLine.arguments.dropFirst().first == "--editor" {
             try checkClipEditor()
             try checkSourcePicker()
             print("Completed editor checks")
             return
         }
+        if CommandLine.arguments.dropFirst().first == "--navigation" {
+            try checkNavigation()
+            print("Completed navigation checks")
+            return
+        }
+        try await checkInitialMenuBarPlacement()
+        try await checkPasteLoading()
+        try await checkCaptureBeforeReplacement()
+        try await checkAsyncCapture()
+        try await checkPreviewLoader()
+        try await checkImageGroups()
+        try await checkImageEditPicker()
+        try await checkImageEditSession()
+        try await checkPasteDelivery()
+        try await checkBatchDelivery()
+        print("Completed history checks")
+    }
+
+    private static func checkNavigation() throws {
         try checkCollectionOrder()
         try checkPanelAppearance()
         try checkCellLayout()
@@ -69,21 +88,8 @@ struct HistoryNavigationChecks {
         try checkEntryActions()
         try checkContextClicks()
         try checkQuickExclusions()
-        // Keep checks that drive the main run loop above the first suspension.
-        // A resumed main-queue task cannot pump other work on its own queue.
-        try await checkInitialMenuBarPlacement()
-        try await checkPasteLoading()
-        try await checkCaptureBeforeReplacement()
-        try await checkAsyncCapture()
-        try await checkPreviewLoader()
-        try await checkImageGroups()
-        try await checkImageEditPicker()
-        try await checkImageEditSession()
-        try await checkPasteDelivery()
-        try await checkBatchDelivery()
         print("PASS default collections, contextual menus, exclusion candidates, isolated preferences and rule window")
         print("PASS history navigation, shortcut migration, item menus, open destinations, and resizing after filtering")
-        print("Completed history checks")
     }
 
     private static func checkCollectionOrder() throws {
