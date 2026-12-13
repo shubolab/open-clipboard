@@ -425,27 +425,40 @@ public final class HistoryStore: @unchecked Sendable {
                          cancellation: HistorySearchCancellation? = nil) throws -> [ClipboardPayload]? {
         guard !ids.isEmpty else { return [] }
         if let cancellation {
-            // The background reader sees the pending undo batch and a consistent WAL
-            // snapshot, without holding the writer lock while decoding the selection.
-            let reader = try synchronized { try databaseReader(cancellation: cancellation) }
-            return try reader.withSearchCancellation(cancellation) {
-                try readPayloads(ids, limit: maximumEncodedBytes, from: reader, cancellation: cancellation)
-            }
+            return try payloads(for: ids, maximumEncodedBytes: maximumEncodedBytes, cancellation: cancellation,
+                                projecting: nil)
         }
         return try synchronized { try readPayloads(ids, limit: maximumEncodedBytes, from: connection, cancellation: nil) }
     }
 
+    /// For large items the caller can request individual formats by position.
+    /// Returning nil keeps every original representation of that item.
+    package typealias ItemProjection = (_ id: Int64, _ types: [String], _ read: (Int) throws -> Data) throws -> ClipboardItem?
+
+    package func payloads(for ids: [Int64], maximumEncodedBytes: Int, cancellation: HistorySearchCancellation,
+                          projecting: ItemProjection?) throws -> [ClipboardPayload]? {
+        guard !ids.isEmpty else { return [] }
+        // Keep pending deletions, format reads and fallbacks on the same WAL snapshot.
+        let reader = try synchronized { try databaseReader(cancellation: cancellation) }
+        return try reader.withSearchCancellation(cancellation) {
+            try readPayloads(ids, limit: maximumEncodedBytes, from: reader, cancellation: cancellation,
+                             projecting: projecting)
+        }
+    }
+
     private func readPayloads(_ ids: [Int64], limit maximumEncodedBytes: Int, from reader: SQLiteConnection,
-                              cancellation: HistorySearchCancellation?) throws -> [ClipboardPayload]? {
+                              cancellation: HistorySearchCancellation?,
+                              projecting: ItemProjection? = nil) throws -> [ClipboardPayload]? {
         var result: [ClipboardPayload] = []
         var remaining = maximumEncodedBytes
         for start in stride(from: 0, to: ids.count, by: 400) {
             let batch = ids[start..<min(start + 400, ids.count)]
+            let inlineLimit = projecting == nil ? remaining : min(remaining, 64 * 1024)
             let query = try reader.statement("""
                 SELECT c.id, length(p.data), CASE WHEN length(p.data) <= ? THEN p.data END
                 FROM clips c LEFT JOIN clip_payloads p ON p.clip_id = c.id
                 WHERE c.id IN (\(Self.placeholders(batch.count))) AND \(Self.visible)
-                """, [.integer(Int64(remaining))] + batch.map(SQLiteValue.integer))
+                """, [.integer(Int64(inlineLimit))] + batch.map(SQLiteValue.integer))
             var rows: [Int64: (payload: ClipboardPayload, bytes: Int)] = [:]
             var batchLimit = remaining
             while try query.next() {
@@ -453,7 +466,16 @@ public final class HistoryStore: @unchecked Sendable {
                 let id = query.integer(0)
                 let bytes = Int(query.integer(1))
                 guard bytes <= batchLimit else { throw HistoryStoreError.selectionTooLarge }
-                guard let data = query.blob(2), let payload = try? Self.decodePayload(data) else {
+                let decoded: ClipboardPayload?
+                if bytes > inlineLimit, let projecting, let cancellation {
+                    let blob = try PayloadBlob(reader: reader, id: id)
+                    guard blob.size == bytes else { throw HistoryStoreError.unreadablePayload }
+                    decoded = try blob.payload(id: id, cancellation: cancellation, projecting: projecting)
+                } else {
+                    decoded = query.blob(2).flatMap { try? Self.decodePayload($0) }
+                }
+                guard let payload = decoded else {
+                    try cancellation?.checkCancellation()
                     // A snapshot can outlive an edit. Only quarantine a corrupt live payload.
                     _ = try payload(for: id)
                     return nil

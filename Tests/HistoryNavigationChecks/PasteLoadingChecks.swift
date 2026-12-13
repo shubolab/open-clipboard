@@ -42,11 +42,89 @@ extension HistoryNavigationChecks {
         print("PASS list marker removal, mixed line endings, source numbering, byte budget and concealment")
     }
 
+    private static func checkPlainTextLoading(in store: HistoryStore) async throws {
+        let loader = PasteSelectionLoader()
+        let limit = 2 * 1024 * 1024
+        func load(_ entries: [ClipSummary], plain ids: Set<Int64>, budget: Int) async throws -> [ClipboardPayload] {
+            var result: PasteSelectionLoader.Output?
+            loader.load(entries, from: store, limit: budget, plainTextIDs: ids) { result = $0 }
+            for _ in 0..<500 {
+                if !loader.isPending { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard let loaded = try result?.get(), loaded.count == entries.count else {
+                throw Failure(message: "Missing or incomplete plain text selection")
+            }
+            return loaded
+        }
+
+        let text = ClipboardRepresentation(type: NSPasteboard.PasteboardType.string.rawValue, data: Data("正文".utf8))
+        let marker = ClipboardRepresentation(type: MacClipboard.concealedType.rawValue, data: Data([3, 7]))
+        let html = ClipboardRepresentation(type: NSPasteboard.PasteboardType.html.rawValue, data: Data("<b>HTML</b>".utf8))
+        let image = ClipboardRepresentation(type: NSPasteboard.PasteboardType.tiff.rawValue, data: Data(repeating: 8, count: 600_000))
+        let rich = ClipboardItem(representations: [image, html, marker, text])
+        var reads: [Int] = []
+        let direct = BatchPaste.plainTextItem(types: rich.representations.map(\.type)) { index in
+            reads.append(index)
+            return rich.representations[index].data
+        }
+        try expect(reads == [3, 2] && direct?.representations == [text, marker],
+                   "The preferred plain representation and private marker suffice without reading TIFF or HTML")
+        let empty = ClipboardRepresentation(type: text.type, data: Data())
+        let emptyRich = ClipboardPayload(items: [.init(representations: [empty, html, image])])
+        try expect(BatchPaste.preferringPlainText(emptyRich) == emptyRich, "An empty preferred string preserves the original")
+        let bookmarks = try PropertyListSerialization.data(fromPropertyList: [
+            ["https://example.org/a", "https://example.org/b"], ["A", "B"]
+        ], format: .binary, options: 0)
+        let group = ClipboardRepresentation(type: LinkTitles.webURLsWithTitles[0], data: bookmarks)
+        let file = ClipboardRepresentation(type: NSPasteboard.PasteboardType.fileURL.rawValue, data: Data("file:///fixture".utf8))
+        let opaque = ClipboardRepresentation(type: "public.data", data: Data([11, 12]))
+        let originals = [
+            ClipboardPayload(items: [rich]),
+            ClipboardPayload(items: [rich, .init(representations: [text, html, group])]),
+            ClipboardPayload(items: [.init(representations: [text, image]),
+                                     .init(representations: [.init(type: html.type, data: Data()), opaque, marker])]),
+            ClipboardPayload(items: [.init(representations: [file, text, html])]),
+            ClipboardPayload(items: [.init(representations: [text, html])])
+        ]
+        let ids = try store.recordBatch(originals.map { ClipDraft(kind: .richText, title: "Plain fixture", payload: $0) })
+        let entries = try ids.compactMap { try store.entry(for: $0) }
+        try expect(entries.count == originals.count, "Load the plain text fixtures")
+        var cancelledCalls = 0
+        loader.load([entries[0]], from: store, limit: limit, plainTextIDs: [ids[0]]) { _ in cancelledCalls += 1 }
+        try expect(loader.isPending, "Large plain text requests return control before preparing the selection")
+        loader.cancel()
+        let reduced = try await load([entries[0]], plain: [ids[0]], budget: limit)
+        try expect(cancelledCalls == 0 && reduced == [.init(items: [.init(representations: [text, marker])])],
+                   "Prepare only the preferred string and original privacy bytes without publishing cancelled work")
+        let mixed = try await load(entries, plain: Set(ids.dropFirst()), budget: limit)
+        try expect(mixed[0] == originals[0], "A mixed selection must retain every format of the unrequested clip")
+        try expect(mixed[2] == originals[2] && mixed[3] == originals[3],
+                   "Plain alternatives without rich data, unconvertible items and files retain every format")
+        for index in 1..<originals.count {
+            try expect(BatchPaste.preferringPlainText(mixed[index]) == BatchPaste.preferringPlainText(originals[index]),
+                       "Preserve item order, bookmark groups and original formats on fallback at index \(index)")
+        }
+        let original = try await load([entries[0]], plain: [], budget: limit)
+        try expect(original == [originals[0]], "A later original-format request still includes the image")
+        let small = try await load([entries[4]], plain: [ids[4]], budget: limit)
+        try expect(BatchPaste.preferringPlainText(small[0]) == BatchPaste.preferringPlainText(originals[4]),
+                   "A small standalone request has the same plain text result as a mixed selection")
+        let largeHTML = ClipboardRepresentation(type: html.type, data: image.data)
+        try store.editText("small", id: ids[4], formatted: largeHTML)
+        do {
+            _ = try await load([entries[4]], plain: [ids[4]], budget: 550_000)
+            throw Failure(message: "A tiny plain alternative must not bypass the live size budget after an edit")
+        } catch HistoryStoreError.selectionTooLarge {}
+        print("PASS selective plain text loading, private markers, mixed formats, fallback and live size limits")
+    }
+
     static func checkPasteLoading() async throws {
         try checkListFormatting()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
+        try await checkPlainTextLoading(in: store)
         let drafts = (0..<24).map { i -> ClipDraft in
             let text = "Private fixture \(i)"
             let rep = ClipboardRepresentation(type: "public.utf8-plain-text", data: Data(text.utf8))

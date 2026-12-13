@@ -28,6 +28,7 @@ struct ClipboardCoreChecks {
             ("capture batch is atomic and ordered", suite.testCaptureBatch),
             ("drop batches preserve order and commit placement with membership and pins", suite.testDroppedBatch),
             ("cross-page summaries and paste selections preserve order, limits, cancellation and atomic recency", suite.testPasteSelection),
+            ("selective paste reads preserve item boundaries, snapshots and encoded limits", suite.testProjectedPaste),
             ("captured clips and manual list membership commit together", suite.testCapturedListMembership),
             ("capture exclusion types stay private, bounded and current", suite.testCapturedExclusionTypes),
             ("exclusion types follow archive recency and optional table migration", suite.testExclusionTypeArchives),
@@ -181,6 +182,76 @@ struct ClipboardCoreChecks {
         try expectEqual(try store.summaries(for: ids, cancellation: token), nil)
         try expect(try store.entry(for: ids[0]) == nil)
         try expect(try store.entry(for: ids[1]) != nil)
+    }
+
+    private func testProjectedPaste(_ directory: URL) throws {
+        let url = directory.appendingPathComponent("history.sqlite")
+        let store = try HistoryStore(url: url), writer = try HistoryStore(url: url)
+        let text = ClipboardRepresentation(type: "public.utf8-plain-text", data: Data("First".utf8))
+        let image = ClipboardRepresentation(type: "public.png", data: Data(repeating: 7, count: 70_000))
+        let other = ClipboardItem(representations: [.init(type: "public.tiff", data: Data([1, 2, 3]))])
+        let mixed = ClipboardPayload(items: [.init(representations: [image, text]), other])
+        let id = try store.record(.init(kind: .text, title: "First", text: "First", payload: mixed))
+        let size = try unwrap(store.entry(for: id)).byteCount
+        let short = try store.record(plain("Short"))
+        let raw = try openFixtureConnection(url)
+        defer { sqlite3_close(raw) }
+        // Older records lack a layout index. Read their binary structure in the selection snapshot.
+        try fixtureSQL(raw, "DELETE FROM clip_payload_layouts WHERE clip_id = \(id)")
+        do {
+            _ = try store.payloads(for: [id, id], maximumEncodedBytes: size * 2 - 1,
+                                   cancellation: HistorySearchCancellation()) { _, _, _ in other }
+            throw CheckFailure(reason: "Duplicated clips must count their original encoded bytes twice")
+        } catch HistoryStoreError.selectionTooLarge {}
+        let token = HistorySearchCancellation()
+        do {
+            _ = try store.payloads(for: [id], maximumEncodedBytes: size, cancellation: token) { _, _, read in
+                token.cancel()
+                _ = try read(0)
+                throw CheckFailure(reason: "A cancelled projection should stop before reading image data")
+            }
+            throw CheckFailure(reason: "A cancelled projection returned a selection")
+        } catch is CancellationError {}
+
+        // Force a second SQL batch after another connection replaces the large row.
+        let ids = [id] + Array(repeating: short, count: 400) + [id]
+        var visits: [[String]] = []
+        let result = try store.payloads(for: ids, maximumEncodedBytes: .max,
+                                        cancellation: HistorySearchCancellation()) { row, types, read in
+            try self.expectEqual(row, id)
+            if visits.isEmpty { try self.expect(try writer.editText("Changed", id: id)) }
+            visits.append(types)
+            guard let index = types.firstIndex(of: text.type) else { return nil }
+            return ClipboardItem(representations: [.init(type: types[index], data: try read(index))])
+        }
+        let projected = ClipboardPayload(items: [.init(representations: [text]), other])
+        let itemTypes = mixed.items.map { $0.representations.map(\.type) }
+        try expectEqual(visits, itemTypes + itemTypes)
+        try expectEqual(result, [projected] + Array(repeating: plain("Short").payload, count: 400) + [projected])
+        try expectEqual(try store.payload(for: id), plain("Changed").payload)
+
+        // Valid records with more than 32 formats fall back to full decoding.
+        let extras = (0..<32).map { ClipboardRepresentation(type: "test.format.\($0)", data: Data()) }
+        let wide = ClipboardPayload(items: [.init(representations: [image] + extras)])
+        let wideID = try store.record(.init(kind: .image, title: "Wide", payload: wide))
+        let fallback = try store.payloads(for: [wideID], maximumEncodedBytes: .max,
+                                          cancellation: HistorySearchCancellation()) { _, _, _ in nil }
+        try expectEqual(fallback, [wide])
+
+        // Stale summary byte counts must not hide an oversized or unreadable replacement.
+        try fixtureSQL(raw, "UPDATE clip_payloads SET data = zeroblob(70000) WHERE clip_id = \(id)")
+        do {
+            _ = try store.payloads(for: [id], maximumEncodedBytes: 69_999,
+                                   cancellation: HistorySearchCancellation()) { _, _, _ in nil }
+            throw CheckFailure(reason: "An oversized replacement was accepted")
+        } catch HistoryStoreError.selectionTooLarge {}
+        do {
+            _ = try store.payloads(for: [id], maximumEncodedBytes: 70_000,
+                                   cancellation: HistorySearchCancellation()) { _, _, _ in nil }
+            throw CheckFailure(reason: "A damaged large payload was accepted")
+        } catch HistoryStoreError.unreadablePayload {}
+        try expect(try store.entry(for: id) == nil)
+        try expect(try store.entry(for: short) != nil)
     }
 
     private func testRepeatedSearchTerms(_ directory: URL) throws {

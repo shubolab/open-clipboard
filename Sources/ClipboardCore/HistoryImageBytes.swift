@@ -27,18 +27,56 @@ final class PayloadBlob {
         try reader.check(sqlite3_blob_read(handle, buffer.baseAddress, Int32(range.count), Int32(range.lowerBound)))
     }
 
-    func data(_ range: Range<Int>) throws -> Data {
+    func data(_ range: Range<Int>, cancellation: HistorySearchCancellation? = nil) throws -> Data {
         guard range.lowerBound >= 0, range.upperBound <= size else { throw HistoryStoreError.unreadablePayload }
+        try cancellation?.checkCancellation()
         var bytes = Data(count: range.count)
-        try bytes.withUnsafeMutableBytes { try read(range, to: $0) }
+        try bytes.withUnsafeMutableBytes { buffer in
+            let chunk = 1024 * 1024
+            guard let cancellation, range.count > chunk else { return try read(range, to: buffer) }
+            for start in stride(from: 0, to: range.count, by: chunk) {
+                try cancellation.checkCancellation()
+                let end = min(start + chunk, range.count)
+                try read((range.lowerBound + start)..<(range.lowerBound + end),
+                         to: UnsafeMutableRawBufferPointer(rebasing: buffer[start..<end]))
+            }
+        }
         return bytes
     }
 
-    func formats() throws -> [[BinaryPayloadRanges.Format]]? {
+    func formats(cancellation: HistorySearchCancellation? = nil) throws -> [[BinaryPayloadRanges.Format]]? {
         try BinaryPayloadRanges.read(size: size) { range in
             try Task.checkCancellation()
-            return try self.data(range)
+            return try self.data(range, cancellation: cancellation)
         }
+    }
+
+    func payload(id: Int64, cancellation: HistorySearchCancellation,
+                 projecting: HistoryStore.ItemProjection) throws -> ClipboardPayload? {
+        guard let items = try formats(cancellation: cancellation) else {
+            let encoded = try data(0..<size, cancellation: cancellation)
+            try cancellation.checkCancellation()
+            return try? HistoryStore.decodePayload(encoded)
+        }
+        // A binary plist can refer to the same data object more than once.
+        // A conversion can also inspect a format and then request the original.
+        var cached: [Range<Int>: Data] = [:]
+        return try ClipboardPayload(items: items.map { formats in
+            try cancellation.checkCancellation()
+            func load(_ index: Int) throws -> Data {
+                try cancellation.checkCancellation()
+                guard formats.indices.contains(index) else { throw HistoryStoreError.unreadablePayload }
+                let range = formats[index].range
+                if let bytes = cached[range] { return bytes }
+                let bytes = try data(range, cancellation: cancellation)
+                cached[range] = bytes
+                return bytes
+            }
+            if let projected = try projecting(id, formats.map(\.type), load) { return projected }
+            return try ClipboardItem(representations: formats.indices.map { index in
+                ClipboardRepresentation(type: formats[index].type, data: try load(index))
+            })
+        })
     }
 }
 

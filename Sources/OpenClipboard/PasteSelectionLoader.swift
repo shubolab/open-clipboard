@@ -67,7 +67,7 @@ final class PasteSelectionLoader {
     }
 
     func load(_ entries: [ClipSummary], from store: HistoryStore, limit: Int, in history: HistoryWindow? = nil,
-              listStyle: PlainTextListStyle? = nil,
+              listStyle: PlainTextListStyle? = nil, plainTextIDs: Set<Int64> = [],
               completion: @escaping @MainActor (Output) -> Void) {
         cancel()
         var available = limit
@@ -104,7 +104,12 @@ final class PasteSelectionLoader {
             guard !token.isCancelled else { return }
             let result = Output {
                 guard let listStyle else {
-                    return try store.payloads(for: ids, maximumEncodedBytes: limit, cancellation: token)
+                    // Even for original-format copies, materialize the individual
+                    // representations without also retaining the whole encoded blob.
+                    return try store.payloads(for: ids, maximumEncodedBytes: limit, cancellation: token) { id, types, read in
+                        guard plainTextIDs.contains(id) else { return nil }
+                        return try BatchPaste.plainTextItem(types: types, read: read)
+                    }
                 }
                 guard ids.count == 1 else { throw PreparationError.textList }
                 guard let source = try BatchPaste.textListSource(for: ids[0], in: store, limit: limit,

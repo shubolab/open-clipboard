@@ -2605,6 +2605,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cancelPasteDelivery()
         let automatically = preferences.pasteImmediately
         let format = textFormat(for: action)
+        let destination = target?.bundleIdentifier?.lowercased()
+        let targetPID = target?.processIdentifier ?? -1
+        let maySequence = !testing && entries.count > 1 && action.supportsDocumentSequence
+            && targetPID > 0 && targetPID != getpid() && automatically
+            && destination != FinderImageSnapshot.finderBundleID
         // Snapshot before reading or converting any payload. A second copy during
         // preparation belongs to the user, including when confirming a single row.
         let submissionOwner = expected ?? board.changeCount
@@ -2633,7 +2638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             self.submitPaste(action, entries: entries, loaded: result, into: target, format: format,
-                             automatically: automatically, copiesSelection: copiesSelection,
+                             automatically: automatically, maySequence: maySequence, copiesSelection: copiesSelection,
                              reportsCopy: reportsCopy, submissionOwner: submissionOwner, editor: editor)
         }
         let origin = sourcePreview == nil ? picker : nil
@@ -2641,21 +2646,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .copyTextList(let style), .pasteTextList(let style): style
         default: nil
         }
+        // Document sequences inspect original image types before formatting.
+        // Quick paste to Word also removes OLE formats before conversion.
+        let plainTextIDs: Set<Int64>
+        if case .quickPastePlainText = action, let entry = entries.first, entry.kind != .file,
+           destination != "com.microsoft.word", !automatically || destination != FinderImageSnapshot.finderBundleID {
+            plainTextIDs = [entry.id]
+        } else if format == .plainText, !maySequence {
+            plainTextIDs = Set(entries.lazy.filter { $0.kind.canEditText }.map(\.id))
+        } else {
+            plainTextIDs = []
+        }
         pasteLoader.afterCapture(on: board, version: submissionOwner, in: origin) { [weak self, weak origin] in
-            self?.pasteLoader.load(entries, from: store, limit: limit, in: origin, listStyle: listStyle, completion: submit)
+            self?.pasteLoader.load(entries, from: store, limit: limit, in: origin, listStyle: listStyle,
+                                   plainTextIDs: plainTextIDs, completion: submit)
         }
     }
 
     private func submitPaste(_ action: ClipAction, entries: [ClipSummary], loaded: PasteSelectionLoader.Output,
                              into target: NSRunningApplication?, format: TextPasteFormat?, automatically: Bool,
-                             copiesSelection: Bool, reportsCopy: Bool, submissionOwner: Int, editor: ClipEditorPaste?) {
+                             maySequence: Bool, copiesSelection: Bool, reportsCopy: Bool,
+                             submissionOwner: Int, editor: ClipEditorPaste?) {
         guard let store, let board else { return }
         let destinationBundleID = target?.bundleIdentifier?.lowercased()
         let word = destinationBundleID == "com.microsoft.word"
         let targetPID = target?.processIdentifier ?? -1
-        let maySequence = !testing && entries.count > 1 && action.supportsDocumentSequence
-            && targetPID > 0 && targetPID != getpid() && automatically
-            && destinationBundleID != FinderImageSnapshot.finderBundleID
         do {
             guard let originals = try loaded.get() else {
                 showStatus(uiText("Some selected clips are no longer in history"), symbol: "exclamationmark.circle")

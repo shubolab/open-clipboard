@@ -7,7 +7,7 @@ enum PlainTextListStyle: CaseIterable, Sendable {
 
 @MainActor
 enum BatchPaste {
-    private static let richTypes = [NSPasteboard.PasteboardType.rtfd, .rtf, .html].map(\.rawValue)
+    private nonisolated static let richTypes = [NSPasteboard.PasteboardType.rtfd, .rtf, .html].map(\.rawValue)
     private nonisolated static let maximumTextListBytes = 32 * 1_024 * 1_024
 
     nonisolated static func plainText(_ payload: ClipboardPayload, requiringEveryItem: Bool = true) -> String? {
@@ -22,7 +22,7 @@ enum BatchPaste {
             return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
         }
         guard !text.isEmpty, !requiringEveryItem || text.count == payload.items.count else { return nil }
-        return text.joined(separator: "\n")
+        return text.count == 1 ? text[0] : text.joined(separator: "\n")
     }
 
     /// The list submenu and the final conversion need the same text formats,
@@ -128,18 +128,47 @@ enum BatchPaste {
         return nil
     }
 
+    /// Use the same rules for an in-memory item and a large item still in SQLite.
+    /// A nil result asks the caller to preserve the entire original item.
+    nonisolated static func plainTextItem(types: [String], read: (Int) throws -> Data) rethrows -> ClipboardItem? {
+        guard !types.contains(NSPasteboard.PasteboardType.fileURL.rawValue),
+              !types.contains(ClipPresentation.legacyFileType) else { return nil }
+        let string = NSPasteboard.PasteboardType.string.rawValue
+        let concealed = MacClipboard.concealedType.rawValue
+        func representation(_ index: Int) throws -> ClipboardRepresentation {
+            try ClipboardRepresentation(type: types[index], data: read(index))
+        }
+        func single(_ index: Int) throws -> ClipboardPayload {
+            try ClipboardPayload(items: [.init(representations: [representation(index)])])
+        }
+        let text: String?
+        if let index = types.firstIndex(where: LinkTitles.webURLsWithTitles.contains),
+           let group = try LinkTitles.webKitGroup(in: single(index)) {
+            // Even a damaged bookmark group takes precedence over its first URL.
+            text = group.text
+        } else {
+            guard types.contains(where: richTypes.contains) else { return nil }
+            let primary = types.firstIndex(of: string) ?? types.firstIndex(of: NSPasteboard.PasteboardType.URL.rawValue)
+            if let primary, let value = try ClipPresentation.plainText(single(primary)) {
+                text = value
+            } else {
+                let indices = types.indices.filter { EditableClipText.accepts(types[$0]) }
+                let item = try ClipboardItem(representations: indices.map(representation))
+                text = plainText(.init(items: [item]))
+            }
+        }
+        guard let text, !text.isEmpty else { return nil }
+        var result = [ClipboardRepresentation(type: string, data: Data(text.utf8))]
+        for index in types.indices where types[index] == concealed {
+            result.append(try representation(index))
+        }
+        return ClipboardItem(representations: result)
+    }
+
     static func preferringPlainText(_ payload: ClipboardPayload) -> ClipboardPayload {
         ClipboardPayload(items: payload.items.map { item in
             let formats = item.representations
-            let clip = ClipboardPayload(items: [item])
-            let group = LinkTitles.webKitGroup(in: clip)
-            guard formats.contains(where: { richTypes.contains($0.type) }) || group != nil,
-                  !formats.contains(where: { $0.type == NSPasteboard.PasteboardType.fileURL.rawValue
-                      || $0.type == ClipPresentation.legacyFileType }),
-                  let text = group?.text ?? plainText(clip), !text.isEmpty else { return item }
-            let plain = ClipboardRepresentation(type: NSPasteboard.PasteboardType.string.rawValue, data: Data(text.utf8))
-            let concealed = formats.filter { $0.type == MacClipboard.concealedType.rawValue }
-            return ClipboardItem(representations: [plain] + concealed)
+            return plainTextItem(types: formats.map(\.type)) { formats[$0].data } ?? item
         })
     }
 

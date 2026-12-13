@@ -34,6 +34,10 @@ struct CheckImageMemory {
         let text = ClipboardRepresentation(type: "public.utf8-plain-text", data: Data("Caption".utf8))
         let alternate = ClipboardPayload(items: [.init(representations: [tiff, text])])
         try store.record(.init(kind: .text, title: "caption", text: "Caption", payload: alternate))
+        let html = ClipboardRepresentation(type: "public.html", data: Data("<strong>Caption</strong>".utf8))
+        let marker = ClipboardRepresentation(type: MacClipboard.concealedType.rawValue, data: Data([1]))
+        let rich = ClipboardPayload(items: [.init(representations: [tiff, html, text, marker])])
+        try store.record(.init(kind: .richText, title: "rich", text: "Caption", payload: rich))
     }
 
     static func main() async throws {
@@ -45,6 +49,39 @@ struct CheckImageMemory {
         let store = try HistoryStore(url: url)
         if mode == "seed" {
             try seed(store)
+        } else if mode == "plain" || mode == "original" || mode == "full" {
+            let row = try store.entries().first { $0.title == "rich" }!
+            precondition(row.byteCount > 24 * 1_048_576)
+            let loader = PasteSelectionLoader()
+            defer { loader.cancel() }
+            let base = peakMiB()
+            let result: PasteSelectionLoader.Output = await withCheckedContinuation { continuation in
+                if mode == "full" {
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        continuation.resume(returning: Result {
+                            try store.payloads(for: [row.id], maximumEncodedBytes: 32 * 1_048_576, cancellation: .init())
+                        })
+                    }
+                    return
+                }
+                loader.load([row], from: store, limit: 32 * 1_048_576, plainTextIDs: mode == "plain" ? [row.id] : []) {
+                    continuation.resume(returning: $0)
+                }
+            }
+            let formats = try result.get()?.first?.items.first?.representations ?? []
+            let peak = peakMiB()
+            let expected = [ClipboardRepresentation(type: "public.utf8-plain-text", data: Data("Caption".utf8)),
+                            ClipboardRepresentation(type: MacClipboard.concealedType.rawValue, data: Data([1]))]
+            if mode != "plain" {
+                guard formats.count == 4, formats[0].type == "public.tiff", formats[0].data.count >= 24 * 1_048_576,
+                      formats[1].type == "public.html", Array(formats.suffix(2)) == expected else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+            } else if formats != expected {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            print(String(format: "Image %@, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
+                         mode, Double(row.byteCount) / 1_048_576, peak, peak - base))
         } else if mode == "text" {
             let row = try store.entries().first { $0.title == "caption" }!
             precondition(row.byteCount > 24 * 1_048_576)

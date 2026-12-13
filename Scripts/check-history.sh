@@ -55,7 +55,7 @@ if [[ "${1:-}" == --record-demo ]]; then
     mv "$work/history-panel.gif" Docs/history-panel.gif
     mv "$work/history-panel.jpg" Docs/history-panel.jpg
 elif [[ "${1:-}" == --measure-images ]]; then
-    for mode in seed card tiff preview whole edit text list; do
+    for mode in seed card tiff preview whole edit text list plain original full; do
         run_checks image "$mode" "$work"
     done
 elif [[ "${1:-}" == --measure-drag ]]; then
