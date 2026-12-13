@@ -27,7 +27,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let work = DispatchQueue(label: "dev.openclipboard.persistence", qos: .utility)
     private let searchQueue = DispatchQueue(label: "dev.openclipboard.search", qos: .userInitiated)
     private var pendingReorder: DispatchGroup?
-    private weak var reorderRefreshTarget: HistoryWindow?
     private lazy var originalDataExportQueue = DispatchQueue(label: "dev.openclipboard.original-data-export", qos: .utility)
     private var store: HistoryStore?
     private var resettingDatabase = false
@@ -105,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         work.async(execute: operation)
     }
     var onTestPasteAccessAlert: ((NSAlert) -> Void)?
+    var onTestQuickPasteScan: (@Sendable (HistorySearchCancellation) -> Void)?
 
     var panelTestSession: (HistoryStore, MacClipboard, AppPreferences, NSStatusBarButton)? {
         guard testing, startupFinished, let store, let board, let button = statusItem?.button,
@@ -457,7 +457,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         history.currentPasteTarget = { [weak self] in self?.board?.currentTarget() }
         history.clipboardVersion = { [weak self] in self?.board?.changeCount }
         history.onInvalidatePaste = { [weak self] history in
-            if self?.browser === history { self?.cancelTextEditRead() }
+            if self?.browser === history {
+                self?.quickPasteTask?.cancel()
+                self?.cancelTextEditRead()
+            }
             self?.pasteLoader.cancel(in: history)
         }
         history.onPinnedPanelFocus = { [weak self, weak history] in
@@ -608,12 +611,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         history.onDismiss = { [weak self, weak history] state in
             self?.returningToMenuBar = nil
-            // The same controller may reopen before the next run-loop turn.
-            // Its new search already waits for the write, so refreshing again
-            // would cancel input queued for the newly opened picker.
-            if self?.reorderRefreshTarget === history { self?.reorderRefreshTarget = nil }
             self?.cancelOpeningCapture()
-            if self?.browser === history { self?.cancelTextEditRead() }
+            if self?.browser === history {
+                self?.quickPasteTask?.cancel()
+                self?.cancelTextEditRead()
+            }
             if let history { self?.pasteLoader.cancel(in: history) }
             self?.rememberHistoryPanel(state)
             self?.statusItem?.button?.highlight(false)
@@ -2916,20 +2918,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // back keyboard focus must never wait for SQLite or another search.
         let reorder = DispatchGroup()
         pendingReorder = reorder
-        reorderRefreshTarget = browser?.isPresented == true ? browser : nil
         work.async(group: reorder) { [logger] in
             do { try store.touch(ids, at: date) }
             catch { logger.error("Unable to update history order after clipboard reuse") }
         }
+        // Register the refresh now. Its onSearch waits for this write just
+        // like a new query. Typing, changing collections or dismissing can
+        // supersede it without a late refresh discarding the user's next key.
+        if let browser, browser.isPresented {
+            browser.refreshAfterStorageChange(waitingForReorder: true)
+        }
         reorder.notify(queue: .main) { [weak self] in
             guard let self, pendingReorder === reorder else { return }
             pendingReorder = nil
-            let history = reorderRefreshTarget
-            reorderRefreshTarget = nil
             guard self.store === store, !resettingDatabase else { return }
-            if let history, history === browser, history.isPresented {
-                history.refreshAfterStorageChange()
-            }
             database?.refresh()
         }
     }
@@ -3105,13 +3107,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             guard let query = await quickPasteQuery(historyQuery, in: store),
                   !Task.isCancelled, board.changeCount == version else { return }
-            // Query the first row after the pending capture and independently of the loaded page.
-            let entry: ClipSummary? = await withCheckedContinuation { continuation in
-                work.async {
-                    continuation.resume(returning: Self.query(query.filter, search: query.text, offset: 0,
-                                                              limit: 1, store: store).first)
+            // Pass the capture queue in order, but never run the search on it.
+            // Even a rare term in a large history must leave the writer free.
+            #if DEBUG
+            let cancellation = onTestQuickPasteScan.map { HistorySearchCancellation(onProgress: $0) }
+                ?? HistorySearchCancellation()
+            #else
+            let cancellation = HistorySearchCancellation()
+            #endif
+            let entry: ClipSummary? = await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    work.async { [searchQueue = self.searchQueue] in
+                        searchQueue.async {
+                            continuation.resume(returning: Self.query(query.filter, search: query.text, offset: 0,
+                                                                      limit: 1, store: store, cancellation: cancellation).first)
+                        }
+                    }
                 }
-            }
+            } onCancel: { cancellation.cancel() }
             guard !Task.isCancelled, let entry, board.changeCount == version, preferences.quickPasteSource == source,
                   await quickPasteQuery(historyQuery, in: store) == query,
                   !Task.isCancelled, board.changeCount == version, preferences.quickPasteSource == source, NSApp.modalWindow == nil,

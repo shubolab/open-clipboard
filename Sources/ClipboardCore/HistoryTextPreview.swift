@@ -12,19 +12,28 @@ public struct TextPreviewPage: Sendable {
     fileprivate let id: Int64
     fileprivate let version: HistoryStore.ContextVersion
     fileprivate let shift: Int
+    package let start: Int
+
+    fileprivate func displayRange(for hit: Range<Int>) -> NSRange? {
+        guard hit.lowerBound >= start, hit.upperBound <= start + text.utf8.count else { return nil }
+        let lower = text.utf8.index(text.startIndex, offsetBy: hit.lowerBound - start)
+        let upper = text.utf8.index(lower, offsetBy: hit.count)
+        return NSRange(lower..<upper, in: text)
+    }
 }
 
 extension HistoryStore {
-    private func readPreview<T>(for entry: ClipSummary,
+    private func readPreview<T>(for entry: ClipSummary, from current: TextPreviewPage? = nil,
                                 _ work: (PayloadBlob, ContextVersion) throws -> T?) throws -> T? {
         try Task.checkCancellation()
+        if let current, current.id != entry.id { return nil }
         let reader = try synchronized { try databaseReader(cancellation: nil) }
-        guard let version = try contextVersion(for: entry, on: reader) else { return nil }
+        guard let version = try contextVersion(for: entry, on: reader, matching: current?.version) else { return nil }
         let blob = try PayloadBlob(reader: reader, id: entry.id)
         guard let value = try work(blob, version) else { return nil }
         try Task.checkCancellation()
         return try synchronized {
-            try contextVersion(for: entry, on: connection) == version ? value : nil
+            try contextVersion(for: entry, on: connection, matching: current?.version) == version ? value : nil
         }
     }
 
@@ -54,47 +63,107 @@ extension HistoryStore {
 
     public func textPreviewPage(for entry: ClipSummary, query: String? = nil,
                                  from current: TextPreviewPage? = nil, index: Int? = nil) throws -> TextPreviewPage? {
-        let stride = TextPreviewPage.byteLimit
-        guard entry.kind == .text || entry.kind == .richText, entry.byteCount > stride else { return nil }
-        return try readPreview(for: entry) { blob, version in
-            if let current, current.id != entry.id || current.version != version { return nil }
-            guard let items = try blob.formats(), items.count == 1,
-                  let range = items[0].first(where: { $0.type == "public.utf8-plain-text" })?.range,
-                  range.count > stride else { return nil }
-
-            var shift = current?.shift ?? 0
-            var firstIndex = 0
-            if current == nil, let query, let offset = try Self.previewMatch(in: blob, range: range, query: query) {
-                // Keep a complete match and some preceding context on screen,
-                // even if the match crosses the normal 64 KiB boundary.
-                var start = max(0, offset - 4_096)
-                // Avoid a leading sliver, including a cut inside the first scalar.
-                if start % stride < 4_096 { start -= start % stride }
-                shift = (stride - start % stride) % stride
-                firstIndex = (start + shift) / stride
+        // Repeated items may share a data object in the binary plist. Its
+        // encoded size is not an upper bound on the joined preview length.
+        guard entry.kind == .text || entry.kind == .richText else { return nil }
+        return try readPreview(for: entry, from: current) { blob, version in
+            guard let source = try TextPreviewSource(blob: blob), source.range.count > TextPreviewPage.byteLimit else { return nil }
+            if current == nil, let query,
+               let hit = try Self.previewMatch(in: source, range: source.range, query: query, backwards: false) {
+                let layout = Self.previewLayout(around: hit.lowerBound)
+                return try Self.page(in: source, id: entry.id, version: version, shift: layout.shift, index: index ?? layout.index)
             }
-            let count = (range.count + shift + stride - 1) / stride
-            let target = index ?? current?.index ?? firstIndex
-            guard (0..<count).contains(target) else { return nil }
-            let lower = try Self.previewBoundary(in: blob, range: range, offset: target * stride - shift)
-            let upper = try Self.previewBoundary(in: blob, range: range, offset: (target + 1) * stride - shift)
-            guard lower < upper, let text = String(data: try blob.data(lower..<upper), encoding: .utf8) else { return nil }
-            return TextPreviewPage(text: text, index: target, count: count, id: entry.id, version: version, shift: shift)
+            return try Self.page(in: source, id: entry.id, version: version,
+                                 shift: current?.shift ?? 0, index: index ?? current?.index ?? 0)
         }
     }
 
-    private static func previewMatch(in blob: PayloadBlob, range: Range<Int>, query: String) throws -> Int? {
+    /// Continue from the displayed UTF-16 hit. The source is byte-addressed and
+    /// only the matched page is decoded for display. A missing result indicates
+    /// a stale preview, whereas a missing highlight means no body term matched.
+    package func textPreviewMatch(for entry: ClipSummary, query: String, from current: TextPreviewPage,
+                                  after active: NSRange?, backwards: Bool) throws -> (page: TextPreviewPage, hit: NSRange?)? {
+        try readPreview(for: entry, from: current) { blob, version in
+            guard let source = try TextPreviewSource(blob: blob) else { return nil }
+            let edge: Int
+            if let active {
+                guard let range = Range(active, in: current.text) else { return nil }
+                let position = backwards ? range.lowerBound : range.upperBound
+                edge = current.start + current.text[..<position].utf8.count
+            } else {
+                edge = current.start + (backwards ? current.text.utf8.count : 0)
+            }
+            let end = source.range.upperBound
+            guard (0...end).contains(edge) else { return nil }
+            let before = 0..<edge, after = edge..<end
+            for scope in (backwards ? [before, after] : [after, before]) where !scope.isEmpty {
+                guard let hit = try Self.previewMatch(in: source, range: scope, query: query, backwards: backwards) else {
+                    continue
+                }
+                if let range = current.displayRange(for: hit) { return (current, range) }
+                let stride = TextPreviewPage.byteLimit
+                let index = (hit.lowerBound + current.shift) / stride
+                if let page = try Self.page(in: source, id: entry.id, version: version, shift: current.shift, index: index),
+                   let range = page.displayRange(for: hit) { return (page, range) }
+                // A hit spanning a cut needs a new boundary. Leave all other
+                // jumps on the existing grid so arrow navigation stays stable.
+                let layout = Self.previewLayout(around: hit.lowerBound)
+                guard let page = try Self.page(in: source, id: entry.id, version: version,
+                                               shift: layout.shift, index: layout.index),
+                      let range = page.displayRange(for: hit) else { return nil }
+                return (page, range)
+            }
+            return (current, nil)
+        }
+    }
+
+    private static func previewLayout(around offset: Int) -> (shift: Int, index: Int) {
+        let stride = TextPreviewPage.byteLimit
+        // Keep some preceding context and avoid a sliver before the first cut.
+        var start = max(0, offset - 4_096)
+        if start % stride < 4_096 { start -= start % stride }
+        let shift = (stride - start % stride) % stride
+        return (shift, (start + shift) / stride)
+    }
+
+    private static func page(in source: TextPreviewSource, id: Int64, version: ContextVersion,
+                             shift: Int, index: Int) throws -> TextPreviewPage? {
+        let stride = TextPreviewPage.byteLimit
+        let count = (source.range.count + shift + stride - 1) / stride
+        guard (0..<count).contains(index) else { return nil }
+        let lower = try previewBoundary(in: source, range: source.range, offset: index * stride - shift)
+        let upper = try previewBoundary(in: source, range: source.range, offset: (index + 1) * stride - shift)
+        guard lower < upper, let text = String(data: try source.data(lower..<upper), encoding: .utf8) else { return nil }
+        return TextPreviewPage(text: text, index: index, count: count, id: id, version: version, shift: shift, start: lower)
+    }
+
+    private static func previewMatch(in source: TextPreviewSource, range: Range<Int>,
+                                     query: String, backwards: Bool) throws -> Range<Int>? {
         let words = searchTerms(query).prefix(16).map(String.init)
         guard let longest = words.map({ $0.utf8.count }).max() else { return nil }
-        return try scanText(blob, range: range, termBytes: longest) { text, offset, _ in
-            var first: String.Index?
+        return try scanText(range: range, termBytes: longest, backwards: backwards, read: source.data) { text, offset, last in
+            var best: Range<String.Index>?
             for word in words {
                 if Task.isCancelled { return nil }
-                guard let match = matchRange(in: text, term: word) else { continue }
-                first = min(first ?? text.endIndex, match.lowerBound)
-                if first == text.startIndex { break }
+                guard let hit = matchRange(in: text, term: word, backwards: backwards) else { continue }
+                if let previous = best {
+                    // Prefer the nearest hit, then the longest at a shared edge.
+                    let earlier = (hit.lowerBound, previous.upperBound) < (previous.lowerBound, hit.upperBound)
+                    let later = (hit.upperBound, previous.lowerBound) > (previous.upperBound, hit.lowerBound)
+                    if !(backwards ? later : earlier) { continue }
+                }
+                best = hit
             }
-            return first.map { offset + text[..<$0].utf8.count }
+            guard let best else { return nil }
+            let start = text[..<best.lowerBound].utf8.count
+            let end = start + text[best].utf8.count
+            if !last {
+                // Retry the edge of the buffer with context on both sides.
+                let margin = 2_048 + 4 * min(4_096, longest)
+                if backwards ? end <= margin : start >= text.utf8.count - margin { return nil }
+            }
+            let base = offset + range.lowerBound
+            return (base + start)..<(base + end)
         }
     }
 
@@ -102,7 +171,7 @@ extension HistoryStore {
     /// over continuation bytes and composed sequences (including CRLF and
     /// emoji). For unbounded combining runs the scalar boundary still makes
     /// progress and never loses or duplicates original bytes.
-    private static func previewBoundary(in blob: PayloadBlob, range: Range<Int>, offset: Int) throws -> Int {
+    private static func previewBoundary(in blob: TextPreviewSource, range: Range<Int>, offset: Int) throws -> Int {
         if offset <= 0 { return range.lowerBound }
         if offset >= range.count { return range.upperBound }
         let cut = range.lowerBound + offset

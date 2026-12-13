@@ -21,6 +21,8 @@ struct ClipboardCoreChecks {
             ("long bodies match across the preview index and overflow parts", suite.testLongSearchBodies),
             ("search cards read bounded original text across UTF-8 and link group boundaries", suite.testSearchContext),
             ("text previews find boundary hits, reassemble exact UTF-8 and reject stale pages", suite.testTextPreviewPages),
+            ("multiple text items page as a single UTF-8 stream without loading alternate formats", suite.testMultiItemPreview),
+            ("match navigation spans empty sections and split words in both directions", suite.testPreviewNavigation),
             ("file search retrieves deep Unicode paths from modern and legacy groups without changing payloads", suite.testFileSearchContext),
             ("long body indexes recover and follow adopted archive bodies", suite.testLongSearchBodyRecovery),
             ("copying rich text again fills missing searchable content", suite.testMissingRichTextSearchContent),

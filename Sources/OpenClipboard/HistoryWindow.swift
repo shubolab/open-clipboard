@@ -1161,13 +1161,25 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     // Keep the settled results usable while a new copy is being indexed. The
     // selection and scroll position can change while the reader is working.
-    func refreshAfterStorageChange(updatedEntry: ClipSummary? = nil) {
+    func refreshAfterStorageChange(updatedEntry: ClipSummary? = nil, waitingForReorder: Bool = false) {
         if let updatedEntry, unloadedSelection?.first == updatedEntry.id {
             offPageEntry = updatedEntry
         }
         pageNeedsRefresh = true
         cancelPageRead()
-        guard let onSearch, hasReadyResults, titleEdit == nil else { refresh(); return }
+        guard let onSearch, hasReadyResults, titleEdit == nil else {
+            guard waitingForReorder else { refresh(); return }
+            // A synchronous read here would see the pre-write order or wait
+            // for the writer. An opening capture will issue its own search.
+            guard openingCapture == nil else { return }
+            guard titleEdit == nil else { titleEditNeedsRefresh = true; return }
+            searchRequest?.cancel()
+            searchRequest = nil
+            renderedQuery = nil
+            startSearch()
+            updateFooter()
+            return
+        }
         cancelSearch()
         let query = currentQuery
         let fromEnd = loadedFromEnd

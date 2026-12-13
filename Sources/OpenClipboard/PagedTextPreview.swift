@@ -21,6 +21,7 @@ final class PagedTextPreview: NSView {
     private var compact = false
     private var request: Task<Void, Never>?
     private var requestedIndex: Int?
+    private var matchSteps: [Bool] = []
     private var visibleBeforeResize: NSRange?
     private var closed = false
 
@@ -146,9 +147,61 @@ final class PagedTextPreview: NSView {
         return true
     }
 
+    @discardableResult
+    func moveMatch(backwards: Bool) -> Bool {
+        guard !closed, let query, !query.isEmpty else { return false }
+        // Preserve quick repeated keystrokes while the first highlight or a
+        // distant match is loading, without starting concurrent scans.
+        if matchSteps.count < 32 { matchSteps.append(backwards) }
+        advanceMatches()
+        return true
+    }
+
+    private func advanceMatches() {
+        guard !closed, request == nil, let query else { return }
+        while let backwards = matchSteps.first {
+            if let pending = PreviewTextMatches.preparation(in: textView) {
+                request = Task { [weak self] in
+                    await pending.value
+                    guard !Task.isCancelled, let self, !closed else { return }
+                    request = nil
+                    advanceMatches()
+                }
+                return
+            }
+            matchSteps.removeFirst()
+            if PreviewTextMatches.moveIfCached(in: textView, backwards: backwards) { continue }
+            let active = PreviewTextMatches.activeRange(in: textView)
+            spinner.startAnimation(nil)
+            request = Task { [weak self, entry, store, page] in
+                guard !Task.isCancelled else { return }
+                let result = try? await ClipPreviewLoader.shared.loadMatch(
+                    for: entry, in: store, query: query, from: page, after: active, backwards: backwards
+                )
+                guard !Task.isCancelled, let self, !closed else { return }
+                guard let result else { showUnavailable(); return }
+                request = nil
+                spinner.stopAnimation(nil)
+                if let hit = result.hit {
+                    visibleBeforeResize = nil
+                    if result.page.start == page.start {
+                        // Searching in place must preserve a manual text selection.
+                        PreviewTextMatches.apply(query, to: textView, focusedOn: hit)
+                    } else {
+                        show(result.page, focusedOn: hit)
+                        return
+                    }
+                }
+                advanceMatches()
+            }
+            return
+        }
+    }
+
     private func select(_ index: Int) {
         guard !closed, (0..<page.count).contains(index), index != (requestedIndex ?? page.index) else { return }
         request?.cancel()
+        matchSteps.removeAll()
         visibleBeforeResize = nil
         PreviewTextMatches.apply(nil, to: textView)
         textView.string = ""
@@ -164,32 +217,39 @@ final class PagedTextPreview: NSView {
             let loaded = try? await ClipPreviewLoader.shared.loadPage(for: entry, in: store, from: page, index: index)
             guard !Task.isCancelled, let self, !self.closed, self.requestedIndex == index else { return }
             guard let loaded, loaded.index == index, loaded.count == page.count else {
-                self.close()
-                self.controls.isHidden = true
-                self.unavailable.isHidden = false
+                self.showUnavailable()
                 return
             }
             self.show(loaded)
         }
     }
 
-    private func show(_ page: TextPreviewPage) {
+    private func showUnavailable() {
+        close()
+        controls.isHidden = true
+        unavailable.isHidden = false
+    }
+
+    private func show(_ page: TextPreviewPage, focusedOn hit: NSRange? = nil) {
         request = nil
         requestedIndex = nil
         spinner.stopAnimation(nil)
         self.page = page
         updateControls()
+        PreviewTextMatches.apply(nil, to: textView)
         textView.string = page.text
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         if let scroll = textView.enclosingScrollView {
             scroll.contentView.scroll(to: .zero)
             scroll.reflectScrolledClipView(scroll.contentView)
         }
-        PreviewTextMatches.apply(query, to: textView)
+        PreviewTextMatches.apply(query, to: textView, focusedOn: hit)
+        advanceMatches()
     }
 
     func close() {
         closed = true
+        matchSteps.removeAll()
         request?.cancel()
         request = nil
         requestedIndex = nil

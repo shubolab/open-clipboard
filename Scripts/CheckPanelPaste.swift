@@ -619,6 +619,56 @@ struct CheckPanelPaste {
         try await checkGroupedImageEditing(delegate, store: store, writer: writer, button: button)
         try await checkMixedGridPreview(delegate, store: store, board: board, button: button)
         try await checkDelayedReorder(delegate, store: store, preferences: preferences, board: board, button: button)
+        try await checkQuickPasteScan(delegate, store: store, preferences: preferences, board: board, button: button)
+        try await checkSearchDuringReorder(delegate, store: store, preferences: preferences, board: board, button: button)
+    }
+
+    private static func checkQuickPasteScan(_ delegate: AppDelegate, store: HistoryStore, preferences: AppPreferences,
+                                            board: NSPasteboard, button: NSStatusBarButton) async throws {
+        let source = preferences.quickPasteSource, manual = preferences.pasteImmediately
+        preferences.quickPasteSource = .firstResult
+        preferences.pasteImmediately = false
+        let release = DispatchSemaphore(value: 0)
+        defer {
+            release.signal()
+            delegate.onTestQuickPasteScan = nil
+            preferences.quickPasteSource = source
+            preferences.pasteImmediately = manual
+        }
+        let tag = "rareScanResult"
+        let id = try store.record(AppDelegate.textDraft(tag, createdAt: Date(timeIntervalSinceNow: -5_000)))
+        try store.recordBatch((0..<180).map { AppDelegate.textDraft("Unrelated scan row \($0)") })
+        button.performClick(nil)
+        try await wait("Missing scan picker") { NSApp.keyWindow?.windowController is HistoryWindow }
+        guard let window = NSApp.keyWindow, let history = window.windowController as? HistoryWindow else {
+            throw Failure(reason: "Missing quick paste history")
+        }
+        defer { history.dismiss() }
+        history.navigate(.all, search: tag)
+        try await wait("Quick paste query did not settle") { history.visibleEntries.map(\.id) == [id] }
+        let once = DispatchSemaphore(value: 0), scanning = DispatchSemaphore(value: 0)
+        let cancelled = DispatchSemaphore(value: 0), written = DispatchSemaphore(value: 0)
+        once.signal()
+        delegate.onTestQuickPasteScan = { cancellation in
+            guard once.wait(timeout: .now()) == .success else { return }
+            scanning.signal()
+            if release.wait(timeout: .now() + 4) == .success && cancellation.isCancelled { cancelled.signal() }
+        }
+        let version = board.changeCount
+        delegate.quickPaste()
+        try await wait("Quick paste did not use a cancellable scan") { scanning.wait(timeout: .now()) == .success }
+        let fresh = AppDelegate.textDraft("Fresh clip while finding first result")
+        delegate.enqueuePanelWriteForTesting {
+            if (try? store.record(fresh)) != nil { written.signal() }
+        }
+        try await wait("Quick paste search held the capture writer") { written.wait(timeout: .now()) == .success }
+        try key(kVK_ANSI_F, "f", .command, in: window)
+        try await wait("Search focus did not cancel quick paste") { window.firstResponder is NSTextView }
+        try await Task.sleep(for: .milliseconds(50))
+        release.signal()
+        try await wait("SQLite did not receive quick paste cancellation") { cancelled.wait(timeout: .now()) == .success }
+        try check(board.changeCount == version, "The abandoned query overwrote the pasteboard")
+        print("PASS capture writes proceed during quick paste search and Command-F cancels its SQLite scan")
     }
 
     private static func checkDelayedReorder(_ delegate: AppDelegate, store: HistoryStore, preferences: AppPreferences,
@@ -697,6 +747,95 @@ struct CheckPanelPaste {
         let order = try store.entries(search: query, pinnedFirst: false).map(\.id)
         try check(order == [ids[1], ids[2], ids[0], ids[3]], "Unexpected order after rapid reopen")
         print("PASS reverse multi-selection, delayed background reuse, immediate reopen and Command-1")
+    }
+
+    private static func checkSearchDuringReorder(_ delegate: AppDelegate, store: HistoryStore, preferences: AppPreferences,
+                                                 board: NSPasteboard, button: NSStatusBarButton) async throws {
+        let oldMove = preferences.movePastedToTop, oldPaste = preferences.pasteImmediately
+        let oldStyle = preferences.style(for: .all)
+        defer {
+            preferences.movePastedToTop = oldMove
+            preferences.pasteImmediately = oldPaste
+            preferences.setStyle(oldStyle, for: .all)
+        }
+        preferences.movePastedToTop = true
+        preferences.pasteImmediately = false
+        preferences.setStyle(.rich, for: .all)
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        for standalone in [false, true] {
+            let tag = standalone ? "standaloneReorder" : "pinnedReorder"
+            let filtered = tag + "Target"
+            let texts = [filtered + "A", tag + "Source", filtered + "B"]
+            let now = Date()
+            let ids = try store.recordBatch(texts.enumerated().map { index, text in
+                AppDelegate.textDraft(text, createdAt: now.addingTimeInterval(-Double(index + 2)))
+            })
+            button.performClick(nil)
+            try await wait("Missing picker for \(tag)") { NSApp.keyWindow?.windowController is HistoryWindow }
+            guard let history = NSApp.keyWindow?.windowController as? HistoryWindow else {
+                throw Failure(reason: "Missing controller for \(tag)")
+            }
+            defer { history.dismiss() }
+            if standalone {
+                history.onSwitchMode?()
+                try await wait("Missing standalone picker") { history.mode == .standalone && history.window?.isKeyWindow == true }
+            } else {
+                let tools = history.historyToolsMenu()
+                let pin = tools.indexOfItem(withTitle: uiText("Keep Window Open"))
+                try check(pin >= 0, "No pin command")
+                if !history.isPinnedPanel { tools.performActionForItem(at: pin) }
+                try check(history.isPinnedPanel, "Missing pinned picker")
+            }
+            history.navigate(.all, search: tag)
+            try await wait("Missing rows for \(tag)") { history.visibleEntries.map(\.id) == ids }
+            guard let window = history.window, let root = window.contentView,
+                  let search = descendants(root).compactMap({ $0 as? NSSearchField }).first,
+                  let list = descendants(root).compactMap({ $0 as? NSTableView }).first(where: { $0.doubleAction != nil }),
+                  let read = history.onSearch, let filter = history.onFilter, window.makeFirstResponder(list) else {
+                throw Failure(reason: "Missing controls for \(tag)")
+            }
+            try key(kVK_DownArrow, "\u{f701}", in: window)
+            try await wait("Missing selection for \(tag)") { history.pasteContext?.ids == [ids[1]] }
+            var requested = false, syncRead = false
+            history.onSearch = { terms, offset, limit, fromEnd, cancellation, completion in
+                if terms.text == filtered { requested = true }
+                read(terms, offset, limit, fromEnd, cancellation, completion)
+            }
+            history.onFilter = { group, text, offset, limit in
+                syncRead = true
+                return filter(group, text, offset, limit)
+            }
+            defer { history.onSearch = read; history.onFilter = filter }
+            let release = DispatchSemaphore(value: 0), timedOut = DispatchSemaphore(value: 0)
+            defer { release.signal() }
+            delegate.enqueuePanelWriteForTesting {
+                if release.wait(timeout: .now() + 3) == .timedOut { timedOut.signal() }
+            }
+            let before = board.changeCount
+            try key(kVK_ANSI_C, "c", .command, in: window)
+            try await wait("Copy did not finish before \(tag)") {
+                board.changeCount != before && board.string(forType: .string) == texts[1]
+            }
+            let version = board.changeCount
+            guard window.makeFirstResponder(search), let editor = search.currentEditor() as? NSTextView else {
+                throw Failure(reason: "Missing search focus during \(tag)")
+            }
+            editor.insertText(filtered, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            try key(kVK_ANSI_2, "2", .command, in: window)
+            try await wait("Search did not start during \(tag)") { requested }
+            try await Task.sleep(for: .milliseconds(80))
+            try check(board.changeCount == version && timedOut.wait(timeout: .now()) == .timedOut,
+                      "Command-2 used stale results or blocked on \(tag)")
+            release.signal()
+            try await wait("Background refresh lost Command-2 during \(tag)") {
+                board.changeCount != version && board.string(forType: .string) == texts[2]
+            }
+            try await wait("The next ordinary reorder failed for \(tag)") {
+                window.isVisible && history.visibleEntries.map(\.id) == [ids[2], ids[0]]
+            }
+            try check(!syncRead, "A queued reorder read history synchronously in \(tag)")
+        }
+        print("PASS pinned and standalone copy, immediate search, Command-2 and subsequent reorder")
     }
 
     private static func checkWelcome(_ delegate: AppDelegate, preferences: AppPreferences, board: NSPasteboard,
@@ -1028,7 +1167,8 @@ struct CheckPanelPaste {
                                         button: NSStatusBarButton) async throws {
         let board = writer.inspectionPasteboard
         try check(board.name != .general, "Search checks require a private pasteboard")
-        let body = String(repeating: "周报 📆\n", count: 16_000) + "项目笔记 Café４２ 完成\n确认 CAFE42"
+        let body = String(repeating: "周报 📆\n", count: 16_000) + "项目笔记 Café４２ 完成\n确认 CAFE42\n"
+            + String(repeating: "归档 📁\n", count: 15_000) + "终稿 Cafe\u{301}４2"
         board.clearContents()
         try check(board.setString(body, forType: .string), "Cannot write the long fixture")
         let version = board.changeCount
@@ -1118,6 +1258,18 @@ struct CheckPanelPaste {
         }
         try key(kVK_ANSI_G, "g", .command, in: panel)
         try await wait("Command-G missed the next match") { marker("CAFE42") == active }
+        try key(kVK_ANSI_G, "g", .command, in: panel)
+        try await wait("Command-G failed to skip empty text sections") {
+            marker("Cafe\u{301}４2") == active && (preview()?.page.index ?? 0) > index + 1
+        }
+        try key(kVK_ANSI_G, "g", .command, in: panel)
+        try await wait("Command-G failed to wrap to the first section with a match", until: showsOriginalHit)
+        try key(kVK_ANSI_G, "G", [.command, .shift], in: panel)
+        try await wait("Previous match failed to wrap to the last section") { marker("Cafe\u{301}４2") == active }
+        try key(kVK_ANSI_G, "G", [.command, .shift], in: panel)
+        try await wait("Previous match did not select the final hit in the earlier section") {
+            marker("CAFE42") == active && marker("Café４２") == other
+        }
         try key(kVK_ANSI_G, "G", [.command, .shift], in: panel)
         try await wait("Shift-Command-G missed the previous match") { marker("Café４２") == active }
         try key(kVK_LeftArrow, "\u{f702}", in: panel)
@@ -1126,6 +1278,10 @@ struct CheckPanelPaste {
             return content.page.index == index - 1 && content.textView.string == content.page.text
                 && content.page.text.contains("周报 📆") && !content.page.text.contains("Café４２")
         }
+        try key(kVK_ANSI_G, "g", .command, in: panel)
+        try await wait("A match key on a section with no hits did not search the remaining text", until: showsOriginalHit)
+        try key(kVK_LeftArrow, "\u{f702}", in: panel)
+        try await wait("Cannot revisit the empty section") { preview()?.page.index == index - 1 }
         try key(kVK_RightArrow, "\u{f703}", in: panel)
         try await wait("Right did not return to the matching text page") {
             guard let content = preview() else { return false }
@@ -1139,7 +1295,7 @@ struct CheckPanelPaste {
         try await wait("Copying a search result returned an excerpt") {
             board.changeCount != version && board.string(forType: .string) == body
         }
-        print("PASS collection and layout changes during writes, long search, highlighted text paging and full copy")
+        print("PASS layout switching, long search, cross-section match keys, manual paging and full copy")
     }
 
     private static func checkQuickPasteSource(_ delegate: AppDelegate, store: HistoryStore, board: NSPasteboard,

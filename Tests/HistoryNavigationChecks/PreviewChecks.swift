@@ -118,6 +118,85 @@ extension HistoryNavigationChecks {
         let removed = try await loader.load(id, in: store)
         try expect(removed == nil && !pinned.canUseContent, "A removed preview cannot be reloaded or copied")
         print("PASS background image preview sizing, payload release and removed item handling")
+        try await checkPagedPreview(loader, store: store)
+    }
+
+    private static func checkPagedPreview(_ loader: ClipPreviewLoader, store: HistoryStore) async throws {
+        func wait(_ message: String, until ready: () -> Bool) async throws {
+            for _ in 0..<180 {
+                if ready() { return }
+                try await Task.sleep(for: .milliseconds(15))
+            }
+            throw Failure(message: message)
+        }
+        func item(_ text: String) -> ClipboardItem {
+            .init(representations: [.init(type: "public.utf8-plain-text", data: Data(text.utf8))])
+        }
+        let repeatPart = String(repeating: "z", count: 33_000)
+        let repeatID = try store.record(.init(kind: .text, title: "Repeated",
+            text: repeatPart + "\n" + repeatPart, payload: .init(items: [item(repeatPart), item(repeatPart)])))
+        let repeated = try await loader.load(repeatID, in: store)
+        try expect(repeated?.textPage?.count == 2, "Shared plist objects still need multiple preview sections")
+
+        let first = "one\n" + String(repeating: "无匹配\n", count: 110_000)
+        let tail = "two\n" + String(repeating: "three\n", count: 160)
+        let payload = ClipboardPayload(items: [item(first), item(tail)])
+        let id = try store.record(.init(kind: .text, title: "Sections", text: first + "\n" + tail, payload: payload))
+        let query = "one two three"
+        guard let content = try await loader.load(id, in: store, query: query),
+              let page = content.textPage, page.index == 0, content.combinedText == nil, content.payload.items.isEmpty else {
+            throw Failure(message: "Multi-item loader retained or flattened a large text")
+        }
+        let preview = ClipPreview(entry: content.entry, pinned: true)
+        defer { preview.close() }
+        preview.update(content)
+        preview.present(relativeTo: nil)
+        guard let panel = preview.window, let view = panel.contentView as? PagedTextPreview else {
+            throw Failure(message: "No paged content in the pinned window")
+        }
+        func matchKey(_ backwards: Bool) throws {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero,
+                 modifierFlags: backwards ? [.command, .shift] : .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                 windowNumber: panel.windowNumber, context: nil, characters: backwards ? "G" : "g",
+                 charactersIgnoringModifiers: "g", isARepeat: false, keyCode: UInt16(kVK_ANSI_G)),
+                  panel.performKeyEquivalent(with: event) else { throw Failure(message: "Pinned find key was ignored") }
+        }
+        func current(_ term: String, last: Bool = false) -> Bool {
+            let body = view.textView.string as NSString
+            let expected = body.range(of: term, options: last ? .backwards : [])
+            return expected.location != NSNotFound && PreviewTextMatches.activeRange(in: view.textView) == expected
+        }
+        try store.touch(id)
+        try store.setPinned(true, id: id)
+        try store.rename(id, title: "Renamed")
+        try matchKey(true)
+        try await wait("Reverse wrap must reach a late hit beyond the highlight limit") {
+            view.page.hasPrevious && current("three", last: true)
+        }
+        try expect(PreviewTextMatches.moveIfCached(in: view.textView, backwards: true) && !current("three", last: true)
+                   && PreviewTextMatches.moveIfCached(in: view.textView, backwards: false) && current("three", last: true),
+                   "A dense section should keep neighboring hits cached around the actual match")
+        try matchKey(false)
+        try matchKey(false)
+        try await wait("Rapid find commands must return to the first hit of the last section") { current("two") }
+        view.textView.setSelectedRange(NSRange(location: 0, length: 1))
+        try matchKey(false)
+        try await wait("Local next match") { current("three") }
+        try expect(view.textView.selectedRange() == NSRange(location: 0, length: 1), "The user's selection changed")
+        let before = view.page.index
+        try matchKey(true)
+        try matchKey(true)
+        view.move(by: -1)
+        try await wait("Manual paging must supersede pending find requests") {
+            view.page.index == before - 1 && !view.textView.string.isEmpty
+        }
+        try matchKey(false)
+        preview.close()
+        try await Task.sleep(for: .milliseconds(100))
+        try expect(view.textView.string.isEmpty && !view.textView.isSelectable, "A late read repopulated the closed preview")
+        let original = try store.payload(for: id)
+        try expect(original == payload, "Navigating or renaming modified the original multi-item payload")
+        print("PASS pinned multi-item preview, metadata changes, dense matches, repeat keys, paging and close cancellation")
     }
 
     private static func checkTextExport() throws {

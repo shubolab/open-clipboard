@@ -64,14 +64,25 @@ extension HistoryStore {
         let revision: String?
     }
 
-    func contextVersion(for entry: ClipSummary, on database: SQLiteConnection) throws -> ContextVersion? {
+    func contextVersion(for entry: ClipSummary, on database: SQLiteConnection,
+                        matching expected: ContextVersion? = nil) throws -> ContextVersion? {
         let row = try database.statement("""
             SELECT \(Self.summaryColumns), c.fingerprint, l.revision FROM clips c
             LEFT JOIN clip_payload_layouts l ON l.clip_id = c.id
             WHERE c.id = ? AND \(Self.visible)
             """, [.integer(entry.id)])
-        guard try row.next(), try summary(row) == entry else { return nil }
-        return ContextVersion(fingerprint: row.integer(11), revision: row.text(12))
+        guard try row.next() else { return nil }
+        let version = ContextVersion(fingerprint: row.integer(11), revision: row.text(12))
+        if let expected {
+            // A pinned preview can outlive a rename, pin or reuse. Validate
+            // the payload it opened, including same-size edits to its middle.
+            guard version == expected, row.text(1) == entry.kind.rawValue,
+                  row.integer(8) == Int64(entry.byteCount) else { return nil }
+            if version.revision == nil, row.text(3) != entry.text { return nil }
+        } else {
+            guard try summary(row) == entry else { return nil }
+        }
+        return version
     }
 
     private func originalContext(for entry: ClipSummary, term: String, on reader: SQLiteConnection) throws -> String? {
@@ -119,45 +130,58 @@ extension HistoryStore {
     }
 
     private static func context(in blob: PayloadBlob, range: Range<Int>, term: String) throws -> String? {
-        try scanText(blob, range: range, termBytes: term.utf8.count) { text, offset, last in
+        try scanText(range: range, termBytes: term.utf8.count, read: { try blob.data($0) }) { text, offset, last in
             context(in: text, term: term, first: offset == 0, last: last)
         }
     }
 
-    static func scanText<T>(_ blob: PayloadBlob, range: Range<Int>, termBytes: Int,
+    static func scanText<T>(range: Range<Int>, termBytes: Int, backwards: Bool = false,
+                            read: (Range<Int>) throws -> Data,
                             find: (String, Int, Bool) -> T?) throws -> T? {
         // Overlap includes room for width/diacritic variations, the match
         // and its surrounding graphemes, even when a scalar straddles a read.
         let overlap = 4_096 + 8 * min(4_096, termBytes)
-        var start = range.lowerBound
-        while start < range.upperBound {
+        var lower = range.lowerBound, upper = range.upperBound
+        while lower < upper {
             try Task.checkCancellation()
-            let end = min(start + 65_536, range.upperBound)
-            let last = end == range.upperBound
-            let bytes = try blob.data(start..<(last ? end : end + 1))
+            let start = backwards ? max(lower, upper - TextPreviewPage.byteLimit) : lower
+            let end = backwards ? upper : min(lower + TextPreviewPage.byteLimit, upper)
+            let last = start == lower && end == upper
+            let bytes = try read(start..<(end == upper ? end : end + 1))
+            var first = 0
             var count = end - start
-            if !last {
+            if start > lower {
+                while first < count, bytes[first] & 0xc0 == 0x80 { first += 1 }
+            } else if end < upper {
                 while count > 0, bytes[count] & 0xc0 == 0x80 { count -= 1 }
             }
-            guard let text = String(data: bytes.prefix(count), encoding: .utf8) else { return nil }
-            let offset = start - range.lowerBound
+            guard first < count, let text = String(data: bytes[first..<count], encoding: .utf8) else { return nil }
+            let offset = start + first - range.lowerBound
             #if canImport(Darwin)
             let result = autoreleasepool { find(text, offset, last) }
             #else
             let result = find(text, offset, last)
             #endif
             if let result { return result }
-            guard !last, count > overlap else { break }
-            var next = count - overlap
-            while next < count, bytes[next] & 0xc0 == 0x80 { next += 1 }
-            start += next
+            guard !last, count - first > overlap else { break }
+            if backwards {
+                var next = first + overlap
+                while next > first, bytes[next] & 0xc0 == 0x80 { next -= 1 }
+                upper = start + next
+            } else {
+                var next = count - overlap
+                while next < count, bytes[next] & 0xc0 == 0x80 { next += 1 }
+                lower = start + next
+            }
         }
         return nil
     }
 
-    static func matchRange(in text: String, term: String) -> Range<String.Index>? {
+    static func matchRange(in text: String, term: String, backwards: Bool = false) -> Range<String.Index>? {
         let source = text as NSString
-        let hit = source.range(of: term, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+        var options: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        if backwards { options.insert(.backwards) }
+        let hit = source.range(of: term, options: options,
                                range: NSRange(location: 0, length: source.length), locale: Locale(identifier: "en_US_POSIX"))
         guard hit.location != NSNotFound, hit.length > 0 else { return nil }
         return Range(source.rangeOfComposedCharacterSequences(for: hit), in: text)

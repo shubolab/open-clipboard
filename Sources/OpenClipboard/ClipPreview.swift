@@ -644,8 +644,10 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
         guard event.type == .keyDown, modifiers == .command || modifiers == [.command, .shift],
               event.charactersIgnoringModifiers?.lowercased() == "g", canUseContent, query != nil else { return false }
-        let text = (previewContent as? PagedTextPreview)?.textView
-            ?? ((previewContent as? NSScrollView)?.documentView as? NSTextView)
+        if let paged = previewContent as? PagedTextPreview, paged.window != nil, !paged.isHiddenOrHasHiddenAncestor {
+            return paged.moveMatch(backwards: modifiers.contains(.shift))
+        }
+        let text = ((previewContent as? NSScrollView)?.documentView as? NSTextView)
             ?? (previewContent as? LinkClipPreview)?.addressTextView
         guard let text, text.window != nil, !text.isHiddenOrHasHiddenAncestor else { return false }
         return PreviewTextMatches.move(in: text, backwards: modifiers.contains(.shift))

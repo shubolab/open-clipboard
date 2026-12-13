@@ -80,6 +80,26 @@ extension ClipboardCoreChecks {
         try store.stageDeletion([richID])
         try check(try formats(limit: selected.byteCount) == nil)
         try check(try store.textPreviewPage(for: rich, from: richPage, index: 0) == nil)
+        try check(try store.undoDeletion())
+
+        // An open preview keeps the entry it was given. Copying from it can
+        // change recency, and the user can pin or rename it in the picker.
+        try store.touch(richID, at: rich.createdAt.addingTimeInterval(60))
+        let head = try require(store.textPreviewPage(for: rich, from: richPage, index: 0))
+        try check(head.text.hasPrefix(prefix))
+        try store.setPinned(true, id: richID)
+        let tail = try require(store.textPreviewPage(for: rich, from: head, index: head.count - 1))
+        try check(tail.text.hasSuffix("End"))
+        try store.rename(richID, title: "Pinned log")
+        let resumed = try require(store.textPreviewPage(for: rich, from: tail, index: richPage.index))
+        try check(resumed.text == richPage.text)
+        // A fresh request still needs the current summary.
+        try check(try store.textPreviewPage(for: rich) == nil)
+        try check(try formats(limit: selected.byteCount) == nil)
+        try store.stageDeletion([richID])
+        try check(try store.textPreviewPage(for: rich, from: resumed, index: 0) == nil)
+        try store.commitDeletion()
+        try check(try store.textPreviewPage(for: rich, from: resumed, index: 0) == nil)
     }
 
     func testFileSearchContext(_ directory: URL) throws {

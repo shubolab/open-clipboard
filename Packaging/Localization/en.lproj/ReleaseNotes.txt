@@ -1,3 +1,8 @@
+0.19.49
+• Press Space after a search, then use ⌘G or ⇧⌘G to find the next or previous match across long text sections. Navigation wraps at either end.
+• Preview multiple UTF-8 text items in sections on demand. Keep reading after pinning, renaming or copying a clip again.
+• Keep number shortcuts responsive when searching immediately after copying in pinned and standalone windows. New copies can be saved while quick paste searches.
+
 0.19.48
 • Align the picker with the left edge of its menu bar icon and shift it inward at the screen edge. Narrow cards make room for titles, dates and thumbnails when the sidebar is open.
 • Copy and paste multiple items in display order even when selecting from the bottom up. This also applies to Markdown and file paths.

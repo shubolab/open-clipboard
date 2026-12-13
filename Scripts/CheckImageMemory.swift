@@ -48,6 +48,13 @@ struct CheckImageMemory {
         guard try store.entries(search: "cafe42", searchScope: .titleAndBody).first?.id == id else {
             throw CocoaError(.fileReadCorruptFile)
         }
+        let head = "CAFE42\n"
+        let alternate = ClipboardRepresentation(type: "public.tiff", data: Data(repeating: 0xcc, count: 24 * 1_048_576))
+        let group = ClipboardPayload(items: [
+            .init(representations: [alternate, .init(type: "public.utf8-plain-text", data: Data(head.utf8))]),
+            .init(representations: [format])
+        ])
+        try store.record(.init(kind: .richText, title: "two items", text: head + "\n" + text, payload: group))
     }
 
     static func main() async throws {
@@ -80,6 +87,30 @@ struct CheckImageMemory {
             let peak = peakMiB()
             print(String(format: "Image %@, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
                          mode, Double(row.byteCount) / 1_048_576, peak, peak - base))
+        } else if mode == "textmatches" {
+            let row = try store.entries().first { $0.title == "two items" }!
+            let loader = ClipPreviewLoader.shared
+            let base = peakMiB()
+            guard let loaded = try await loader.load(row.id, in: store, query: "cafe42"),
+                  var page = loaded.textPage, !page.hasPrevious, page.text.hasPrefix("CAFE42"),
+                  loaded.combinedText == nil, loaded.payload.items.isEmpty else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            var active = NSRange(location: 0, length: 6)
+            for backwards in [false, true] {
+                let result = try await loader.loadMatch(for: row, in: store, query: "cafe42",
+                                                        from: page, after: active, backwards: backwards)
+                guard let result, let hit = result.hit, let range = Range(hit, in: result.page.text),
+                      result.page.text[range] == (backwards ? "CAFE42" : "Café４２"),
+                      result.page.hasPrevious != backwards, result.page.text.utf8.count <= 80 * 1_024 else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                active = hit
+                page = result.page
+            }
+            let peak = peakMiB()
+            print(String(format: "Image textmatches, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
+                         Double(row.byteCount) / 1_048_576, peak, peak - base))
         } else if mode == "textpage" {
             let row = try store.entries().first { $0.title == "long" }!
             precondition(row.byteCount > 6 * 1_048_576)

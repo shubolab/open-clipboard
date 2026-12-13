@@ -163,6 +163,13 @@ actor ClipPreviewLoader {
         }
     }
 
+    func loadMatch(for entry: ClipSummary, in store: HistoryStore, query: String, from page: TextPreviewPage,
+                   after active: NSRange?, backwards: Bool) throws -> (page: TextPreviewPage, hit: NSRange?)? {
+        try autoreleasepool {
+            try store.textPreviewMatch(for: entry, query: query, from: page, after: active, backwards: backwards)
+        }
+    }
+
     private static func previewFormat(_ type: String, count: Int) -> Bool {
         switch type {
         case NSPasteboard.PasteboardType.rtfd.rawValue: return count <= 4 * Content.textPreviewLimit
@@ -201,6 +208,12 @@ actor ClipPreviewLoader {
             }
             guard !Task.isCancelled, let payload = try store.payload(for: id),
                   !Task.isCancelled else { return nil }
+            // A small encoded payload can repeat the same bytes in many items.
+            if entry.byteCount <= TextPreviewPage.byteLimit, payload.items.count > 1,
+               payload.byteCount + payload.items.count - 1 > TextPreviewPage.byteLimit,
+               let page = try store.textPreviewPage(for: entry, query: query) {
+                return Content(entry: entry, payload: .init(items: []), query: query, textPage: page, pageStore: store)
+            }
             return Content(entry: entry, payload: payload, query: query)
         }
     }

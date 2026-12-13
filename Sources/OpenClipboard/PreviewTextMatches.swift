@@ -24,7 +24,7 @@ enum PreviewTextMatches {
         objc_getAssociatedObject(view, &key) as? State
     }
 
-    static func apply(_ query: String?, to view: NSTextView, reveal: Bool = true) {
+    static func apply(_ query: String?, to view: NSTextView, reveal: Bool = true, focusedOn hit: NSRange? = nil) {
         if let previous = state(in: view) {
             previous.task?.cancel()
             clear(previous, in: view)
@@ -35,7 +35,24 @@ enum PreviewTextMatches {
         guard !terms.isEmpty else { return }
         let state = State(terms)
         objc_setAssociatedObject(view, &key, state, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        load(state, in: view, from: 0, backwards: false, reveal: reveal)
+        load(state, in: view, from: 0, backwards: false, reveal: reveal, focusedOn: hit)
+    }
+
+    static func preparation(in view: NSTextView) -> Task<Void, Never>? {
+        state(in: view)?.task
+    }
+
+    static func activeRange(in view: NSTextView) -> NSRange? {
+        guard let state = state(in: view), state.hits.indices.contains(state.index) else { return nil }
+        return state.hits[state.index]
+    }
+
+    /// Only an in-memory neighbor is safe here. Wrapping must consider
+    /// the remainder of the original text, including hits across page cuts.
+    static func moveIfCached(in view: NSTextView, backwards: Bool) -> Bool {
+        guard let state = state(in: view), state.task == nil,
+              state.hits.indices.contains(state.index + (backwards ? -1 : 1)) else { return false }
+        return move(in: view, backwards: backwards)
     }
 
     @discardableResult
@@ -89,7 +106,8 @@ enum PreviewTextMatches {
         }
     }
 
-    private static func load(_ state: State, in view: NSTextView, from start: Int, backwards: Bool, reveal: Bool) {
+    private static func load(_ state: State, in view: NSTextView, from start: Int, backwards: Bool,
+                             reveal: Bool, focusedOn target: NSRange? = nil) {
         let text = view.string
         let terms = state.terms
         let finish: @MainActor ([NSRange]) -> Void = { [weak state, weak view] hits in
@@ -97,9 +115,9 @@ enum PreviewTextMatches {
             state.task = nil
             Self.clear(state, in: view)
             state.hits = hits
-            state.complete = !backwards && start == 0 && hits.count < limit
+            state.complete = target == nil && !backwards && start == 0 && hits.count < limit
             guard !hits.isEmpty else { return }
-            state.index = backwards ? hits.count - 1 : 0
+            state.index = target.flatMap { hits.firstIndex(of: $0) } ?? (backwards ? hits.count - 1 : 0)
             Self.refresh(in: view)
             // The initial preview may still be waiting for its scroll view to be installed.
             if reveal {
@@ -109,11 +127,23 @@ enum PreviewTextMatches {
                 }
             }
         }
+        let search: @Sendable () -> [NSRange] = {
+            guard let target, NSMaxRange(target) <= text.utf16.count else {
+                return matches(text, terms: terms, from: start, backwards: backwards)
+            }
+            // Center the bounded cache on the actual hit. Repeated find keys
+            // near the end of a dense section should not reopen SQLite.
+            let left = matches(text, terms: terms, from: target.location, backwards: true,
+                               maximum: limit / 2, wrap: false)
+            let right = matches(text, terms: terms, from: NSMaxRange(target), backwards: false,
+                                maximum: limit - left.count - 1, wrap: false)
+            return left + [target] + right
+        }
         if text.utf16.count * terms.count <= 16_384 {
-            finish(matches(text, terms: terms, from: start, backwards: backwards))
+            finish(search())
         } else {
             state.task = Task.detached(priority: .userInitiated) {
-                let hits = matches(text, terms: terms, from: start, backwards: backwards)
+                let hits = search()
                 if !Task.isCancelled { await finish(hits) }
             }
         }
@@ -124,7 +154,7 @@ enum PreviewTextMatches {
     nonisolated private static let limit = 128
 
     nonisolated private static func matches(_ text: String, terms: [String], from start: Int,
-                                            backwards: Bool) -> [NSRange] {
+                                            backwards: Bool, maximum: Int = limit, wrap: Bool = true) -> [NSRange] {
         let source = text as NSString
         let locale = Locale(identifier: "en_US_POSIX")
         var options: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
@@ -133,7 +163,7 @@ enum PreviewTextMatches {
         var hits: [NSRange] = []
         // Keep one pending hit per term so a rare term is only scanned for once.
         var pending = [NSRange?](repeating: nil, count: terms.count)
-        while hits.count < limit {
+        while hits.count < maximum {
             let scope = backwards ? NSRange(location: 0, length: edge)
                 : NSRange(location: edge, length: source.length - edge)
             var best: NSRange?
@@ -152,7 +182,7 @@ enum PreviewTextMatches {
             }
             guard let best else {
                 let beginning = backwards ? source.length : 0
-                guard hits.isEmpty, start != beginning else { break }
+                guard wrap, hits.isEmpty, start != beginning else { break }
                 return matches(text, terms: terms, from: beginning, backwards: backwards)
             }
             hits.append(best)
