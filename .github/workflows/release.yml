@@ -114,14 +114,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAGS: ${{ needs.pending.outputs.tags }}
           NEWEST: ${{ needs.pending.outputs.newest }}
         shell: bash
         run: |
           set -euo pipefail
-          for tag in $(ls -1v releases); do
+          # download-artifact v7 extracts a single match directly into releases/.
+          tags=$(jq -er '.[]' <<< "$TAGS")
+          while IFS= read -r tag; do
             [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
             (
-              cd "releases/$tag"
+              if [[ "$tags" == "$tag" && -f releases/commit.txt ]]; then
+                cd releases
+              else
+                cd "releases/$tag"
+              fi
               version=${tag#v}
               zip="Open-Clipboard-$version-macOS-universal.zip"
               test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$(cat commit.txt)"
@@ -135,4 +142,4 @@ jobs:
               cmp "$zip" "downloaded/$zip"
               cmp "$zip.sha256" "downloaded/$zip.sha256"
             )
-          done
+          done <<< "$tags"
