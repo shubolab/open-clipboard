@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var captureCount: UInt64 = 0
     private var lastRecordedClipboard: (version: Int, firstEntryID: Int64)?
     private var about: AboutWindowController?
+    private var welcome: WelcomeWindowController?
     private var settings: PreferencesWindowController?
     private var pasteAccessGuide: PasteAccessGuide?
     private var offeringPasteAccess = false
@@ -141,10 +142,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let opensHistory = !testing && !simulation && !preferences.hasOpenedHistory
-            && preferences.lastHistoryPanelLocation == nil
-            && Self.isUnmarkedOpen(NSAppleEventManager.shared().currentAppleEvent,
-                                   arguments: ProcessInfo.processInfo.arguments)
+        let launchEvent = NSAppleEventManager.shared().currentAppleEvent
+        let firstWindow: FirstWindow
         do {
             let directory = try makeDataDirectory()
             if !testing {
@@ -155,7 +154,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 recovery = running
             }
-            guard let history = try loadHistoryStore(in: directory) else {
+            let path = try HistoryLocation.activeURL(in: directory)
+            firstWindow = Self.firstWindow(event: launchEvent, arguments: ProcessInfo.processInfo.arguments,
+                                          manual: !testing && !simulation && recovery?.isManualLaunch == true,
+                                          preferences: preferences, historyURL: path)
+            guard let history = try loadHistoryStore(at: path) else {
                 NSApp.terminate(nil)
                 return
             }
@@ -230,9 +233,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let id = pendingClipLinkID {
             pendingClipLinkID = nil
             revealClipLink(id)
-        } else if requestedReopen || (testing && simulation) || (opensHistory && recovery?.isManualLaunch == true) {
+        } else if requestedReopen || (testing && simulation) || firstWindow == .history {
             showHistory()
+        } else if firstWindow == .welcome {
+            openWelcome()
         }
+    }
+
+    enum FirstWindow { case none, welcome, history }
+
+    // Check before SQLite opens the file. An existing but empty database is
+    // still an installation, even when it has never displayed the panel.
+    static func firstWindow(event: NSAppleEventDescriptor?, arguments: [String], manual: Bool,
+                            preferences: AppPreferences, historyURL: URL) -> FirstWindow {
+        guard manual, !preferences.hasOpenedHistory, preferences.lastHistoryPanelLocation == nil,
+              isUnmarkedOpen(event, arguments: arguments) else { return .none }
+        return FileManager.default.fileExists(atPath: historyURL.path) ? .history : .welcome
     }
 
     static func isUnmarkedOpen(_ event: NSAppleEventDescriptor?, arguments: [String]) -> Bool {
@@ -243,8 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return reason != keyAELaunchedAsLogInItem && reason != keyAELaunchedAsServiceItem
     }
 
-    private func loadHistoryStore(in directory: URL) throws -> HistoryStore? {
-        let path = try HistoryLocation.activeURL(in: directory)
+    private func loadHistoryStore(at path: URL) throws -> HistoryStore? {
         do {
             return try HistoryStore(url: path)
         } catch let error as HistoryStoreError where error.indicatesDatabaseCorruption {
@@ -256,7 +271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: uiText("Start New History"))
             NSApp.activate()
             guard alert.runModal() == .alertSecondButtonReturn else { return nil }
-            return try HistoryLocation.startFresh(in: directory)
+            return try HistoryLocation.startFresh(in: path.deletingLastPathComponent())
         }
     }
 
@@ -273,6 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browser?.automaticPasteAvailable = MacClipboard.canPostEvents
         settings?.refreshPasteAccess()
         recoverShortcuts()
+        updateWelcome()
     }
 
     func applicationDidResignActive(_ notification: Notification) {
@@ -610,6 +626,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func changeHistoryPresentation(to mode: HistoryWindow.Mode) {
+        welcome?.close()
         if let history = browser, history.isPresented, history.mode != mode {
             quickPasteTask?.cancel()
             cancelPasteDelivery()
@@ -638,6 +655,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showHistory(anchor: HistoryPanelAnchor? = nil, targetClipID: Int64? = nil,
                              newWindowMode: HistoryWindow.Mode = .panel) {
         guard !resettingDatabase else { return }
+        welcome?.close()
         quickPasteTask?.cancel()
         cancelPasteDelivery()
         // Remember the frontmost app before the picker takes keyboard focus.
@@ -949,6 +967,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browser?.setMonitoring(preferences.monitorEnabled, needsAccess: board?.accessStatus == .denied)
         updateStatus()
         updateShortcuts()
+        updateWelcome()
         schedulePrune(onlyIfLimitsChanged: !runMaintenance)
     }
 
@@ -1039,6 +1058,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateShortcutPresentation() {
         updateNavigationShortcuts()
+        updateWelcome()
         browser?.shortcutLabel = effectivePanelShortcut?.displayLabel
         settings?.setShortcutIssue(shortcutIssue, effectivePanelShortcut: effectivePanelShortcut)
         updateStatusTooltip()
@@ -1128,6 +1148,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recoverShortcuts()
         if action == .menu, let button = statusItem?.button {
             makeActionsMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 3), in: button)
+        } else if welcome != nil {
+            showHistory(anchor: menuBarAnchor)
         } else if browser?.hideStandaloneIfVisible() == true {
             preview?.close()
         } else if let browser, browser.mode == .panel, browser.window?.isVisible == true {
@@ -1172,6 +1194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         addLoginItems(to: menu)
         menu.addItem(.separator())
         menu.addItem(makeItem(uiText("About Open Clipboard"), #selector(openAbout)))
+        menu.addItem(makeItem(uiText("Welcome to Open Clipboard"), #selector(openWelcome)))
         menu.addItem(makeItem(uiText("Release Notes…"), #selector(openReleaseNotes)))
         menu.addItem(.separator())
         menu.addItem(makeItem(uiText("Quit Open Clipboard"), #selector(quit)))
@@ -1215,6 +1238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowItem.submenu = windowMenu
         main.addItem(windowItem)
         let help = NSMenu(title: uiText("Help"))
+        help.addItem(makeItem(uiText("Welcome to Open Clipboard"), #selector(openWelcome)))
         help.addItem(makeItem(uiText("Open Clipboard Help"), #selector(openHelp), key: "?"))
         main.addItem(withTitle: help.title, action: nil, keyEquivalent: "").submenu = help
         NSApp.mainMenu = main
@@ -1286,7 +1310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func quit() { NSApp.terminate(nil) }
 
     private func toggleHistory(anchor: HistoryPanelAnchor? = nil) {
-        if let browser, browser.mode == .panel, browser.isPresented {
+        if welcome == nil, let browser, browser.mode == .panel, browser.isPresented {
             browser.togglePresentedPanelFromShortcut {
                 preparePinnedShortcut(browser)
             }
@@ -1334,6 +1358,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         about = controller
         controller.present()
         refreshUsageIfVisible()
+    }
+
+    @objc private func openWelcome() {
+        dismissTransientPicker()
+        recoverShortcuts()
+        let controller = welcome ?? WelcomeWindowController()
+        controller.onStart = { [weak self] in self?.showHistory() }
+        controller.onClose = { [weak self] in self?.welcome = nil }
+        welcome = controller
+        updateWelcome()
+        controller.present()
+    }
+
+    private func updateWelcome() {
+        guard let welcome else { return }
+        let automatic = preferences.pasteImmediately && browser?.mode != .standalone && MacClipboard.canPostEvents
+        welcome.update(historyKey: effectivePanelShortcut?.displayLabel, menuBarVisible: preferences.showMenuBarIcon,
+                       candidateKey: preferences.candidatePasteModifier.symbol, automaticPaste: automatic)
     }
 
     private func refreshUsageIfVisible() {

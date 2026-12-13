@@ -78,9 +78,53 @@ extension HistoryNavigationChecks {
                    "A hidden footer still allows layout switching")
         tools.performActionForItem(at: tools.indexOfItem(withTitle: uiText("Show Status Bar")))
         try expect(height() == initial && !prefs.hidesHistoryStatusBar, "The gear menu can restore the footer")
+        try checkEmptyHistory(history, views: views, regular: .list(regular), smart: text)
         try checkLayoutAfterPaging(history: history, store: store)
         try checkStatusMenu(history: history)
         print("PASS toolbar menus, Command-Slash, footer sizing, new text destination and status clicks")
+    }
+
+    private static func checkEmptyHistory(_ history: HistoryWindow, views: [NSView],
+                                          regular: HistoryFilter, smart: HistoryFilter) throws {
+        history.hidesStatusBar = true
+        history.shortcutLabel = nil
+        history.navigate(.all)
+        let title = uiText("No clipboard history yet")
+        let hint = uiText("Copy something in another app to start recording.")
+        guard let message = views.compactMap({ $0 as? NSTextField }).first(where: {
+            !$0.isHidden && $0.stringValue == title + "\n" + hint
+        }) else { throw Failure(message: "Missing empty history guidance without a global shortcut") }
+
+        func checkMessage(_ heading: String, _ detail: String) throws {
+            let value = message.attributedStringValue
+            try expect(!message.isHidden && value.string == heading + "\n" + detail,
+                       "Empty panel should show \(heading) with its own instructions")
+            let headingFont = value.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+            let detailFont = value.attribute(.font, at: heading.utf16.count + 1, effectiveRange: nil) as? NSFont
+            try expect(headingFont?.pointSize == 16 && detailFont?.pointSize == 13,
+                       "Empty results use a prominent heading and smaller guidance")
+        }
+        let shortcut = "⌃⌥⌘V"
+        history.shortcutLabel = shortcut
+        try checkMessage(title, uiText("Copy something in another app.\nPress %@, choose a clip, then press Return.", shortcut))
+        history.setMonitoring(false, needsAccess: true)
+        try checkMessage(uiText("Clipboard capture paused"), uiText("Choose “%@” from the gear menu.", uiText("Resume Capture")))
+        history.setMonitoring(true, needsAccess: true)
+        try checkMessage(uiText("Clipboard access blocked"), settingsText("System Settings → Privacy & Security → Paste from Other Apps"))
+        history.navigate(.all, search: "missing")
+        try expect(message.stringValue == uiText("No matching clips"), "An empty search keeps its own message")
+        history.navigate(smart)
+        try checkMessage(uiText("No matching items"), uiText("Items matching the rules will appear here."))
+        for filter in [regular, .pinned] {
+            history.navigate(filter)
+            try checkMessage(uiText("This list is empty"), uiText("Items saved to this list will appear here."))
+        }
+        history.navigate(.all)
+        history.shortcutLabel = nil
+        history.setMonitoring(true, needsAccess: false)
+        try checkMessage(title, hint)
+        history.hidesStatusBar = false
+        print("PASS empty history guidance, active shortcut, paused capture, permission recovery and filtered empty states")
     }
 
     private static func checkLayoutAfterPaging(history: HistoryWindow, store: HistoryStore) throws {

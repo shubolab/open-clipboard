@@ -2304,16 +2304,21 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         guard !empty.isHidden else { return }
         if !searchText.isEmpty {
             empty.stringValue = uiText("No matching clips")
-        } else if filter == .all, monitoring, !showAccessHint {
-            if let shortcutLabel {
-                empty.stringValue = uiText("Copy something in another app.\nPress %@, choose a clip, then press Return.", shortcutLabel)
-            } else {
-                empty.stringValue = uiText("Copy something in another app to start recording.")
-            }
         } else if case .list(let id) = filter, let list = lists.first(where: { $0.id == id }) {
             showEmptyCollection(smart: list.rule != nil)
         } else if filter == .pinned {
             showEmptyCollection(smart: false)
+        } else if !monitoring {
+            showEmptyMessage(title: uiText("Clipboard capture paused"),
+                             detail: uiText("Choose “%@” from the gear menu.", uiText("Resume Capture")))
+        } else if accessBlocked {
+            showEmptyMessage(title: uiText("Clipboard access blocked"),
+                             detail: settingsText("System Settings → Privacy & Security → Paste from Other Apps"))
+        } else if filter == .all {
+            let detail = shortcutLabel.map {
+                uiText("Copy something in another app.\nPress %@, choose a clip, then press Return.", $0)
+            } ?? uiText("Copy something in another app to start recording.")
+            showEmptyMessage(title: uiText("No clipboard history yet"), detail: detail)
         } else {
             empty.stringValue = uiText("No clips here yet")
         }
@@ -2322,6 +2327,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private func showEmptyCollection(smart: Bool) {
         let title = smart ? uiText("No matching items") : uiText("This list is empty")
         let detail = smart ? uiText("Items matching the rules will appear here.") : uiText("Items saved to this list will appear here.")
+        showEmptyMessage(title: title, detail: detail)
+    }
+
+    private func showEmptyMessage(title: String, detail: String) {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         paragraph.paragraphSpacing = 5

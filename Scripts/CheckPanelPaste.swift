@@ -171,6 +171,7 @@ struct CheckPanelPaste {
         }
         let board = writer.inspectionPasteboard
         defer { board.releaseGlobally() }
+        try await checkWelcome(delegate, preferences: preferences, board: board, keys: keys, button: button)
         let digit = ClipboardShortcut(keyCode: UInt16(kVK_ANSI_1), modifiers: NSEvent.ModifierFlags.command.rawValue)
         preferences.clearClipboardShortcut = digit
         try check(keys.handlers[digit] == nil && preferences.clearClipboardShortcut == digit
@@ -599,6 +600,62 @@ struct CheckPanelPaste {
         try await checkBookmarkGroup(store, writer: writer, button: button)
         try await checkLongSearch(store, writer: writer, button: button)
         try await checkGroupedImageEditing(delegate, store: store, writer: writer, button: button)
+    }
+
+    private static func checkWelcome(_ delegate: AppDelegate, preferences: AppPreferences, board: NSPasteboard,
+                                     keys: PanelKeys, button: NSStatusBarButton) async throws {
+        try check(board.name != .general, "Expected an isolated welcome session")
+        let change = board.changeCount
+        func open(_ menu: NSMenu?) async throws -> NSWindow {
+            guard let menu, let item = menu.item(withTitle: uiText("Welcome to Open Clipboard")) else {
+                throw Failure(reason: "Missing welcome menu item")
+            }
+            menu.performActionForItem(at: menu.index(of: item))
+            try await wait("Welcome did not take focus") { NSApp.keyWindow?.windowController is WelcomeWindowController }
+            return NSApp.keyWindow!
+        }
+        let window = try await open(delegate.makeActionsMenu())
+        let reopened = try await open(NSApp.helpMenu)
+        try check(window === reopened, "Help and the status menu must share one welcome window")
+        let previous = preferences.candidatePasteModifier
+        preferences.candidatePasteModifier = .control
+        func containsShortcut(_ view: NSView) -> Bool {
+            (view as? NSTextField)?.stringValue.contains("⌃1") == true || view.subviews.contains(where: containsShortcut)
+        }
+        try check(containsShortcut(window.contentView!), "Welcome did not refresh the live digit shortcut")
+        preferences.candidatePasteModifier = previous
+        try key(kVK_Escape, "\u{1b}", in: window)
+        try await wait("Escape did not close welcome") { !window.isVisible }
+        try check(!NSApp.windows.contains { $0.isVisible && $0.windowController is HistoryWindow },
+                  "Cancelling welcome opened history")
+        let second = try await open(delegate.makeActionsMenu(historyTools: NSMenu(title: "History")))
+        try key(kVK_Return, "\r", in: second)
+        try await wait("Return did not switch from welcome to history") {
+            !second.isVisible && NSApp.keyWindow?.windowController is HistoryWindow
+        }
+        guard let history = NSApp.keyWindow?.windowController as? HistoryWindow,
+              let shortcut = keys.handlers[.panelDefault] else { throw Failure(reason: "No picker or shortcut") }
+        let tools = history.historyToolsMenu()
+        let pin = tools.indexOfItem(withTitle: uiText("Keep Window Open"))
+        try check(pin >= 0 && !history.isPinnedPanel, "Missing pin action")
+        tools.performActionForItem(at: pin)
+        let overPanel = try await open(delegate.makeActionsMenu())
+        shortcut()
+        try await wait("Shortcut did not restore the pinned panel") {
+            !overPanel.isVisible && history.isPinnedPanel && history.window?.isKeyWindow == true
+        }
+        tools.performActionForItem(at: pin)
+        history.onSwitchMode?()
+        try await wait("Missing standalone history") { history.mode == .standalone && history.window?.isKeyWindow == true }
+        let overStandalone = try await open(NSApp.helpMenu)
+        button.performClick(nil)
+        try await wait("Status click hid standalone history while welcome was open") {
+            !overStandalone.isVisible && history.mode == .standalone && history.window?.isKeyWindow == true
+        }
+        history.dismiss()
+        try check(board.changeCount == change, "Reading welcome changed the clipboard")
+        print("PASS welcome via status, Help and gear menus, live shortcuts, Escape and Return to history")
+        print("PASS shortcut and status clicks return from welcome to pinned and standalone history")
     }
 
     private static func checkLockedEditorSave(_ delegate: AppDelegate, store: HistoryStore, dialog: ClipboardDialog,
