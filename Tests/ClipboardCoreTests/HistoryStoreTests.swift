@@ -94,6 +94,7 @@ struct ClipboardCoreChecks {
             ("PasteNow list and pin exports isolate memberships, sources and exclusions", suite.testScopedPasteNowExport),
             ("PasteNow export includes exclusions only when supplied and round-trips a rules-only file", suite.testPasteNowExportExclusions),
             ("archive duplicates preserve custom titles and refresh source", suite.testArchiveDuplicateSourceWithCustomTitle),
+            ("archive counts reflect committed rows, restored deletions and later retention", suite.testArchiveCounts),
             ("archive round trip and repeated import", suite.testArchiveRoundTripAndIdempotentImport)
         ] {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -1178,7 +1179,7 @@ struct ClipboardCoreChecks {
 
         let unseen = try store.record(plain("Unreadable on first export"))
         try fixtureSQL(raw, "UPDATE clip_payloads SET data = X'000304' WHERE clip_id = \(unseen)")
-        try store.exportArchive(to: archive)
+        try expectEqual(try store.exportArchive(to: archive), 1)
         try expect(try store.entry(for: unseen) == nil)
         let imported = try HistoryStore(url: directory.appendingPathComponent("incoming.sqlite"))
         try imported.importArchive(from: archive)
@@ -3032,7 +3033,7 @@ struct ClipboardCoreChecks {
         _ = try source.stageDeletion([hidden, gone], hidingCollectionMembers: true)
         let archive = directory.appendingPathComponent("history.ocarchive")
         let json = directory.appendingPathComponent("history.json")
-        try source.exportArchive(to: archive)
+        try expectEqual(try source.exportArchive(to: archive), 2)
         _ = try source.exportPasteNow(to: json)
         try expectEqual(try source.pendingDeletionBatch().hiddenIDs, [hidden])
         try expect(try source.undoDeletion())
@@ -3802,6 +3803,45 @@ struct ClipboardCoreChecks {
         try expectEqual(try local.entries().count, 3)
     }
 
+    private func testArchiveCounts(_ directory: URL) throws {
+        let source = try HistoryStore(url: directory.appendingPathComponent("source.sqlite"))
+        let url = directory.appendingPathComponent("destination.sqlite")
+        let destination = try HistoryStore(url: url)
+        let archive = directory.appendingPathComponent("counts.ocarchive")
+        try expectEqual(try source.exportArchive(to: archive), 0)
+        try expectEqual(try destination.importArchive(from: archive).clipCount, 0)
+
+        let duplicate = plain("Restore existing clip")
+        let pending = try destination.record(duplicate)
+        try destination.stageDeletion([pending])
+        let saved = try source.record(duplicate)
+        let list = try source.createList(name: "Saved")
+        try source.setMembership(true, entryID: saved, listID: list)
+        _ = try source.record(plain("Unfiled clip"))
+        try expectEqual(try source.exportArchive(to: archive), 2)
+
+        // Fail after both payloads were processed. The restored deletion and new clip must roll back together.
+        let raw = try openFixtureConnection(url)
+        defer { sqlite3_close(raw) }
+        try fixtureSQL(raw, """
+            CREATE TRIGGER reject_import BEFORE INSERT ON memberships
+            BEGIN SELECT RAISE(ABORT, 'fixture rejected membership'); END
+            """)
+        try expectError { try destination.importArchive(from: archive) }
+        try expectEqual(try destination.pendingDeletionBatch().deletedIDs, [pending])
+        try expectEqual(try destination.countEntries(), 0)
+        try fixtureSQL(raw, "DROP TRIGGER reject_import")
+
+        let result = try destination.importArchive(from: archive)
+        try expectEqual(result.clipCount, 2)
+        try expectEqual(result.addedCount, 1)
+        try expectEqual(result.mergedCount, 1)
+        try expectEqual(try destination.countEntries(), 2)
+        try expect(try destination.pendingDeletionBatch().deletedIDs.isEmpty)
+        try destination.prune(maxCount: 0)
+        try expectEqual(try destination.entries().map(\.id), [pending])
+    }
+
     private func testArchiveRoundTripAndIdempotentImport(_ directory: URL) throws {
         let store = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
         let snippet = "Archive " + String(repeating: "abc ", count: 2_000) + "retainedToken"
@@ -3824,8 +3864,12 @@ struct ClipboardCoreChecks {
         try expectError { try store.exportArchive(to: directory.appendingPathComponent("history.sqlite")) }
         let imported = try HistoryStore(url: directory.appendingPathComponent("imported.sqlite"))
         _ = try imported.record(plain(snippet, date: .distantPast))
-        try imported.importArchive(from: archive)
-        try imported.importArchive(from: archive)
+        let initial = try imported.importArchive(from: archive)
+        try expectEqual(initial.addedCount, 1)
+        try expectEqual(initial.mergedCount, 1)
+        let repeated = try imported.importArchive(from: archive)
+        try expectEqual(repeated.addedCount, 0)
+        try expectEqual(repeated.mergedCount, 2)
         let invalid = directory.appendingPathComponent("invalid.ocarchive")
         try Data("Invalid archive".utf8).write(to: invalid)
         try expectError { try imported.importArchive(from: invalid) }

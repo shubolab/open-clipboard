@@ -6,8 +6,18 @@ import Darwin
 import Glibc
 #endif
 
+/// Source clips processed by a committed archive import, before any later retention cleanup.
+public struct ArchiveImportSummary: Equatable, Sendable {
+    public fileprivate(set) var addedCount = 0
+    /// Existing payloads, whether their metadata changed, stayed the same or a pending deletion was undone.
+    public fileprivate(set) var mergedCount = 0
+    public var clipCount: Int { addedCount + mergedCount }
+}
+
 extension HistoryStore {
-    public func exportArchive(to destination: URL) throws {
+    /// Counts clips in the installed archive, including clips hidden from history.
+    @discardableResult
+    public func exportArchive(to destination: URL) throws -> Int {
         try ensureSeparateFromDatabase(destination)
         let staging = destination.deletingLastPathComponent().appendingPathComponent(".clipboard-\(UUID().uuidString).sqlite")
         defer { try? FileManager.default.removeItem(at: staging) }
@@ -20,11 +30,13 @@ extension HistoryStore {
             _ = try snapshot.scalar("SELECT count(*) FROM sqlite_master")
             return (snapshot, inactiveIDs, pendingHistoryHides)
         }
-        try Self.writeBackup(from: snapshot, to: staging, excluding: inactiveIDs, hiding: pendingHistoryHides)
+        let count = try Self.writeBackup(from: snapshot, to: staging, excluding: inactiveIDs, hiding: pendingHistoryHides)
         try Self.installExport(stagedAt: staging, destination: destination)
+        return count
     }
 
-    public func importArchive(from source: URL) throws {
+    @discardableResult
+    public func importArchive(from source: URL) throws -> ArchiveImportSummary {
         try ensureSeparateFromDatabase(source)
         let archive = try SQLiteConnection(url: source, writable: false)
         try archive.execute("PRAGMA trusted_schema = OFF; PRAGMA query_only = ON; BEGIN")
@@ -32,8 +44,8 @@ extension HistoryStore {
               let version = try archive.scalar("PRAGMA user_version"), (1...Self.schemaVersion).contains(version) else {
             throw HistoryStoreError.invalidArchive
         }
-        try transaction {
-            let clipIDs = try importClips(from: archive)
+        return try transaction {
+            let (clipIDs, summary) = try importClips(from: archive)
             try importPinnedOrder(from: archive, clipIDs: clipIDs)
             let (listIDs, needsPasteNowFields, needsPasteNowTypes) = try importLists(from: archive, version: version)
             let memberships = try archive.statement("SELECT list_id, entry_id FROM memberships ORDER BY list_id, position, entry_id")
@@ -45,6 +57,7 @@ extension HistoryStore {
             }
             if needsPasteNowFields { try backfillPasteNowFields() }
             if needsPasteNowTypes { try backfillPasteNowTypes() }
+            return summary
         }
     }
 
@@ -134,7 +147,7 @@ extension HistoryStore {
     }
 
     private static func writeBackup(from snapshot: SQLiteConnection, to staging: URL, excluding inactiveIDs: [Int64],
-                                    hiding pendingHistoryHides: [Int64]) throws {
+                                    hiding pendingHistoryHides: [Int64]) throws -> Int {
         try Self.createPrivateFileIfNeeded(staging)
         let output = try SQLiteConnection(url: staging, writable: true)
         guard let backup = sqlite3_backup_init(output.handle, "main", snapshot.handle, "main") else {
@@ -155,9 +168,11 @@ extension HistoryStore {
             try output.execute("COMMIT")
         }
         try output.execute("VACUUM")
+        // Concurrent captures can change the live database while the backup runs.
+        return Int(try output.scalar("SELECT count(*) FROM clips") ?? 0)
     }
 
-    private func importClips(from archive: SQLiteConnection) throws -> [Int64: Int64] {
+    private func importClips(from archive: SQLiteConnection) throws -> ([Int64: Int64], ArchiveImportSummary) {
         let hasPasteNowFields = try archive.scalar("SELECT 1 FROM sqlite_master WHERE name = 'clip_pastenow_fields' AND type = 'table'") == 1
         let pasteNowColumns = hasPasteNowFields ? "f.body_mode, f.is_file_url, f.body, f.imported" : "NULL, NULL, NULL, NULL"
         let pasteNowJoin = hasPasteNowFields
@@ -195,6 +210,7 @@ extension HistoryStore {
             ORDER BY c.created_at, c.id
             """)
         var ids: [Int64: Int64] = [:]
+        var summary = ArchiveImportSummary()
         var newHiddenIDs: [Int64] = []
         var newPinnedIDs: [Int64] = []
         while try clips.next() {
@@ -250,6 +266,7 @@ extension HistoryStore {
                 }
             }
             if let existing = try matchingClip(payload: payload, fingerprint: fingerprint) {
+                summary.mergedCount += 1
                 let entryID = existing.integer(0)
                 try restoreStagedClip(entryID)
                 ids[sourceID] = entryID
@@ -316,6 +333,7 @@ extension HistoryStore {
                 try updateMatchTypes(id: entryID)
                 if let exclusionTypes { try saveExclusionTypes(exclusionTypes, id: entryID) }
                 try adoptSearchOverflow(id: entryID, clearingExisting: false)
+                summary.addedCount += 1
                 ids[sourceID] = entryID
                 if pinned { newPinnedIDs.append(entryID) }
                 if clips.integer(19) != 0 { newHiddenIDs.append(entryID) }
@@ -327,7 +345,7 @@ extension HistoryStore {
         }
         try updatePinned(true, entryIDs: newPinnedIDs)
         try updateHiddenFromHistory(true, entryIDs: newHiddenIDs)
-        return ids
+        return (ids, summary)
     }
 
     private func copyArchivedSearchOverflow(from archive: SQLiteConnection, sourceID: Int64, id: Int64) throws {
