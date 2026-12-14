@@ -180,7 +180,7 @@ enum ClipPresentation {
     }
 
     static func linkText(_ payload: ClipboardPayload) -> String? {
-        if let group = LinkTitles.webKitGroup(in: payload) { return group.text }
+        if let group = LinkTitles.linkGroup(in: payload) { return group.text }
         return LinkTitles.destination(in: payload) ?? plainText(payload)
     }
 
@@ -190,7 +190,7 @@ enum ClipPresentation {
         case .file:
             return fileURLs(payload).first
         case .link:
-            guard LinkTitles.webKitGroup(in: payload) == nil,
+            guard payload.items.count == 1, LinkTitles.webKitGroup(in: payload) == nil,
                   let value = linkText(payload)?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !value.contains(where: \.isWhitespace), let url = URL(string: value),
                   let scheme = url.scheme?.lowercased(), !url.isFileURL else { return nil }

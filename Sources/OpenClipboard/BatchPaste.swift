@@ -110,7 +110,11 @@ enum BatchPaste {
         guard !ids.isEmpty else { return nil }
         var list = TextList(style: style)
         let complete = try store.visitPayloads(for: ids, maximumEncodedBytes: limit, cancellation: cancellation,
-            projecting: { _, types, _, read in
+            projecting: { _, types, sizes, read in
+                if types.contains(NSPasteboard.PasteboardType.URL.rawValue) ||
+                    types.contains(where: LinkTitles.webURLsWithTitles.contains) {
+                    return try ClipReference.link.item(types: types, sizes: sizes, read: read)
+                }
                 // A group can advertise a string for its first bookmark only.
                 let primary = types.firstIndex(of: NSPasteboard.PasteboardType.string.rawValue)
                     ?? types.firstIndex(of: NSPasteboard.PasteboardType.URL.rawValue)
@@ -121,7 +125,12 @@ enum BatchPaste {
                 }
                 return try ClipboardItem(representations: indices.map { .init(type: types[$0], data: try read($0)) })
             }) { source in
-                guard list.append(source, cancellation: cancellation) else {
+                let input: ClipboardPayload
+                if isNativeLinkGroup(source) {
+                    guard let text = linkTextPayload(source) else { throw PasteSelectionLoader.PreparationError.textList }
+                    input = text
+                } else { input = source }
+                guard list.append(input, cancellation: cancellation) else {
                     if cancellation.isCancelled { throw CancellationError() }
                     throw PasteSelectionLoader.PreparationError.textList
                 }
@@ -217,8 +226,28 @@ enum BatchPaste {
         return ClipboardItem(representations: result)
     }
 
-    static func preferringPlainText(_ payload: ClipboardPayload) -> ClipboardPayload {
-        ClipboardPayload(items: payload.items.map { item in
+    private nonisolated static func linkTextPayload(_ payload: ClipboardPayload) -> ClipboardPayload? {
+        guard let text = ClipPresentation.linkText(payload), !text.isEmpty else { return nil }
+        var formats = [ClipboardRepresentation(type: NSPasteboard.PasteboardType.string.rawValue, data: Data(text.utf8))]
+        if ClipReference.isConcealed(payload) {
+            formats.append(.init(type: MacClipboard.concealedType.rawValue, data: Data()))
+        }
+        return ClipboardPayload(items: [.init(representations: formats)])
+    }
+
+    nonisolated static func isNativeLinkGroup(_ payload: ClipboardPayload) -> Bool {
+        payload.items.count > 1 && payload.items.allSatisfy { item in
+            item.representations.contains {
+                $0.type == NSPasteboard.PasteboardType.URL.rawValue || LinkTitles.webURLsWithTitles.contains($0.type)
+            }
+        }
+    }
+
+    static func preferringPlainText(_ payload: ClipboardPayload, kind: ClipKind? = nil) -> ClipboardPayload {
+        if kind == .link || (kind == nil && isNativeLinkGroup(payload)) {
+            return linkTextPayload(payload) ?? payload
+        }
+        return ClipboardPayload(items: payload.items.map { item in
             let formats = item.representations
             return plainTextItem(types: formats.map(\.type)) { formats[$0].data } ?? item
         })
@@ -226,7 +255,15 @@ enum BatchPaste {
 
     static func concatenateText(_ payloads: [ClipboardPayload]) -> ClipboardPayload? {
         guard payloads.count > 1, payloads.allSatisfy({ !$0.items.isEmpty }) else { return nil }
-        let items = payloads.flatMap(\.items)
+        var items: [ClipboardItem] = []
+        for payload in payloads {
+            if isNativeLinkGroup(payload) {
+                guard let text = linkTextPayload(payload) else { return nil }
+                items.append(contentsOf: text.items)
+            } else {
+                items.append(contentsOf: payload.items)
+            }
+        }
         let concealed = MacClipboard.concealedType.rawValue
         let isConcealed = items.contains { $0.representations.contains { ClipReference.isPrivacyMarker($0.type) } }
         if !items.contains(where: { $0.representations.contains { richTypes.contains($0.type) } }) {

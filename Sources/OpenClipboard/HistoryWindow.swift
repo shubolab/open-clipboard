@@ -3986,8 +3986,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     func chooseLink(in menu: HistoryLinkMenu, for entry: ClipSummary, context: PasteContext,
-                    present: (HistoryLinkMenu, NSPoint, NSView) -> Void = { menu, point, view in
-                        menu.popUp(positioning: nil, at: point, in: view)
+                    present: @MainActor (HistoryLinkMenu, NSPoint, NSView) -> Void = { menu, point, view in
+                        menu.popUp(positioning: menu.preferredItem, at: point, in: view)
                     }) -> URL? {
         guard context == pasteContext, context.isKey, singleSelectedEntry == entry,
               let window, let root = window.contentView, preparePicker() else { return nil }

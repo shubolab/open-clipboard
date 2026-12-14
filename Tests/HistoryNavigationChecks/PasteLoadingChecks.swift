@@ -223,6 +223,61 @@ extension HistoryNavigationChecks {
         try expect(menuFiles == expectedFiles && menuGroups == expectedLinks && openedLink == expectedSingle,
                    "Menu and open actions can read paths and links without retrieving stored snapshots")
 
+        func linkEntry(_ items: [ClipboardItem]) throws -> ClipSummary {
+            let id = try store.record(.init(kind: .link, title: "Link projection", payload: .init(items: items)))
+            guard let entry = try store.entry(for: id) else { throw Failure(message: "Missing projected link") }
+            return entry
+        }
+        let caption = ClipboardRepresentation(type: fallback.type, data: Data(repeating: 65, count: 8_192))
+        let longText = ClipboardRepresentation(type: fallback.type, data: Data(repeating: 66, count: 1_100_000))
+        let html = ClipboardRepresentation(type: NSPasteboard.PasteboardType.html.rawValue, data: image.data)
+        let firstItem = ClipboardItem(representations: [html, first, image, longText, name, linkMarker])
+        let formats = firstItem.representations
+        let reduced = try ClipReference.link.item(types: formats.map(\.type), sizes: formats.map(\.data.count)) { index in
+            guard formats[index].data.count <= 8192 else { throw Failure(message: "Fetched an oversized link alternative") }
+            return formats[index].data
+        }
+        try expect(reduced?.representations == [first, name, linkMarker],
+                   "Markdown projection skips large string and HTML alternatives when a URL exists")
+        let secondItem = ClipboardItem(representations: [caption, bookmarks, oversizedName, image])
+        let onlyText = ClipboardItem(representations: [fallback])
+        let multi = try linkEntry([firstItem, secondItem, onlyText])
+        let projected = ClipboardPayload(items: [
+            .init(representations: [first, name, linkMarker]),
+            .init(representations: [caption, bookmarks]), onlyText
+        ])
+        let menu = try ClipReference.read(multi, in: store, forMenu: true)
+        let opened = try ClipReference.read(multi, in: store)
+        let preview = try ClipReference.readLinkForPreview(multi, in: store)
+        try expect(menu == projected && opened == projected && preview == projected,
+                   "Choose formats per item, retaining URL names, short captions, groups and text-only destinations")
+        try store.rename(multi.id, title: "Renamed")
+        let stale = try ClipReference.read(multi, in: store)
+        try expect(stale == nil, "A stale link summary cannot fall back to an unversioned full payload")
+        let long = try linkEntry([.init(representations: [image, longText])])
+        let body = try ClipReference.readLinkForPreview(long, in: store)
+        let menuBody = try ClipReference.read(long, in: store, forMenu: true)
+        try expect(body?.items == [.init(representations: [longText])] && menuBody == nil,
+                   "A long single text-only preview has a separate budget from link menus")
+        let oversizedURL = ClipboardRepresentation(type: first.type, data: Data(repeating: 65, count: 8_193))
+        let oversizedGroup = ClipboardRepresentation(type: bookmarks.type,
+            data: Data(repeating: 65, count: LinkTitles.maximumWebKitBytes + 1))
+        for broken in [[first, oversizedGroup], [oversizedURL, fallback], [linkMarker, image], [longText]] {
+            let incomplete = try linkEntry([firstItem, .init(representations: broken)])
+            let opened = try ClipReference.read(incomplete, in: store)
+            let preview = try ClipReference.readLinkForPreview(incomplete, in: store)
+            try expect(opened == nil && preview == nil, "A rejected item cannot collapse a group to its first URL")
+        }
+        // More than 32 representations use the bounded legacy decoder.
+        let extras = (0..<32).map { ClipboardRepresentation(type: "test.extra.\($0)", data: Data()) }
+        let legacyLink = try linkEntry([.init(representations: extras + [first, name])])
+        let legacyBody = try ClipReference.readLinkForPreview(legacyLink, in: store)
+        let legacyLarge = try linkEntry([.init(representations: extras + [image, first])])
+        let legacyOversized = try ClipReference.read(legacyLarge, in: store)
+        try expect(legacyBody?.items == [.init(representations: [first, name])] && legacyOversized == nil,
+                   "Unsupported layouts still project small links without decoding large unknown blobs")
+        print("PASS bounded link projections for menus, previews, large alternate formats and legacy records")
+
         let loader = PasteSelectionLoader()
         defer { loader.cancel() }
         func load(_ selection: [ClipSummary], as reference: ClipReference) async throws -> [ClipboardPayload] {

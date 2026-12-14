@@ -109,7 +109,7 @@ actor ClipPreviewLoader {
                 return
             }
             self.imageGroup = nil
-            if entry.kind == .link, let group = LinkTitles.webKitGroup(in: payload) {
+            if entry.kind == .link, let group = LinkTitles.linkGroup(in: payload) {
                 // Never load one bookmark as a web page on behalf of the group.
                 combinedText = group.text ?? NSLocalizedString("Preview unavailable for this format.", comment: "No clipboard preview")
                 self.payload = ClipboardPayload(items: [])
@@ -183,7 +183,11 @@ actor ClipPreviewLoader {
     func load(_ id: Int64, in store: HistoryStore, query: String? = nil) throws -> Content? {
         try autoreleasepool {
             guard !Task.isCancelled, let entry = try store.entry(for: id), !Task.isCancelled else { return nil }
-            if entry.byteCount > TextPreviewPage.byteLimit, [.text, .richText, .link].contains(entry.kind) {
+            if entry.kind == .link {
+                guard let payload = try ClipReference.readLinkForPreview(entry, in: store) else { return nil }
+                return Content(entry: entry, payload: payload, query: query)
+            }
+            if entry.byteCount > TextPreviewPage.byteLimit, [.text, .richText].contains(entry.kind) {
                 if let page = try store.textPreviewPage(for: entry, query: query) {
                     return Content(entry: entry, payload: .init(items: []), query: query, textPage: page, pageStore: store)
                 }

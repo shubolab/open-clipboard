@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 import Network
 import Security
+import UniformTypeIdentifiers
 
 enum LinkTitles {
     static let urlName = "public.url-name"
@@ -12,20 +13,56 @@ enum LinkTitles {
         "dyn.ah62d4rv4gu8zs3pcnzme2641rf4guzdmsv0gn64uqm10c6xenv61a3k",
     ]
     private static let urlType = "public.url"
-    private static let concealedType = "org.nspasteboard.ConcealedType"
-    private static let maximumWebKitBytes = 32_768
+    static let maximumWebKitBytes = 32_768
+    private static let maximumIndexBytes = 128 * 1_024
+    private static let maximumGroupBytes = 1_048_576
 
-    struct WebKitGroup {
+    struct LinkGroup {
+        // Native items can carry a description distinct from the URL name.
+        // Keep it for search even though only one title is shown in the menu.
+        let descriptions: [Int: String]
+        init(links: [(url: String, title: String)]?, descriptions: [Int: String] = [:]) {
+            self.links = links
+            self.descriptions = descriptions
+        }
+
         // A damaged or oversized list is still a group. Falling back to its
         // public.url alternative would silently keep only the first bookmark.
         let links: [(url: String, title: String)]?
 
         var text: String? {
-            links?.map { link in
-                guard let name = LinkTitles.polished(link.title, limit: LinkTitles.maximumWebKitBytes),
-                      name != link.url else { return link.url }
-                return name + "\n" + link.url
-            }.joined(separator: "\n")
+            guard let links else { return nil }
+            var result = ""
+            for (index, link) in links.enumerated() {
+                let name = LinkTitles.polished(link.title, limit: LinkTitles.maximumWebKitBytes)
+                for field in [name == link.url ? nil : name, descriptions[index], link.url].compactMap({ $0 }) {
+                    if !result.isEmpty { result.append("\n") }
+                    result.append(field)
+                }
+            }
+            return result
+        }
+
+        func preferredIndex(for query: String?) -> Int? {
+            guard let query, let links else { return nil }
+            let terms = HistoryStore.searchTerms(query).prefix(16).map(String.init)
+            guard !terms.isEmpty else { return nil }
+            var best: Int?
+            var score = 0
+            let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+            let locale = Locale(identifier: "en_US_POSIX")
+            for (index, link) in links.enumerated() {
+                let fields = [link.title, link.url, descriptions[index] ?? ""]
+                let hits = terms.reduce(0) { count, term in
+                    count + (fields.contains { $0.range(of: term, options: options, locale: locale) != nil } ? 1 : 0)
+                }
+                if hits > score {
+                    best = index
+                    score = hits
+                    if score == terms.count { break }
+                }
+            }
+            return best
         }
 
         var destinations: [(title: String, url: URL)]? {
@@ -41,15 +78,71 @@ enum LinkTitles {
         }
     }
 
-    static func webKitGroup(in payload: ClipboardPayload) -> WebKitGroup? {
+    static func webKitGroup(in payload: ClipboardPayload) -> LinkGroup? {
         guard payload.items.count == 1, let item = payload.items.first,
               item.representations.contains(where: { webURLsWithTitles.contains($0.type) }) else { return nil }
-        guard let links = webKitLinks(in: item), !links.isEmpty else { return WebKitGroup(links: nil) }
+        guard let links = webKitLinks(in: item), !links.isEmpty else { return LinkGroup(links: nil) }
         guard links.count > 1 else { return nil }
         // Binary plists can reference the same string repeatedly. Bound the
         // expanded text as well as the encoded representation.
         let size = links.reduce(0) { $0 + $1.url.utf8.count + $1.title.utf8.count }
-        return WebKitGroup(links: size <= maximumWebKitBytes ? links : nil)
+        return LinkGroup(links: size <= maximumWebKitBytes ? links : nil)
+    }
+
+    /// A malformed group is distinct from a single link. Never use the
+    /// compatibility URL of the first item as the destination of the group.
+    static func linkGroup(in payload: ClipboardPayload) -> LinkGroup? {
+        guard payload.items.count > 1 else { return webKitGroup(in: payload) }
+        let invalid = LinkGroup(links: nil)
+        guard payload.items.count <= 128 else { return invalid }
+        var links: [(url: String, title: String)] = []
+        var descriptions: [Int: String] = [:]
+        var remaining = maximumGroupBytes
+        for item in payload.items {
+            let single = ClipboardPayload(items: [item])
+            if let group = webKitGroup(in: single) {
+                guard let members = group.links, members.count <= 128 - links.count else { return invalid }
+                for member in members {
+                    remaining -= member.url.utf8.count + member.title.utf8.count + 2
+                    guard remaining >= 0 else { return invalid }
+                    links.append(member)
+                }
+                continue
+            }
+            let native = item.representations.first { $0.type == urlType }
+            if let native, native.data.isEmpty || native.data.count > 8_192 { return invalid }
+            let plain = item.representations.first { $0.type == "public.utf8-plain-text" }
+                ?? (native == nil ? item.representations.first {
+                    $0.type != urlName && UTType($0.type)?.conforms(to: .plainText) == true
+                } : nil)
+            let description = plain.flatMap {
+                $0.data.count <= maximumURLNameBytes ? decodeString($0.data) : nil
+            }
+            guard links.count < 128,
+                  let value = destination(in: single) ?? description,
+                  !value.isEmpty, value.utf8.count <= 8_192 else { return invalid }
+            let label = description.flatMap {
+                $0 == value ? nil : polished($0, limit: maximumURLNameBytes)
+            }
+            let title = nativeTitle(in: single, for: value, limit: maximumURLNameBytes) ?? label ?? ""
+            if let label, label != title { descriptions[links.count] = label }
+            remaining -= value.utf8.count + title.utf8.count + (descriptions[links.count]?.utf8.count ?? 0) + 3
+            guard remaining >= 0 else { return invalid }
+            links.append((value, title))
+        }
+        let result = LinkGroup(links: links, descriptions: descriptions)
+        guard result.destinations != nil else { return invalid }
+        return result
+    }
+
+    static func indexedGroupText(in payload: ClipboardPayload) -> String? {
+        // The full capture path also indexes long compatibility text. Don't
+        // replace it with the smaller menu projection when saving the clip.
+        if payload.items.count > 1, payload.items.contains(where: { item in
+            item.representations.contains { $0.type == "public.utf8-plain-text" && $0.data.count > maximumURLNameBytes }
+        }) { return nil }
+        guard let text = linkGroup(in: payload)?.text, text.utf8.count <= maximumIndexBytes else { return nil }
+        return text
     }
 
     static let maximumMarkdownBytes = 32 * 1_024 * 1_024
@@ -116,7 +209,7 @@ enum LinkTitles {
     static func lookupURL(for draft: ClipDraft) -> URL? {
         guard draft.kind == .link, draft.payload.items.count == 1,
               webKitGroup(in: draft.payload) == nil,
-              !draft.payload.items[0].representations.contains(where: { $0.type == concealedType }) else { return nil }
+              !ClipReference.isConcealed(draft.payload) else { return nil }
         let link = destination(in: draft.payload) ?? draft.text
         guard let link else { return nil }
         let candidate = link.trimmingCharacters(in: .whitespacesAndNewlines)

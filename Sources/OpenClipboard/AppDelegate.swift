@@ -165,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
                 return
             }
-            history.setGroupedLinkTextProvider { LinkTitles.webKitGroup(in: $0)?.text }
+            history.setGroupedLinkTextProvider { LinkTitles.indexedGroupText(in: $0) }
             try preferences.installCollections(in: history)
             store = history
             reloadCollectionMetadata()
@@ -2217,30 +2217,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return name.lowercased().hasSuffix(".app") ? String(name.dropLast(4)) : name
     }
 
+    @MainActor
+    struct DestinationRequest {
+        private weak var history: HistoryWindow?
+        let context: HistoryWindow.PasteContext
+
+        init?(for entry: ClipSummary, in history: HistoryWindow?) {
+            guard let history, let context = history.pasteContext, context.ids == [entry.id] else { return nil }
+            self.history = history
+            self.context = context
+        }
+
+        func currentHistory(in browser: HistoryWindow?) -> HistoryWindow? {
+            // A contextual click may leave a pinned window non-key. Match its
+            // original focus state and reject a move away and back to the same ID.
+            guard let history, history === browser, let window = history.window,
+                  window.isVisible, !window.isMiniaturized, history.pasteContext == context else { return nil }
+            return history
+        }
+    }
+
     private func openDestination(for entry: ClipSummary, in store: HistoryStore) {
-        guard HistoryItemCommand.open.action(for: entry.kind) != nil else { return }
-        let context = browser?.pasteContext
+        guard HistoryItemCommand.open.action(for: entry.kind) != nil,
+              let request = DestinationRequest(for: entry, in: browser) else { return }
+        let query = request.context.query.text
         // File records can contain large Finder previews. Decode only on explicit
         // action and keep file system checks off the main thread.
-        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak history = browser] in
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let payload = try? ClipReference.read(entry, in: store)
-            let group = entry.kind == .link ? payload.flatMap(LinkTitles.webKitGroup(in:)) : nil
+            let group = entry.kind == .link ? payload.flatMap(LinkTitles.linkGroup(in:)) : nil
+            let preferredIndex = group?.preferredIndex(for: query)
             let url = group == nil ? payload.flatMap { ClipPresentation.openDestination(for: entry.kind, in: $0) } : nil
             let missing = url.map { $0.isFileURL && !FileManager.default.fileExists(atPath: $0.path) } ?? false
-            DispatchQueue.main.async { [weak self, weak history] in
-                guard let self else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.store === store, let history = request.currentHistory(in: self.browser) else { return }
                 if missing {
                     showStatus(uiText("The original files could not be found"), symbol: "exclamationmark.circle")
                     return
                 }
                 let destination: URL?
                 if let group {
-                    guard let history, history === browser, let context, context == history.pasteContext else { return }
-                    guard let menu = HistoryLinkMenu(group: group) else {
+                    guard let menu = HistoryLinkMenu(group: group, preferredIndex: preferredIndex) else {
                         showStatus(uiText("Could not open this clip"), symbol: "exclamationmark.circle")
                         return
                     }
-                    guard let selected = history.chooseLink(in: menu, for: entry, context: context) else { return }
+                    guard let selected = history.chooseLink(in: menu, for: entry, context: request.context) else { return }
                     destination = selected
                 } else {
                     destination = url
@@ -2255,12 +2276,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func revealInFinder(_ entry: ClipSummary, in store: HistoryStore) {
+        guard let request = DestinationRequest(for: entry, in: browser) else { return }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let payload = try? ClipReference.read(entry, in: store)
             let files = payload.map(ClipPresentation.fileURLs) ?? []
             let existing = files.filter { FileManager.default.fileExists(atPath: $0.path) }
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
+                guard let self, self.store === store, request.currentHistory(in: self.browser) != nil else { return }
                 if existing.isEmpty {
                     showStatus(uiText("The original files could not be found"), symbol: "exclamationmark.circle")
                 } else if !testing {
@@ -2650,9 +2672,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 guard let entry = try store.entry(for: entryID) else { throw PreviewShareError.unavailable }
                 guard entry.byteCount <= PreviewShareItem.maximumBytes else { throw PreviewShareError.tooLarge }
-                guard let payload = try store.payload(for: entryID, maximumEncodedBytes: PreviewShareItem.maximumBytes) else {
-                    throw PreviewShareError.unavailable
-                }
+                let source = try entry.kind == .link
+                    ? ClipReference.readLinkForPreview(entry, in: store)
+                    : store.payload(for: entryID, maximumEncodedBytes: PreviewShareItem.maximumBytes)
+                guard let payload = source else { throw PreviewShareError.unavailable }
                 let item = try PreviewShareItem.prepare(entry: entry, payload: payload, keeping: activeDirectories)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, let view = anchor() else {
@@ -2841,13 +2864,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let keepsFinderFormats = automatically && destinationBundleID == FinderImageSnapshot.finderBundleID
                 let original = word ? DocumentPasteSequence.originalForWord(payload) : payload
                 let prepared = keepsFinderFormats || entries.first?.kind == .file
-                    ? original : BatchPaste.preferringPlainText(original)
+                    ? original : BatchPaste.preferringPlainText(original, kind: entries.first?.kind)
                 written = board.write(prepared, sourceBundleID: source, expectingChangeCount: submissionOwner)
             default:
                 let usesPlainText = format == .plainText
                 let formatted = if usesPlainText {
                     zip(entries, payloads).map { entry, value in
-                        entry.kind.canEditText ? BatchPaste.preferringPlainText(value) : value
+                        entry.kind.canEditText ? BatchPaste.preferringPlainText(value, kind: entry.kind) : value
                     }
                 } else {
                     payloads
@@ -2966,7 +2989,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 contents = .text(text, concealed: ClipReference.isConcealed(payload))
             default:
                 let asPlainText = format == .plainText && entry.kind.canEditText
-                contents = .original(asPlainText ? BatchPaste.preferringPlainText(payload) : payload)
+                contents = .original(asPlainText ? BatchPaste.preferringPlainText(payload, kind: entry.kind) : payload)
             }
             return DocumentPasteSequence.Step(entry: entry, contents: contents)
         }

@@ -7,7 +7,7 @@ extension HistoryNavigationChecks {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try HistoryStore(url: root.appendingPathComponent("history.sqlite"))
-        store.setGroupedLinkTextProvider { LinkTitles.webKitGroup(in: $0)?.text }
+        store.setGroupedLinkTextProvider { LinkTitles.indexedGroupText(in: $0) }
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         let first = "https://example.org/first"
@@ -97,7 +97,7 @@ extension HistoryNavigationChecks {
         history.onFilter = { _, _, _, _ in [entry, other] }
         history.present(anchor: .centered, lists: [], startIn: .all)
         window.contentView?.layoutSubtreeIfNeeded()
-        let repeated = LinkTitles.WebKitGroup(links: [(first, "Same"), (second, "Same")])
+        let repeated = LinkTitles.LinkGroup(links: [(first, "Same"), (second, "Same")])
         guard let menu = HistoryLinkMenu(group: repeated), let context = history.pasteContext else {
             throw Failure(message: "Missing grouped links menu")
         }
@@ -168,6 +168,83 @@ extension HistoryNavigationChecks {
                 throw Failure(message: "Do not share the compatibility URL instead of the full group")
             } catch PreviewShareError.incomplete {}
         }
+        try checkNativeLinkGroups(store: store, stage: root, web: source)
         print("PASS WebKit group capture, complete search, exact exclusion, safe preview, Markdown and sharing")
+    }
+
+    private static func checkNativeLinkGroups(store: HistoryStore, stage: URL, web: ClipboardPayload) throws {
+        let first = "https://example.invalid/notes"
+        let last = "https://example.invalid/team-result"
+        let other = "https://example.invalid/notes/result"
+        func item(_ url: String, _ title: String?, _ description: String?, icon: Bool = false) -> ClipboardItem {
+            var formats = [ClipboardRepresentation(type: "public.url", data: Data(url.utf8))]
+            if let title { formats.append(.init(type: LinkTitles.urlName, data: Data(title.utf8))) }
+            if let description { formats.append(.init(type: "public.utf8-plain-text", data: Data(description.utf8))) }
+            if icon {
+                formats.append(.init(type: "public.png", data: Data(repeating: 7, count: 1_100_000)))
+                formats.append(.init(type: "net.antelle.keeweb", data: Data()))
+            }
+            return ClipboardItem(representations: formats)
+        }
+        let bare = ClipboardPayload(items: [item(first, nil, nil)])
+        let bareText = BatchPaste.preferringPlainText(bare, kind: .link)
+        try expect(bareText.items.first?.representations == [
+            ClipboardRepresentation(type: "public.utf8-plain-text", data: Data(first.utf8))
+        ], "An explicit plain copy of a native address must emit text even without HTML")
+        let utf16 = ClipboardItem(representations: [
+            .init(type: "public.utf16-plain-text", data: last.data(using: .utf16)!)
+        ])
+        let utf16Links = ClipboardPayload(items: bare.items + [utf16])
+        try expect(LinkTitles.linkGroup(in: utf16Links)?.text == first + "\n" + last,
+                   "A UTF-16 plain-text fallback is an address, not an image or an omitted link")
+        let named = item(first, "Notes", "Notes")
+        let found = item(last, "Café４２", "Team board", icon: true)
+        let payload = ClipboardPayload(items: [named, item(other, nil, "Result"), found])
+        let text = "Notes\n\(first)\nResult\n\(other)\nCafé４２\nTeam board\n\(last)"
+        let draft = ClipDraft(kind: .link, title: "Collection", text: first, payload: payload)
+        let id = try store.record(draft)
+        guard let entry = try store.entry(for: id), let group = LinkTitles.linkGroup(in: payload),
+              let selected = try ClipReference.readLinkForPreview(entry, in: store) else {
+            throw Failure(message: "Missing native link group")
+        }
+        let content = ClipPreviewLoader.Content(entry: entry, payload: selected, query: "cafe42 team-result")
+        let hit = try store.entries(search: "cafe42 team-result", pasteNowUniformType: "public.url")
+        try expect(hit.contains(where: { $0.id == id }) && entry.text == text,
+                   "Index each address, label and compatibility description")
+        try expect(content.combinedText == text && content.payload.items.isEmpty && content.image == nil &&
+                   ClipPresentation.linkText(payload) == text && LinkTitles.lookupURL(for: draft) == nil &&
+                   ClipPresentation.openDestination(for: .link, in: payload) == nil,
+                   "Do not implicitly open a page for a multi-item link clip")
+        let initial = group.preferredIndex(for: "result cafe42")
+        let menu = HistoryLinkMenu(group: group, preferredIndex: initial)
+        try expect(initial == 2 && menu?.preferredItem?.tag == 2 &&
+                   menu?.items.map(\.toolTip) == [first, other, last] &&
+                   group.preferredIndex(for: "notes") == 0 && group.preferredIndex(for: "board") == 2 &&
+                   group.preferredIndex(for: "absent") == nil && group.preferredIndex(for: "") == nil,
+                   "Prefer the most matching terms, folding width, case and accents and breaking ties in clipboard order")
+        let share = try PreviewShareItem.prepare(entry: entry, payload: payload, keeping: [], stagingRoot: stage)
+        let editable = try EditableClipText.completeText(for: payload, kind: .link)
+        let plain = BatchPaste.preferringPlainText(payload, kind: .link)
+        try expect(share.urls.map(\.absoluteString) == [first, other, last] && share.sharingItems as? [String] == [text] &&
+                   share.stagingDirectory == nil && editable == text && ClipPresentation.plainText(plain) == text &&
+                   ClipReference.isConcealed(plain), "Share and convert a complete group without staging its icons")
+        let list = try BatchPaste.textList(for: [id], in: store, limit: .max, style: .dash, cancellation: .init())
+        let expected = text.split(separator: "\n").map { "- " + $0 + "\n" }.joined()
+        try expect(list?.payload.flatMap(ClipPresentation.plainText) == expected, "List formatting includes every name and URL")
+        let mixed = ClipboardPayload(items: [named] + web.items + [found, named])
+        let addresses = LinkTitles.linkGroup(in: mixed)?.destinations?.map { $0.url.absoluteString }
+        try expect(addresses == [first, "https://example.org/first", "https://example.org/second-needle", last, first],
+                   "Keep repeats and flatten a WebKit item once between native URL items")
+        let invalid = ClipboardPayload(items: [named, item("file:///tmp/secret", "File", nil)])
+        try expect(LinkTitles.linkGroup(in: invalid)?.links == nil && ClipPresentation.linkText(invalid) == nil &&
+                   ClipPresentation.openDestination(for: .link, in: invalid) == nil,
+                   "A local file in a web group cannot expose the first destination")
+        do {
+            _ = try PreviewShareItem.prepare(entry: entry, payload: invalid, keeping: [], stagingRoot: stage)
+            throw Failure(message: "Invalid link groups cannot share a partial list")
+        } catch PreviewShareError.incomplete {}
+        let original = try store.payload(for: id)
+        try expect(original == payload, "Link conversions cannot rewrite the stored formats")
+        print("PASS native and mixed link groups, matching menu row, complete preview, plain text, editing and sharing")
     }
 }

@@ -27,11 +27,23 @@ struct PreviewShareItem: Sendable {
 
     let urls: [URL]
     let stagingDirectory: URL?
+    private var linkText: String? = nil
+
+    var sharingItems: [Any] {
+        if let linkText { return [linkText] }
+        return urls
+    }
 
     static func prepare(
         entry: ClipSummary, payload: ClipboardPayload, keeping activeDirectories: Set<URL>,
         stagingRoot: URL = FileManager.default.temporaryDirectory.appendingPathComponent("dev.openclipboard.app.preview-share", isDirectory: true)
     ) throws -> Self {
+        if entry.kind == .link, let group = LinkTitles.linkGroup(in: payload) {
+            guard let destinations = group.destinations, let text = group.text else { throw PreviewShareError.incomplete }
+            // Share the labels and addresses as one ordered text. Keep the original
+            // URLs available to consumers that work directly with URL objects.
+            return Self(urls: destinations.map(\.url), stagingDirectory: nil, linkText: text)
+        }
         let parts = try Self.parts(for: entry, payload: payload)
         var remaining = maximumBytes
         for case let .staged(data, _) in parts {
@@ -67,10 +79,6 @@ struct PreviewShareItem: Sendable {
     }
 
     private static func parts(for entry: ClipSummary, payload: ClipboardPayload) throws -> [Part] {
-        if entry.kind == .link, let group = LinkTitles.webKitGroup(in: payload) {
-            guard let destinations = group.destinations else { throw PreviewShareError.incomplete }
-            return destinations.map { .original($0.url) }
-        }
         let combinesText = payload.items.count > 1 && entry.kind.canEditText
         if !combinesText, entry.kind == .link, let text = ClipPresentation.linkText(payload),
            let url = URL(string: text), url.scheme != nil, !url.isFileURL {
@@ -164,7 +172,7 @@ final class PreviewShare: NSObject, NSSharingServicePickerDelegate, NSSharingSer
     func show(relativeTo anchor: NSView, rect: NSRect? = nil,
               onPickerChange: ((NSSharingServicePicker?) -> Void)? = nil) {
         guard picker == nil, onFinish != nil else { return }
-        let picker = NSSharingServicePicker(items: item.urls)
+        let picker = NSSharingServicePicker(items: item.sharingItems)
         picker.delegate = self
         self.picker = picker
         self.onPickerChange = onPickerChange

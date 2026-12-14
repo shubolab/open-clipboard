@@ -94,13 +94,20 @@ extension HistoryStore {
                 WHERE clip_id = ? AND imported = 0 AND body_mode IN (1, 3)
                 """, [.integer(entry.id)])
             if try fields.next(), let text = fields.integer(0) == PasteNowBodyMode.excerpt.rawValue
-                ? entry.text : fields.text(1) {
-                return Self.context(in: text, term: term, first: true, last: true)
+                ? entry.text : fields.text(1), let hit = Self.context(in: text, term: term, first: true, last: true) {
+                return hit
             }
         }
 
         let blob = try PayloadBlob(reader: reader, id: entry.id)
         guard let items = try blob.formats() else { return nil }
+        // Imported compatibility fields may still contain just the first label.
+        // Recover original spelling for a later hit without loading any icon.
+        if entry.kind == .link, let provider = ifAvailable({ groupedLinkTextProvider }),
+           let payload = try Self.linkGroupPayload(items, from: blob), let text = provider(payload),
+           let hit = Self.context(in: text, term: term, first: true, last: true) {
+            return hit
+        }
         if entry.kind == .file {
             // A file search needs all the terms to choose among similarly
             // named paths. Never decode image snapshots or plain fallbacks.

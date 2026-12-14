@@ -181,7 +181,48 @@ extension HistoryNavigationChecks {
             try expect(false, "Command-E edits images")
         }
         try checkEntryMenuSelection(link: link, secondLink: secondLink, firstFile: file1, secondFile: file2)
+        try checkDestinationRequests(link: link, file: file1)
         try checkDeferredMenuDetails(history, store: store, entry: text, listID: group)
+    }
+
+    private static func checkDestinationRequests(link: ClipSummary, file: ClipSummary) throws {
+        typealias Request = AppDelegate.DestinationRequest
+        for mode in [HistoryWindow.Mode.panel, .standalone] {
+            let history = HistoryWindow(mode: mode)
+            guard let window = history.window else { throw Failure(message: "Missing destination window") }
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            history.onFilter = { _, _, _, _ in [link, file] }
+            history.present(anchor: .centered, lists: [], startIn: .all)
+            defer { history.dismiss() }
+            guard let open = Request(for: link, in: history) else {
+                throw Failure(message: "Open should work while search owns the keyboard")
+            }
+            try expect(open.currentHistory(in: history) === history && open.currentHistory(in: nil) == nil &&
+                       Request(for: file, in: history) == nil, "Require the original window and selected entry")
+            history.navigate(.all, search: "fixture")
+            try expect(open.currentHistory(in: history) == nil, "A different query invalidates the old URL")
+            guard let menu = history.entryMenu(at: 1, option: false),
+                  let reveal = menu.item(withTitle: uiText("Show in Finder")) else {
+                throw Failure(message: "Missing Finder action on a file")
+            }
+            var captured: Request?
+            history.onAction = { [weak history] action, entries in
+                if case .revealInFinder = action, let entry = entries.first {
+                    captured = Request(for: entry, in: history)
+                }
+            }
+            history.menuDidClose(menu)
+            menu.performActionForItem(at: menu.indexOfItem(withTitle: reveal.title))
+            try expect(captured?.currentHistory(in: history) === history, "Closing a context menu still allows Finder")
+            _ = history.selectContextTarget(at: 0)
+            _ = history.selectContextTarget(at: 1)
+            try expect(captured?.currentHistory(in: history) == nil, "Reselecting a file must not revive a delayed reveal")
+            guard let current = Request(for: file, in: history) else { throw Failure(message: "Missing file selection") }
+            history.dismiss()
+            try expect(current.currentHistory(in: history) == nil, "A dismissed picker cannot launch a file")
+        }
+        print("PASS delayed Open and Finder requests track menu dispatch, selection, search and dismissal")
     }
 
     private static func findHistoryTable(in view: NSView) -> HistoryTableView? {

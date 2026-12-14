@@ -43,7 +43,7 @@ struct EditableClipText {
             let native = formats.contains { $0.type == rtfd || $0.type == rtf }
             let htmlSource = formats.first { $0.type == html }
             hasRichText = native || htmlSource != nil
-            concealed = formats.contains { $0.type == MacClipboard.concealedType.rawValue }
+            concealed = formats.contains { ClipReference.isPrivacyMarker($0.type) }
             // A bookmark group can carry HTML for its first URL only.
             let single = payload?.items.count == 1 && payload.flatMap(LinkTitles.webKitGroup(in:)) == nil
             formatted = single && native ? readRTF(formats, maximumBytes: maximumBytes) : nil
@@ -82,6 +82,10 @@ struct EditableClipText {
     }
 
     nonisolated static func completeText(for payload: ClipboardPayload, kind: ClipKind?) throws -> String {
+        if kind == .link, let group = LinkTitles.linkGroup(in: payload) {
+            guard let text = group.text else { throw ClipEditError.incompleteText }
+            return text
+        }
         let text = BatchPaste.plainText(payload)
         if kind == .color, payload.items.count == 1, text?.isEmpty != false,
            let value = ColorClipPresentation.nativeColor(in: payload) { return value.hexString }

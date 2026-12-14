@@ -18,45 +18,86 @@ enum ClipReference: Sendable {
         }
     }
 
-    func accepts(_ type: String) -> Bool {
-        if Self.isPrivacyMarker(type) { return true }
-        switch self {
-        case .file:
-            return type == NSPasteboard.PasteboardType.fileURL.rawValue || type == ClipPresentation.legacyFileType
-        case .link:
-            return type == NSPasteboard.PasteboardType.URL.rawValue || type == LinkTitles.urlName
-                || LinkTitles.webURLsWithTitles.contains(type)
-                || type == NSPasteboard.PasteboardType.string.rawValue || UTType(type)?.conforms(to: .plainText) == true
-        }
+    private static func fileFormat(_ type: String) -> Bool {
+        isPrivacyMarker(type) || type == NSPasteboard.PasteboardType.fileURL.rawValue || type == ClipPresentation.legacyFileType
     }
 
     private static func isMetadata(_ type: String) -> Bool {
         isPrivacyMarker(type) || type == LinkTitles.urlName
     }
 
-    func item(types: [String], sizes: [Int], read: (Int) throws -> Data) throws -> ClipboardItem? {
-        let indices = types.indices.filter {
-            accepts(types[$0]) && (types[$0] != LinkTitles.urlName || sizes[$0] <= LinkTitles.maximumURLNameBytes)
+    private static let referenceLimit = 1_048_576
+
+    static func linkIndices(_ types: [String], _ sizes: [Int], single: Bool) -> [Int]? {
+        let url = NSPasteboard.PasteboardType.URL.rawValue
+        let string = NSPasteboard.PasteboardType.string.rawValue
+        let native = types.contains(url) || types.contains(where: LinkTitles.webURLsWithTitles.contains)
+        let plain = types.firstIndex(of: string) ?? (native ? nil : types.firstIndex {
+            !isMetadata($0) && UTType($0)?.conforms(to: .plainText) == true
+        })
+        let rich = native || plain != nil ? nil : types.firstIndex(of: NSPasteboard.PasteboardType.rtf.rawValue)
+        var selected: [Int] = []
+        for index in types.indices {
+            let type = types[index], bytes = sizes[index]
+            if type == url {
+                guard bytes > 0, bytes <= 8_192 else { return nil }
+            } else if LinkTitles.webURLsWithTitles.contains(type) {
+                // A rejected list must never reveal just its compatibility URL.
+                guard bytes > 0, bytes <= LinkTitles.maximumWebKitBytes else { return nil }
+            } else if type == LinkTitles.urlName || (native && index == plain) {
+                guard bytes <= LinkTitles.maximumURLNameBytes else { continue }
+            } else if index == plain {
+                // With no native URL the text itself is the destination.
+                guard bytes > 0, single || bytes <= 8_192 else { return nil }
+            } else if index == rich {
+                guard bytes <= referenceLimit else { return nil }
+            } else if !isPrivacyMarker(type) {
+                continue
+            }
+            selected.append(index)
         }
-        guard indices.contains(where: { !Self.isMetadata(types[$0]) }) else { return nil }
+        return selected.contains(where: { !isMetadata(types[$0]) }) ? selected : nil
+    }
+
+    func item(types: [String], sizes: [Int], read: (Int) throws -> Data) throws -> ClipboardItem? {
+        let indices: [Int]
+        switch self {
+        case .file:
+            indices = types.indices.filter { Self.fileFormat(types[$0]) }
+            guard indices.contains(where: { !Self.isMetadata(types[$0]) }) else { return nil }
+        case .link:
+            // Returning nil asks the loader to read the whole original item.
+            // Keep an unreadable link's position so the conversion fails as a unit.
+            indices = Self.linkIndices(types, sizes, single: true) ?? []
+        }
         return try ClipboardItem(representations: indices.map { index in
             ClipboardRepresentation(type: types[index], data: try read(index))
         })
     }
 
     static func read(_ entry: ClipSummary, in store: HistoryStore, forMenu: Bool = false) throws -> ClipboardPayload? {
-        guard entry.kind == .file || entry.kind == .link else { return nil }
-        let budget = 1_048_576
+        if entry.kind == .link { return try readLink(entry, in: store, preview: false) }
+        guard entry.kind == .file else { return nil }
         if entry.byteCount > 64 * 1024 {
-            let selection: Self = entry.kind == .file ? .file : .link
-            if let payload = try store.previewFormats(for: entry, including: { type, bytes in
-                selection.accepts(type) && (type != LinkTitles.urlName || bytes <= LinkTitles.maximumURLNameBytes)
-            }, maximumBytes: budget),
+            if let payload = try store.previewFormats(for: entry, including: { type, _ in
+                fileFormat(type)
+            }, maximumBytes: referenceLimit),
                payload.items.allSatisfy({ $0.representations.contains { !isMetadata($0.type) } }) {
                 return payload
             }
         }
         // An explicit open can still resolve older formats outside the binary schema.
-        return try store.payload(for: entry.id, maximumEncodedBytes: forMenu ? budget : nil)
+        return try store.payload(for: entry.id, maximumEncodedBytes: forMenu ? referenceLimit : nil)
+    }
+
+    static func readLinkForPreview(_ entry: ClipSummary, in store: HistoryStore) throws -> ClipboardPayload? {
+        try readLink(entry, in: store, preview: true)
+    }
+
+    private static func readLink(_ entry: ClipSummary, in store: HistoryStore, preview: Bool) throws -> ClipboardPayload? {
+        guard entry.kind == .link else { return nil }
+        return try store.previewFormats(for: entry, selecting: linkIndices, maximumBytes: referenceLimit,
+                                        singleItemLimit: preview ? 7 * referenceLimit : nil,
+                                        maximumLegacyBytes: referenceLimit)
     }
 }

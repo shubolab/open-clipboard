@@ -112,7 +112,30 @@ extension HistoryNavigationChecks {
                    "Retain all original destinations, including the second bookmark in one item")
         clipboard.maximumBytes -= 1
         try expect(!clipboard.captureCurrent(), "Do not save only the first URL of a bookmark group")
+        let iconOnlyGroup = try item("first bookmark", image: true)
+        let lastNative = try item("last bookmark", image: true)
+        guard iconOnlyGroup.setData(bookmarks, forType: bookmarkType),
+              lastNative.setData(Data(urls[2].utf8), forType: .URL) else {
+            throw Failure(message: "Missing mixed bookmark group")
+        }
+        try publish([iconOnlyGroup, lastNative])
+        clipboard.maximumBytes = bookmarks.count + urls[2].utf8.count
+        try expect(clipboard.captureCurrent() && captured?.kind == .link &&
+                   captured?.text == "A\n\(urls[0])\nB\n\(urls[1])\n\(urls[2])" &&
+                   captured?.payload.items.count == 2, "A list without a compatibility URL has priority over its icon")
+        clipboard.maximumBytes -= 1
+        try expect(!clipboard.captureCurrent(), "An oversized group cannot evict the final URL")
         clipboard.maximumBytes = normalLimit
+        let longDescription = String(repeating: "n", count: 9_000) + " long-caption-tail"
+        let describedURL = try item(longDescription)
+        let anotherURL = try item("Second")
+        guard describedURL.setData(Data(urls[0].utf8), forType: .URL),
+              anotherURL.setData(Data(urls[2].utf8), forType: .URL) else {
+            throw Failure(message: "Missing described link alternatives")
+        }
+        try publish([describedURL, anotherURL])
+        try expect(clipboard.captureCurrent() && captured?.text?.contains("long-caption-tail") == true &&
+                   captured?.text?.contains(urls[2]) == true, "The menu title limit must not cut off searchable descriptions")
         let picture = NSPasteboardItem()
         try expect(picture.setData(png, forType: .png), "Supply an item with no plain text")
         try publish([item("one"), picture])

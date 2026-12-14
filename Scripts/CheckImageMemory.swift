@@ -38,6 +38,14 @@ struct CheckImageMemory {
         let marker = ClipboardRepresentation(type: MacClipboard.concealedType.rawValue, data: Data([1]))
         let rich = ClipboardPayload(items: [.init(representations: [tiff, html, text, marker])])
         try store.record(.init(kind: .richText, title: "rich", text: "Caption", payload: rich))
+        let links = ClipboardPayload(items: [
+            .init(representations: [tiff, html, text,
+                .init(type: "public.url", data: Data("https://example.invalid/first".utf8))]),
+            .init(representations: [marker,
+                .init(type: "public.url-name", data: Data("Café４２".utf8)),
+                .init(type: "public.url", data: Data("https://example.invalid/second".utf8))])
+        ])
+        try store.record(.init(kind: .link, title: "links", text: LinkTitles.indexedGroupText(in: links), payload: links))
     }
 
     private static func seedLongText(_ store: HistoryStore) throws {
@@ -87,6 +95,21 @@ struct CheckImageMemory {
             let peak = peakMiB()
             print(String(format: "Image %@, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
                          mode, Double(row.byteCount) / 1_048_576, peak, peak - base))
+        } else if mode == "links" {
+            let row = try store.entries(search: "cafe42 second").first { $0.title == "links" }!
+            precondition(row.byteCount > 24 * 1_048_576)
+            let base = peakMiB()
+            guard let loaded = try await ClipPreviewLoader.shared.load(row.id, in: store, query: "cafe42"),
+                  loaded.combinedText == "Caption\nhttps://example.invalid/first\nCafé４２\nhttps://example.invalid/second",
+                  loaded.payload.items.isEmpty, loaded.image == nil,
+                  let source = try ClipReference.read(row, in: store, forMenu: true), source.byteCount < 256,
+                  let group = LinkTitles.linkGroup(in: source), group.preferredIndex(for: "cafe42") == 1,
+                  ClipReference.isConcealed(source) else { throw CocoaError(.fileReadCorruptFile) }
+            let share = try PreviewShareItem.prepare(entry: row, payload: source, keeping: [])
+            guard share.stagingDirectory == nil && share.urls.count == 2 else { throw CocoaError(.fileReadCorruptFile) }
+            let peak = peakMiB()
+            print(String(format: "Image links, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
+                         Double(row.byteCount) / 1_048_576, peak, peak - base))
         } else if mode == "textmatches" {
             let row = try store.entries().first { $0.title == "two items" }!
             let loader = ClipPreviewLoader.shared

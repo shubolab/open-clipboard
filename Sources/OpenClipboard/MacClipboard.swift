@@ -684,7 +684,8 @@ final class MacClipboard {
         for item in items {
             let types = item.types
             guard !types.contains(.fileURL), !types.contains(legacyFileType), !types.contains(.color) else { return nil }
-            allLinks = allLinks && types.contains(.URL)
+            allLinks = allLinks && (types.contains(.URL)
+                || types.contains(where: { LinkTitles.webURLsWithTitles.contains($0.rawValue) }))
             allText = allText && types.contains(.string) && !types.contains(.URL)
                 && !types.contains(where: { LinkTitles.webURLsWithTitles.contains($0.rawValue) })
             allImages = allImages && types.contains {
@@ -768,7 +769,7 @@ final class MacClipboard {
                     let images = representationTypes(for: advertised).filter { ClipPresentation.isImageType($0.rawValue) }
                     guard reserve(images) else { return pending ? .waiting : .ignored }
                 case .link:
-                    guard reserve([.URL]) else { return pending ? .waiting : .ignored }
+                    if advertised.contains(.URL), !reserve([.URL]) { return pending ? .waiting : .ignored }
                     // public.url may represent only the first bookmark in a WebKit list.
                     let bookmarks = advertised.filter { LinkTitles.webURLsWithTitles.contains($0.rawValue) }
                     if !bookmarks.isEmpty, !reserve(bookmarks) { return pending ? .waiting : .ignored }
@@ -811,6 +812,11 @@ final class MacClipboard {
         // on the serial reader during monitoring, releasing each document
         // before moving on. Retain individual parts only for HTML/RTFD gaps.
         let payload = ClipboardPayload(items: items)
+        if batch == .link, let text = LinkTitles.indexedGroupText(in: payload) {
+            return .ready(CapturedItems(payload: payload, plainText: text, incompleteText: nil,
+                                        prefersTextOverImage: true, firstTypeOrder: firstTypeOrder,
+                                        sourceApp: sourceApp, sourceBundleID: sourceBundleID, fromFinder: fromFinder))
+        }
         var parts: [String?] = []
         parts.reserveCapacity(items.count)
         var prefersText = batch == .text || batch == .link

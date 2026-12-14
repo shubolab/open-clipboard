@@ -1398,6 +1398,51 @@ struct CheckPanelPaste {
         try await wait("One record lost a link or name") {
             board.string(forType: .string) == "[One](https://example.invalid/one)\n[二](https://example.invalid/two)"
         }
+        history.navigate(.kind(.link), search: "invalid/two")
+        try await wait("Missing the second indexed URL") { history.selectedEntries().first?.id == links.id }
+        let owner = board.changeCount
+        try key(kVK_Space, " ", in: panel)
+        let linkText = "One\nhttps://example.invalid/one\n二\nhttps://example.invalid/two"
+        try await wait("Space did not show both labels and URLs with an active match") {
+            guard let surface = delegate.panelTestPreview?.popover?.contentViewController?.view as? QuickPreviewSurface,
+                  let textView = (surface.content as? NSScrollView)?.documentView as? NSTextView else { return false }
+            return textView.string == linkText && PreviewTextMatches.visibleMatch(in: textView) != nil
+        }
+        try key(kVK_Escape, "\u{1b}", in: panel)
+        try await wait("Space preview did not dismiss") { delegate.panelTestPreview == nil }
+        let tracked = MenuSelection()
+        let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification,
+                                                               object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                guard let menu = note.object as? HistoryLinkMenu else { return }
+                tracked.menu = menu
+                let timer = Timer(timeInterval: 0.1, repeats: false) { _ in
+                    MainActor.assumeIsolated {
+                        tracked.highlight = menu.highlightedItem?.tag
+                        if let confirm = try? keyEvent(kVK_Return, "\r", in: panel) {
+                            NSApp.postEvent(confirm, atStart: true)
+                        }
+                    }
+                }
+                let timeout = Timer(timeInterval: 0.85, repeats: false) { _ in
+                    MainActor.assumeIsolated { menu.cancelTrackingWithoutAnimation() }
+                }
+                RunLoop.main.add(timer, forMode: .eventTracking)
+                RunLoop.main.add(timeout, forMode: .eventTracking)
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        try key(kVK_ANSI_O, "o", .command, in: panel)
+        try await wait("Missing link chooser for the multi-item URL record") {
+            tracked.menu != nil && history.pasteContext != nil
+        }
+        try check(tracked.menu?.preferredItem?.tag == 1 &&
+                  tracked.menu?.selectedURL?.absoluteString == "https://example.invalid/two",
+                  "Return missed second link, preferred \(tracked.menu?.preferredItem?.tag ?? -1), highlighted \(tracked.highlight ?? -1), selected \(tracked.menu?.selectedURL?.absoluteString ?? "none")")
+        try check(board.changeCount == owner, "Previewing or choosing a link must not rewrite the clipboard")
+        try key(kVK_ANSI_C, "c", [.option, .command], in: panel)
+        try await wait("Copy as plain text did not preserve both URLs") { board.string(forType: .string) == linkText }
+        print("PASS native multi-URL search, Space highlight, Command-O, Return on second link and complete alternate copy")
         let path = item(fileType, "file:///fixture/A%20B")
         let files = try record(.file, [path, path])
         history.onAction?(.copyPath, [files])
@@ -1482,7 +1527,11 @@ struct CheckPanelPaste {
         print("PASS native menu bar picker, grouped link search, Command-O link selection and Markdown copy")
     }
 
-    @MainActor private final class MenuSelection { var url: URL? }
+    @MainActor private final class MenuSelection {
+        var url: URL?
+        var menu: HistoryLinkMenu?
+        var highlight: Int?
+    }
 
     private static func checkManualCaptureMenu(_ delegate: AppDelegate, store: HistoryStore,
                                                writer: MacClipboard, preferences: AppPreferences) async throws {

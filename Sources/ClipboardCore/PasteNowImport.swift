@@ -108,6 +108,11 @@ extension HistoryStore {
                     try savePasteNowFields(body: item.text, isFileURL: item.baseUniformType == "public.file-url", id: id)
                     if let types = item.nativeTypes { try savePasteNowTypes(types, id: id, imported: true) }
                 }
+                // Keep native matching fields intact, but make the full set of
+                // bookmarks searchable even after the migration cursor has finished.
+                if draft.kind == .link, let text = groupedLinkTextProvider?(draft.payload) {
+                    try refreshGroupedLinkIndexes(text, id: id)
+                }
                 imported.insert(id)
                 // A collection copy can be hidden even when another copy of the clip belongs in main history.
                 if item.removedFromAll != true { newHiddenIDs.remove(id) }
@@ -326,7 +331,7 @@ private struct PasteNowItem: Decodable {
         types.insert(baseUniformType)
         if let secondaryUniformType { types.insert(secondaryUniformType) }
         let plainText = text ?? representations.lazy.compactMap(Self.readableText).first
-        let kind = Self.kind(types, text: plainText)
+        let kind = Self.kind(types, text: plainText, primary: baseUniformType)
         let title = customTitle ?? plainText.flatMap(ClipDraft.suggestedTitle(for:)) ?? kind.rawValue.capitalized
         return ClipDraft(kind: kind, title: title, text: plainText, sourceApp: sourceApp.map { String($0.prefix(256)) },
                          sourceBundleID: appBundleID.map { String($0.prefix(512)) },
@@ -354,9 +359,11 @@ private struct PasteNowItem: Decodable {
         return value
     }
 
-    private static func kind(_ types: Set<String>, text: String?) -> ClipKind {
+    private static func kind(_ types: Set<String>, text: String?, primary: String) -> ClipKind {
         if !types.isDisjoint(with: fileTypes) { return .file }
         if types.contains("com.apple.cocoa.pasteboard.color") { return .color }
+        // A browser can attach an icon to an explicitly typed URL.
+        if primary == "public.url" { return .link }
         if !types.isDisjoint(with: imageTypes) { return .image }
         if types.contains("public.url") { return .link }
         if !types.isDisjoint(with: richTypes) { return .richText }

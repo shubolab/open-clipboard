@@ -27,6 +27,7 @@ struct ClipboardCoreChecks {
             ("long body indexes recover and follow adopted archive bodies", suite.testLongSearchBodyRecovery),
             ("copying rich text again fills missing searchable content", suite.testMissingRichTextSearchContent),
             ("link group indexes follow exact recapture, archive restore and bounded maintenance", suite.testGroupedLinkIndexes),
+            ("native and imported link groups survive index upgrades, icons and compatibility rules", suite.testLinkGroupUpgrade),
             ("archive merges retain recovered rich search content", suite.testRichSearchContentFromArchive),
             ("sample collision compares exact bytes", suite.testSampledFingerprintCollision),
             ("large text and image captures distinguish same-sized middle changes", suite.testLargeCaptureDuplicates),
@@ -848,6 +849,97 @@ struct ClipboardCoreChecks {
         let fresh = try reopened.record(legacyDraft("new"))
         try expectEqual(try reopened.entry(for: fresh)?.text, shortText)
         try expectEqual(try reopened.countEntries(search: "secondary-bookmark", pasteNowUniformType: "public.url"), ids.count + 2)
+    }
+
+    private func testLinkGroupUpgrade(_ directory: URL) throws {
+        let url = directory.appendingPathComponent("links.sqlite")
+        let store = try HistoryStore(url: url)
+        let first = "https://example.invalid/first"
+        let second = "https://example.invalid/Second-Bookmark"
+        let last = "https://example.invalid/Final-Address"
+        let label = String(repeating: "画", count: 1_500)
+        let web = try PropertyListSerialization.data(fromPropertyList: [[first, second], ["One", label]],
+                                                      format: .binary, options: 0)
+        let bookmark = ClipboardRepresentation(type: "WebURLsWithTitlesPboardType", data: web)
+        let primary = ClipboardRepresentation(type: "public.url", data: Data(first.utf8))
+        let icon = ClipboardRepresentation(type: "public.png", data: Data(repeating: 7, count: 1_100_000))
+        let lastURL = ClipboardRepresentation(type: "public.url", data: Data(last.utf8))
+        let lastName = ClipboardRepresentation(type: "public.url-name", data: Data("Last".utf8))
+        let lastDescription = ClipboardRepresentation(type: "public.utf8-plain-text", data: Data("Notes".utf8))
+        let firstItem = ClipboardItem(representations: [primary, bookmark, icon])
+        let payload = ClipboardPayload(items: [firstItem, .init(representations: [lastURL, lastName, lastDescription])])
+        let old = ClipDraft(kind: .link, title: "Batch", text: "Previous-index-only", payload: payload)
+        let id = try store.record(old)
+        let raw = try openFixtureConnection(url)
+        defer { sqlite3_close(raw) }
+        try fixtureSQL(raw, "CREATE TABLE grouped_link_progress AS SELECT 0 AS next_id")
+        let group = "One\n\(first)\n\(label)\n\(second)"
+        let combined = group + "\nLast\nNotes\n" + last
+        let parser: @Sendable (ClipboardPayload) -> String? = { value in
+            guard let formats = value.items.first?.representations, formats.contains(bookmark) else { return nil }
+            if value.items.count == 1 { return group }
+            guard value.items.count == 2, value.items[1].representations == [lastURL, lastName, lastDescription] else {
+                return nil
+            }
+            return combined
+        }
+        store.setGroupedLinkTextProvider { value in
+            // The upgrade must project the original references, skipping the large icon.
+            guard value.items.first?.representations == [primary, bookmark] else { return nil }
+            return parser(value)
+        }
+        try expect(try store.maintainGroupedLinkIndexes())
+        let indexed = try unwrap(store.entries(search: "Second-Bookmark final-address").first)
+        try expectEqual(indexed.id, id)
+        try expectEqual(try store.entries(search: "previous-index-only").map(\.id), [id])
+        try expect(try store.searchContext(for: indexed, term: "final-address")?.contains("Final-Address") == true)
+        try expectEqual(try store.payload(for: id), payload)
+        let reopened = try HistoryStore(url: url)
+        reopened.setGroupedLinkTextProvider { _ in "Unexpected second pass" }
+        try expect(!(try reopened.maintainGroupedLinkIndexes()))
+        try expectEqual(try reopened.entries(search: "Unexpected"), [])
+        reopened.setGroupedLinkTextProvider(parser)
+        try expectEqual(try reopened.record(old), id)
+        try expectEqual(try reopened.entries(search: "previous-index-only final-address").map(\.id), [id])
+
+        // A JSON import after that cursor has finished must retain its native
+        // text subject, even when the subject is a short excerpt.
+        let source = directory.appendingPathComponent("links.json")
+        let caption = "Imported-original-subject"
+        let item: [String: Any] = [
+            "checksum": "bookmarks", "baseUniformType": "public.url", "secondaryUniformType": "public.text",
+            "timestamp": 42.0, "text": caption,
+            "pasteItemDataStructArray": firstItem.representations.map { ["type": $0.type, "data": $0.data.base64EncodedString()] }
+        ]
+        let json: [String: Any] = ["items": [item], "lists": [], "applications": [], "excludeRules": []]
+        try JSONSerialization.data(withJSONObject: json).write(to: source)
+        try expectEqual(try reopened.importPasteNowExport(from: source), 1)
+        try expectEqual(try reopened.importPasteNowExport(from: source), 1)
+        let imported = try unwrap(reopened.entries(search: "imported-original-subject second-bookmark").first)
+        try expectEqual(imported.text, caption)
+        try expectEqual(imported.kind, .link)
+        try expectEqual(try reopened.payload(for: imported.id), ClipboardPayload(items: [firstItem]))
+        let matchesNative = try reopened.createList(name: "Original", rule: .init(matchMode: .all, conditions: [
+            .pasteNowContainsText(caption), .pasteNowUniformType("public.text")
+        ]))
+        let bookmarkList = try reopened.createList(name: "Bookmark", rule: .init(matchMode: .all, conditions: [
+            .pasteNowContainsText("Second-Bookmark")
+        ]))
+        try expectEqual(try reopened.entries(listID: matchesNative).map(\.id), [imported.id])
+        try expectEqual(try reopened.entries(listID: bookmarkList).map(\.id), [id])
+        reopened.setGroupedLinkTextProvider { value in
+            guard value.items.first?.representations == [primary, bookmark] else { return nil }
+            return parser(value)
+        }
+        try expect(try reopened.searchContext(for: imported, term: "second-bookmark")?.contains("Second-Bookmark") == true)
+        let archive = directory.appendingPathComponent("links.ocarchive")
+        try reopened.exportArchive(to: archive)
+        let restored = try HistoryStore(url: directory.appendingPathComponent("restored.sqlite"))
+        restored.setGroupedLinkTextProvider(parser)
+        try restored.importArchive(from: archive)
+        try expectEqual(try restored.countEntries(search: "Second-Bookmark"), 2)
+        try expectEqual(try restored.entries(search: "imported-original-subject second-bookmark").first?.text, caption)
+        try expect(!(try restored.maintainGroupedLinkIndexes()))
     }
 
     private func testRichSearchContentFromArchive(_ directory: URL) throws {

@@ -56,7 +56,11 @@ struct HistoryCardSearch {
     }
 
     func missingTerm(in entry: ClipSummary, heading: String) -> String? {
-        guard load != nil, let text = entry.text, text.utf8.count >= 4096 else { return nil }
+        guard load != nil else { return nil }
+        // Older link imports can keep the original short excerpt while
+        // additional addresses are available only through the search index.
+        let text = entry.text ?? ""
+        guard entry.kind == .link || text.utf8.count >= 4096 else { return nil }
         // A later file can match more terms than the first, even when
         // every word occurs somewhere in the first few paths.
         if entry.kind == .file { return text.hasPrefix("/") ? query : nil }

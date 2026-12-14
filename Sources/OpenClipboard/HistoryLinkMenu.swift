@@ -6,7 +6,13 @@ import AppKit
 final class HistoryLinkMenu: NSMenu {
     private(set) var selectedURL: URL?
 
-    init?(group: LinkTitles.WebKitGroup) {
+    private(set) var preferredItem: NSMenuItem?
+
+    convenience init?(group: LinkTitles.LinkGroup) {
+        self.init(group: group, preferredIndex: nil)
+    }
+
+    init?(group: LinkTitles.LinkGroup, preferredIndex: Int?) {
         guard let pages = group.destinations, pages.count > 1 else { return nil }
         super.init(title: uiText("Choose a link"))
         allowsContextMenuPlugIns = false
@@ -22,6 +28,7 @@ final class HistoryLinkMenu: NSMenu {
             item.tag = index
             item.representedObject = page.url
             item.target = self
+            if preferredIndex == index { preferredItem = item }
         }
     }
 

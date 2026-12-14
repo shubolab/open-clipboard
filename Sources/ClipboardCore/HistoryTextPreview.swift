@@ -41,23 +41,50 @@ extension HistoryStore {
     /// or RTF representation and a very large alternate image of the same text.
     package func previewFormats(for entry: ClipSummary, including allows: (String, Int) -> Bool,
                                 maximumBytes: Int) throws -> ClipboardPayload? {
+        try previewFormats(for: entry, selecting: { types, sizes, _ in
+            types.indices.filter { allows(types[$0], sizes[$0]) }
+        }, maximumBytes: maximumBytes)
+    }
+
+    /// Select by item so a string can be required on one item and an optional
+    /// caption on the next. A nil selection rejects the whole preview.
+    package func previewFormats(for entry: ClipSummary,
+                                selecting select: (_ types: [String], _ sizes: [Int], _ single: Bool) -> [Int]?,
+                                maximumBytes: Int, singleItemLimit: Int? = nil,
+                                maximumLegacyBytes: Int = 0) throws -> ClipboardPayload? {
         try readPreview(for: entry) { blob, _ in
-            guard maximumBytes >= 0, let items = try blob.formats() else { return nil }
-            let selected = items.map { $0.filter { allows($0.type, $0.range.count) } }
-            var remaining = maximumBytes
-            for item in selected {
-                for format in item {
-                    remaining -= format.range.count
-                    if remaining < 0 { return nil }
-                }
-            }
-            guard selected.contains(where: { !$0.isEmpty }) else { return nil }
-            return try ClipboardPayload(items: selected.map { formats in
-                try ClipboardItem(representations: formats.map { format in
+            func project<Format>(_ items: [[Format]], type: (Format) -> String, size: (Format) -> Int,
+                                 data: (Format) throws -> Data) throws -> ClipboardPayload? {
+                let single = items.count == 1
+                var remaining = single ? (singleItemLimit ?? maximumBytes) : maximumBytes
+                var selected: [[Format]] = []
+                for item in items {
                     try Task.checkCancellation()
-                    return ClipboardRepresentation(type: format.type, data: try blob.data(format.range))
+                    let sizes = item.map(size)
+                    guard let indices = select(item.map(type), sizes, single) else { return nil }
+                    for index in indices {
+                        guard item.indices.contains(index), sizes[index] <= remaining else { return nil }
+                        remaining -= sizes[index]
+                    }
+                    selected.append(indices.map { item[$0] })
+                }
+                guard selected.contains(where: { !$0.isEmpty }) else { return nil }
+                return try ClipboardPayload(items: selected.map { formats in
+                    try ClipboardItem(representations: formats.map { format in
+                        try Task.checkCancellation()
+                        return ClipboardRepresentation(type: type(format), data: try data(format))
+                    })
                 })
-            })
+            }
+            if let items = try blob.formats() {
+                return try project(items, type: \.type, size: \.range.count, data: { try blob.data($0.range) })
+            }
+            // Unsupported binary layouts may still decode as an older record.
+            // Keep fallback inside the same snapshot and bound the encoded read.
+            guard blob.size <= maximumLegacyBytes else { return nil }
+            let bytes = try blob.data(0..<blob.size)
+            guard let payload = try? Self.decodePayload(bytes) else { return nil }
+            return try project(payload.items.map(\.representations), type: \.type, size: \.data.count, data: { $0.data })
         }
     }
 

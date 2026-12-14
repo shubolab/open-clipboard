@@ -45,7 +45,10 @@ struct TextEditInput {
         let payload: ClipboardPayload
         if let layout = try store.payloadLayout(for: entry.id, maximumEncodedBytes: entry.byteCount) {
             if cancellation.isCancelled { throw CancellationError() }
-            guard let selection = try store.payload(matching: layout, including: EditableClipText.accepts) else {
+            let link = entry.kind == .link
+            guard let selection = try store.payload(matching: layout, including: { type in
+                EditableClipText.accepts(type) || (link && type == LinkTitles.urlName) || ClipReference.isPrivacyMarker(type)
+            }) else {
                 throw ClipEditError.changedClip
             }
             target = .indexed(layout)

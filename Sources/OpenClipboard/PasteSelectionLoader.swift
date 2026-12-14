@@ -79,6 +79,7 @@ final class PasteSelectionLoader {
             available -= entry.byteCount
         }
         let ids = entries.map(\.id)
+        let linkIDs = Set(entries.lazy.filter { $0.kind == .link && plainTextIDs.contains($0.id) }.map(\.id))
         let immediateLimit = min(limit, 512 * 1024)
         if listStyle == nil, ids.count <= 16, limit - available <= immediateLimit {
             // A summary can outlive an edit. Bound the actual SQLite read as
@@ -109,6 +110,11 @@ final class PasteSelectionLoader {
                     return try store.payloads(for: ids, maximumEncodedBytes: limit, cancellation: token) { id, types, sizes, read in
                         if let reference { return try reference.item(types: types, sizes: sizes, read: read) }
                         guard plainTextIDs.contains(id) else { return nil }
+                        // Keep URL names together with each item's URL until all
+                        // siblings are known. A string alternate may be only a label.
+                        if linkIDs.contains(id), types.contains("public.url") || types.contains(where: LinkTitles.webURLsWithTitles.contains) {
+                            return try ClipReference.link.item(types: types, sizes: sizes, read: read)
+                        }
                         return try BatchPaste.plainTextItem(types: types, read: read)
                     }
                 }
