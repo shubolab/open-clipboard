@@ -730,20 +730,10 @@ private final class ClipCardView: NSView {
         var frame = convert(bounds, to: host)
         // Both AppKit drag providers use bottom-left coordinates.
         if host.isFlipped { frame.origin.y = host.bounds.height - frame.maxY }
-        let heading = title.isHidden ? nil : NSAttributedString(string: title.stringValue, attributes: [
-            .font: title.font ?? NSFont.boldSystemFont(ofSize: NSFont.systemFontSize),
-            .foregroundColor: title.textColor ?? NSColor.labelColor
-        ])
-        let text = excerpt != nil ? NSAttributedString(attributedString: body.attributedStringValue)
-            : NSAttributedString(string: body.stringValue, attributes: [
-                .font: body.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize),
-                .foregroundColor: body.textColor ?? NSColor.labelColor
-            ])
         let preview = HistoryDragPreview(
             appearance: effectiveAppearance, background: swatch.map(Self.opaqueSwatch) ?? excerptBackground,
-            heading: heading, body: text, icon: icon?.isHidden == false ? icon?.image : nil,
-            iconColor: icon?.contentTintColor ?? .controlAccentColor,
-            thumbnail: artwork?.isHidden == false ? artwork?.image : nil
+            heading: HistoryDragPreview.Label(title), body: HistoryDragPreview.Label(body),
+            icon: HistoryDragPreview.Picture(icon), thumbnail: HistoryDragPreview.Picture(artwork)
         )
         return [preview.component(frame: frame)]
     }

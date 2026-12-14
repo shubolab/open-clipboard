@@ -5,11 +5,82 @@ import AppKit
 struct HistoryDragPreview {
     let appearance: NSAppearance
     let background: NSColor?
-    let heading: NSAttributedString?
-    let body: NSAttributedString
-    let icon: NSImage?
-    let iconColor: NSColor
-    let thumbnail: NSImage?
+    let heading: Label?
+    let body: Label?
+    let icon: Picture?
+    let thumbnail: Picture?
+
+    // The card and the drawing handler are both flipped. Keep the original
+    // text insets and line limits even though the drag omits the date and keys.
+    struct Label {
+        let frame: NSRect
+        let text: NSAttributedString
+        let lines: Int
+        let lineBreakMode: NSLineBreakMode
+
+        @MainActor init?(_ field: NSTextField) {
+            guard !field.isHidden, !field.frame.isEmpty, let cell = field.cell else { return nil }
+            let title = cell.titleRect(forBounds: field.bounds).intersection(field.bounds)
+            guard !title.isEmpty else { return nil }
+            frame = title.offsetBy(dx: field.frame.minX, dy: field.frame.minY)
+            text = NSAttributedString(attributedString: field.attributedStringValue)
+            lines = field.lineBreakMode == .byTruncatingTail ? 1 : field.maximumNumberOfLines
+            lineBreakMode = cell.truncatesLastVisibleLine ? .byTruncatingTail : field.lineBreakMode
+        }
+
+        func draw() {
+            // AppKit can draw a drag image after the original cell was reused.
+            // Keep this layout local to the draw, including its highlight ranges.
+            let container = NSTextContainer(size: frame.size)
+            container.lineFragmentPadding = 0
+            container.maximumNumberOfLines = lines
+            container.lineBreakMode = lineBreakMode
+            let storage = NSTextStorage(attributedString: text)
+            let layout = NSLayoutManager()
+            storage.addLayoutManager(layout)
+            defer { storage.removeLayoutManager(layout) }
+            layout.addTextContainer(container)
+            let glyphs = layout.glyphRange(for: container)
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(rect: frame).addClip()
+            layout.drawBackground(forGlyphRange: glyphs, at: frame.origin)
+            layout.drawGlyphs(forGlyphRange: glyphs, at: frame.origin)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+    }
+
+    struct Picture {
+        let frame: NSRect
+        let image: NSImage
+        let tint: NSColor?
+
+        @MainActor init?(_ view: NSImageView?) {
+            guard let view, !view.isHidden, !view.frame.isEmpty, let source = view.image else { return nil }
+            frame = view.frame
+            if source.isTemplate, let configuration = view.symbolConfiguration {
+                image = source.withSymbolConfiguration(configuration) ?? source
+            } else {
+                image = source
+            }
+            tint = source.isTemplate ? view.contentTintColor : nil
+        }
+
+        func draw() {
+            guard image.size.width > 0, image.size.height > 0 else { return }
+            let scale = min(frame.width / image.size.width, frame.height / image.size.height)
+            let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+            let target = NSRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2,
+                                width: size.width, height: size.height)
+            let context = NSGraphicsContext.current?.cgContext
+            if tint != nil { context?.beginTransparencyLayer(auxiliaryInfo: nil) }
+            image.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            if let tint, let context {
+                tint.setFill()
+                frame.fill(using: .sourceIn)
+                context.endTransparencyLayer()
+            }
+        }
+    }
 
     @MainActor
     func component(frame: NSRect) -> NSDraggingImageComponent {
@@ -29,50 +100,13 @@ struct HistoryDragPreview {
         shape.fill()
         NSGraphicsContext.saveGraphicsState()
         shape.addClip()
-        let hasIcon = icon != nil && rect.width >= 210
-        if hasIcon, let icon {
-            let frame = NSRect(x: 20, y: floor(rect.midY) - 16, width: 32, height: 32)
-            if icon.isTemplate, let context = NSGraphicsContext.current?.cgContext {
-                context.beginTransparencyLayer(auxiliaryInfo: nil)
-                draw(icon, in: frame)
-                iconColor.setFill()
-                frame.fill(using: .sourceIn)
-                context.endTransparencyLayer()
-            } else {
-                draw(icon, in: frame)
-            }
-        }
-
-        let margin: CGFloat = rect.width < 210 ? 15 : 20
-        let left: CGFloat = hasIcon ? 67 : margin
-        let area = NSRect(x: left, y: 10, width: max(0, rect.width - left - margin), height: max(0, rect.height - 20))
-        let titleHeight: CGFloat = heading == nil ? 0 : 20
-        let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine, .usesFontLeading]
-        if let thumbnail {
-            heading?.draw(with: NSRect(x: left, y: area.minY, width: area.width, height: 18), options: options)
-            let inset = hasIcon ? left : margin
-            draw(thumbnail, in: NSRect(x: inset, y: area.minY + titleHeight,
-                                       width: max(0, rect.width - inset * 2), height: max(0, area.height - titleHeight)))
-        } else if area.width > 0 {
-            let available = max(0, area.height - titleHeight)
-            let height = min(available, ceil(body.boundingRect(with: NSSize(width: area.width, height: available),
-                                                               options: options).height))
-            let top = floor(area.midY - (height + titleHeight) / 2)
-            heading?.draw(with: NSRect(x: left, y: top, width: area.width, height: 18), options: options)
-            body.draw(with: NSRect(x: left, y: top + titleHeight, width: area.width, height: height), options: options)
-        }
+        icon?.draw()
+        heading?.draw()
+        body?.draw()
+        thumbnail?.draw()
         NSGraphicsContext.restoreGraphicsState()
         NSColor.controlAccentColor.setStroke()
         shape.lineWidth = 2
         shape.stroke()
-    }
-
-    private func draw(_ image: NSImage, in rect: NSRect) {
-        guard !rect.isEmpty, image.size.width > 0, image.size.height > 0 else { return }
-        let scale = min(rect.width / image.size.width, rect.height / image.size.height)
-        let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
-        let target = NSRect(x: floor(rect.midX - size.width / 2), y: floor(rect.midY - size.height / 2),
-                            width: size.width, height: size.height)
-        image.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 }

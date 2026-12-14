@@ -77,6 +77,22 @@ extension HistoryNavigationChecks {
                    "An explicit pointer shortcut supersedes pending menu alignment without losing search or capture")
         history.reveal()
         try expect(abs(window.frame.midX - target.midX) <= 1, "A simple reveal preserves the requested location")
+        var samples = 0
+        let late = HistoryPanelAnchor.menuBar(invalid, whileStarting: {
+            samples += 1
+            return samples <= 3 ? transient : icon
+        })
+        history.present(anchor: late, lists: [])
+        for _ in 0..<100 where samples < 5 { try await Task.sleep(for: .milliseconds(15)) }
+        try expect(samples >= 5 && abs(window.frame.midX - expected.midX) <= 1,
+                   "A plausible placeholder can persist for three samples before the final slot appears")
+        history.present(anchor: late, lists: [])
+        let clicked = window.frame
+        let down = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        _ = history.handlePanelEvent(down)
+        try await Task.sleep(for: .milliseconds(230))
+        try expect(window.frame == clicked, "An initial click stops alignment before the candidate can move")
         print("PASS status item startup placement, transient frames, user moves and dismissal")
     }
 

@@ -185,6 +185,13 @@ extension HistoryNavigationChecks {
         history.navigate(.all, search: "拼音")
         try expect(window.makeFirstResponder(search) && search.currentEditor() != nil && search.stringValue == "拼音",
                    "Edit a committed Chinese search with multiple matching clips")
+        if let fieldEditor = search.currentEditor() {
+            let text = fieldEditor.convert(fieldEditor.visibleRect, to: search)
+            try expect(!text.isEmpty && search.bounds.contains(text)
+                       && !text.intersects(search.searchButtonBounds) && !text.intersects(search.cancelButtonBounds)
+                       && abs(text.midY - search.bounds.midY) <= 1,
+                       "Editing a CJK query stays centered between the native search and clear controls")
+        }
         let initial = history.selectedEntries()
         for flags: NSEvent.ModifierFlags in [.shift, [.command, .shift], [.option, .shift], .option] {
             let extendDown = key(kVK_DownArrow, "\u{f701}", flags)

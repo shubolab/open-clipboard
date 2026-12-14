@@ -59,7 +59,7 @@ extension HistoryNavigationChecks {
             let origin = try card(2), neighbor = try card(1)
             try expect(origin.alphaValue == 1 && history.pasteContext == pending,
                        "Preparing a writer alone never hides the source or invalidates a payload read")
-            history.beginClipDrag(at: 2, sequence: 7)
+            history.beginClipDrag(rows: IndexSet([0, 1, 2]), sequence: 7)
             try expect(history.pasteContext?.ids == pending.ids && history.pasteContext?.focus != pending.focus,
                        "Starting a drag revokes an older paste with the same selection in \(style)")
             try expect(origin.alphaValue == 0 && neighbor.alphaValue == 1, "Leave just the origin slot empty")
@@ -77,12 +77,85 @@ extension HistoryNavigationChecks {
             history.refresh()
             root.layoutSubtreeIfNeeded()
             try expect(writer(1) == nil && requests.count == 1, "Never drag a replacement after mouse-down")
-            history.beginClipDrag(at: 0, sequence: 8)
+            history.beginClipDrag(rows: IndexSet([1]), sequence: 8)
+            let replaced = try card(1)
+            try expect(replaced.alphaValue == 1, "A stale drag cannot hide the replacement after a refresh")
+            try press(0)
+            history.beginClipDrag(at: 0, sequence: 9)
             let first = try card(0)
+            try expect(first.alphaValue == 0, "The next press can lift the first card")
             history.dismiss()
             try expect(first.alphaValue == 1, "Dismissing a picker mid-drag restores the card")
         }
         print("PASS mouse-down drag anchor, single source gap, replacement, cancellation and reopening in all layouts")
+    }
+
+    private static func checkDragContent(_ named: ClipSummary) throws {
+        let row = HistoryCell()
+        row.frame = NSRect(x: 0, y: 0, width: 210, height: 90)
+        guard let card = row.subviews.first else { throw Failure(message: "Missing narrow drag card") }
+        func pixels() throws -> Data {
+            guard let image = row.draggingImageComponents.first?.contents as? NSImage,
+                  let data = image.tiffRepresentation else { throw Failure(message: "Missing drag rendering") }
+            return data
+        }
+        row.update(named, rich: true, thumbnail: nil)
+        let plain = try pixels()
+        for term in ["Notes", "One"] {
+            row.update(named, rich: true, thumbnail: nil, search: HistoryCardSearch(term))
+            let marked = try pixels()
+            try expect(marked != plain, "Keep the visible search highlight on \(term) during a drag")
+        }
+        let fields = card.subviews.compactMap { $0 as? NSTextField }
+        guard let title = fields.first(where: { $0.stringValue == "Notes" }),
+              let body = fields.first(where: { $0.stringValue.contains("One") }),
+              let heading = HistoryDragPreview.Label(title), let text = HistoryDragPreview.Label(body),
+              let icon = card.subviews.compactMap({ $0 as? NSImageView }).first(where: {
+                  !$0.isHidden && $0.frame.midX < card.bounds.midX
+              })
+        else { throw Failure(message: "Missing narrow card contents") }
+        try expect(title.frame.contains(heading.frame) && body.frame.contains(text.frame)
+                   && heading.lines == 1 && text.lines == 2 && text.lineBreakMode == .byTruncatingTail,
+                   "Keep the narrow title and two-line text at their own positions")
+
+        let sample = NSImage(size: NSSize(width: 20, height: 20), flipped: true) { rect in
+            NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1).setFill()
+            rect.fill()
+            return true
+        }
+        icon.image = sample
+        guard let bitmap = NSBitmapImageRep(data: try pixels()),
+              let color = bitmap.colorAt(x: Int(icon.frame.midX / card.bounds.width * CGFloat(bitmap.pixelsWide)),
+                                         y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB)
+        else { throw Failure(message: "Missing source icon sample") }
+        // Drawing and sampling a TIFF can cross the display's color profile.
+        try expect(icon.frame.width == 22 && min(color.redComponent, color.blueComponent) - color.greenComponent > 0.5,
+                   "A narrow card keeps its small source icon at the original inset")
+
+        row.setCandidateShortcut("⌘ 1", bottomInset: 12)
+        row.update(named, rich: true, thumbnail: sample)
+        row.layoutSubtreeIfNeeded()
+        guard let art = card.subviews.compactMap({ $0 as? NSImageView }).first(where: { $0.image === sample }),
+              let picture = HistoryDragPreview.Picture(art)
+        else { throw Failure(message: "Missing positioned thumbnail") }
+        try expect(picture.frame == art.frame && HistoryDragPreview.Label(body) == nil,
+                   "A thumbnail keeps the space reserved for the shortcut and replaces the body")
+
+        func code(_ source: String) throws -> Data {
+            let excerpt = NSAttributedString(string: source, attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+                .foregroundColor: NSColor.white, .backgroundColor: NSColor.black
+            ])
+            row.update(named, rich: true, thumbnail: nil, excerpt: excerpt)
+            return try pixels()
+        }
+        row.setCandidateShortcut(nil)
+        row.frame.size.width = 360
+        let original = try code("let a = 1\nlet b = 2\nlet c = 3")
+        let hidden = try code("let a = 1\nlet b = 2\nlet c = 4")
+        let visible = try code("let a = 1\nlet b = 4\nlet c = 3")
+        try expect(original == hidden && original != visible,
+                   "Dragging code keeps exactly the two displayed lines")
     }
 
     static func checkDragPresentation() throws {
@@ -136,6 +209,7 @@ extension HistoryNavigationChecks {
         let before = try preview(grid.draggingImageComponents, frame: grid.view.bounds)
         grid.setCandidateShortcut("⌘ 9")
         try check(before, preview(grid.draggingImageComponents, frame: grid.view.bounds))
+        try checkDragContent(named)
         print("PASS solid rounded drag snapshots in all three layouts survive cell reuse without shortcut labels")
 
         let board = NSPasteboard.withUniqueName()

@@ -55,6 +55,19 @@ extension HistoryNavigationChecks {
         let root = window.contentView!
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let views = descendants(root)
+        guard let field = views.compactMap({ $0 as? NSSearchField }).first else {
+            throw Failure(message: "History search is missing")
+        }
+        let originalSize = window.frame.size
+        for width in [window.minSize.width, 360, 480] {
+            window.setContentSize(NSSize(width: width, height: originalSize.height))
+            root.layoutSubtreeIfNeeded()
+            let frame = field.convert(field.bounds, to: root)
+            try expect(frame.height == 24 && abs(frame.midX - root.bounds.midX) < 1
+                       && frame.minX == 62 && field.searchTextBounds.width >= 125,
+                       "Search remains centered with room for both toolbar buttons at width \(width): \(frame)")
+        }
+        window.setContentSize(originalSize)
         let table = views.compactMap { $0 as? NSTableView }.first { $0.doubleAction != nil }!
         let scroll = table.enclosingScrollView!
         func height() -> CGFloat {

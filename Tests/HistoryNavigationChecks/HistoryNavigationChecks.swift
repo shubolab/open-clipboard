@@ -324,6 +324,10 @@ struct HistoryNavigationChecks {
     }
 
     private static func checkCollectionMenu() throws {
+        try expect(!HistoryCollectionMenu.prefersSearch(sectionCount: 20)
+                   && HistoryCollectionMenu.prefersSearch(sectionCount: 21)
+                   && HistoryCollectionMenu.prefersSearch(sectionCount: 512),
+                   "Quick selection switches to a filterable list above twenty visible collections")
         let first = HistoryFilter.list(11)
         let second = HistoryFilter.list(42)
         let sections = [

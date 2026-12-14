@@ -7,6 +7,9 @@ final class HistoryCollectionMenu: NSMenu {
     private let sections: [HistorySection]
     private(set) var selectedFilter: HistoryFilter?
 
+    // Large libraries use the searchable table, which reuses its visible rows.
+    static func prefersSearch(sectionCount: Int) -> Bool { sectionCount > 20 }
+
     init(sections: [HistorySection]) {
         self.sections = sections
         super.init(title: uiText("Quick Select Collection…"))
@@ -35,6 +38,7 @@ final class HistoryCollectionPicker: NSViewController, NSSearchFieldDelegate, NS
     private let sections: [HistorySection]
     private let current: HistoryFilter
     private var matches: [HistorySection] = []
+    private var committedQuery: String?
     private let search = NSSearchField()
     private let results = NSTableView()
     private let empty = NSTextField(labelWithString: uiText("No matching collections"))
@@ -104,6 +108,7 @@ final class HistoryCollectionPicker: NSViewController, NSSearchFieldDelegate, NS
 
     override func viewDidAppear() {
         super.viewDidAppear()
+        if results.selectedRow >= 0 { results.scrollRowToVisible(results.selectedRow) }
         view.window?.makeFirstResponder(search)
     }
 
@@ -117,15 +122,21 @@ final class HistoryCollectionPicker: NSViewController, NSSearchFieldDelegate, NS
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        openButton.isEnabled = matches.indices.contains(results.selectedRow)
+        updateOpenButton()
     }
 
     func controlTextDidChange(_ notification: Notification) {
         updateMatches()
     }
 
+    func controlTextDidEndEditing(_ notification: Notification) {
+        if !results.isEnabled { updateMatches() }
+    }
+
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         guard !textView.hasMarkedText() else { return false }
+        // Unmarking unchanged text need not generate another change notification.
+        if !results.isEnabled { updateMatches() }
         switch commandSelector {
         case #selector(NSResponder.moveDown(_:)): selectRow(results.selectedRow + 1)
         case #selector(NSResponder.moveUp(_:)): selectRow(results.selectedRow - 1)
@@ -136,8 +147,25 @@ final class HistoryCollectionPicker: NSViewController, NSSearchFieldDelegate, NS
         return true
     }
 
+    private var hasMarkedText: Bool {
+        (search.currentEditor() as? NSTextView)?.hasMarkedText() == true
+    }
+
+    private func updateOpenButton() {
+        openButton.isEnabled = results.isEnabled && !hasMarkedText && matches.indices.contains(results.selectedRow)
+    }
+
     private func updateMatches() {
-        let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Leave the last committed rows, scroll position and selection intact
+        // while the input method owns Return, Escape and the arrow keys.
+        results.isEnabled = !hasMarkedText
+        defer { updateOpenButton() }
+        guard results.isEnabled else { return }
+        let text = search.currentEditor()?.string ?? search.stringValue
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard query != committedQuery else { return }
+        committedQuery = query
+        let selected = matches.indices.contains(results.selectedRow) ? matches[results.selectedRow].filter : current
         matches = query.isEmpty ? sections : sections.filter {
             $0.title.localizedStandardContains(query)
                 || $0.compactTitle?.localizedStandardContains(query) == true
@@ -145,10 +173,9 @@ final class HistoryCollectionPicker: NSViewController, NSSearchFieldDelegate, NS
         }
         results.reloadData()
         empty.isHidden = !matches.isEmpty
-        openButton.isEnabled = !matches.isEmpty
         if !matches.isEmpty {
-            let initial = query.isEmpty ? matches.firstIndex { $0.filter == current } ?? 0 : 0
-            selectRow(initial)
+            let preferred = query.isEmpty ? current : selected
+            selectRow(matches.firstIndex { $0.filter == preferred } ?? 0)
         }
     }
 
@@ -160,12 +187,15 @@ final class HistoryCollectionPicker: NSViewController, NSSearchFieldDelegate, NS
     }
 
     @objc private func clickCollection() {
-        guard matches.indices.contains(results.clickedRow) else { return }
-        onChoose?(matches[results.clickedRow].filter)
+        choose(row: results.clickedRow)
     }
 
     @objc private func openCollection() {
-        guard matches.indices.contains(results.selectedRow) else { return }
-        onChoose?(matches[results.selectedRow].filter)
+        choose(row: results.selectedRow)
+    }
+
+    private func choose(row: Int) {
+        guard results.isEnabled, !hasMarkedText, matches.indices.contains(row) else { return }
+        onChoose?(matches[row].filter)
     }
 }

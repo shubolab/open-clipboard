@@ -1,3 +1,9 @@
+0.19.62
+• When history opens during launch, it follows the menu bar icon as it settles. Clicking or moving the panel stops alignment.
+• The history search field now has a compact, translucent background in light and dark mode.
+• Quick selection opens a searchable list above 20 visible collections. Your selection stays in place while you compose text.
+• Dragging multiple clips lifts the card under the pointer and keeps its icon, thumbnail and search highlights in place.
+
 0.19.61
 • Recovery prompts wait for keyboard focus when you reopen the app. Opening history or Settings cancels a pending prompt.
 

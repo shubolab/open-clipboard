@@ -120,6 +120,28 @@ private final class HistoryPanel: NSPanel {
     override var canBecomeMain: Bool { true }
 }
 
+private final class HistorySearchField: NSSearchField {
+    override class var cellClass: AnyClass? {
+        get { HistorySearchCell.self }
+        set {}
+    }
+}
+
+// Keep AppKit's bezel geometry for the editor, search icon and clear button.
+// Removing the bezel lets the field editor cover the icon on recent macOS.
+private final class HistorySearchCell: NSSearchFieldCell {
+    override func draw(withFrame frame: NSRect, in view: NSView) {
+        let bezel = NSBezierPath(roundedRect: frame, xRadius: 6, yRadius: 6)
+        NSColor.labelColor.withAlphaComponent(0.065).setFill()
+        bezel.fill()
+        if NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+            NSColor.secondaryLabelColor.setStroke()
+            NSBezierPath(roundedRect: frame.insetBy(dx: 0.5, dy: 0.5), xRadius: 5.5, yRadius: 5.5).stroke()
+        }
+        drawInterior(withFrame: frame, in: view)
+    }
+}
+
 private final class HistoryBackground: NSVisualEffectView {
     override func mouseDown(with event: NSEvent) {
         // Drag only from background left uncovered by the controls and clip views.
@@ -387,7 +409,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private let sidebar = NSTableView()
     private let timeline = HistoryTableView()
     private let grid = HistoryGridView()
-    private let search = NSSearchField()
+    private let search = HistorySearchField()
     private let empty = NSTextField(wrappingLabelWithString: "")
     private let exampleButton = NSButton()
     private var emptyCenter: NSLayoutConstraint?
@@ -852,6 +874,13 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         initialPlacement?.cancel()
         initialPlacement = nil
         if case .last = anchor, window.isVisible { return }
+        applyPanelAnchor(anchor, window: window)
+        if case .menuBar(_, let readFrame?) = anchor {
+            settleInitialPlacement(of: window, readFrame: readFrame)
+        }
+    }
+
+    private func applyPanelAnchor(_ anchor: HistoryPanelAnchor, window: NSWindow) {
         let screens = NSScreen.screens
         let pointer = NSEvent.mouseLocation
         let fallback = screens.first { $0.frame.contains(pointer) } ?? NSScreen.main
@@ -876,9 +905,6 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let size = HistoryPanelPlacement.displayKey(screen).flatMap { savedSize?($0) } ?? HistoryPanelPlacement.panelDefaultSize(visibleHeight: screen.visibleFrame.height)
         setDisplayFrame(HistoryPanelPlacement.frame(in: bounds, desired: size, minimum: window.minSize,
                                                   anchor: anchoredScreen == nil ? missingAnchor : anchor))
-        if case .menuBar(_, let readFrame?) = anchor {
-            settleInitialPlacement(of: window, readFrame: readFrame)
-        }
     }
 
     private static func menuBarScreen(for frame: NSRect) -> NSScreen? {
@@ -889,25 +915,24 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private func settleInitialPlacement(of window: NSWindow, readFrame: @escaping @MainActor () -> NSRect?) {
-        // Keep the picker usable immediately. AppKit can briefly report a
-        // second, on-screen placeholder before assigning the actual slot.
+        // An on-screen placeholder can survive multiple samples. Keep watching
+        // for the rest of the startup interval even after the first alignment.
         let original = window.frame
         initialPlacement = Task { [weak self, weak window] in
+            var expected = original
             var previous: NSRect?
+            var applied: NSRect?
             for _ in 0..<12 {
                 try? await Task.sleep(for: .milliseconds(80))
                 guard !Task.isCancelled, let self, let window, self.window === window,
                       mode == .panel, window.isVisible, !window.inLiveResize,
-                      window.frame == original, window.attachedSheet == nil else { return }
-                guard let frame = readFrame(), Self.menuBarScreen(for: frame) != nil else {
-                    previous = nil
-                    continue
-                }
-                if previous == frame {
-                    placePanel(at: .menuBar(frame), window: window)
-                    return
-                }
-                previous = frame
+                      window.frame == expected, window.attachedSheet == nil, !isChoosing else { return }
+                let sample = readFrame()
+                guard let frame = sample, frame == previous else { previous = sample; continue }
+                guard frame != applied, Self.menuBarScreen(for: frame) != nil else { continue }
+                applyPanelAnchor(.menuBar(frame), window: window)
+                expected = window.frame
+                applied = frame
             }
         }
     }
@@ -1537,7 +1562,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
                         usesConstraints: false)
         let toolbar = NSStackView(views: [modeButton, search, more])
         toolbar.orientation = .horizontal
-        toolbar.spacing = 15
+        toolbar.spacing = 19
         toolbar.alignment = .centerY
 
         collectionStrip.onChoose = { [weak self] target in self?.chooseCollection(target) }
@@ -1636,9 +1661,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         contentLeadingExpanded = contentArea.leadingAnchor.constraint(equalTo: sideContainer.trailingAnchor)
         contentLeadingCollapsed = contentArea.leadingAnchor.constraint(equalTo: root.leadingAnchor)
         NSLayoutConstraint.activate([
-            search.heightAnchor.constraint(equalToConstant: 26),
-            toolbar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 15),
-            toolbar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -15),
+            search.heightAnchor.constraint(equalToConstant: 24),
+            toolbar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 19),
+            toolbar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -19),
             top,
             toolbar.heightAnchor.constraint(equalToConstant: 28),
             tabs.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 15),
@@ -3026,6 +3051,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         } else if event.window === window {
             if event.type == .keyDown { return handleKey(event) }
             if event.type == .leftMouseDown {
+                // Keep the candidate under the pointer during a click or drag.
+                initialPlacement?.cancel()
                 recordCandidatePress(event)
                 if search.bounds.contains(search.convert(event.locationInWindow, from: nil)) {
                     // Leave caret placement in the field editor to AppKit.
@@ -4167,6 +4194,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     @objc private func showCollectionMenu() {
         guard preparePicker(), let window else { return }
+        if HistoryCollectionMenu.prefersSearch(sectionCount: sections.count) {
+            presentCollectionPicker()
+            return
+        }
         let menu = HistoryCollectionMenu(sections: sections)
         activePickerMenu = menu
         let point = NSPoint(x: collectionStrip.bounds.minX, y: collectionStrip.bounds.midY)
@@ -4204,6 +4235,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         // A toolbar menu sends its action before popUpContextMenu returns.
         activePickerMenu = nil
         guard preparePicker() else { return }
+        presentCollectionPicker()
+    }
+
+    private func presentCollectionPicker() {
         let popover = NSPopover()
         let picker = HistoryCollectionPicker(sections: sections, current: filter)
         picker.onChoose = { [weak self, weak popover] target in
@@ -4669,13 +4704,15 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         }
     }
 
+    // AppKit can ask for the writer and begin the session on different
+    // passes through the event loop. A copy can change the row in between.
+    private var dragOriginIsCurrent: Bool {
+        guard let pressedClip else { return true }
+        return entries.indices.contains(pressedClip.row) && entries[pressedClip.row].id == pressedClip.id
+    }
+
     private func dragWriter(at row: Int) -> NSPasteboardWriting? {
-        guard hasReadyResults, entries.indices.contains(row) else { return nil }
-        // If a new copy moved the card since mouse-down, never lift the
-        // replacement that happens to occupy the same screen position.
-        if let pressedClip, !entries.indices.contains(pressedClip.row) || entries[pressedClip.row].id != pressedClip.id {
-            return nil
-        }
+        guard hasReadyResults, entries.indices.contains(row), dragOriginIsCurrent else { return nil }
         if let onDragSelection, selectionRange.contains(row), (unloadedSelection?.count ?? selectionRange.count) > 1 {
             // AppKit asks once per loaded row, in no guaranteed order. Let a
             // single visible card carry the batch, including off-page IDs.
@@ -4699,10 +4736,16 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         return onDrag?(entries[row])
     }
 
+    func beginClipDrag(rows: IndexSet, sequence: Int) {
+        let origin = pressedClip?.row ?? (dragAnchorEvent != nil && dragAnchorEvent === NSApp.currentEvent ? dragAnchorRow : nil)
+        guard let row = origin.flatMap({ rows.contains($0) ? $0 : nil }) ?? rows.first else { return }
+        beginClipDrag(at: row, sequence: sequence)
+    }
+
     // Lift only once AppKit has accepted a writer. Keep the gap keyed by
     // clip ID across scrolling, view reuse and inserts during the gesture.
     func beginClipDrag(at row: Int, sequence: Int) {
-        guard entries.indices.contains(row) else { return }
+        guard entries.indices.contains(row), dragOriginIsCurrent else { return }
         candidateClick = nil
         invalidatePendingPaste()
         let id = entries[row].id
@@ -4729,8 +4772,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession,
                    willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet) {
         if tableView === sidebar { invalidatePendingPaste(); return }
-        guard tableView === timeline, let row = rowIndexes.first else { return }
-        beginClipDrag(at: row, sequence: session.draggingSequenceNumber)
+        guard tableView === timeline else { return }
+        beginClipDrag(rows: rowIndexes, sequence: session.draggingSequenceNumber)
     }
 
     func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession,

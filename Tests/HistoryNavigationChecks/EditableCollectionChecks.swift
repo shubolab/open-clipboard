@@ -130,6 +130,7 @@ extension HistoryNavigationChecks {
             try expect(false, "Do not shadow the pin tab when it is restored")
         } catch is CollectionNameConflict {}
         try checkCollectionSearch()
+        try checkCollectionComposition()
         try checkCollectionNavigation(in: store)
         print("PASS editable sample lists, list menus, migration, deletion, quick paste order and restore")
     }
@@ -150,6 +151,71 @@ extension HistoryNavigationChecks {
         }
         try expect(choices == [.pinned, .pinned, .all],
                    "Find the pin by its tab or its full name, ignore empty results and keep the History alias")
+    }
+
+    private static func checkCollectionComposition() throws {
+        let sections = [
+            HistorySection(filter: .list(1), title: "工作室", symbol: "folder"),
+            HistorySection(filter: .list(2), title: "工作日志", symbol: "folder"),
+            HistorySection(filter: .list(3), title: "工具", symbol: "folder"),
+            HistorySection(filter: .list(4), title: "工作日志", symbol: "folder"),
+        ]
+        let picker = HistoryCollectionPicker(sections: sections, current: .list(3))
+        let panel = NSPanel(contentRect: picker.view.bounds, styleMask: .titled, backing: .buffered, defer: false)
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        panel.contentViewController = picker
+        panel.orderBack(nil)
+        defer { panel.orderOut(nil) }
+        let controls = picker.view.subviews
+        guard let search = controls.compactMap({ $0 as? NSSearchField }).first,
+              let table = controls.compactMap({ ($0 as? NSScrollView)?.documentView as? NSTableView }).first,
+              let open = controls.compactMap({ $0 as? NSButton }).first,
+              panel.makeFirstResponder(search), let editor = search.currentEditor() as? NSTextView else {
+            throw Failure(message: "Missing collection picker controls or field editor")
+        }
+        var choices = [HistoryFilter]()
+        var cancelled = false
+        picker.onChoose = { choices.append($0) }
+        picker.onCancel = { cancelled = true }
+        let change = Notification(name: NSControl.textDidChangeNotification, object: search)
+        func replace(_ text: String) {
+            editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            picker.controlTextDidChange(change)
+        }
+        func compose() {
+            editor.setMarkedText("zuo", selectedRange: NSRange(location: 3, length: 0),
+                                 replacementRange: NSRange(location: 1, length: 0))
+            picker.controlTextDidChange(change)
+        }
+        func command(_ selector: Selector) -> Bool {
+            picker.control(search, textView: editor, doCommandBy: selector)
+        }
+        let down = #selector(NSResponder.moveDown(_:)), up = #selector(NSResponder.moveUp(_:))
+        let confirm = #selector(NSResponder.insertNewline(_:)), cancel = #selector(NSResponder.cancelOperation(_:))
+        replace("工")
+        try expect(table.selectedRow == 2 && command(down) && table.selectedRow == 3,
+                   "A matching current collection stays selected when typing, then Down moves one row")
+        compose()
+        try expect(editor.hasMarkedText() && !table.isEnabled && !open.isEnabled
+                   && !command(up) && !command(down) && !command(confirm) && !command(cancel),
+                   "Composition owns arrows, Return and Escape and blocks clicks on the previous results")
+        open.sendAction(open.action, to: open.target)
+        try expect(choices.isEmpty && !cancelled && table.numberOfRows == 4 && table.selectedRow == 3,
+                   "An in-flight Open action cannot choose a stale result or disturb selection")
+        replace("工")
+        try expect(!editor.hasMarkedText() && open.isEnabled && table.isEnabled && table.selectedRow == 3,
+                   "Cancelling marked text restores the original results and keyboard selection")
+        compose()
+        replace("工作")
+        try expect(table.numberOfRows == 3 && table.selectedRow == 2 && command(confirm) && choices == [.list(4)],
+                   "Committing a narrower query follows the selected ID across row changes and duplicate names")
+        replace("工作室")
+        try expect(table.selectedRow == 0 && command(confirm) && choices.last == .list(1),
+                   "Fall back to the first match when the previous choice no longer matches")
+        replace("")
+        try expect(table.selectedRow == 2 && command(cancel) && cancelled,
+                   "Clearing search restores the active collection and Escape closes the picker")
     }
 
     private static func checkCollectionNavigation(in store: HistoryStore) throws {
