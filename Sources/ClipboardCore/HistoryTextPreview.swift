@@ -33,15 +33,20 @@ public struct TextPreviewPage: Sendable {
 extension HistoryStore {
     private func readPreview<T>(for entry: ClipSummary, from current: TextPreviewPage? = nil,
                                 _ work: (PayloadBlob, ContextVersion) throws -> T?) throws -> T? {
-        try Task.checkCancellation()
         if let current, current.id != entry.id { return nil }
+        return try readPreview(for: entry, matching: current?.version, work)
+    }
+
+    private func readPreview<T>(for entry: ClipSummary, matching expected: ContextVersion?,
+                                _ work: (PayloadBlob, ContextVersion) throws -> T?) throws -> T? {
+        try Task.checkCancellation()
         let reader = try synchronized { try databaseReader(cancellation: nil) }
-        guard let version = try contextVersion(for: entry, on: reader, matching: current?.version) else { return nil }
+        guard let version = try contextVersion(for: entry, on: reader, matching: expected) else { return nil }
         let blob = try PayloadBlob(reader: reader, id: entry.id)
         guard let value = try work(blob, version) else { return nil }
         try Task.checkCancellation()
         return try synchronized {
-            try contextVersion(for: entry, on: connection, matching: current?.version) == version ? value : nil
+            try contextVersion(for: entry, on: connection, matching: expected) == version ? value : nil
         }
     }
 
@@ -60,16 +65,26 @@ extension HistoryStore {
                                 selecting select: (_ types: [String], _ sizes: [Int], _ single: Bool) -> [Int]?,
                                 maximumBytes: Int, singleItemLimit: Int? = nil,
                                 maximumLegacyBytes: Int = 0) throws -> ClipboardPayload? {
-        try readPreview(for: entry) { blob, _ in
+        try previewFormats(for: entry, matching: nil, selecting: { _, types, sizes, single, _ in
+            select(types, sizes, single)
+        }, maximumBytes: maximumBytes, singleItemLimit: singleItemLimit, maximumLegacyBytes: maximumLegacyBytes)
+    }
+
+    func previewFormats(for entry: ClipSummary, matching expected: ContextVersion?,
+                        selecting select: (_ item: Int, _ types: [String], _ sizes: [Int],
+                                           _ single: Bool, _ version: ContextVersion) -> [Int]?,
+                        maximumBytes: Int, singleItemLimit: Int? = nil,
+                        maximumLegacyBytes: Int = 0) throws -> ClipboardPayload? {
+        try readPreview(for: entry, matching: expected) { blob, version in
             func project<Format>(_ items: [[Format]], type: (Format) -> String, size: (Format) -> Int,
                                  data: (Format) throws -> Data) throws -> ClipboardPayload? {
                 let single = items.count == 1
                 var remaining = single ? (singleItemLimit ?? maximumBytes) : maximumBytes
                 var selected: [[Format]] = []
-                for item in items {
+                for (position, item) in items.enumerated() {
                     try Task.checkCancellation()
                     let sizes = item.map(size)
-                    guard let indices = select(item.map(type), sizes, single) else { return nil }
+                    guard let indices = select(position, item.map(type), sizes, single, version) else { return nil }
                     for index in indices {
                         guard item.indices.contains(index), sizes[index] <= remaining else { return nil }
                         remaining -= sizes[index]

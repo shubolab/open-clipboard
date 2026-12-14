@@ -2220,9 +2220,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private nonisolated static func openApplicationName(for entry: ClipSummary, in store: HistoryStore?) -> String? {
-        guard let store, let payload = try? ClipReference.read(entry, in: store, forMenu: true),
-              let destination = ClipPresentation.openDestination(for: entry.kind, in: payload),
-              let app = NSWorkspace.shared.urlForApplication(toOpen: destination) else { return nil }
+        guard let store else { return nil }
+        let destination: URL?
+        if entry.kind == .file {
+            guard let files = try? FilePreviewGroup.read(entry, in: store, query: nil),
+                  files.entries.count == 1 else { return nil }
+            destination = files.entries.first?.url
+        } else {
+            guard let payload = try? ClipReference.read(entry, in: store, forMenu: true) else { return nil }
+            destination = ClipPresentation.openDestination(for: entry.kind, in: payload)
+        }
+        guard let destination, let app = NSWorkspace.shared.urlForApplication(toOpen: destination) else { return nil }
         let name = FileManager.default.displayName(atPath: app.path)
         return name.lowercased().hasSuffix(".app") ? String(name.dropLast(4)) : name
     }
@@ -2251,27 +2259,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard HistoryItemCommand.open.action(for: entry.kind) != nil,
               let request = DestinationRequest(for: entry, in: browser) else { return }
         let query = request.context.query.text
-        // File records can contain large Finder previews. Decode only on explicit
-        // action and keep file system checks off the main thread.
+        if entry.kind == .file {
+            openFile(for: entry, in: store, request: request)
+            return
+        }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let payload = try? ClipReference.read(entry, in: store)
             let group = entry.kind == .link ? payload.flatMap(LinkTitles.linkGroup(in:)) : nil
             let preferredIndex = group?.preferredIndex(for: query)
             let url = group == nil ? payload.flatMap { ClipPresentation.openDestination(for: entry.kind, in: $0) } : nil
-            let missing = url.map { $0.isFileURL && !FileManager.default.fileExists(atPath: $0.path) } ?? false
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.store === store, let history = request.currentHistory(in: self.browser) else { return }
-                if missing {
-                    showStatus(uiText("The original files could not be found"), symbol: "exclamationmark.circle")
-                    return
-                }
                 let destination: URL?
                 if let group {
-                    guard let menu = HistoryLinkMenu(group: group, preferredIndex: preferredIndex) else {
+                    guard let menu = HistoryDestinationMenu(group: group, preferredIndex: preferredIndex) else {
                         showStatus(uiText("Could not open this clip"), symbol: "exclamationmark.circle")
                         return
                     }
-                    guard let selected = history.chooseLink(in: menu, for: entry, context: request.context) else { return }
+                    guard let selected = history.chooseDestination(in: menu, for: entry, context: request.context) else { return }
                     destination = selected
                 } else {
                     destination = url
@@ -2285,12 +2290,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func openFile(for entry: ClipSummary, in store: HistoryStore, request: DestinationRequest) {
+        let query = request.context.query.text
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let group = try? FilePreviewGroup.read(entry, in: store, query: query)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.store === store, let history = request.currentHistory(in: self.browser) else { return }
+                guard let group, let first = group.entries.first else {
+                    showStatus(uiText("The complete file list could not be previewed."), symbol: "info.circle")
+                    return
+                }
+                let file: URL
+                if group.entries.count == 1 {
+                    file = first.url
+                } else {
+                    let index = preview?.entry == entry ? preview?.selectedFileIndex : nil
+                    guard let menu = HistoryDestinationMenu(files: group, preferredIndex: index),
+                          let selected = history.chooseDestination(in: menu, for: entry, context: request.context) else { return }
+                    file = selected
+                }
+                // The picker invalidates the previous focus token. Capture the
+                // selection again before looking up a possibly offline volume.
+                guard let chosen = DestinationRequest(for: entry, in: history) else { return }
+                openSelectedFile(file, in: store, request: chosen)
+            }
+        }
+    }
+
+    private func openSelectedFile(_ file: URL, in store: HistoryStore, request: DestinationRequest) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let exists = FileManager.default.fileExists(atPath: file.path)
+            let supported = exists && NSWorkspace.shared.urlForApplication(toOpen: file) != nil
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.store === store, request.currentHistory(in: self.browser) != nil else { return }
+                if !exists {
+                    showStatus(uiText("The original files could not be found"), symbol: "exclamationmark.circle")
+                } else if !supported || (!testing && !NSWorkspace.shared.open(file)) {
+                    showStatus(uiText("Could not open this clip"), symbol: "exclamationmark.circle")
+                }
+            }
+        }
+    }
+
     private func revealInFinder(_ entry: ClipSummary, in store: HistoryStore) {
         guard let request = DestinationRequest(for: entry, in: browser) else { return }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let payload = try? ClipReference.read(entry, in: store)
-            let files = payload.map(ClipPresentation.fileURLs) ?? []
-            let existing = files.filter { FileManager.default.fileExists(atPath: $0.path) }
+            let group = try? FilePreviewGroup.read(entry, in: store, query: nil)
+            let existing = group?.entries.map(\.url).filter { FileManager.default.fileExists(atPath: $0.path) } ?? []
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.store === store, request.currentHistory(in: self.browser) != nil else { return }
                 if existing.isEmpty {

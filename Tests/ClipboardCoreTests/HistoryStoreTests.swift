@@ -24,6 +24,7 @@ struct ClipboardCoreChecks {
             ("multiple text items page as a single UTF-8 stream without loading alternate formats", suite.testMultiItemPreview),
             ("match navigation spans empty sections and split words in both directions", suite.testPreviewNavigation),
             ("file search retrieves deep Unicode paths from modern and legacy groups without changing payloads", suite.testFileSearchContext),
+            ("file previews keep ordered references and load only the requested live image", suite.testFilePreviewSource),
             ("long body indexes recover and follow adopted archive bodies", suite.testLongSearchBodyRecovery),
             ("copying rich text again fills missing searchable content", suite.testMissingRichTextSearchContent),
             ("link group indexes follow exact recapture, archive restore and bounded maintenance", suite.testGroupedLinkIndexes),
@@ -1367,6 +1368,74 @@ struct ClipboardCoreChecks {
         defer { sqlite3_finalize(query) }
         try expectEqual(sqlite3_prepare_v2(sql, "SELECT 1 FROM clip_exclusion_types", -1, &query, nil), SQLITE_OK)
         try expectEqual(sqlite3_step(query), SQLITE_DONE)
+    }
+
+    private func testFilePreviewSource(_ directory: URL) throws {
+        let url = directory.appendingPathComponent("history.sqlite")
+        let store = try HistoryStore(url: url)
+        typealias Format = ClipboardRepresentation
+        let a = Format(type: "public.file-url", data: Data("file:///tmp/a.png".utf8))
+        let b = Format(type: "public.file-url", data: Data("file:///tmp/b.png".utf8))
+        let names = Format(type: "NSFilenamesPboardType", data: try PropertyListSerialization.data(
+            fromPropertyList: ["/tmp/a.png", "/tmp/b.png"], format: .binary, options: 0))
+        let first = Format(type: "public.png", data: Data([1, 2]))
+        let second = Format(type: "public.png", data: Data([3, 4]))
+        let limit = 4 * 1_024 * 1_024
+        let large = Format(type: "public.tiff", data: Data(repeating: 4, count: limit + 1))
+        let payload = ClipboardPayload(items: [
+            .init(representations: [large, a, first, second]), .init(representations: [names, first]),
+            .init(representations: [first]), .init(representations: [a, b, second]),
+            .init(representations: [second, b, first])
+        ])
+        let id = try store.record(.init(kind: .file, title: "Group", payload: payload))
+        let entry = try unwrap(store.entry(for: id))
+        let source = try unwrap(store.filePreviewSource(for: entry) { _, _ in true })
+        try expectEqual(source.references.items.map(\.representations), [[a], [names], [], [a, b], [b]])
+        try expectEqual(source.images.map { $0 != nil }, [true, false, false, false, true])
+        let start = try unwrap(source.images[0]), end = try unwrap(source.images[4])
+        try expectEqual(try store.filePreviewImage(end), second)
+        try expectEqual(try store.filePreviewImage(start), first)
+        try expectEqual(try store.payload(for: id), payload)
+        try store.rename(id, title: "Renamed")
+        try expect(try store.filePreviewSource(for: entry) { _, _ in true } == nil)
+        try expectEqual(try store.filePreviewImage(end), second)
+        let raw = try openFixtureConnection(url)
+        defer { sqlite3_close(raw) }
+        // Keep both tokens in use across a checkpoint. A live read transaction
+        // on the previous version would keep the WAL from being truncated.
+        try fixtureSQL(raw, "PRAGMA schema_version")
+        try expectEqual(sqlite3_wal_checkpoint_v2(raw, "main", SQLITE_CHECKPOINT_TRUNCATE, nil, nil), SQLITE_OK)
+        try store.stageDeletion([id])
+        try expectEqual(try store.filePreviewImage(start), nil)
+        try expect(try store.undoDeletion())
+        try expectEqual(try store.filePreviewImage(start), first)
+        try expect(try store.editText("Replacement", id: id))
+        try expectEqual(try store.filePreviewImage(end), nil)
+        let replaced = try unwrap(store.entry(for: id))
+        try expect(try store.filePreviewSource(for: replaced) { _, _ in true } == nil)
+
+        let repeated = Format(type: names.type, data: Data(count: limit / 2))
+        for extra in [false, true] {
+            let formats = extra ? [repeated, repeated, a] : [repeated, repeated]
+            let files = ClipboardPayload(items: [.init(representations: formats)])
+            let key = try store.record(.init(kind: .file, title: "Boundary", payload: files))
+            let row = try unwrap(store.entry(for: key))
+            let result = try store.filePreviewSource(for: row) { _, _ in false }
+            try expectEqual(result?.references.byteCount, extra ? nil : limit)
+        }
+        let old = ClipboardPayload(items: [.init(representations: [a, first])])
+        let key = try store.record(.init(kind: .file, title: "Legacy", payload: old))
+        let row = try unwrap(store.entry(for: key))
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .xml
+        let hex = try encoder.encode(old).map { String(format: "%02x", $0) }.joined()
+        try fixtureSQL(raw, "UPDATE clip_payloads SET data = X'\(hex)' WHERE clip_id = \(key)")
+        let legacy = try unwrap(store.filePreviewSource(for: row) { type, _ in type == first.type })
+        try expectEqual(legacy.references.items.map(\.representations), [[a]])
+        let token = try unwrap(legacy.images[0])
+        try expectEqual(try store.filePreviewImage(token), first)
+        try store.delete(key)
+        try expectEqual(try store.filePreviewImage(token), nil)
     }
 
     private func testExclusionSample(_ directory: URL) throws {

@@ -98,25 +98,25 @@ extension HistoryNavigationChecks {
         history.present(anchor: .centered, lists: [], startIn: .all)
         window.contentView?.layoutSubtreeIfNeeded()
         let repeated = LinkTitles.LinkGroup(links: [(first, "Same"), (second, "Same")])
-        guard let menu = HistoryLinkMenu(group: repeated), let context = history.pasteContext else {
+        guard let menu = HistoryDestinationMenu(group: repeated), let context = history.pasteContext else {
             throw Failure(message: "Missing grouped links menu")
         }
         var blocksPaste = false
-        let selected = history.chooseLink(in: menu, for: entry, context: context) { picker, _, _ in
+        let selected = history.chooseDestination(in: menu, for: entry, context: context) { picker, _, _ in
             blocksPaste = history.pasteContext == nil
             picker.performActionForItem(at: 1)
         }
         try expect(blocksPaste && selected?.absoluteString == second && menu.items.map(\.toolTip) == [first, second],
                    "Disambiguate repeated titles by URL and block queued paste during link tracking")
-        let cancelled = history.chooseLink(in: HistoryLinkMenu(group: group)!, for: entry, context: history.pasteContext!) { _, _, _ in }
+        let cancelled = history.chooseDestination(in: HistoryDestinationMenu(group: group)!, for: entry, context: history.pasteContext!) { _, _, _ in }
         try expect(cancelled == nil && history.pasteContext != nil, "Closing the menu cannot open a URL")
-        let stale = history.chooseLink(in: HistoryLinkMenu(group: group)!, for: entry, context: history.pasteContext!) { picker, _, _ in
+        let stale = history.chooseDestination(in: HistoryDestinationMenu(group: group)!, for: entry, context: history.pasteContext!) { picker, _, _ in
             history.selectContextTarget(at: 1)
             picker.performActionForItem(at: 0)
         }
         try expect(stale == nil, "Discard the choice when the clip changes during menu tracking")
         try expect(history.selectContextTarget(at: 0), "Select the grouped record again")
-        let closed = history.chooseLink(in: HistoryLinkMenu(group: group)!, for: entry, context: history.pasteContext!) { picker, _, _ in
+        let closed = history.chooseDestination(in: HistoryDestinationMenu(group: group)!, for: entry, context: history.pasteContext!) { picker, _, _ in
             history.dismiss()
             picker.performActionForItem(at: 1)
         }
@@ -155,7 +155,7 @@ extension HistoryNavigationChecks {
             payload(Array(repeating: first, count: 129), Array(repeating: "Alpha", count: 129))
         ]
         for group in invalid {
-            try expect(LinkTitles.webKitGroup(in: group).flatMap(HistoryLinkMenu.init(group:)) == nil,
+            try expect(LinkTitles.webKitGroup(in: group).flatMap(HistoryDestinationMenu.init(group:)) == nil,
                        "Do not offer a partial or non-web group")
             try expect(LinkTitles.markdown(for: group, title: "Group") == nil,
                        "Malformed, non-web and oversized groups cannot export partial Markdown")
@@ -216,7 +216,7 @@ extension HistoryNavigationChecks {
                    ClipPresentation.openDestination(for: .link, in: payload) == nil,
                    "Do not implicitly open a page for a multi-item link clip")
         let initial = group.preferredIndex(for: "result cafe42")
-        let menu = HistoryLinkMenu(group: group, preferredIndex: initial)
+        let menu = HistoryDestinationMenu(group: group, preferredIndex: initial)
         try expect(initial == 2 && menu?.preferredItem?.tag == 2 &&
                    menu?.items.map(\.toolTip) == [first, other, last] &&
                    group.preferredIndex(for: "notes") == 0 && group.preferredIndex(for: "board") == 2 &&

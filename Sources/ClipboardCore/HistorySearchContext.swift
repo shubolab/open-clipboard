@@ -112,19 +112,29 @@ extension HistoryStore {
             // A file search needs all the terms to choose among similarly
             // named paths. Never decode image snapshots or plain fallbacks.
             var match = FileSearchMatch(term)
-            var budget = 1_048_576
+            var budget = 4 * 1_048_576
             for item in items {
                 try Task.checkCancellation()
-                var references: [ClipboardRepresentation] = []
-                for format in item where format.type == "public.file-url" || format.type == "NSFilenamesPboardType" {
-                    guard format.range.count <= budget else { return match.path }
-                    budget -= format.range.count
-                    references.append(.init(type: format.type, data: try blob.data(format.range)))
-                }
-                for path in Self.legacyFilePaths(references) {
-                    try Task.checkCancellation()
-                    match.include(path)
-                    if match.isComplete { return match.path }
+                // Prefer native URLs even if a very large compatibility list
+                // precedes them. Resolve that list only when no URL was usable.
+                var foundURL = false
+                for type in ["public.file-url", "NSFilenamesPboardType"] {
+                    for format in item where format.type == type {
+                        guard format.range.count <= budget else { return match.path }
+                        budget -= format.range.count
+                        let reference = ClipboardRepresentation(type: type, data: try blob.data(format.range))
+                        var candidate = match
+                        let valid = try Self.visitLegacyFilePaths([reference]) { path in
+                            try Task.checkCancellation()
+                            foundURL = true
+                            candidate.include(path)
+                            return !candidate.isComplete
+                        }
+                        if valid { match = candidate }
+                        if match.isComplete { return match.path }
+                        if type == "NSFilenamesPboardType" { break }
+                    }
+                    if foundURL { break }
                 }
             }
             return match.path

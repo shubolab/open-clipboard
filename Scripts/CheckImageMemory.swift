@@ -46,6 +46,16 @@ struct CheckImageMemory {
                 .init(type: "public.url", data: Data("https://example.invalid/second".utf8))])
         ])
         try store.record(.init(kind: .link, title: "links", text: LinkTitles.indexedGroupText(in: links), payload: links))
+        let small = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 160, pixelsHigh: 90,
+                                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                     colorSpaceName: .deviceRGB, bytesPerRow: 640, bitsPerPixel: 32)!
+        small.bitmapData!.initialize(repeating: 255, count: small.bytesPerRow * small.pixelsHigh)
+        let saved = ClipboardRepresentation(type: "public.png", data: small.representation(using: .png, properties: [:])!)
+        let files = ClipboardPayload(items: [
+            .init(representations: [.init(type: "public.file-url", data: Data("file:///tmp/one/note.png".utf8)), tiff]),
+            .init(representations: [.init(type: "public.file-url", data: Data("file:///tmp/preferred/note.png".utf8)), saved])
+        ])
+        try store.record(.init(kind: .file, title: "files", payload: files))
     }
 
     private static func seedLongText(_ store: HistoryStore) throws {
@@ -109,6 +119,22 @@ struct CheckImageMemory {
             guard share.stagingDirectory == nil && share.urls.count == 2 else { throw CocoaError(.fileReadCorruptFile) }
             let peak = peakMiB()
             print(String(format: "Image links, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
+                         Double(row.byteCount) / 1_048_576, peak, peak - base))
+        } else if mode == "files" {
+            let row = try store.entries().first { $0.title == "files" }!
+            precondition(row.byteCount > 24 * 1_048_576)
+            let base = peakMiB()
+            guard let loaded = try await ClipPreviewLoader.shared.load(row.id, in: store, query: "preferred"),
+                  loaded.payload.items.isEmpty, let files = loaded.files, files.entries.count == 2,
+                  files.initialIndex == 1, !files.entries[0].hasSnapshot,
+                  files.entries[1].retainedImage == nil, files.entries[1].hasSnapshot,
+                  let menu = HistoryDestinationMenu(files: files, preferredIndex: nil),
+                  menu.preferredItem?.tag == 1,
+                  let image = await ClipPreviewLoader.shared.fileThumbnail(for: files.entries[1]),
+                  image.size == NSSize(width: 160, height: 90) else { throw CocoaError(.fileReadCorruptFile) }
+            let peak = peakMiB()
+            guard peak - base < 16 else { throw CocoaError(.fileReadTooLarge) }
+            print(String(format: "Image files, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
                          Double(row.byteCount) / 1_048_576, peak, peak - base))
         } else if mode == "exclusion" {
             let rows = try store.entries()

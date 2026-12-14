@@ -1,3 +1,8 @@
+0.19.54
+• In the history list, press ⌘O or choose Open from the context menu to pick a file from a group. Parent folders distinguish duplicate names. The menu highlights the file in the quick preview or the best search match.
+• Use arrow keys across pages in quick and pinned file previews. Groups with more than 50 files also have first, last and page controls.
+• Large file groups load paths first and fetch a saved image only when needed for the current file. Preview saved, self-contained SVG images after their original files move.
+
 0.19.53
 • The group menu arrow now appears only when the tabs overflow. Hide the current optional group to keep searching and selecting in All.
 • Image groups show the same first picture on the card and in the Space preview. Cards sample rows from common uncompressed TIFFs to reduce peak memory.

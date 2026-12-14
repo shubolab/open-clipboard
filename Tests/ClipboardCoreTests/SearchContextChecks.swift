@@ -130,6 +130,47 @@ extension ClipboardCoreChecks {
             try store.delete(id)
             guard try store.searchContext(for: entry, term: "cafe42") == nil else { throw CocoaError(.fileReadUnknown) }
         }
+
+        // Finder can repeat a path by reference. A complete filename match
+        // must stop the visitor without constructing the rest of the group.
+        let repeated = "/Archive/" + String(repeating: "folder/", count: 420) + "2024.pdf"
+        let names = [target] + Array(repeating: repeated, count: 512) + ["/Archive/Final-2025.pdf"]
+        let data = try PropertyListSerialization.data(fromPropertyList: names, format: .binary, options: 0)
+        let list = ClipboardRepresentation(type: "NSFilenamesPboardType", data: data)
+        var match = FileSearchMatch("cafe42 pdf")
+        var visited = 0
+        let valid = HistoryStore.visitLegacyFilePaths([list]) { path in
+            visited += 1
+            match.include(path)
+            return !match.isComplete
+        }
+        guard valid, visited == 1, match.path == target else { throw CocoaError(.fileReadCorruptFile) }
+
+        var count = 0
+        do {
+            _ = try HistoryStore.visitLegacyFilePaths([list]) { _ in
+                count += 1
+                if count == 3 { throw CancellationError() }
+                return true
+            }
+            throw CocoaError(.fileReadUnknown)
+        } catch is CancellationError {
+            guard count == 3 else { throw CocoaError(.fileReadUnknown) }
+        }
+
+        let group = ClipboardPayload(items: [.init(representations: [list])])
+        let id = try store.record(.init(kind: .file, title: "Repeated paths", payload: group))
+        guard let entry = try store.entry(for: id),
+              try store.searchContext(for: entry, term: "final-2025 pdf") == names.last,
+              try store.searchContext(for: entry, term: "2024") == repeated else { throw CocoaError(.fileReadUnknown) }
+
+        // Prefer an actual file URL even when the fallback list is first.
+        let combined = ClipboardPayload(items: [.init(representations: [list] + modern[0].representations)])
+        let combinedID = try store.record(.init(kind: .file, title: "Two formats", payload: combined))
+        guard let both = try store.entry(for: combinedID),
+              try store.searchContext(for: both, term: "final-2025") == nil,
+              try store.searchContext(for: both, term: "0.pdf") == paths.first else { throw CocoaError(.fileReadUnknown) }
+        print("PASS legacy file path streaming, early match, cancellation, repeated references and native URL priority")
     }
 
     func testSearchContext(_ directory: URL) throws {

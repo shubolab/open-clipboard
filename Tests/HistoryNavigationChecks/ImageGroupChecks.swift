@@ -247,5 +247,6 @@ extension HistoryNavigationChecks {
         try expect(!filesPreview.handleResultKey(right) && !filesPreview.handleVimKey("h"),
                    "A single file leaves horizontal keys to the history panel")
         print("PASS quick preview navigation before display, grouped file keys and single-file fallback")
+        try await checkFilePreviewPicker(in: directory)
     }
 }

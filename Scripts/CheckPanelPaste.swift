@@ -1270,12 +1270,39 @@ struct CheckPanelPaste {
         try await wait("Previous file after a search did not preserve original order") {
             filePicker()?.indexOfSelectedItem == urls.count - 2
         }
+        func cancelOpenMenu(expected: Int) async throws {
+            let tracked = MenuSelection()
+            let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification,
+                                                                   object: nil, queue: .main) { note in
+                MainActor.assumeIsolated {
+                    guard let menu = note.object as? HistoryDestinationMenu else { return }
+                    let timer = Timer(timeInterval: 0.1, repeats: false) { _ in
+                        MainActor.assumeIsolated {
+                            tracked.menu = menu
+                            tracked.highlight = menu.highlightedItem?.tag
+                            menu.cancelTrackingWithoutAnimation()
+                        }
+                    }
+                    RunLoop.main.add(timer, forMode: .eventTracking)
+                }
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            try key(kVK_ANSI_O, "o", .command, in: panel)
+            try await wait("Command-O did not present the file menu") { tracked.menu != nil && history.pasteContext != nil }
+            try check(tracked.highlight == expected && tracked.menu?.preferredItem?.toolTip == urls[expected].path &&
+                      tracked.menu?.selectedURL == nil && history.pasteContext?.ids == [id] && board.changeCount == version,
+                      "The chooser must honor the preview or search hit and leave selection intact on cancel")
+        }
+        try await cancelOpenMenu(expected: urls.count - 2)
+        try check(filePicker()?.indexOfSelectedItem == urls.count - 2, "Closing the file menu lost the current preview")
         try key(kVK_Escape, "\u{1b}", in: panel)
         try await wait("Search preview did not close") { delegate.panelTestPreview == nil }
+        try await cancelOpenMenu(expected: urls.count - 1)
         let stored = try store.payload(for: id)
         try check(board.changeCount == version && stored == payload && history.pasteContext?.ids == [id],
                   "File search must not change a file group, selection or pasteboard")
         print("PASS matching file after 4 KiB, Unicode highlight, preview start and unchanged file order")
+        print("PASS Command-O prioritizes preview selection over file search and cancels without changes")
     }
 
     private static func checkLongSearch(_ delegate: AppDelegate, store: HistoryStore, writer: MacClipboard,
@@ -1528,7 +1555,7 @@ struct CheckPanelPaste {
         let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification,
                                                                object: nil, queue: .main) { note in
             MainActor.assumeIsolated {
-                guard let menu = note.object as? HistoryLinkMenu else { return }
+                guard let menu = note.object as? HistoryDestinationMenu else { return }
                 tracked.menu = menu
                 let timer = Timer(timeInterval: 0.1, repeats: false) { _ in
                     MainActor.assumeIsolated {
@@ -1601,7 +1628,7 @@ struct CheckPanelPaste {
         let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification,
                                                                object: nil, queue: .main) { note in
             MainActor.assumeIsolated {
-                guard let menu = note.object as? HistoryLinkMenu else { return }
+                guard let menu = note.object as? HistoryDestinationMenu else { return }
                 let timer = Timer(timeInterval: 0.06, repeats: false) { _ in
                     MainActor.assumeIsolated {
                         if menu.numberOfItems == 2 {
@@ -1643,7 +1670,7 @@ struct CheckPanelPaste {
 
     @MainActor private final class MenuSelection {
         var url: URL?
-        var menu: HistoryLinkMenu?
+        var menu: HistoryDestinationMenu?
         var highlight: Int?
     }
 

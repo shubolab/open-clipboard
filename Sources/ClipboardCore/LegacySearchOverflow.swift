@@ -95,10 +95,12 @@ extension HistoryStore {
     }
 
     static func legacySearchBody(for payload: ClipboardPayload, kind: ClipKind) -> String? {
-        let plain = joinedLegacyText(payload.items.compactMap(legacyPlainText))
-        if kind == .file {
-            return joinedLegacyText(payload.items.flatMap { legacyFilePaths($0.representations) }) ?? plain
+        // A file group may advertise both a list of paths and a string
+        // fallback. Avoid building two copies of the same expanded group.
+        if kind == .file, let paths = joinedLegacyText(payload.items.compactMap({ legacyFileText($0.representations) })) {
+            return paths
         }
+        let plain = joinedLegacyText(payload.items.compactMap(legacyPlainText))
         if kind == .link, let url = legacyLink(in: payload) {
             if let plain, plain != url { return plain + "\n" + url }
             return url
@@ -113,27 +115,62 @@ extension HistoryStore {
                 return legacyDecodeText(representation.data)
             }
         }
-        let paths = legacyFilePaths(representations)
-        if !paths.isEmpty { return paths.joined(separator: "\n") }
+        if let paths = legacyFileText(representations) { return paths }
         if representations.contains(where: { $0.type == "public.rtf" && $0.data.count <= 1_048_576 }) { return nil }
         return representations.first(where: {
             ["public.utf16-plain-text", "public.utf16-external-plain-text", "public.plain-text"].contains($0.type)
         }).flatMap { legacyDecodeText($0.data) }
     }
 
-    static func legacyFilePaths(_ representations: [ClipboardRepresentation]) -> [String] {
-        let paths = representations.compactMap { representation -> String? in
-            guard representation.type == "public.file-url", let text = legacyDecodeText(representation.data),
-                  let url = URL(string: text), url.isFileURL else { return nil }
-            return url.path
+    private static func legacyFileText(_ representations: [ClipboardRepresentation]) -> String? {
+        var text = ""
+        var hasPath = false
+        let valid = visitLegacyFilePaths(representations) { path in
+            if hasPath { text.append("\n") }
+            text.append(path)
+            hasPath = true
+            return true
         }
-        guard paths.isEmpty, let legacy = representations.first(where: { $0.type == "NSFilenamesPboardType" }),
-              let array = (try? PropertyListSerialization.propertyList(from: legacy.data, format: nil)) as? [String] else {
-            return paths
+        return valid && hasPath ? text : nil
+    }
+
+    /// A binary property list can reuse one long name thousands of times.
+    /// Bridge and normalize only the current path. The visitor returns false
+    /// to finish a successful search early. A malformed list returns false
+    /// from this method so the caller can discard partial results.
+    package static func visitLegacyFilePaths(_ representations: [ClipboardRepresentation],
+                                             _ visit: (String) throws -> Bool) rethrows -> Bool {
+        var modern = false
+        for representation in representations where representation.type == "public.file-url" {
+            guard let text = legacyDecodeText(representation.data),
+                  let url = URL(string: text), url.isFileURL else { continue }
+            modern = true
+            if try !visit(url.path) { return true }
         }
-        // Search may run while a remote volume is offline. Do not probe
-        // directories just to reconstruct the paths recorded on the board.
-        return array.map { URL(fileURLWithPath: $0, isDirectory: $0.hasSuffix("/")).path }
+        guard !modern, let legacy = representations.first(where: { $0.type == "NSFilenamesPboardType" }) else {
+            return true
+        }
+        guard let paths = (try? PropertyListSerialization.propertyList(from: legacy.data, format: nil)) as? NSArray else {
+            return false
+        }
+        for index in 0..<paths.count {
+            let proceed = try withFilePathPool { () throws -> Bool? in
+                guard let path = paths[index] as? String else { return nil }
+                // Do not probe directories on a possibly offline volume.
+                return try visit(URL(fileURLWithPath: path, isDirectory: path.hasSuffix("/")).path)
+            }
+            guard let proceed else { return false }
+            if !proceed { break }
+        }
+        return true
+    }
+
+    private static func withFilePathPool<T>(_ work: () throws -> T) rethrows -> T {
+        #if canImport(Darwin)
+        return try autoreleasepool(invoking: work)
+        #else
+        return try work()
+        #endif
     }
 
     private static func legacyLink(in payload: ClipboardPayload) -> String? {

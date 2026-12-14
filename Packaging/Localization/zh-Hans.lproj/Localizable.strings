@@ -154,6 +154,15 @@
 "Search failed" = "搜索失败";
 "Could not search history. Press Return to retry." = "无法搜索历史记录。按回车键重试。";
 "Files in Clip" = "条目中的文件";
+"File %lld of %lld" = "第 %lld 个文件，共 %lld 个";
+"First File" = "第一个文件";
+"Choose a file" = "选择文件";
+"Earlier Files" = "前面的文件";
+"More Files" = "后面的文件";
+"Last File" = "最后一个文件";
+"Previous Page" = "上一页";
+"Next Page" = "下一页";
+"The complete file list could not be previewed." = "无法预览完整的文件列表。";
 "File is unavailable." = "文件目前不可用。";
 "Edit Image…" = "编辑图片…";
 "Edit Image" = "编辑图片";

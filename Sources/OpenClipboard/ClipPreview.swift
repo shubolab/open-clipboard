@@ -225,8 +225,8 @@ enum ClipPresentation {
         return complete ? urls : []
     }
 
-    private static func visitFileURLs(in representations: [ClipboardRepresentation], requiringComplete: Bool,
-                                      _ visit: (URL) -> Bool) -> Bool {
+    static func visitFileURLs(in representations: [ClipboardRepresentation], requiringComplete: Bool,
+                              _ visit: (URL) -> Bool) -> Bool {
         func validPath(_ path: String) -> Bool { path.hasPrefix("/") && !path.utf8.contains(0) }
         var hasURL = false
         var invalidURL = false
@@ -282,6 +282,10 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         !closed && !isLoading && previewContent != nil && (isCurrentSelection?(entryID) ?? true)
     }
     private(set) var isPinned = false
+    var selectedFileIndex: Int? {
+        guard canUseContent else { return nil }
+        return (previewContent as? FileClipPreview)?.selectedIndex
+    }
     private(set) var popover: NSPopover?
     private var panel: ClipPreviewPanel?
     private var surface: QuickPreviewSurface? { popover?.contentViewController?.view as? QuickPreviewSurface }
@@ -555,7 +559,10 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         panel.collectionBehavior = [.fullScreenAuxiliary]
         panel.delegate = self
         panel.previewKey = { [weak self] event in
-            self?.handleImageEditKey(event) == true || self?.handleMatchKey(event) == true
+            guard let self else { return false }
+            if self.previewContent is FileClipPreview, (self.panel?.firstResponder as? NSTextView)?.isEditable != true,
+               handleGroupArrow(event) { return true }
+            return handleImageEditKey(event) || handleMatchKey(event)
         }
         panel.contentView = previewContent
         panel.level = .floating
@@ -742,7 +749,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         let firstResponder = window.firstResponder
         if (firstResponder as? NSTextView)?.isFieldEditor == true { return false }
         if handleImageEditKey(event) { return true }
-        if previewContent is ImageGroupPreview, handleGroupArrow(event) { return true }
+        if previewContent is ImageGroupPreview || previewContent is FileClipPreview, handleGroupArrow(event) { return true }
         if modifiers == .command, event.characters?.lowercased() == "c", !canUseContent { return true }
         var view = firstResponder as? NSView
         while let candidate = view {
@@ -935,6 +942,15 @@ private final class ClipPreviewPanel: NSPanel {
     var previewKey: ((NSEvent) -> Bool)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    // Plain arrows can bypass key equivalents and go straight to the
+    // focused Quick Look view. Dispatch them once before that handoff.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, contentView is FileClipPreview,
+           event.keyCode == kVK_LeftArrow || event.keyCode == kVK_RightArrow,
+           previewKey?(event) == true { return }
+        super.sendEvent(event)
+    }
 
     override func keyDown(with event: NSEvent) {
         if let group = contentView as? ImageGroupPreview, group.handleArrow(event) { return }

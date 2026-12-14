@@ -76,6 +76,51 @@ extension HistoryNavigationChecks {
         }
         print("PASS list and grid context clicks, Option menus and empty rows")
 
+        let files = clip(3, .file, "Two files")
+        let urls = ["one", "two"].map { URL(fileURLWithPath: "/tmp/\($0)/notes.txt", isDirectory: false) }
+        let items = urls.map {
+            ClipboardItem(representations: [.init(type: "public.file-url", data: Data($0.absoluteString.utf8))])
+        }
+        guard let group = FilePreviewGroup(payload: .init(items: items)),
+              let choices = HistoryDestinationMenu(files: group, preferredIndex: nil) else {
+            throw Failure(message: "Missing file menu")
+        }
+        func togglePin() throws {
+            let tools = history.historyToolsMenu()
+            let index = tools.indexOfItem(withTitle: uiText("Keep Window Open"))
+            try expect(index >= 0, "Missing pin command")
+            tools.performActionForItem(at: index)
+        }
+        try togglePin()
+        history.resolveStyle = { _ in .rich }
+        history.onFilter = { _, _, _, _ in [files] }
+        history.navigate(.all)
+        root.layoutSubtreeIfNeeded()
+        let rect = table.rect(ofRow: 0)
+        guard let menu = try click(table, at: .init(x: rect.midX, y: rect.midY), option: false),
+              let open = menu.item(withTitle: uiText("Open")) else { throw Failure(message: "Missing file action") }
+        var opening: HistoryWindow.PasteContext?
+        history.onAction = { [weak history] action, selection in
+            if case .open = action, selection == [files] { opening = history?.pasteContext }
+        }
+        menu.performActionForItem(at: menu.index(of: open))
+        guard let opening, !opening.isKey, opening.isPinned else { throw Failure(message: "Expected a non-key pinned panel") }
+        let destination = history.chooseDestination(in: choices, for: files, context: opening) { picker, _, _ in
+            picker.performActionForItem(at: 1)
+        }
+        try expect(destination == urls[1] && !window.isKeyWindow,
+                   "Right-click opens the selected file without taking keyboard focus")
+        let stale = history.chooseDestination(in: HistoryDestinationMenu(files: group, preferredIndex: nil)!,
+                                              for: files, context: history.pasteContext!) { picker, _, _ in
+            window.makeKey()
+            picker.performActionForItem(at: 0)
+        }
+        try expect(window.isKeyWindow && stale == nil, "A focus change while the file menu is open invalidates the choice")
+        try togglePin()
+        history.onFilter = { _, _, _, _ in rows }
+        history.onAction = nil
+        print("PASS non-key pinned context menu, second file selection and cancellation on focus change")
+
         history.present(anchor: .centered, lists: [], startIn: .all)
         defer { history.dismiss() }
         root.layoutSubtreeIfNeeded()

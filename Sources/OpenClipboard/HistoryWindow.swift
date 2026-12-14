@@ -3987,12 +3987,15 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         dismissIfFocusLeft()
     }
 
-    func chooseLink(in menu: HistoryLinkMenu, for entry: ClipSummary, context: PasteContext,
-                    present: @MainActor (HistoryLinkMenu, NSPoint, NSView) -> Void = { menu, point, view in
+    func chooseDestination(in menu: HistoryDestinationMenu, for entry: ClipSummary, context: PasteContext,
+                    present: @MainActor (HistoryDestinationMenu, NSPoint, NSView) -> Void = { menu, point, view in
                         menu.popUp(positioning: menu.preferredItem, at: point, in: view)
                     }) -> URL? {
-        guard context == pasteContext, context.isKey, singleSelectedEntry == entry,
-              let window, let root = window.contentView, preparePicker() else { return nil }
+        // Right-clicking a pinned panel can leave the other app in focus.
+        // Keep that focus intact and reject changes during menu tracking.
+        guard context == pasteContext, context.isKey || isPinnedPanel || mode == .standalone,
+              singleSelectedEntry == entry, let window, !window.isMiniaturized,
+              let root = window.contentView, preparePicker(), let tracking = pasteContext else { return nil }
         let rect = previewRect(for: entry.id) ?? root.bounds
         let point = NSPoint(x: rect.minX + 8, y: root.isFlipped ? rect.maxY : rect.minY)
         activePickerMenu = menu
@@ -4000,8 +4003,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         guard activePickerMenu === menu else { return nil }
         activePickerMenu = nil
         dismissIfFocusLeft()
-        guard self.window === window, window.isVisible, window.isKeyWindow, window.attachedSheet == nil,
-              singleSelectedEntry == entry, currentQuery == context.query else { return nil }
+        guard self.window === window, window.isVisible, !window.isMiniaturized,
+              pasteContext == tracking, singleSelectedEntry == entry else { return nil }
         return menu.selectedURL
     }
 

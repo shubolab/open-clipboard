@@ -42,11 +42,13 @@ enum FinderImageSnapshot {
 
     static func image(in item: ClipboardItem) -> ClipboardRepresentation? {
         guard item.representations.contains(where: { $0.type == fileType }) else { return nil }
-        return item.representations.first { representation in
-            let isSVG = representation.type == svgType
-            return (isSVG || rasterTypes.contains(representation.type))
-                && (1...(isSVG ? maximumSVGBytes : maximumImageBytes)).contains(representation.data.count)
-        }
+        return item.representations.first { acceptsImage($0.type, $0.data.count) }
+    }
+
+    static func acceptsImage(_ type: String, _ byteCount: Int) -> Bool {
+        let svg = type == svgType
+        return (svg || rasterTypes.contains(type))
+            && (1...(svg ? maximumSVGBytes : maximumImageBytes)).contains(byteCount)
     }
 
     static func hasImageThumbnail(for draft: ClipDraft, allowsType: (String) -> Bool = { _ in true }) -> Bool {
@@ -57,7 +59,7 @@ enum FinderImageSnapshot {
         return autoreleasepool {
             if declared.identifier == svgType {
                 guard let data = readLocalRegularFile(file, limit: maximumSVGBytes) else { return false }
-                return canRenderSVGThumbnail(data)
+                return svgPreview(data, maxPixelSize: thumbnailSize) != nil
             }
             return withLocalRegularFile(file, limit: maximumThumbnailFileBytes) { descriptor, size in
                 guard let source = imageSource(descriptor: descriptor, size: min(size, maximumThumbnailReadBytes)),
@@ -106,20 +108,29 @@ enum FinderImageSnapshot {
         return CGImageSourceCreateWithDataProvider(provider, [kCGImageSourceShouldCache: false] as CFDictionary)
     }
 
-    private static func canRenderSVGThumbnail(_ data: Data) -> Bool {
-        guard isSVG(data, forThumbnail: true), let image = NSImage(data: data),
-              let representation = image.representations.first,
-              (1...16_384).contains(representation.size.width), (1...16_384).contains(representation.size.height),
-              let context = CGContext(data: nil, width: thumbnailSize, height: thumbnailSize, bitsPerComponent: 8,
+    // Render a self-contained vector once on the preview worker. Returning
+    // only pixels keeps the source document out of the view's drawing path.
+    static func svgPreview(_ data: Data, maxPixelSize: Int) -> NSImage? {
+        guard !Task.isCancelled, maxPixelSize > 0, (1...maximumSVGBytes).contains(data.count),
+              isSVG(data, forThumbnail: true), !Task.isCancelled,
+              let image = NSImage(data: data), let representation = image.representations.first else { return nil }
+        let size = representation.size
+        guard (1...16_384).contains(size.width), (1...16_384).contains(size.height),
+              size.width * size.height <= CGFloat(maximumThumbnailSourcePixels) else { return nil }
+        let scale = CGFloat(min(maxPixelSize, 1_600)) / max(size.width, size.height)
+        let width = max(1, Int((size.width * scale).rounded()))
+        let height = max(1, Int((size.height * scale).rounded()))
+        guard !Task.isCancelled,
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                       bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-        let scale = CGFloat(thumbnailSize) / max(representation.size.width, representation.size.height)
-        let bounds = CGRect(x: 0, y: 0, width: representation.size.width * scale,
-                            height: representation.size.height * scale)
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        context.clear(bounds)
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        return representation.draw(in: bounds)
+        guard representation.draw(in: bounds), !Task.isCancelled, let pixels = context.makeImage() else { return nil }
+        return NSImage(cgImage: pixels, size: bounds.size)
     }
 
     static func forClipboard(_ item: ClipboardItem)
@@ -250,38 +261,57 @@ private final class SVGRootValidator: NSObject, XMLParserDelegate {
     private let forThumbnail: Bool
     private(set) var isSVGRoot: Bool?
     private var elementCount = 0
+    private var depth = 0
+    private static let staticElements: Set<String> = [
+        "svg", "title", "desc", "defs", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
+        "linearGradient", "radialGradient", "stop", "clipPath", "text", "tspan"
+    ]
 
     init(forThumbnail: Bool) { self.forThumbnail = forThumbnail }
 
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName: String?,
                 attributes attributeDict: [String: String] = [:]) {
-        if isSVGRoot == nil {
-            isSVGRoot = elementName == "svg"
-                && (namespaceURI == nil || namespaceURI == "" || namespaceURI == "http://www.w3.org/2000/svg")
-        }
+        let svgNamespace = namespaceURI == nil || namespaceURI == "" || namespaceURI == "http://www.w3.org/2000/svg"
+        if isSVGRoot == nil { isSVGRoot = elementName == "svg" && svgNamespace }
         if forThumbnail {
             elementCount += 1
+            depth += 1
             // Keep vector rendering self-contained and avoid effects that can use larger intermediate surfaces.
-            let unsupported = ["style", "script", "foreignobject", "image", "feimage", "filter", "use"]
-            if elementCount > 4_096 || unsupported.contains(elementName.lowercased()) ||
+            if Task.isCancelled || elementCount > 4_096 || depth > 64 || !svgNamespace ||
+                !Self.staticElements.contains(elementName) ||
                 !attributeDict.allSatisfy({ Self.isLocalAttribute($0.key, $0.value) }) {
+                isSVGRoot = false
                 parser.abortParsing()
             }
         }
     }
 
+    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName: String?) {
+        if forThumbnail { depth -= 1 }
+    }
+
     func parser(_ parser: XMLParser, foundProcessingInstructionWithTarget target: String, data: String?) {
-        if forThumbnail { parser.abortParsing() }
+        if forThumbnail {
+            isSVGRoot = false
+            parser.abortParsing()
+        }
     }
 
     private static func isLocalAttribute(_ name: String, _ value: String) -> Bool {
         let key = name.lowercased()
         let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard key != "xml:base", key != "src", !text.contains("\\"), !text.contains("@") else { return false }
+        guard key != "xml:base", key != "base", key != "src", !key.hasPrefix("on"),
+              !text.contains("\\"), !text.contains("@"), !text.contains("/*") else { return false }
         if key == "href" || key.hasSuffix(":href") { return text.hasPrefix("#") }
+        guard key != "filter", key != "mask" else { return false }
         let lower = text.lowercased()
-        guard let url = lower.range(of: "url(") else { return true }
-        let reference = lower[url.upperBound...].drop(while: { $0.isWhitespace || $0 == "\"" || $0 == "'" })
+        if key == "style" && (lower.contains("filter") || lower.contains("mask") || lower.contains("image")) {
+            return false
+        }
+        guard lower.contains("url") else { return true }
+        let compact = lower.filter { !$0.isWhitespace }
+        guard let url = compact.range(of: "url(") else { return true }
+        let reference = compact[url.upperBound...].drop(while: { $0 == "\"" || $0 == "'" })
         return reference.hasPrefix("#") && !reference.contains("url(")
     }
 }

@@ -51,6 +51,16 @@ actor ClipPreviewLoader {
         return autoreleasepool { ClipPresentation.thumbnail(frame, maxPixelSize: 1600, prefersHDR: true) }
     }
 
+    func fileThumbnail(for entry: FilePreviewGroup.Entry) -> NSImage? {
+        autoreleasepool {
+            guard !Task.isCancelled, let snapshot = try? entry.readSnapshot() else { return nil }
+            if snapshot.type == "public.svg-image" {
+                return FinderImageSnapshot.svgPreview(snapshot.data, maxPixelSize: 1600)
+            }
+            return thumbnail(for: snapshot)
+        }
+    }
+
     func page(in group: ImageGroup, at index: Int) -> ImagePage {
         autoreleasepool {
             guard !Task.isCancelled, (0..<group.count).contains(index) else { return .unavailable }
@@ -88,15 +98,15 @@ actor ClipPreviewLoader {
 
         init(entry: ClipSummary, payload: ClipboardPayload, imageGroup: ImageGroup? = nil,
              renderedImage: NSImage? = nil, query: String? = nil, textPage: TextPreviewPage? = nil,
-             pageStore: HistoryStore? = nil) {
+             pageStore: HistoryStore? = nil, fileGroup: FilePreviewGroup? = nil) {
             self.entry = entry
             self.query = query
             self.textPage = textPage
             self.pageStore = pageStore
-            files = entry.kind == .file ? FilePreviewGroup(payload: payload, query: query) : nil
-            if files != nil {
+            files = fileGroup ?? (entry.kind == .file ? FilePreviewGroup(payload: payload, query: query) : nil)
+            if entry.kind == .file {
                 self.imageGroup = nil
-                combinedText = nil
+                combinedText = files == nil ? uiText("The complete file list could not be previewed.") : nil
                 self.payload = ClipboardPayload(items: [])
                 image = nil
                 return
@@ -186,6 +196,11 @@ actor ClipPreviewLoader {
             if entry.kind == .link {
                 guard let payload = try ClipReference.readLinkForPreview(entry, in: store) else { return nil }
                 return Content(entry: entry, payload: payload, query: query)
+            }
+            if entry.kind == .file {
+                let group = try FilePreviewGroup.read(entry, in: store, query: query)
+                guard !Task.isCancelled else { return nil }
+                return Content(entry: entry, payload: .init(items: []), query: query, fileGroup: group)
             }
             if entry.byteCount > TextPreviewPage.byteLimit, [.text, .richText].contains(entry.kind) {
                 if let page = try store.textPreviewPage(for: entry, query: query) {
