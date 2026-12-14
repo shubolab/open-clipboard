@@ -477,6 +477,11 @@ final class AppPreferences {
         set { defaults.set(newValue, forKey: "hasOpenedHistory") }
     }
 
+    var suppressRecoverySuggestion: Bool {
+        get { defaults.bool(forKey: "suppressRecoverySuggestion") }
+        set { defaults.set(newValue, forKey: "suppressRecoverySuggestion") }
+    }
+
     // Remember the introduction independently from both the user's paste
     // preference and the actual system grant. The latter can change at any time.
     var hasOfferedPasteAccess: Bool {
@@ -1372,7 +1377,9 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func reportRecoveryError(_ error: Error) {
-        if recovery?.warning == nil { recoveryError = error.localizedDescription }
+        if recovery?.warning?.localizedDescription != error.localizedDescription {
+            recoveryError = error.localizedDescription
+        }
         refreshRecoveryControl()
     }
 

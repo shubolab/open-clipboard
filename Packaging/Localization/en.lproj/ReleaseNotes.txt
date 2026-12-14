@@ -1,3 +1,8 @@
+0.19.60
+• The pasteboard viewer shows the format count for each item, wraps long names and explains how to drop or inspect content.
+• After a possible unexpected quit, you can enable crash recovery when you reopen the app or dismiss future suggestions.
+• An hourly launch limit helps prevent repeated restarts. Review low disk space and memory pressure observed during a restart loop from the menu bar or General settings before retrying.
+
 0.19.59
 • Settings adjusts its height to fit the selected pane. Change the clipboard monitoring interval in General and view usage statistics and diagnostics in About.
 • Manage exclusions by app, content or other rules. App changes take effect immediately and can be undone. You can enter multiple app identifiers together.

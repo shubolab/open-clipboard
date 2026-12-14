@@ -413,8 +413,6 @@
 "Showing %lld–%lld" = "显示第 %lld 至 %lld 条";
 "Clipboard Database Entries" = "剪贴板数据库条目";
 "Retry Crash Recovery" = "重试崩溃恢复";
-"Crash recovery paused after several rapid launches. Free some disk space, then retry here. Open Clipboard is running manually." = "应用短时间内多次启动，崩溃恢复已暂停。请释放一些磁盘空间后重试。Open Clipboard 仍在运行。";
-"Crash recovery paused after several rapid launches. If memory is low, close some apps before retrying. Open Clipboard is running manually." = "应用短时间内多次启动，崩溃恢复已暂停。如果内存不足，可关闭一些应用后重试。Open Clipboard 仍在运行。";
 "Open Clipboard could not check its restart history. Automatic recovery is paused while this copy remains open." = "无法检查重启记录。自动恢复已暂停，当前应用仍在运行。";
 "Clear Current Clipboard…" = "清空系统剪贴板…";
 "Clear the current clipboard?" = "要清空当前系统剪贴板吗？";
@@ -520,3 +518,30 @@
 "Could not update example clips" = "无法更新示例项目";
 "Design review\nBring both covers at 10 am." = "设计评审\n明早 10 点见，带上两版封面。";
 "Sunset over the lake" = "湖畔日落";
+
+"Crash recovery paused after repeated launches within two minutes." = "两分钟内连续启动多次，自动重启已暂停。";
+"Crash recovery paused after repeated launches within an hour." = "一小时内多次启动，自动重启已暂停。";
+"macOS reported memory pressure and only %@ of disk space was available at the pause. Close unused apps and free up disk space before retrying." = "macOS 曾报告内存压力，暂停时磁盘可用空间仅剩 %@。请先关闭闲置的应用并清理磁盘空间，再重试。";
+"Only %@ of disk space was available at the pause. Free up disk space before retrying." = "暂停时磁盘可用空间仅剩 %@。请先清理磁盘空间，再重试。";
+"macOS reported memory pressure. Try closing unused apps before retrying." = "macOS 曾报告内存压力。建议先关闭闲置的应用，再重试。";
+"You can review the diagnostic report in About before retrying." = "重试前可在「关于」中查看诊断报告。";
+"Open Clipboard is still running manually." = "手动打开的 Open Clipboard 仍在运行。";
+"Review Unexpected Quit…" = "查看上次意外退出提示…";
+"Crash Recovery Paused…" = "自动重启已暂停…";
+"Open Clipboard may have quit unexpectedly" = "Open Clipboard 上次可能未正常退出";
+"Enable crash recovery to restart automatically after an unexpected quit. This also starts Open Clipboard at login. You can change this in General settings." = "开启崩溃恢复后，应用意外退出时会自动重启，也会在登录时启动。你可以在「设置 → 通用」中更改此选项。";
+"Enable Crash Recovery" = "开启崩溃恢复";
+"Leave Disabled" = "暂不开启";
+"Not Now" = "暂不处理";
+"Don’t suggest this again" = "下次不再提示";
+"Automatic restart is paused" = "自动重启已暂停";
+"Open General Settings" = "打开通用设置";
+
+"Release to inspect formats" = "松开以查看拖入内容的格式";
+"1 type" = "1 种类型";
+"%lld types" = "%lld 种类型";
+"No dropped items" = "暂无拖入内容";
+"Drag files, images, or text onto the format list." = "把文件、图片或文本拖到左侧格式列表。";
+"The clipboard is empty" = "剪贴板为空";
+"Copy something, then click Refresh." = "复制内容后，点击上方的刷新按钮。";
+"Inspect a format" = "选择要查看的格式";

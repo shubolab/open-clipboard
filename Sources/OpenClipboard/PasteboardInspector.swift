@@ -18,6 +18,8 @@ private final class InspectorFormatTable: NSTableView {
 @MainActor
 private final class InspectorDropScrollView: NSScrollView {
     var onDrop: ((NSPasteboard, Bool) -> Bool)?
+    var onDragChange: ((Bool) -> Void)?
+    private var highlighted = false
 
     func registerInspectorTypes() {
         let standard: [NSPasteboard.PasteboardType] = [
@@ -29,20 +31,36 @@ private final class InspectorDropScrollView: NSScrollView {
         registerForDraggedTypes(Array(Set(standard + imageTypes + filePromises)))
     }
 
+    private func highlight(_ active: Bool) {
+        guard active != highlighted else { return }
+        highlighted = active
+        if active {
+            wantsLayer = true
+            layer?.borderColor = NSColor.controlAccentColor.cgColor
+        }
+        layer?.borderWidth = active ? 2 : 0
+        onDragChange?(active)
+    }
+
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        guard sender.draggingSourceOperationMask.contains(.copy) else { return [] }
-        wantsLayer = true
-        layer?.borderColor = NSColor.controlAccentColor.cgColor
-        layer?.borderWidth = 2
-        return .copy
+        draggingUpdated(sender)
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        highlight(sender.draggingSourceOperationMask.contains(.copy))
+        return highlighted ? .copy : []
     }
 
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
-        layer?.borderWidth = 0
+        highlight(false)
+    }
+
+    override func draggingEnded(_ sender: any NSDraggingInfo) {
+        highlight(false)
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        layer?.borderWidth = 0
+        highlight(false)
         guard sender.draggingSourceOperationMask.contains(.copy) else { return false }
         return onDrop?(sender.draggingPasteboard, sender.draggingSource != nil) ?? false
     }
@@ -64,6 +82,7 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
     private struct Entry {
         let item: Int
         let type: NSPasteboard.PasteboardType
+        let typeCount: Int
     }
 
     private let formats = InspectorFormatTable()
@@ -72,6 +91,7 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
     private var drop: (board: NSPasteboard, generation: Int, local: Bool)?
     private let itemScroll = InspectorDropScrollView()
     private let status = NSTextField(labelWithString: "")
+    private var summary = ""
     private let heading = NSTextField(labelWithString: "")
     private let prompt = HistoryDialogs.note("")
     let details: NSTextView
@@ -124,6 +144,7 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
         table.headerView = nil
         table.style = .inset
         table.rowHeight = 41
+        table.usesAutomaticRowHeights = true
         table.allowsEmptySelection = false
         table.dataSource = self
         table.delegate = self
@@ -137,6 +158,7 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
         itemScroll.hasVerticalScroller = true
         itemScroll.registerInspectorTypes()
         itemScroll.onDrop = { [weak self] in self?.showDrop($0, local: $1) ?? false }
+        itemScroll.onDragChange = { [weak self] in self?.showDropHint($0) }
         details.setAccessibilityLabel(settingsText("Selected clipboard representation"))
         buildContent(in: window)
         window.initialFirstResponder = table
@@ -220,7 +242,6 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
         prompt.setContentHuggingPriority(.init(1), for: .horizontal)
         prompt.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         prompt.alignment = .center
-        prompt.font = .systemFont(ofSize: 14, weight: .medium)
         for view in [detailScroll, picture, prompt] {
             view.translatesAutoresizingMaskIntoConstraints = false
             canvas.addSubview(view)
@@ -305,6 +326,16 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
 
     func tableViewSelectionDidChange(_ notification: Notification) { clearPreview() }
 
+    private func showDropHint(_ active: Bool) {
+        status.stringValue = active ? uiText("Release to inspect formats") : summary
+        status.textColor = active ? .controlAccentColor : .secondaryLabelColor
+        table.setAccessibilityHelp(status.stringValue)
+        if active {
+            NSAccessibility.post(element: status, notification: .announcementRequested,
+                                 userInfo: [.announcement: status.stringValue, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        }
+    }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard entries.indices.contains(row) else { return nil }
         let entry = entries[row]
@@ -315,8 +346,8 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
         } else {
             cell = NSTableCellView()
             cell.identifier = id
-            let title = NSTextField(labelWithString: "")
-            title.lineBreakMode = .byTruncatingMiddle
+            let title = NSTextField(wrappingLabelWithString: "")
+            title.lineBreakMode = .byCharWrapping
             let subtitle = NSTextField(labelWithString: "")
             subtitle.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
             subtitle.textColor = .secondaryLabelColor
@@ -324,16 +355,21 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
             for label in [title, subtitle] {
                 cell.addSubview(label)
                 label.translatesAutoresizingMaskIntoConstraints = false
+                label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
                 label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 3).isActive = true
                 label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -3).isActive = true
             }
             title.topAnchor.constraint(equalTo: cell.topAnchor, constant: 3).isActive = true
             subtitle.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 2).isActive = true
+            subtitle.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -5).isActive = true
             cell.textField = title
         }
         cell.textField?.stringValue = entry.type.rawValue
         cell.toolTip = entry.type.rawValue
-        (cell.subviews.last as? NSTextField)?.stringValue = settingsText("Item %lld", Int64(entry.item + 1))
+        let count = entry.typeCount == 1 ? uiText("1 type") : uiText("%lld types", Int64(entry.typeCount))
+        let subtitle = settingsText("Item %lld", Int64(entry.item + 1)) + " · " + count
+        (cell.subviews.last as? NSTextField)?.stringValue = subtitle
+        cell.setAccessibilityLabel(entry.type.rawValue + ", " + subtitle)
         return cell
     }
 
@@ -374,16 +410,41 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
         generation = pasteboard?.changeCount ?? -1
         let items = pasteboard?.pasteboardItems ?? []
         entries = items.enumerated().flatMap { index, item in
-            item.types.map { Entry(item: index, type: $0) }
+            let types = item.types
+            return types.map { Entry(item: index, type: $0, typeCount: types.count) }
         }
-        status.stringValue = pasteboard == nil ? settingsText("Drag and Drop")
-            : settingsText("%lld items · Change #%lld", Int64(items.count), Int64(generation))
+        if pasteboard == nil {
+            summary = settingsText("Drag and Drop")
+        } else if items.count == 1 {
+            summary = settingsText("1 item · Change #%lld", Int64(generation))
+        } else {
+            summary = settingsText("%lld items · Change #%lld", Int64(items.count), Int64(generation))
+        }
+        showDropHint(false)
         table.reloadData()
         if !entries.isEmpty {
             table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
             table.scrollRowToVisible(0)
         }
         clearPreview()
+    }
+
+    private func showPrompt(_ title: String, _ detail: String? = nil) {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        style.paragraphSpacing = 6
+        let text = NSMutableAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 16, weight: .semibold), .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: style
+        ])
+        if let detail {
+            text.append(NSAttributedString(string: "\n" + detail, attributes: [
+                .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor,
+                .paragraphStyle: style
+            ]))
+        }
+        prompt.attributedStringValue = text
+        prompt.isHidden = false
     }
 
     private func clearPreview() {
@@ -401,14 +462,15 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
         rawButton.isEnabled = false
         rawButton.state = .off
         size.stringValue = "—"
-        prompt.isHidden = false
         let row = table.selectedRow
         inspectButton.isEnabled = entries.indices.contains(row)
         guard entries.indices.contains(row) else {
             for field in [identifier, item, descriptionLabel] { field.stringValue = "—"; field.toolTip = nil }
-            prompt.stringValue = source.selectedSegment == 1
-                ? settingsText("Drop files, images, or text on the list to inspect their formats.")
-                : settingsText("No clipboard representations are available.")
+            if source.selectedSegment == 1 {
+                showPrompt(uiText("No dropped items"), uiText("Drag files, images, or text onto the format list."))
+            } else {
+                showPrompt(uiText("The clipboard is empty"), uiText("Copy something, then click Refresh."))
+            }
             return
         }
         let entry = entries[row]
@@ -417,7 +479,7 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
         descriptionLabel.stringValue = UTType(entry.type.rawValue)?.localizedDescription ?? "—"
         identifier.toolTip = identifier.stringValue
         descriptionLabel.toolTip = descriptionLabel.stringValue
-        prompt.stringValue = settingsText("Double-click a format or press Return to inspect it.")
+        showPrompt(uiText("Inspect a format"), settingsText("Double-click a format or press Return to inspect it."))
     }
 
     @objc func inspectSelected() { inspect(page: 1) }
@@ -437,7 +499,7 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
                                               format: entry.type.rawValue, localDrag: dropped && drop?.local == true)
         clearPreview()
         inspectButton.isEnabled = false
-        prompt.stringValue = settingsText("Preparing preview…")
+        showPrompt(settingsText("Preparing preview…"))
         inspection = Task(priority: .userInitiated) { [weak self] in
             let result = await InspectorReader.shared.read(request, page: page)
             guard !Task.isCancelled, let self else { return }

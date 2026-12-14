@@ -31,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var store: HistoryStore?
     private var resettingDatabase = false
     private var recovery: BackgroundRecovery?
+    private var interruptedSession = false
+    private var presentingRecoveryNotice = false
     private var startupFinished = false
     private var pendingReopen = false
     private var pendingClipLinkID: Int64?
@@ -178,6 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try preferences.installCollections(in: history)
             store = history
             reloadCollectionMetadata()
+            interruptedSession = recovery?.beginSession(suggestionsEnabled: !preferences.suppressRecoverySuggestion) == true
         } catch {
             errorAlert(uiText("Open Clipboard could not open its history"), error)
             NSApp.terminate(nil)
@@ -193,6 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         recovery?.onStateChange = { [weak self] in
             guard let self else { return }
+            if interruptedSession, recovery?.state != .disabled { interruptedSession = false }
             settings?.refreshRecoveryControl()
             observeRecoveryStatus()
         }
@@ -253,6 +257,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showHistory()
         } else if firstWindow == .welcome {
             openWelcome()
+        } else if recovery?.isManualLaunch == true, recoveryNotice != nil,
+                  Self.isUnmarkedOpen(launchEvent, arguments: ProcessInfo.processInfo.arguments) {
+            // Let launch finish before showing a prompt. Login, automation
+            // and background launches only surface it in the actions menu.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.browser?.isPresented != true,
+                      self.settings == nil, self.welcome == nil else { return }
+                self.reviewRecoveryNotice()
+            }
         }
     }
 
@@ -1316,6 +1329,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: tools.title, action: nil, keyEquivalent: "").submenu = tools
         menu.addItem(.separator())
         menu.addItem(makeItem(uiText("Settings…"), #selector(openSettings)))
+        if let notice = recoveryNotice {
+            menu.addItem(makeItem(notice.menuTitle, #selector(reviewRecoveryNotice)))
+        }
         addLoginItems(to: menu)
         menu.addItem(.separator())
         menu.addItem(makeItem(uiText("About Open Clipboard"), #selector(openAbout)))
@@ -1474,6 +1490,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dismissTransientPicker()
         recoverShortcuts()
         settingsController().present()
+    }
+
+    private var recoveryNotice: RecoveryNotice? {
+        guard let recovery, !recovery.isTransitioning,
+              interruptedSession || recovery.pause != nil else { return nil }
+        return .current(state: recovery.state, pause: recovery.pause, interrupted: interruptedSession,
+                        suppressed: preferences.suppressRecoverySuggestion)
+    }
+
+    @objc private func reviewRecoveryNotice() {
+        guard !presentingRecoveryNotice, NSApp.modalWindow == nil, let recovery,
+              let notice = recoveryNotice else { return }
+        presentingRecoveryNotice = true
+        defer { presentingRecoveryNotice = false }
+        dismissTransientPicker()
+        let alert = notice.alert()
+        NSApp.activate()
+        let response = alert.runModal()
+        guard recoveryNotice == notice else { return }
+        interruptedSession = false
+        switch notice.action(for: response, suppress: alert.suppressionButton?.state == .on) {
+        case .dismiss: break
+        case .suppress:
+            preferences.suppressRecoverySuggestion = true
+            recovery.stopSuggestions()
+        case .enable:
+            do {
+                try recovery.setEnabled(true)
+                if recovery.state == .requiresApproval || recovery.warning != nil { showRecoverySettings() }
+            } catch {
+                showRecoverySettings()
+                settings?.reportRecoveryError(error)
+            }
+        case .settings:
+            showRecoverySettings()
+        }
+    }
+
+    private func showRecoverySettings() {
+        let controller = settingsController()
+        controller.restoreSelection(.general, rules: lastSettingsPage.1)
+        controller.present()
     }
 
     @objc private func openAbout() {
@@ -1853,6 +1911,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         else if events.contains(.normal) { level = .normal }
         else { return }
         guard level != memoryPressure else { return }
+        if (level == .normal) != (memoryPressure == .normal) {
+            recovery?.recordPressure(level != .normal, on: work)
+        }
         memoryPressure = level
         diagnosticEvents.observe(.memory(level))
         if level != .normal {

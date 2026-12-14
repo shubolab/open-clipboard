@@ -3,6 +3,30 @@ import Carbon
 import PDFKit
 @testable import OpenClipboard
 
+@MainActor
+private final class InspectorDrag: NSObject, NSDraggingInfo {
+    let draggingPasteboard: NSPasteboard
+    var draggingSourceOperationMask: NSDragOperation = .copy
+    var draggingDestinationWindow: NSWindow? { nil }
+    var draggingLocation: NSPoint { .zero }
+    var draggedImageLocation: NSPoint { .zero }
+    nonisolated var draggedImage: NSImage? { nil }
+    var draggingSource: Any? { self }
+    var draggingSequenceNumber: Int { 1 }
+    var draggingFormation: NSDraggingFormation = .default
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+
+    init(_ board: NSPasteboard) { draggingPasteboard = board }
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    nonisolated override func namesOfPromisedFilesDropped(atDestination dropDestination: URL) -> [String]? { nil }
+    func resetSpringLoading() {}
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?,
+                                classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+                                using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+}
+
 extension HistoryNavigationChecks {
     static func checkPasteboardInspector() async throws {
         let board = NSPasteboard.withUniqueName()
@@ -17,12 +41,10 @@ extension HistoryNavigationChecks {
         let item = NSPasteboardItem()
         try expect(item.setDataProvider(provider, forTypes: [type]), "Install a delayed representation")
         board.clearContents()
-        board.setString("Untouched", forType: .string)
         drop.clearContents()
         try expect(drop.writeObjects([item]), "Write a private pasteboard fixture")
         let inspector = PasteboardInspector.controller(for: board, autosaveName: nil)
         defer { inspector.close() }
-        try expect(inspector.showDrop(drop, local: true), "Receive an in-process promised drag")
         guard let window = inspector.window, let root = window.contentView,
               let formats = inspector.table.enclosingScrollView, let detail = inspector.details.enclosingScrollView else {
             try expect(false, "The viewer needs a window, a format table and a detail pane")
@@ -49,6 +71,7 @@ extension HistoryNavigationChecks {
         try expect(root.bounds.width == 640 && !inspector.showsInfo && formats.frame.height > 0 && formats.frame.height < oldHeight
                    && detail.frame.width < oldWidth && detail.frame.height > 0,
                    "Both panes fit after resizing the viewer")
+        try checkInspectorPrompts(inspector, root: root, board: board, drop: drop, formats: formats)
         try expect(inspector.table.numberOfRows == 1 && inspector.table.selectedRow == 0
                    && inspector.details.string.isEmpty && !provider.wasRead,
                    "Listing and selecting formats must not read their payloads")
@@ -99,6 +122,63 @@ extension HistoryNavigationChecks {
         defer { reopened.close() }
         try expect(reopened !== inspector && reopened.details.string.isEmpty, "Closing releases the active inspection")
         print("PASS standalone pasteboard viewer, lazy reads, resizing, drops, reuse and close")
+    }
+
+    private static func checkInspectorPrompts(_ inspector: PasteboardInspector, root: NSView, board: NSPasteboard,
+                                               drop: NSPasteboard, formats: NSScrollView) throws {
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func shows(_ text: String) -> Bool {
+            root.layoutSubtreeIfNeeded()
+            return descendants(root).compactMap { $0 as? NSTextField }.contains {
+                !$0.isHiddenOrHasHiddenAncestor && $0.stringValue.contains(text) && $0.frame.height > 0
+            }
+        }
+        try expect(shows(uiText("The clipboard is empty")) && shows(uiText("Copy something, then click Refresh.")),
+                   "Show an empty clipboard with a refresh hint")
+        inspector.showDroppedItems()
+        try expect(shows(uiText("No dropped items")) && shows(uiText("Drag files, images, or text onto the format list.")),
+                   "Show a distinct drag prompt")
+
+        let first = NSPasteboardItem(), second = NSPasteboardItem(), provider = InspectorDataProvider()
+        let longType = NSPasteboard.PasteboardType("dev.openclipboard.inspector.a-long-identifier-for-a-narrow-window")
+        try expect(first.setDataProvider(provider, forTypes: [longType, .init("example.custom-type")])
+                   && second.setDataProvider(provider, forTypes: [.init("example.another-type")])
+                   && board.writeObjects([first, second]), "Prepare two items with different numbers of types")
+        inspector.showClipboard()
+        root.layoutSubtreeIfNeeded()
+        try expect(inspector.table.numberOfRows == 3 && shows(uiText("Inspect a format")),
+                   "Each item exposes all its formats without opening one")
+        var wrapsIdentifier = false
+        for (index, count) in [2, 2, 1].enumerated() {
+            let cell = inspector.table.view(atColumn: 0, row: index, makeIfNecessary: true) as? NSTableCellView
+            let item = settingsText("Item %lld", Int64(index == 2 ? 2 : 1))
+            let types = count == 1 ? uiText("1 type") : uiText("%lld types", Int64(count))
+            try expect(cell?.accessibilityLabel()?.contains(item + " · " + types) == true,
+                       "Announce the item and its own type count for every row")
+            if let title = cell?.textField, title.stringValue == longType.rawValue {
+                wrapsIdentifier = title.lineBreakMode == .byCharWrapping && cell?.toolTip == longType.rawValue
+            }
+        }
+        try expect(wrapsIdentifier && !provider.wasRead, "Keep the full type identifier without requesting data")
+
+        let drag = InspectorDrag(drop)
+        let hint = uiText("Release to inspect formats")
+        try expect(formats.draggingEntered(drag) == .copy && shows(hint) && inspector.table.accessibilityHelp() == hint,
+                   "Show an accessible release cue without changing the source")
+        drag.draggingSourceOperationMask = .move
+        try expect(formats.draggingUpdated(drag).isEmpty && !shows(hint) && !formats.performDragOperation(drag)
+                   && inspector.table.numberOfRows == 3, "Refuse moves and keep the current source")
+        drag.draggingSourceOperationMask = .copy
+        _ = formats.draggingEntered(drag)
+        formats.draggingExited(drag)
+        try expect(!shows(hint) && !provider.wasRead, "Exiting a drag restores the previous format summary")
+        board.clearContents()
+        board.setString("Untouched", forType: .string)
+        try expect(formats.draggingEntered(drag) == .copy && formats.performDragOperation(drag) && !shows(hint),
+                   "Accept a local promised drag and clear the release prompt")
+        try expect(shows(settingsText("1 item · Change #%lld", Int64(drop.changeCount))) && !provider.wasRead,
+                   "Restore a single-item summary without reading the dropped data")
+        print("PASS inspector empty states, per-item type counts, deferred providers and drag feedback")
     }
 
     private static func checkInspectorPreview(_ inspector: PasteboardInspector, root: NSView,

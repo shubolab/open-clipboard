@@ -344,6 +344,7 @@
 "Item %lld" = "条目 %lld";
 "%lld bytes" = "%lld 字节";
 "Showing %lld of %lld bytes." = "仅显示前 %lld 字节，共 %lld 字节。";
+"1 item · Change #%lld" = "1 个条目 · 变更 #%lld";
 "%lld items · Change #%lld" = "%lld 个条目 · 变更 #%lld";
 "Double-click a format or press Return to inspect it." = "双击一个格式或按回车键查看内容。";
 "Drop files, images, or text on the list to inspect their formats." = "将文件、图片或文本拖到列表中，查看可用格式。";

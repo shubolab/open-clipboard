@@ -41,7 +41,7 @@ final class BackgroundRecovery {
         case managedLaunchFailed
         case manualLaunchFailed
         case editorBusy
-        case crashLoopPaused(lowDiskSpace: Bool)
+        case crashLoopPaused(RecoveryPause)
         case launchHistoryUnavailable
 
         var errorDescription: String? {
@@ -54,10 +54,8 @@ final class BackgroundRecovery {
                 return uiText("Open Clipboard could not switch back to a manually launched instance.")
             case .editorBusy:
                 return uiText("Finish editing or saving your clips, then try changing crash recovery again.")
-            case .crashLoopPaused(let lowDiskSpace):
-                return lowDiskSpace
-                    ? uiText("Crash recovery paused after several rapid launches. Free some disk space, then retry here. Open Clipboard is running manually.")
-                    : uiText("Crash recovery paused after several rapid launches. If memory is low, close some apps before retrying. Open Clipboard is running manually.")
+            case .crashLoopPaused(let pause):
+                return pause.explanation
             case .launchHistoryUnavailable:
                 return uiText("Open Clipboard could not check its restart history. Automatic recovery is paused while this copy remains open.")
             }
@@ -73,6 +71,8 @@ final class BackgroundRecovery {
     private let directory: URL
     private let instance: Instance
     private let launchHistory: RecoveryLaunchHistory
+    private var manualMarker: ManualSessionMarker?
+    private var suggestionsEnabled = false
     private let mode: LaunchMode
     private let listener: NSXPCListener?
     private let listenerDelegate: RecoveryActivation?
@@ -94,6 +94,37 @@ final class BackgroundRecovery {
 
     var isManagedProcess: Bool { mode == .managed }
     var isManualLaunch: Bool { mode == .manual }
+
+    var pause: RecoveryPause? {
+        guard case .crashLoopPaused(let pause) = warning as? RecoveryError else { return nil }
+        return pause
+    }
+
+    // Only the instance holding the database lock reaches here. A managed
+    // launch or a handoff from the background service is never a cold reopen.
+    func beginSession(suggestionsEnabled: Bool) -> Bool {
+        self.suggestionsEnabled = suggestionsEnabled
+        let marker = ManualSessionMarker(directory: directory)
+        guard !isManagedProcess, suggestionsEnabled, state == .disabled else {
+            try? marker.discard()
+            return false
+        }
+        manualMarker = marker
+        let interrupted = (try? marker.begin()) == true
+        return interrupted && isManualLaunch
+    }
+
+    func stopSuggestions() {
+        suggestionsEnabled = false
+        try? manualMarker?.finish()
+        manualMarker = nil
+    }
+
+    func recordPressure(_ high: Bool, on queue: DispatchQueue) {
+        guard isManagedProcess else { return }
+        let history = launchHistory
+        queue.async { try? history.recordPressure(high) }
+    }
 
     var canRetryRecovery: Bool {
         guard !isManagedProcess, state == .enabled, let error = warning as? RecoveryError else { return false }
@@ -183,6 +214,7 @@ final class BackgroundRecovery {
 
     func completeCleanExit() {
         abandonManualLaunch()
+        stopSuggestions()
         guard isManagedProcess else { return }
         try? launchHistory.reset()
     }
@@ -241,11 +273,7 @@ final class BackgroundRecovery {
 
     private func launchGuardError() -> RecoveryError? {
         do {
-            guard try launchHistory.isSuspended() else { return nil }
-            let availableDisk = (try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-                .volumeAvailableCapacityForImportantUsage
-            let isLow = availableDisk.map { $0 < 256 * 1024 * 1024 } ?? false
-            return .crashLoopPaused(lowDiskSpace: isLow)
+            return try launchHistory.pause().map(RecoveryError.crashLoopPaused)
         } catch {
             return .launchHistoryUnavailable
         }
@@ -273,14 +301,16 @@ final class BackgroundRecovery {
         activationID = nil
         connection?.invalidate()
         connection = nil
-        reportedActivationFailure = false
-        warning = nil
+        // Failed retries must leave the saved reason and retry button
+        // available. Only clear the previous warning after a successful change.
         if enabled {
             if !isManagedProcess {
+                if reportedActivationFailure && ClipboardDialog.blocksRecoveryHandoff {
+                    throw RecoveryError.editorBusy
+                }
                 guard canHandOffToManagedLaunch() else { return }
                 try launchHistory.reset()
             }
-            suppressResume = false
             if state == .disabled {
                 do {
                     try service.register()
@@ -289,13 +319,19 @@ final class BackgroundRecovery {
                     guard state == .requiresApproval else { throw error }
                 }
             }
-            resumeIfEnabled()
         } else if state != .disabled {
             if mode == .managed {
                 try handOffToManualLaunch()
             } else {
                 try service.unregister()
+                if manualMarker == nil { _ = beginSession(suggestionsEnabled: suggestionsEnabled) }
             }
+        }
+        reportedActivationFailure = false
+        warning = nil
+        if enabled {
+            suppressResume = false
+            resumeIfEnabled()
         }
         onStateChange?()
     }
@@ -423,12 +459,18 @@ struct RecoveryLaunchHistory {
     private struct Ledger: Codable {
         var recent: [Date] = []
         var suspended = false
+        // Optional for compatibility with the original two-field file.
+        var activeSession: UUID?
+        var pressuredLaunches: [Date]?
+        var pause: RecoveryPause?
     }
 
-    private static let launchLimit = 3
-    private static let interval: TimeInterval = 120
+    static let rapidLimit = 3
+    static let hourlyLimit = 8
+    static let lowDiskThreshold: Int64 = 256 * 1_024 * 1_024
     private static let maximumFileBytes = 4_096
     private let directory: URL
+    private let session = UUID()
 
     init(directory: URL) {
         self.directory = directory
@@ -437,24 +479,57 @@ struct RecoveryLaunchHistory {
     private var file: URL { directory.appendingPathComponent(".recovery-launch-history") }
     private var lock: URL { directory.appendingPathComponent(".recovery-launch-history.lock") }
 
-    func reserveLaunch(at now: Date = .now) throws -> Bool {
+    private static func availableSpace(_ url: URL) -> Int64? {
+        (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage
+    }
+
+    func reserveLaunch(at now: Date = .now, availableBytes: (URL) -> Int64? = Self.availableSpace) throws -> Bool {
         try withLock {
             var ledger = try load()
             guard !ledger.suspended else { return false }
-            ledger.recent = ledger.recent.filter { (0..<Self.interval).contains(now.timeIntervalSince($0)) }
-            if ledger.recent.count >= Self.launchLimit {
+            ledger.recent = ledger.recent.filter { (0..<3_600).contains(now.timeIntervalSince($0)) }
+            ledger.pressuredLaunches = ledger.pressuredLaunches?.filter { ledger.recent.contains($0) }
+            let rapid = ledger.recent.filter { now.timeIntervalSince($0) < 120 }
+            if rapid.count >= Self.rapidLimit || ledger.recent.count >= Self.hourlyLimit {
+                let isRapid = rapid.count >= Self.rapidLimit
+                let counted = isRapid ? rapid : ledger.recent
+                let pressure = ledger.pressuredLaunches?.contains(where: { counted.contains($0) }) == true
+                // Sample only at suspension. Keep the value even if the user
+                // frees disk space before manually reopening the app.
+                let lowDisk = availableBytes(directory).flatMap { (0..<Self.lowDiskThreshold).contains($0) ? $0 : nil }
+                ledger.pause = RecoveryPause(reason: isRapid ? .rapid : .hourly,
+                                             memoryPressure: pressure, lowDiskBytes: lowDisk)
                 ledger.suspended = true
+                ledger.activeSession = nil
                 try save(ledger)
                 return false
             }
             ledger.recent.append(now)
+            ledger.activeSession = session
             try save(ledger)
             return true
         }
     }
 
-    func isSuspended() throws -> Bool {
-        try withLock { try load().suspended }
+    func recordPressure(_ high: Bool) throws {
+        try withLock {
+            var ledger = try load()
+            guard !ledger.suspended, ledger.activeSession == session, let launch = ledger.recent.last else { return }
+            var flagged = ledger.pressuredLaunches ?? []
+            guard flagged.contains(launch) != high else { return }
+            if high { flagged.append(launch) } else { flagged.removeAll { $0 == launch } }
+            ledger.pressuredLaunches = flagged.isEmpty ? nil : flagged
+            try save(ledger)
+        }
+    }
+
+    func pause() throws -> RecoveryPause? {
+        try withLock {
+            let ledger = try load()
+            guard ledger.suspended else { return nil }
+            return ledger.pause ?? RecoveryPause(reason: .rapid, memoryPressure: false, lowDiskBytes: nil)
+        }
     }
 
     func reset() throws {
