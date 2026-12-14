@@ -2088,6 +2088,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             app.showStatus(message, symbol: "info.circle")
                             return
                         }
+                        app.dismissTransientPicker()
                         app.settingsController().presentContentRules(suggesting: rule)
                     }
                 }
@@ -2212,7 +2213,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 : uiText("Exclusions saved")
             self.showStatus(message, symbol: "checkmark.circle")
         }
-        dialog.present(parent: nil)
+        // A nonactivating picker can stay above a newly key window. Keep
+        // pinned and standalone history visible by attaching the form there.
+        dismissTransientPicker()
+        dialog.present(parent: browser?.window)
     }
 
     private nonisolated static func openApplicationName(for entry: ClipSummary, in store: HistoryStore?) -> String? {

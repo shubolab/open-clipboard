@@ -232,5 +232,58 @@ extension HistoryNavigationChecks {
                        "Only Reset clears an ordinary search")
         }
         print("PASS sidebar navigation, link queries, pending layouts and revealing an offscreen selected tab")
+
+        // Fit exactly two long names plus All and Pinned. Crossing this edge
+        // by one point must yield the same result in both resize directions.
+        guard let bar = strip.superview as? HistoryCollectionBar,
+              let add = bar.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.toolTip == uiText("Add Collection") }),
+              let overflow = bar.subviews.compactMap({ $0 as? NSButton }).first(where: { $0 !== add }),
+              let quick = HistoryNavigationItem.install(in: NSMenu()).first(where: { $0.command == .panel(.jumpToCollection) })
+        else { throw Failure(message: "Missing collection bar controls") }
+        let wide = Array(lists.filter { $0.name.hasPrefix("A wide collection tab") }.prefix(2))
+        guard wide.count == 2 else { throw Failure(message: "Missing long names") }
+        history.setLists(wide)
+        let last = HistoryFilter.list(wide[1].id)
+        history.navigate(last, search: "keep")
+        let threshold = document.bounds.width + 15 + 14 + 24 + 3
+        func checkBar(fits: Bool) throws {
+            root.layoutSubtreeIfNeeded()
+            let expected = bar.bounds.width - (fits ? 27 : 54)
+            try expect(overflow.isHidden == fits && add.frame.maxX == bar.bounds.maxX &&
+                       strip.frame.width == expected && strip.frame.height == 26,
+                       "Only reserve a menu button when tabs overflow at \(bar.bounds.width) pt")
+            try expect(document.subviews.contains {
+                $0 is NSButton && $0.tag == history.sections.count - 1 && strip.contentView.bounds.contains($0.frame)
+            }, "Keep the selected last tab fully visible")
+            if fits { try expect(strip.contentView.bounds.minX == 0, "Reset horizontal offset after expanding") }
+        }
+        for delta: CGFloat in [-1, 0, 1, 0, -1] {
+            window.setContentSize(NSSize(width: threshold + delta, height: 460))
+            try checkBar(fits: delta >= 0)
+            bar.needsLayout = true
+            try checkBar(fits: delta >= 0)
+        }
+        history.setLists([wide[1]])
+        try checkBar(fits: true)
+        try expect(history.validateMenuItem(quick), "The quick selection command works without an overflow button")
+        history.setLists(wide)
+        try checkBar(fits: false)
+        history.savedStandaloneFrame = { [weak history] in
+            history?.window?.ignoresMouseEvents = true
+            history?.window?.alphaValue = 0
+            return nil
+        }
+        try expect(history.switchMode(to: .standalone, anchor: .centered), "Cannot switch to standalone")
+        try checkBar(fits: true)
+        history.savedSize = { [weak history] _ in
+            history?.window?.ignoresMouseEvents = true
+            history?.window?.alphaValue = 0
+            return NSSize(width: 360, height: 460)
+        }
+        try expect(history.switchMode(to: .panel, anchor: .centered), "Cannot restore the smaller panel")
+        history.repositionAfterDisplayChange()
+        try checkBar(fits: false)
+        try expect(history.filter == last && query == "keep", "Preserve the filter and search across width changes")
+        print("PASS collection overflow, one-point resize boundary, list changes, quick selection and window modes")
     }
 }

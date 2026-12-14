@@ -271,6 +271,34 @@ extension HistoryNavigationChecks {
                    "Only Down moves the selection when switching from a grid to a list")
         print("PASS unfiltered collection switches, cancellation and deferred list confirmation")
 
+        for filter in HistoryFilter.extraFilters {
+            history.setExtraFiltersVisible(true)
+            try begin("retained", filter: filter)
+            try confirm()
+            let obsolete = try pending("retained")
+            let menu = history.historyToolsMenu()
+            let index = menu.indexOfItem(withTitle: uiText("Show Rich Text, Files and Colors"))
+            guard index >= 0 else { throw Failure(message: "Missing extra collection toggle") }
+            menu.performActionForItem(at: index)
+            let incoming = try pending("retained", count: 2)
+            try expect(obsolete.filter == filter && obsolete.token.isCancelled && incoming.filter == .all
+                       && !history.showsExtraFilters && search.stringValue == "retained",
+                       "Hiding the active type cancels its query and searches All with the same terms")
+            obsolete.reply(old)
+            if filter == .kind(.richText) {
+                incoming.reply(matches)
+                try expect(pastes.isEmpty && history.selectedEntries() == [matches[0]],
+                           "The previous collection's pending Return must not carry over to All")
+                continue
+            }
+            try down()
+            try confirm()
+            try pending("retained", count: 2).reply(matches)
+            try expect(pastes == [[matches[1]]] && history.selectedEntries() == [matches[1]] && reads.isEmpty,
+                       "Down and Return after hiding an active type must use only the new results")
+        }
+        print("PASS hiding active type collections preserves search and queues navigation without synchronous reads")
+
         let arrows: [(Int, String, NSEvent.ModifierFlags, [ClipSummary])] = [
             (kVK_LeftArrow, "\u{f702}", [], [matches[0]]),
             (kVK_RightArrow, "\u{f703}", [], [matches[2]]),

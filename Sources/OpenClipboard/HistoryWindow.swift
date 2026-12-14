@@ -1488,9 +1488,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let more = NSButton()
         configureButton(more, symbol: "gearshape", label: uiText("Clipboard Actions"), action: #selector(showActions(_:)))
         configureButton(collectionPickerButton, symbol: "chevron.down", label: uiText("Quick Select Collection…"),
-                        action: #selector(showCollectionMenu))
+                        action: #selector(showCollectionMenu), usesConstraints: false)
         let add = NSButton()
-        configureButton(add, symbol: "plus", label: uiText("Add Collection"), action: #selector(showAddList(_:)))
+        configureButton(add, symbol: "plus", label: uiText("Add Collection"), action: #selector(showAddList(_:)),
+                        usesConstraints: false)
         let toolbar = NSStackView(views: [modeButton, search, more])
         toolbar.orientation = .horizontal
         toolbar.spacing = 15
@@ -1510,10 +1511,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         collectionStrip.onMove = { [weak self] key, row in self?.moveCollection(key, before: row) ?? false }
         collectionStrip.acceptsDrop = { [weak self] target in self?.acceptsCollectionEntries(target) ?? false }
         collectionStrip.onDrop = { [weak self] info, target in self?.acceptCollectionDrop(info, into: target) ?? false }
-        let tabs = NSStackView(views: [collectionStrip, collectionPickerButton, add])
-        tabs.orientation = .horizontal
-        tabs.spacing = 3
-        tabs.alignment = .centerY
+        let tabs = HistoryCollectionBar(strip: collectionStrip, overflow: collectionPickerButton, add: add)
 
         let separator = NSBox()
         separator.boxType = .separator
@@ -1595,7 +1593,6 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             tabs.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -14),
             tabs.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
             tabs.heightAnchor.constraint(equalToConstant: 49),
-            collectionStrip.heightAnchor.constraint(equalToConstant: 26),
             separator.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             separator.topAnchor.constraint(equalTo: tabs.bottomAnchor),
@@ -1656,7 +1653,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         updateFooter()
     }
 
-    private func configureButton(_ button: NSButton, symbol: String, label: String, action: Selector) {
+    private func configureButton(_ button: NSButton, symbol: String, label: String, action: Selector,
+                                 usesConstraints: Bool = true) {
         button.refusesFirstResponder = true
         button.image = glyph(symbol, label)
         button.bezelStyle = .accessoryBarAction
@@ -1665,8 +1663,12 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         button.action = action
         button.toolTip = label
         button.setAccessibilityLabel(label)
-        button.widthAnchor.constraint(equalToConstant: 24).isActive = true
-        button.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        if usesConstraints {
+            button.widthAnchor.constraint(equalToConstant: 24).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        } else {
+            button.setFrameSize(NSSize(width: 24, height: 24))
+        }
     }
 
     private func makeSidebar() -> NSView {
@@ -1779,7 +1781,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         showsExtraFilters = visible
         rebuildSections()
         if !visible, HistoryFilter.extraFilters.contains(filter) {
-            navigate(.all, search: searchText)
+            navigateFromPicker(.all, search: searchText)
         }
     }
 
@@ -4019,7 +4021,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         popover.animates = false
         popover.delegate = self
         collectionPopover = popover
-        popover.show(relativeTo: collectionPickerButton.bounds, of: collectionPickerButton, preferredEdge: .minY)
+        let anchor: NSView = collectionPickerButton.isHidden ? collectionStrip : collectionPickerButton
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
     }
 
     func popoverDidClose(_ notification: Notification) {

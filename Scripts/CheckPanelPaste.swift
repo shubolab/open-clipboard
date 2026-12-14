@@ -644,24 +644,28 @@ struct CheckPanelPaste {
                                     .init(type: "public.tiff", data: Data(repeating: 7, count: 128 * 1024))])
         ])))
         let owner = board.changeCount, saved = preferences.contentExclusionRules
-        button.performClick(nil)
-        try await wait("Missing exclusion picker") { NSApp.keyWindow?.windowController is HistoryWindow }
-        guard let window = NSApp.keyWindow, let history = window.windowController as? HistoryWindow else {
-            throw Failure(reason: "Missing exclusion history")
+        func openHistory() async throws -> (HistoryWindow, NSWindow) {
+            button.performClick(nil)
+            try await wait("Missing exclusion picker") { NSApp.keyWindow?.windowController is HistoryWindow }
+            guard let window = NSApp.keyWindow, let history = window.windowController as? HistoryWindow else {
+                throw Failure(reason: "Missing exclusion history")
+            }
+            window.center()
+            history.navigate(.all, search: tag)
+            try await wait("Expected two rows for exclusion actions") { history.visibleEntries.map(\.id) == [second, first] }
+            return (history, window)
         }
-        defer { history.dismiss() }
-        history.navigate(.all, search: tag)
-        try await wait("Expected two rows for exclusion actions") { history.visibleEntries.map(\.id) == [second, first] }
-        func menuAction(exact: Bool) throws -> (NSMenu, Int) {
-            guard let menu = history.entryMenu(at: 0, option: exact) else { throw Failure(reason: "Missing menu") }
+        func menuAction(_ history: HistoryWindow, row: Int = 0, exact: Bool) throws -> (NSMenu, Int) {
+            guard let menu = history.entryMenu(at: row, option: exact) else { throw Failure(reason: "Missing menu") }
             let target = exact ? menu.item(withTitle: uiText("Exclusions"))?.submenu : menu
             let title = exact ? uiText("Exclude Matching Content…") : uiText("Add Exclusion Rule…")
             guard let target, target.indexOfItem(withTitle: title) >= 0 else { throw Failure(reason: "Missing \(title)") }
             history.menuDidClose(menu)
             return (target, target.indexOfItem(withTitle: title))
         }
+        let (history, window) = try await openHistory()
         for exact in [false, true] {
-            let (menu, index) = try menuAction(exact: exact)
+            let (menu, index) = try menuAction(history, exact: exact)
             try await withLockedStore(store) {
                 menu.performActionForItem(at: index)
                 try await wait("The exclusion action must yield before reading the store") {
@@ -673,7 +677,7 @@ struct CheckPanelPaste {
             try await wait("Obsolete rule request remained active") { !delegate.isLoadingEditorForTesting }
             try check(window.isKeyWindow, "Revisiting an entry must not revive a stale rule dialog")
         }
-        let (exact, match) = try menuAction(exact: true)
+        let (exact, match) = try menuAction(history, exact: true)
         exact.performActionForItem(at: match)
         try await wait("An oversized exact rule needs a visible explanation") {
             showsStatus(uiText("Exact match needs the full value within %lld bytes. Try a keyword rule.",
@@ -681,7 +685,7 @@ struct CheckPanelPaste {
         }
         try check(window.isKeyWindow && preferences.contentExclusionRules == saved,
                   "An oversized exact rule should leave the picker active")
-        let (ordinary, index) = try menuAction(exact: false)
+        let (ordinary, index) = try menuAction(history, exact: false)
         ordinary.performActionForItem(at: index)
         try await wait("The add-rule window did not appear") { NSApp.keyWindow?.windowController is ClipboardDialog }
         guard let dialog = NSApp.keyWindow?.windowController as? ClipboardDialog, let root = dialog.window?.contentView
@@ -690,11 +694,48 @@ struct CheckPanelPaste {
             if let field = view as? NSTextField, field.isEditable, field.isEnabled, field.stringValue == keyword { return true }
             return view.subviews.contains(where: containsKeyword)
         }
-        try check(containsKeyword(root) && dialog.primaryButton.isEnabled, "Expected an editable first line")
+        try check(!window.isVisible && dialog.window?.sheetParent == nil &&
+                  containsKeyword(root) && dialog.primaryButton.isEnabled,
+                  "The transient panel must not cover the editable first line")
         dialog.finish()
+
+        let (shortHistory, shortWindow) = try await openHistory()
+        let (valid, create) = try menuAction(shortHistory, row: 1, exact: true)
+        valid.performActionForItem(at: create)
+        func rulesWindow() -> NSWindow? {
+            NSApp.windows.first { $0.isVisible && $0.windowController is ContentExclusionRulesWindowController }
+        }
+        try await wait("Missing exact-match editor") { rulesWindow()?.attachedSheet != nil }
+        guard let rules = rulesWindow(), let sheet = rules.attachedSheet else { throw Failure(reason: "Missing rule sheet") }
+        try check(!shortWindow.isVisible, "The transient panel must not cover the exact-match editor")
+        rules.endSheet(sheet, returnCode: .cancel)
+        try await wait("Rule sheet did not close") { rules.attachedSheet == nil }
+        rules.close()
+
+        let (pinned, parent) = try await openHistory()
+        defer { pinned.dismiss() }
+        let tools = pinned.historyToolsMenu()
+        let pin = tools.indexOfItem(withTitle: uiText("Keep Window Open"))
+        try check(pin >= 0 && !pinned.isPinnedPanel, "Expected a transient panel before pinning")
+        tools.performActionForItem(at: pin)
+        let (add, action) = try menuAction(pinned, exact: false)
+        add.performActionForItem(at: action)
+        try await wait("The pinned panel must host the rule form") { parent.attachedSheet?.isVisible == true }
+        guard let form = parent.attachedSheet?.windowController as? ClipboardDialog else {
+            throw Failure(reason: "Missing attached rule form")
+        }
+        try check(parent.isVisible && pinned.isPinnedPanel, "The rule form must preserve the pinned panel")
+        form.finish()
+        try await wait("Cancelling a rule should return to pinned history") {
+            parent.attachedSheet == nil && parent.isVisible && pinned.pasteContext?.ids == [second]
+        }
+        // The next check may reopen this controller before deferred cleanup.
+        tools.performActionForItem(at: pin)
+        try check(!pinned.isPinnedPanel, "Unable to restore the transient picker")
         try check(board.changeCount == owner && preferences.contentExclusionRules == saved,
                   "Cancelling a suggestion must preserve the clipboard and preferences")
         print("PASS right-click and Option exclusion menus, responsive reselection, bounded keyword and cancellation")
+        print("PASS centered picker dismissal for both rule editors and attached rule sheet on pinned history")
     }
 
     private static func checkQuickPasteScan(_ delegate: AppDelegate, store: HistoryStore, preferences: AppPreferences,

@@ -259,6 +259,7 @@ struct CheckImageMemory {
                 throw CocoaError(.fileReadCorruptFile)
             }
             let peak = peakMiB()
+            if mode == "tiff", peak - base >= 12 { throw CocoaError(.fileReadTooLarge) }
             print(String(format: "Image %@, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
                          mode, Double(row.byteCount) / 1_048_576, peak, peak - base))
         }

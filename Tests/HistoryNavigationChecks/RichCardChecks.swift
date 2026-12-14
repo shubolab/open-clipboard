@@ -3,10 +3,62 @@ import ClipboardCore
 @testable import OpenClipboard
 
 extension HistoryNavigationChecks {
+    private static func checkMergedRichCards(in store: HistoryStore) throws {
+        func text(_ value: String, type: String = "public.utf8-plain-text") -> ClipboardRepresentation {
+            .init(type: type, data: Data(value.utf8))
+        }
+        let alpha = "https://alpha.test", beta = "https://beta.test"
+        let html = text("<b>Beta</b>", type: "public.html")
+        let attachment = ClipboardRepresentation(type: "public.tiff", data: Data(repeating: 0, count: 1_048_576))
+        func bookmarks(_ urls: [String]) throws -> ClipboardRepresentation {
+            let data = try PropertyListSerialization.data(fromPropertyList: [urls, urls], format: .binary, options: 0)
+            return .init(type: LinkTitles.webURLsWithTitles[0], data: data)
+        }
+        func record(_ kind: ClipKind, _ body: String, _ items: [[ClipboardRepresentation]]) throws -> ClipSummary {
+            let payload = ClipboardPayload(items: items.map { ClipboardItem(representations: $0) })
+            let id = try store.record(.init(kind: kind, title: "Group", text: body, payload: payload))
+            guard let entry = try store.entry(for: id) else { throw Failure(message: "Missing merged card") }
+            return entry
+        }
+        let joined = alpha + "\n" + beta
+        let groups = try [
+            record(.richText, "Alpha\nBeta", [[text("Alpha")], [html]]),
+            record(.richText, "Beta\nAlpha", [[html, attachment], [text("Alpha")]]),
+            record(.link, joined, [[text(alpha, type: "public.url")], [text(beta, type: "public.url"), html]]),
+            record(.link, joined, [[bookmarks([alpha, beta]), html, attachment]])
+        ]
+        let search = HistoryCardSearch("alpha beta")
+        for entry in groups {
+            let selected = try RichCardSource.read(entry, in: store)
+            try expect(selected == nil, "Do not style a combined excerpt from an individual item")
+            let row = HistoryCell(), tile = HistoryCard()
+            row.update(entry, rich: true, thumbnail: nil, search: search)
+            tile.update(entry, image: nil, search: search)
+            let cards: [NSView] = [row.subviews[0], tile.view]
+            for card in cards {
+                let fields = card.subviews.compactMap { $0 as? NSTextField }
+                guard let body = fields.first(where: { !$0.isHidden && $0.stringValue == entry.text })?.attributedStringValue
+                else { throw Failure(message: "Missing merged body in a rich card") }
+                for term in ["alpha", "beta"] {
+                    let hit = (body.string as NSString).range(of: term, options: .caseInsensitive)
+                    try expect(hit.location != NSNotFound && body.attribute(.backgroundColor, at: hit.location,
+                                                                          effectiveRange: nil) != nil,
+                               "Keep search highlights in both items")
+                }
+            }
+        }
+        let one = try record(.link, beta, [[bookmarks([beta]), html, attachment]])
+        guard let payload = try RichCardSource.read(one, in: store) else { throw Failure(message: "Missing link style") }
+        try expect(payload.byteCount < 4_096 && RichTextPreview.excerpt(payload)?.string == "Beta",
+                   "A single bookmark keeps its own rich text without loading alternate image data")
+        print("PASS rich list and grid preserve joined text and highlights for multi-item and WebKit clips")
+    }
+
     static func checkRichCards() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
+        try checkMergedRichCards(in: store)
         let source = NSMutableAttributedString(string: "let n = 42", attributes: [
             .font: NSFont(name: "Menlo-Regular", size: 13) ?? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
             .foregroundColor: NSColor.cyan

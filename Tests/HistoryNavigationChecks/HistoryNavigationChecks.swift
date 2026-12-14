@@ -35,6 +35,7 @@ struct HistoryNavigationChecks {
         try await checkAsyncCapture()
         try await checkPreviewLoader()
         try await checkImageGroups()
+        try await checkTIFFCards()
         try await checkImageEditPicker()
         try await checkImageEditSession()
         try await checkPasteDelivery()

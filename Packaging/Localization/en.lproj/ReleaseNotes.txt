@@ -1,3 +1,8 @@
+0.19.53
+• The group menu arrow now appears only when the tabs overflow. Hide the current optional group to keep searching and selecting in All.
+• Image groups show the same first picture on the card and in the Space preview. Cards sample rows from common uncompressed TIFFs to reduce peak memory.
+• Keep combined excerpts and search highlights for grouped text and links. Open exclusion editors without the picker covering them.
+
 0.19.52
 • Add exclusions from the context menu without loading large alternate images. Keep browsing while a suggestion loads. Changing the selection or closing the panel cancels it.
 • Hold Option while right-clicking a clip and choose Exclusions → Exclude Matching Content for an exact match. For longer text, use a keyword rule.

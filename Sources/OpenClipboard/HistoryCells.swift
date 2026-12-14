@@ -10,11 +10,17 @@ actor HistoryThumbnailDecoder {
     func decode(_ id: Int64, in store: HistoryStore) -> NSImage? {
         autoreleasepool {
             guard !Task.isCancelled else { return nil }
+            // The preview opens at page zero. Prefer PNG only among alternate
+            // representations of that page, never over an earlier sibling.
             if let payload = try? store.payload(for: id, maximumEncodedBytes: ClipPresentation.inlineImageLimit) {
-                return Task.isCancelled ? nil : ClipPresentation.thumbnail(payload)
+                guard !Task.isCancelled, let first = payload.items.first else { return nil }
+                return ClipPresentation.thumbnail(.init(items: [first]))
             }
-            guard !Task.isCancelled, let items = try? store.imageParts(for: id),
-                  let part = ClipPresentation.imagePart(items.flatMap { $0 }), !Task.isCancelled else { return nil }
+            guard !Task.isCancelled, let first = try? store.imageParts(for: id)?.first,
+                  let part = ClipPresentation.imagePart(first), !Task.isCancelled else { return nil }
+            if part.type == "public.tiff", let card = try? TIFFCardThumbnail(part).image(maxPixelSize: 220) {
+                return card
+            }
             return ClipPresentation.thumbnail(part, maxPixelSize: 220)
         }
     }

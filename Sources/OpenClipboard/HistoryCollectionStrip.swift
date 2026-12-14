@@ -1,5 +1,41 @@
 import AppKit
 
+/// Keep the add button fixed at the trailing edge. Measure against the space
+/// available with only that button, so the overflow control cannot affect its
+/// own visibility as the window resizes.
+@MainActor
+final class HistoryCollectionBar: NSView {
+    private let strip: HistoryCollectionStrip
+    private let overflow: NSButton
+    private let add: NSButton
+
+    init(strip: HistoryCollectionStrip, overflow: NSButton, add: NSButton) {
+        self.strip = strip
+        self.overflow = overflow
+        self.add = add
+        super.init(frame: .zero)
+        addSubview(strip)
+        addSubview(overflow)
+        addSubview(add)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layout() {
+        super.layout()
+        let spacing: CGFloat = 3
+        let available = bounds.width - add.frame.width - spacing
+        let fits = strip.tabWidth <= available
+        if overflow.isHidden != fits { overflow.isHidden = fits }
+        let tabWidth = max(0, available - (fits ? 0 : overflow.frame.width + spacing))
+        let center = ceil(bounds.midY)
+        add.setFrameOrigin(NSPoint(x: bounds.maxX - add.frame.width, y: center - add.frame.height / 2))
+        overflow.setFrameOrigin(NSPoint(x: add.frame.minX - spacing - overflow.frame.width,
+                                        y: center - overflow.frame.height / 2))
+        strip.frame = NSRect(x: bounds.minX, y: center - 13, width: tabWidth, height: 26)
+    }
+}
+
 /// Only the visible tabs need native controls, even with a large imported collection library.
 @MainActor
 final class HistoryCollectionStrip: NSScrollView, NSDraggingSource {
@@ -23,6 +59,7 @@ final class HistoryCollectionStrip: NSScrollView, NSDraggingSource {
     private var current: HistoryFilter = .all
     private var revealCurrent = true
     private var lastWidth: CGFloat = 0
+    fileprivate var tabWidth: CGFloat { frames.last?.maxX ?? 0 }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -57,7 +94,8 @@ final class HistoryCollectionStrip: NSScrollView, NSDraggingSource {
                 x = frame.maxX + 3
                 return frame
             }
-            strip.setFrameSize(NSSize(width: max(0, x - 3), height: 26))
+            strip.setFrameSize(NSSize(width: tabWidth, height: 26))
+            superview?.needsLayout = true
             revealCurrent = true
         }
         if current != selected {
@@ -82,7 +120,9 @@ final class HistoryCollectionStrip: NSScrollView, NSDraggingSource {
         if width != lastWidth || revealCurrent {
             lastWidth = width
             revealCurrent = false
-            if let index = sections.firstIndex(where: { $0.filter == current }) {
+            if tabWidth <= width {
+                scrollHorizontally(by: -contentView.bounds.minX)
+            } else if let index = sections.firstIndex(where: { $0.filter == current }) {
                 strip.scrollToVisible(frames[index])
             }
         }

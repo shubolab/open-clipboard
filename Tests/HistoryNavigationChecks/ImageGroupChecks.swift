@@ -16,6 +16,35 @@ extension HistoryNavigationChecks {
         return .init(type: tiff ? "public.tiff" : "public.png", data: data)
     }
 
+    private static func checkGroupCover(in store: HistoryStore, largeTIFF: ClipboardRepresentation,
+                                        widePNG: ClipboardRepresentation) async throws {
+        let decoder = HistoryThumbnailDecoder()
+        let smallTIFF = try bitmap(width: 60, height: 120, tiff: true)
+        let png = ClipboardItem(representations: [widePNG])
+        for tiff in [smallTIFF, largeTIFF] {
+            let portrait = ClipboardItem(representations: [tiff])
+            let alternatives = ClipboardItem(representations: [tiff, widePNG])
+            let cases = [([portrait, png], true), ([png, portrait], false), ([alternatives, portrait], false)]
+            var ids = Set<Int64>()
+            for (items, isPortrait) in cases {
+                let id = try store.record(.init(kind: .image, title: "Cover", payload: .init(items: items)))
+                let inline = try store.payload(for: id, maximumEncodedBytes: ClipPresentation.inlineImageLimit)
+                try expect((inline != nil) == (tiff == smallTIFF), "Exercise both inline and streamed card decodes")
+                try expect(ids.insert(id).inserted, "A different image order must use a distinct thumbnail cache key")
+                guard let cover = await decoder.decode(id, in: store),
+                      let group = try await ClipPreviewLoader.shared.load(id, in: store)?.imageGroup,
+                      case .image(let page) = await ClipPreviewLoader.shared.page(in: group, at: 0) else {
+                    throw Failure(message: "Missing image group cover or first preview page")
+                }
+                try expect((cover.size.height > cover.size.width) == isPortrait
+                           && (page.size.height > page.size.width) == isPortrait
+                           && max(cover.size.width, cover.size.height) <= 220,
+                           "The card follows the first preview page and prefers PNG only within that item")
+            }
+        }
+        print("PASS inline and streamed group thumbnails follow page order and per-item PNG preference")
+    }
+
     static func checkImageGroups() async throws {
         let files = FileManager.default
         let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -25,6 +54,7 @@ extension HistoryNavigationChecks {
         try files.createDirectory(at: folder, withIntermediateDirectories: false)
         let wide = try bitmap(width: 180, height: 90)
         let tall = try bitmap(width: 320, height: 512, tiff: true)
+        try await checkGroupCover(in: store, largeTIFF: tall, widePNG: wide)
         let page = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 150))
         let pdf = page.dataWithPDF(inside: page.bounds)
         let payload = ClipboardPayload(items: [
