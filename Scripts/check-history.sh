@@ -9,7 +9,8 @@ case "${1:-}" in
     --measure-drag) sources=(Scripts/CheckDragMemory.swift) ;;
     --measure-capture) sources=(Scripts/CheckCaptureMemory.swift) ;;
     --measure-images) sources=(Scripts/CheckImageMemory.swift) ;;
-    *) echo "Usage: $0 [--record-demo|--check-panel-paste|--measure-drag|--measure-images|--measure-capture]" >&2; exit 2 ;;
+    --measure-paging) sources=(Scripts/MeasureHistoryPaging.swift) ;;
+    *) echo "Usage: $0 [--record-demo|--check-panel-paste|--measure-drag|--measure-images|--measure-capture|--measure-paging]" >&2; exit 2 ;;
 esac
 
 # Link the current macOS target without launching its menu bar entry point.
@@ -55,6 +56,11 @@ if [[ "${1:-}" == --record-demo ]]; then
     mkdir -p Docs
     mv "$work/history-panel.gif" Docs/history-panel.gif
     mv "$work/history-panel.jpg" Docs/history-panel.jpg
+elif [[ "${1:-}" == --measure-paging ]]; then
+    # A fresh process per layout gives each AppKit view its own peak footprint.
+    for layout in rich compact grid; do
+        run_checks paging "$layout"
+    done
 elif [[ "${1:-}" == --measure-capture ]]; then
     for kind in image text; do
         for mode in new repeat changed; do

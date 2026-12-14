@@ -511,6 +511,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let reorder = self?.pendingReorder { reorder.notify(queue: searchQueue, work: read) }
             else { searchQueue.async(execute: read) }
         }
+        history.onSelectAll = { [weak self, store, searchQueue] query, anchor, maximum, token, completion in
+            let read = DispatchWorkItem {
+                guard !token.isCancelled else { return }
+                let page = Self.selectionPage(query, anchor: anchor, maximum: maximum, store: store, cancellation: token)
+                guard !token.isCancelled else { return }
+                DispatchQueue.main.async { completion(page) }
+            }
+            if let reorder = self?.pendingReorder { reorder.notify(queue: searchQueue, work: read) }
+            else { searchQueue.async(execute: read) }
+        }
         history.onMatchCount = { [store, searchQueue] filter, text, cancellation, completion in
             searchQueue.async {
                 guard !cancellation.isCancelled, let store else { return }
@@ -643,7 +653,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func rememberHistoryPanel(_ state: HistoryPanelSnapshot?) {
         guard var state else { return }
-        if pendingReorder != nil, !state.loadedFromEnd, state.scrollY <= 0 {
+        if pendingReorder != nil, !state.loadedFromEnd, state.pageOffset == 0, state.scrollY <= 0 {
             // The old first clip is about to move down. Keep the viewport
             // at the top, still restoring the selected clip by identity.
             state.firstVisibleID = nil
@@ -895,6 +905,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                   store: HistoryStore?, cancellation: HistorySearchCancellation? = nil) -> [ClipSummary] {
         searchPage(filter, search: search, offset: offset, limit: limit, fromEnd: fromEnd,
                    store: store, cancellation: cancellation) ?? []
+    }
+
+    nonisolated static func selectionPage(_ query: HistoryWindow.Query, anchor: Int64?, maximum: Int,
+                                          store: HistoryStore?, cancellation: HistorySearchCancellation) -> HistorySelectionPage? {
+        guard let store, !cancellation.isCancelled else { return nil }
+        let match = CandidateMatch(filter: query.filter, search: query.text)
+        guard let ids = try? store.selectionIDs(
+            search: query.text, searchScope: .titleAndBody, kind: match.kind, pasteNowUniformType: match.nativeType,
+            listID: match.listID, pinnedOnly: query.filter == .pinned, pinnedFirst: false, since: match.since,
+            limit: maximum + 1, excludingHiddenFromHistory: match.excludesHidden, cancellation: cancellation
+        ) else { return nil }
+        return HistorySelectionPage(ids: ids, anchor: anchor, maximum: maximum) { offset, limit in
+            searchPage(query.filter, search: query.text, offset: offset, limit: limit, store: store, cancellation: cancellation)
+        }
     }
 
     // A failed search must never look like a successful search with zero matches.

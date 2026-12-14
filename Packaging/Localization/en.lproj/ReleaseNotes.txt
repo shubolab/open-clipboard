@@ -1,3 +1,8 @@
+0.19.56
+• The picker keeps only a few pages of summaries while scrolling. Reopen it to return directly to your last position.
+• Extend or shrink a selection across pages with Shift. Select All reads IDs first and preserves display order.
+• Reversing direction cancels pending page requests. If history cleanup removed your selection, the picker asks you to choose again.
+
 0.19.55
 • Narrow cards keep search matches visible. Source icons and spacing adjust as you widen the window so titles and text keep their space.
 • Hold the quick selection modifier through text composition to see numbers again when results are ready. If a saved selection lost a clip, choose again before pasting.

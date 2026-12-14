@@ -1,6 +1,6 @@
 import AppKit
 import Carbon
-import ClipboardCore
+@testable import ClipboardCore
 @testable import OpenClipboard
 
 extension HistoryNavigationChecks {
@@ -8,6 +8,12 @@ extension HistoryNavigationChecks {
         typealias Request = (text: String, offset: Int, limit: Int, fromEnd: Bool,
                              token: HistorySearchCancellation, reply: ([ClipSummary]?) -> Void)
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let longHistory = (0..<640).map { index in
+            let text = "Deferred page \(index)"
+            return ClipSummary(id: Int64(20_000 - 3 * index), kind: .text, title: text, hasCustomTitle: false,
+                               text: text, sourceApp: nil, sourceBundleID: nil, createdAt: .now,
+                               isPinned: false, byteCount: text.utf8.count, isHiddenFromHistory: false)
+        }
 
         for style in [HistoryPanelStyle.compact, .grid] {
             let history = HistoryWindow()
@@ -39,8 +45,8 @@ extension HistoryNavigationChecks {
             history.onAction = { action, selection in
                 if case .pasteUsingTextFormat = action { pastes.append(selection) }
             }
-            func begin(droppingFirst: Bool = false) throws {
-                clips = droppingFirst ? Array(rows.dropFirst()) : rows
+            func begin(_ fixture: [ClipSummary]? = nil) throws {
+                clips = fixture ?? rows
                 history.onSearch = nil
                 history.present(anchor: .centered, lists: [], startIn: .all)
                 root.layoutSubtreeIfNeeded()
@@ -75,10 +81,13 @@ extension HistoryNavigationChecks {
                 request.reply(Array(source.dropFirst(request.offset).prefix(request.limit)))
                 root.layoutSubtreeIfNeeded()
             }
-            func prefetch(fromEnd: Bool) throws {
+            func scrollToEdge(top: Bool) {
                 let bottom = scroll.documentView!.bounds.maxY - scroll.contentView.bounds.height
-                scroll.contentView.scroll(to: NSPoint(x: 0, y: fromEnd ? 15 : bottom - 15))
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: top ? 15 : bottom - 15))
                 scroll.reflectScrolledClipView(scroll.contentView)
+            }
+            func prefetch(fromEnd: Bool) throws {
+                scrollToEdge(top: fromEnd)
                 let request = try pending(79, 82, fromEnd: fromEnd)
                 guard let before = history.panelSnapshot(), before.firstVisibleID != nil else {
                     throw Failure(message: "Expected a visible clip during prefetch")
@@ -91,6 +100,91 @@ extension HistoryNavigationChecks {
                            "Append or prepend once without moving the viewport or selection in \(style)")
             }
 
+            func checkWindowReversal() throws {
+                try begin(longHistory)
+                for end in stride(from: 80, through: 400, by: 80) {
+                    scrollToEdge(top: false)
+                    deliver(try pending(end - 1, 82))
+                }
+                try expect(history.visibleEntries == Array(longHistory[80..<480])
+                           && history.panelSnapshot()?.selection == [longHistory[0].id],
+                           "Evict a page without dropping its selection in \(style)")
+
+                // Reverse twice before the first response arrives, then send
+                // the cancelled response last to expose stale-window updates.
+                scrollToEdge(top: true)
+                let obsolete = try pending(0, 81)
+                scrollToEdge(top: false)
+                let forward = try pending(479, 82)
+                deliver(forward)
+                deliver(obsolete)
+                try expect(obsolete.token.isCancelled && requests.isEmpty
+                           && history.visibleEntries == Array(longHistory[160..<560]),
+                           "A late reverse prefetch cannot overwrite the current window in \(style)")
+
+                scrollToEdge(top: true)
+                let backward = try pending(80, 81)
+                try expect(history.selectContextTarget(at: 0), "Select the first loaded clip in \(style)")
+                try key(kVK_ANSI_P, "p", .control)
+                try key(kVK_Return, "\r")
+                try expect(pastes.isEmpty && requests.isEmpty && !backward.token.isCancelled,
+                           "A reverse step reuses its pending prefetch and defers Return in \(style)")
+                deliver(backward)
+                try expect(history.visibleEntries == Array(longHistory[80..<480])
+                           && pastes == [[longHistory[159]]] && reads == 0,
+                           "Resolve the previous clip exactly once across the evicted edge in \(style)")
+
+                pastes.removeAll()
+                clips = Array(longHistory.prefix(12))
+                history.refreshAfterStorageChange()
+                deliver(try pending(80, 401))
+                deliver(try pending(0, 401))
+                try key(kVK_Return, "\r")
+                try expect(history.visibleEntries == clips && history.pasteContext?.ids == []
+                           && pastes.isEmpty && reads == 0 && requests.isEmpty,
+                           "Returning to offset zero after pruning must not paste a replacement in \(style)")
+            }
+
+            func checkBoundedSelectAll() throws {
+                try begin(longHistory)
+                try key(kVK_DownArrow, "\u{f701}")
+                try key(kVK_End, "\u{f72b}")
+                deliver(try pending(0, 81, fromEnd: true))
+                let original = history.panelSnapshot()
+                var complete: ((HistorySelectionPage?) -> Void)?
+                var selection: HistorySelectionPage?
+                var fetched = 0
+                history.onSelectAll = { _, anchor, maximum, _, reply in
+                    complete = reply
+                    selection = HistorySelectionPage(ids: clips.map(\.id), anchor: anchor, maximum: maximum) { offset, limit in
+                        let rows = Array(clips.dropFirst(offset).prefix(limit))
+                        fetched += rows.count
+                        return rows
+                    }
+                }
+                defer { history.onSelectAll = nil }
+                try key(kVK_ANSI_A, "a", .command)
+                try key(kVK_Return, "\r")
+                try expect(pastes.isEmpty && requests.isEmpty && reads == 0 && fetched <= HistoryPageWindow.capacity + 2
+                           && selection?.first == clips.first && selection?.rows.last == clips.last,
+                           "Select All should fetch just the viewport and first summary in \(style)")
+                complete?(selection)
+                root.layoutSubtreeIfNeeded()
+                try expect(pastes == [clips] && history.panelSnapshot()?.firstVisibleID == original?.firstVisibleID,
+                           "Select All near the end keeps its anchor and submits the complete order in \(style)")
+                let changed = HistorySelectionPage(ids: clips.map(\.id), anchor: nil, maximum: 10_000) { _, count in
+                    Array(clips.dropFirst().prefix(count))
+                }
+                let overflow = HistorySelectionPage(ids: clips.map(\.id), anchor: nil, maximum: 500) { _, _ in
+                    fetched += 10_000
+                    return nil
+                }
+                try expect(changed == nil && overflow?.rows.isEmpty == true && fetched < 10_000,
+                           "Reject inconsistent selection pages and avoid reading summaries over the limit")
+            }
+
+            try checkBoundedSelectAll()
+            try checkWindowReversal()
             try begin()
             try key(kVK_DownArrow, "\u{f701}")
             history.setUndoCount(1)
@@ -133,7 +227,7 @@ extension HistoryNavigationChecks {
             }
 
             // A copy committed before the main thread received its notification.
-            try begin(droppingFirst: true)
+            try begin(Array(rows.dropFirst()))
             try expect(history.selectContextTarget(at: 79), "Select the old page boundary")
             try key(kVK_ANSI_N, "n", .control)
             clips = rows
@@ -414,6 +508,8 @@ extension HistoryNavigationChecks {
                        "Dismissing the picker abandons its pending page in \(style)")
         }
         print("PASS deferred paging, viewport and range selection, shifted boundaries, confirmation and cancellation")
+        print("PASS bounded Select All, off-page menu anchor, changed rows and over-limit selection")
+        print("PASS deferred history window reversal, stale prefetch cancellation and recovery after pruning")
         print("PASS off-page selection ordering, stale reads, partial expiry and explicit page retry")
         print("PASS off-page menu validation, deferred rename, save and edit, selection changes and expiry")
         print("PASS preview across pages, missing anchors and passive refresh recovery")

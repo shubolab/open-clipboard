@@ -1848,7 +1848,8 @@ struct CheckPanelPaste {
         guard rows.count > 160, let root = panel.contentView,
               let list = descendants(root).compactMap({ $0 as? NSTableView }).first(where: { $0.doubleAction != nil }),
               let scroll = list.enclosingScrollView, panel.makeFirstResponder(list),
-              let query = history.onSearch, let selection = history.pasteContext?.ids, !selection.isEmpty else {
+              let query = history.onSearch, let selectAll = history.onSelectAll,
+              let selection = history.pasteContext?.ids, !selection.isEmpty else {
             throw Failure(reason: "Missing history pages or initial selection")
         }
         var requested = false
@@ -1856,7 +1857,13 @@ struct CheckPanelPaste {
             requested = true
             query(terms, offset, limit, fromEnd, cancellation, completion)
         }
-        defer { history.onSearch = query }
+        var selectionLimit: Int?
+        history.onSelectAll = { terms, anchor, maximum, token, completion in
+            requested = true
+            selectionLimit = maximum
+            selectAll(terms, anchor, maximum, token, completion)
+        }
+        defer { history.onSearch = query; history.onSelectAll = selectAll }
 
         func locked(_ name: String, _ action: () throws -> Void) async throws {
             requested = false
@@ -1926,6 +1933,7 @@ struct CheckPanelPaste {
         try await locked("Scrolling down") { scrollTo(list.bounds.maxY - scroll.contentView.bounds.height) }
         try await expectPage(rows.prefix(160), after: "scrolling down")
         try await locked("Select All") { try key(kVK_ANSI_A, "a", .command, in: panel) }
+        try check(selectionLimit == HistoryWindow.maximumBatchSelection, "Select All must use the bounded ID query")
         try await wait("Select All omitted or reordered records on the last page") {
             history.pasteContext?.ids == rows.map(\.id)
         }

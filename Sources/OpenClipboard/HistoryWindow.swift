@@ -167,6 +167,7 @@ struct HistoryPanelSnapshot: Equatable {
     let visibleOffset: CGFloat
     let scrollY: CGFloat
     let requiredRows: Int
+    var pageOffset: Int = 0
     let loadedFromEnd: Bool
     let keepsUnloadedSelection: Bool
     let offPageOrder: [Int64]
@@ -175,6 +176,11 @@ struct HistoryPanelSnapshot: Equatable {
     // A bounded summary for menu labels when the selected card is off the
     // loaded page. It must never serve as the source of an edit or paste.
     var offPageEntry: ClipSummary?
+
+    func readRange(adding captures: Int) -> Range<Int> {
+        HistoryPageWindow(offset: pageOffset, count: requiredRows, fromEnd: loadedFromEnd)
+            .readRange(adding: captures)
+    }
 }
 
 @MainActor
@@ -250,7 +256,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private struct PageRead {
-        enum Purpose { case extend, reload, boundary, selectAll }
+        enum Purpose { case extend(returning: Bool), reload, boundary, selectAll }
         let purpose: Purpose
         let fromEnd: Bool
         let offset: Int
@@ -275,6 +281,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private weak var trackedOpenItem: ActionMenuItem?
     var onSearch: ((Query, _ offset: Int, _ limit: Int, _ fromEnd: Bool, HistorySearchCancellation,
                     @escaping ([ClipSummary]?) -> Void) -> Void)?
+    var onSelectAll: ((Query, _ anchor: Int64?, _ maximum: Int, HistorySearchCancellation,
+                       @escaping (HistorySelectionPage?) -> Void) -> Void)?
     var clipboardVersion: (() -> Int?)?
     var onMatchCount: ((HistoryFilter, String, HistorySearchCancellation, @escaping (Int?) -> Void) -> Void)?
     var onAction: ((ClipAction, [ClipSummary]) -> Void)?
@@ -452,8 +460,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     var showsPasteProgress = false {
         didSet { if oldValue != showsPasteProgress { updateFooter() } }
     }
-    private var needsMore = false
-    private var loadedFromEnd = false
+    private var pages = HistoryPageWindow()
+    private var needsMore: Bool { pages.more }
+    private var loadedFromEnd: Bool { pages.fromEnd }
     private var capturesSinceRender = 0
     private var pageNeedsRefresh = false
     private var refreshing = false
@@ -489,7 +498,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private var sharingPicker: NSSharingServicePicker?
     private var monitoring = true
     private var showAccessHint = false
-    private let pageSize = 80
+    private let pageSize = HistoryPageWindow.pageSize
     static let maximumBatchSelection = 10_000
     private var style: HistoryPanelStyle = .rich
     private(set) var filter = HistoryFilter.all
@@ -623,8 +632,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
                 updateFooter()
             }
         } else if let resume, targetClipID == nil {
-            let rows = resume.requiredRows + (resume.loadedFromEnd ? 0 : capturedWhileClosed)
-            refresh(maximumVisible: min(Self.maximumBatchSelection, max(pageSize, rows)), fromEnd: resume.loadedFromEnd)
+            let range = resume.readRange(adding: capturedWhileClosed)
+            refresh(maximumVisible: range.count, fromEnd: resume.loadedFromEnd, offset: range.lowerBound)
         } else if requestedFilter != nil || targetClipID != nil {
             refresh(maximumVisible: pageSize, fromEnd: false)
         } else {
@@ -1114,12 +1123,12 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         cancelSearch()
         changeFilter(target, query: query)
         if pageNeedsRefresh { renderedQuery = nil }
-        if renderedQuery == currentQuery, !loadedFromEnd {
+        if renderedQuery == currentQuery, !loadedFromEnd, pages.offset == 0 {
             select(entries.isEmpty ? [] : IndexSet(integer: 0))
             refreshMatchCount(for: currentQuery)
             updateCandidateShortcuts()
         } else {
-            if loadedFromEnd, renderedQuery == currentQuery { renderedQuery = nil }
+            if renderedQuery == currentQuery { renderedQuery = nil }
             startSearch()
             updateFooter()
             updateCandidateShortcuts()
@@ -1168,7 +1177,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         }
         pageNeedsRefresh = true
         cancelPageRead()
-        guard let onSearch, hasReadyResults, titleEdit == nil else {
+        guard onSearch != nil, hasReadyResults, titleEdit == nil else {
             guard waitingForReorder else { refresh(); return }
             // A synchronous read here would see the pre-write order or wait
             // for the writer. An opening capture will issue its own search.
@@ -1184,22 +1193,23 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         cancelSearch()
         let query = currentQuery
         let fromEnd = loadedFromEnd
-        let loadedCount = entries.count
-        let rows = min(Self.maximumBatchSelection, max(pageSize, loadedCount))
-        let capacity = fromEnd ? rows : min(Self.maximumBatchSelection, rows + capturesSinceRender)
+        let previous = pages
+        let rows = max(pageSize, previous.count)
+        let range = previous.readRange(adding: capturesSinceRender)
+        let capacity = range.count
         let request = HistorySearchCancellation()
         searchRequest = request
-        onSearch(query, 0, capacity + 1, fromEnd, request) { [weak self] page in
+        requestWindow(query, range: range, fromEnd: fromEnd, request: request) { [weak self] page, start in
             guard let self, searchRequest === request, !request.isCancelled else { return }
             searchRequest = nil
             guard hasReadyResults, currentQuery == query, loadedFromEnd == fromEnd else { return }
             guard titleEdit == nil else { titleEditNeedsRefresh = true; return }
-            // Scrolling may have appended another page without replacing the query.
-            guard entries.count == loadedCount else { refreshAfterStorageChange(); return }
+            // Both edges can move without changing the number of loaded rows.
+            guard pages == previous else { refreshAfterStorageChange(); return }
             guard let page else { return }
             let viewport = refreshViewport(fromEnd: fromEnd, keepPinnedPosition: true)
             let grow = capacity > rows && needsExtraRows(page, rows: rows, viewport: viewport)
-            render(page, for: query, maximumVisible: grow ? capacity : rows, fromEnd: fromEnd)
+            render(page, for: query, maximumVisible: grow ? capacity : rows, fromEnd: fromEnd, offset: start)
             if let viewport { restoreViewport(viewport, restoresSelection: false) }
         }
     }
@@ -1207,17 +1217,18 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private func refreshViewport(fromEnd: Bool, keepPinnedPosition: Bool) -> HistoryPanelSnapshot? {
         let scroll = style == .grid ? gridScroll : listScroll
         let preservePinnedPosition = keepPinnedPosition && isPinnedPanel && scroll.contentView.bounds.minY > 0
-        return (fromEnd && loadedFromEnd) || preservePinnedPosition ? panelSnapshot() : nil
+        return pages.offset > 0 || (fromEnd && loadedFromEnd) || preservePinnedPosition ? panelSnapshot() : nil
     }
 
     private func needsExtraRows(_ page: [ClipSummary], rows: Int, viewport: HistoryPanelSnapshot?) -> Bool {
-        guard page.count > rows, rows < Self.maximumBatchSelection else { return false }
+        guard page.count > rows, rows < HistoryPageWindow.capacity else { return false }
         let lastVisible = viewport == nil ? nil : visibleRows?.last
         let edge = max(selectionRange.last ?? -1, lastVisible ?? -1)
         return entries.indices.contains(edge) && !page.prefix(rows).contains(where: { $0.id == entries[edge].id })
     }
 
-    private func refresh(maximumVisible: Int?, fromEnd requestedEnd: Bool? = nil, preservingUnloadedSelection: Bool = false) {
+    private func refresh(maximumVisible: Int?, fromEnd requestedEnd: Bool? = nil, offset requestedOffset: Int? = nil,
+                         preservingUnloadedSelection: Bool = false) {
         guard openingCapture == nil else { return }
         if maximumVisible == nil, onSearch != nil, renderedQuery != currentQuery,
            searchTask != nil || searchRequest != nil || searchFailed {
@@ -1246,19 +1257,26 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         // A capture may also finish before the next shortcut. Keep a scrolled
         // pinned panel on the same clip in both cases, while leaving the top live.
         let viewport = sameQuery ? refreshViewport(fromEnd: fromEnd, keepPinnedPosition: maximumVisible == nil) : nil
-        let loadedCount = sameQuery ? min(entries.count, Self.maximumBatchSelection) : 0
-        var rows = maximumVisible ?? max(pageSize, loadedCount)
+        let loadedCount = sameQuery ? entries.count : 0
+        var rows = min(HistoryPageWindow.capacity, maximumVisible ?? max(pageSize, loadedCount))
+        var offset = requestedOffset ?? (sameQuery && requestedEnd == nil ? pages.offset : 0)
         let fetch = fromEnd ? onEndingPage : onFilter
-        var page = fetch?(query.filter, query.text, 0, rows + 1) ?? []
+        var page = fetch?(query.filter, query.text, offset, rows + 1) ?? []
+        if offset > 0 && page.isEmpty {
+            offset = 0
+            page = fetch?(query.filter, query.text, 0, rows + 1) ?? []
+        }
         // A new copy can push a selection (including part of a batch) or the
         // bottom of the viewport past the old limit. Only grow the page when
         // that actually happens, even if the user has scrolled back to the top.
         if sameQuery, maximumVisible == nil, !fromEnd, needsExtraRows(page, rows: rows, viewport: viewport) {
-            rows = min(Self.maximumBatchSelection, rows + max(pageSize, capturesSinceRender))
-            page = fetch?(query.filter, query.text, 0, rows + 1) ?? []
+            let growth = max(pageSize, capturesSinceRender)
+            if offset > 0 { offset += max(0, rows + capturesSinceRender - HistoryPageWindow.capacity) }
+            rows = min(HistoryPageWindow.capacity, rows + growth)
+            page = fetch?(query.filter, query.text, offset, rows + 1) ?? []
         }
         render(page, for: query, maximumVisible: rows,
-               fromEnd: fromEnd, preservingUnloadedSelection: preservingUnloadedSelection)
+               fromEnd: fromEnd, offset: offset, preservingUnloadedSelection: preservingUnloadedSelection)
         if let viewport { restoreViewport(viewport, restoresSelection: false) }
     }
 
@@ -1278,7 +1296,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private var hasReadyResults: Bool { openingCapture == nil && renderedQuery == currentQuery && !isWaitingForPage }
 
     private func render(_ page: [ClipSummary], for query: Query, maximumVisible: Int? = nil, fromEnd: Bool = false,
-                        preservingUnloadedSelection: Bool = false, keepMatchCount: Bool = false) {
+                        offset: Int = 0, preservingUnloadedSelection: Bool = false, keepMatchCount: Bool = false) {
         guard titleEdit == nil else {
             titleEditNeedsRefresh = true
             return
@@ -1287,7 +1305,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let priorIDs = sameQuery ? selectedEntryIDs : []
         let keepsSelection = sameQuery && (preservingUnloadedSelection || unloadedSelection != nil)
         let previousFirst = keepsSelection ? firstSelectedEntry : nil
-        let protectsSelection = pageNeedsRefresh && isPinnedPanel && !priorIDs.isEmpty
+        let protectsSelection = pageNeedsRefresh && (isPinnedPanel || pages.offset > 0) && !priorIDs.isEmpty
         capturesSinceRender = 0
         pageNeedsRefresh = false
         let nextStyle = resolveStyle?(query.filter) ?? style
@@ -1295,7 +1313,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let visiblePage = page.prefix(capacity)
         let nextEntries = fromEnd ? Array(visiblePage.reversed()) : Array(visiblePage)
         let hasMore = page.count > capacity
-        let sameEdge = loadedFromEnd == fromEnd
+        let sameEdge = loadedFromEnd == fromEnd && pages.offset == offset
         let mustReload = !sameQuery || !sameEdge || nextStyle != style || nextEntries != entries
         let priorOrder = mustReload && keepsSelection && priorIDs.count > 1 ? displayOrder(priorIDs) : []
         let wasGrid = style == .grid
@@ -1304,8 +1322,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         if renderedQuery == nil || nextStyle != style { applyStyle(nextStyle) }
         renderedQuery = query
         cardSearch = query.text == transientLinkQuery ? nil : HistoryCardSearch(query.text, load: onLoadSearchContext)
-        loadedFromEnd = fromEnd
-        needsMore = hasMore
+        pages = HistoryPageWindow(offset: offset, count: nextEntries.count, fromEnd: fromEnd, more: hasMore)
         if mustReload {
             entries = nextEntries
             changingSelection = true
@@ -1396,9 +1413,15 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             if remaining.remove(entry.id) != nil { loaded.append(entry.id) }
             if remaining.isEmpty { return loaded }
         }
-        var offPage = offPageOrder.filter { remaining.remove($0) != nil }
-        offPage.append(contentsOf: ids.filter { remaining.remove($0) != nil })
-        return loadedFromEnd ? offPage + loaded : loaded + offPage
+        // A long selection can straddle both sides of the loaded window.
+        // Split the remembered order at the first shared ID, then splice in
+        // current rows (including new Shift selections) in their live order.
+        let visible = Set(loaded)
+        let pivot = offPageOrder.firstIndex(where: visible.contains) ?? (loadedFromEnd ? offPageOrder.count : 0)
+        let before = offPageOrder[..<pivot].filter { remaining.remove($0) != nil }
+        let after = offPageOrder[pivot...].filter { remaining.remove($0) != nil }
+        let other = ids.filter { remaining.remove($0) != nil }
+        return loadedFromEnd ? before + other + loaded + after : before + loaded + after + other
     }
 
     private var selectedEntryIDs: [Int64] {
@@ -1899,12 +1922,13 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let selection = hasCurrentRows ? Array(selectedEntryIDs.prefix(Self.maximumBatchSelection)) : nil
         let lastSelectedRow = hasCurrentRows ? selectionOrder.prefix(Self.maximumBatchSelection).max() ?? -1 : -1
         // A tail snapshot must include the gap between its anchor and the last row.
-        let requiredRows = loadedFromEnd && hasCurrentRows ? entries.count
+        let requiredRows = (loadedFromEnd || pages.offset > 0) && hasCurrentRows ? entries.count
             : min(Self.maximumBatchSelection, max((firstVisibleRow ?? 0) + pageSize, lastSelectedRow + 1))
         return HistoryPanelSnapshot(
             filter: query.filter, query: boundedText, selection: selection,
             firstVisibleID: firstVisibleID, visibleOffset: visibleOffset, scrollY: origin,
-            requiredRows: requiredRows, loadedFromEnd: hasCurrentRows && loadedFromEnd,
+            requiredRows: min(requiredRows, HistoryPageWindow.capacity), pageOffset: hasCurrentRows ? pages.offset : 0,
+            loadedFromEnd: hasCurrentRows && loadedFromEnd,
             keepsUnloadedSelection: hasCurrentRows && unloadedSelection != nil,
             offPageOrder: hasCurrentRows ? offPageOrder : [], style: style,
             focusesResults: window?.firstResponder === timeline || window?.firstResponder === grid,
@@ -1928,7 +1952,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let anchor = state.firstVisibleID.flatMap { id in entries.firstIndex { $0.id == id } }.flatMap(rowFrame)
         // On a pinned picker the first slot follows new copies at the top.
         // Farther down, keep the same partially visible row under the pointer.
-        let followsTop = pinnedRefresh && !state.loadedFromEnd && state.scrollY <= 0
+        let followsTop = pinnedRefresh && !state.loadedFromEnd && state.pageOffset == 0 && state.scrollY <= 0
         let position = followsTop ? 0 : anchor.map { $0.minY + (style == state.style ? state.visibleOffset : 0) } ?? state.scrollY
         let desired = NSRect(x: 0, y: position, width: clip.bounds.width, height: clip.bounds.height)
         clip.scroll(to: clip.constrainBoundsRect(desired).origin)
@@ -2017,44 +2041,65 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     @discardableResult
-    private func loadMoreIfNeeded(atPageBoundary: Bool = false) -> Bool {
-        guard !switchingWindow, titleEdit == nil, needsMore, !refreshing, !entries.isEmpty,
+    private func loadMoreIfNeeded(towardEnd requested: Bool? = nil) -> Bool {
+        guard !switchingWindow, titleEdit == nil, pages.incomplete, !refreshing, !entries.isEmpty,
               hasReadyResults, !searchFailed else { return false }
-        if !atPageBoundary {
-            let scroll = style == .grid ? gridScroll : listScroll
+        let towardEnd: Bool
+        if let requested {
+            guard pages.canLoad(towardEnd: requested) else { return false }
+            towardEnd = requested
+        } else {
+            let nearTop: Bool, nearBottom: Bool
             if style == .grid {
-                let bounds = scroll.contentView.bounds
-                guard loadedFromEnd ? bounds.minY < 360 : bounds.maxY > grid.frame.height - 360 else { return false }
+                let bounds = gridScroll.contentView.bounds
+                nearTop = bounds.minY < 360
+                nearBottom = bounds.maxY > grid.frame.height - 360
             } else {
-                let visible = timeline.rows(in: scroll.contentView.bounds)
-                guard loadedFromEnd ? visible.location < 10 : NSMaxRange(visible) >= entries.count - 10 else { return false }
+                let visible = timeline.rows(in: listScroll.contentView.bounds)
+                nearTop = visible.location < 10
+                nearBottom = NSMaxRange(visible) >= entries.count - 10
+            }
+            if nearBottom && pages.canLoad(towardEnd: true) { towardEnd = true }
+            else if nearTop && pages.canLoad(towardEnd: false) { towardEnd = false }
+            else { return false }
+        }
+        let returning = towardEnd == loadedFromEnd
+        let waiting = requested != nil
+        if let read = pageRead {
+            // A rapid reversal must not promote a prefetch from the opposite edge.
+            if case .extend(let back) = read.purpose, returning != back {
+                cancelPageRead()
+            } else {
+                if waiting { waitForPage(read.token) }
+                return isWaitingForPage
             }
         }
-        // Prefetching must not disable the rows already on screen. If a key
-        // crosses the seam, keep that request and wait for its result.
-        if let pageRead {
-            if atPageBoundary { waitForPage(pageRead.token) }
-            return isWaitingForPage
-        }
-        let fromEnd = loadedFromEnd
-        let start = entries.count
+        let range = pages.request(returning: returning)
         if onSearch != nil {
             if searchRequest != nil || pageNeedsRefresh {
-                guard atPageBoundary || searchRequest == nil else { return false }
-                readPage(.reload, fromEnd: fromEnd, limit: start + pageSize + 1, waiting: atPageBoundary)
+                guard waiting || searchRequest == nil else { return false }
+                reloadEdge(returning: returning, waiting: waiting)
             } else {
-                readPage(.extend, fromEnd: fromEnd, offset: start - 1, limit: pageSize + 2, waiting: atPageBoundary)
+                readPage(.extend(returning: returning), fromEnd: loadedFromEnd, offset: range.lowerBound,
+                         limit: range.count, waiting: waiting)
             }
             return isWaitingForPage
         }
-        let fetch = fromEnd ? onEndingPage : onFilter
-        let page = fetch?(filter, searchText, start - 1, pageSize + 2) ?? []
-        if !extendPage(page, fromEnd: fromEnd) {
+        let fetch = loadedFromEnd ? onEndingPage : onFilter
+        let page = fetch?(filter, searchText, range.lowerBound, range.count) ?? []
+        if !extendPage(page, returning: returning, waiting: waiting) {
             let viewport = panelSnapshot()
-            refresh(maximumVisible: start + pageSize)
+            let replacement = pages.reload(returning: returning)
+            refresh(maximumVisible: replacement.count - 1, fromEnd: loadedFromEnd, offset: replacement.lowerBound)
             if let viewport { restoreViewport(viewport, restoresSelection: false) }
         }
         return false
+    }
+
+    private func reloadEdge(returning: Bool, waiting: Bool) {
+        let replacement = pages.reload(returning: returning)
+        readPage(.reload, fromEnd: loadedFromEnd, offset: replacement.lowerBound,
+                 limit: replacement.count, waiting: waiting)
     }
 
     private func waitForPage(_ token: HistorySearchCancellation) {
@@ -2094,11 +2139,12 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             searchRequest = nil
         }
         pageRead?.token.cancel()
+        let requestedWindow = pages
         let read = PageRead(purpose: purpose, fromEnd: fromEnd, offset: offset, limit: limit, waiting: waiting)
         pageRead = read
         searchFailed = false
         if waiting { waitForPage(read.token) }
-        onSearch(query, offset, limit, fromEnd, read.token) { [weak self] page in
+        let receive: ([ClipSummary]?, HistorySelectionPage?) -> Void = { [weak self] page, selection in
             guard let self, let active = pageRead, active.token === read.token, !read.token.isCancelled else { return }
             guard currentQuery == query, renderedQuery == query, openingCapture == nil, titleEdit == nil else {
                 cancelPageRead()
@@ -2120,17 +2166,21 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             }
             pageRead = nil
             switch purpose {
-            case .extend:
-                guard extendPage(page, fromEnd: fromEnd) else {
+            case .extend(let returning):
+                guard pages == requestedWindow, extendPage(page, returning: returning, waiting: active.waiting) else {
                     // A capture can move the boundary before its UI notification.
                     // Replace the affected range in one snapshot, keeping the anchor.
-                    readPage(.reload, fromEnd: fromEnd, limit: entries.count + pageSize + 1, waiting: active.waiting)
+                    reloadEdge(returning: returning, waiting: active.waiting)
                     return
                 }
             case .reload:
+                if page.isEmpty && offset > 0 {
+                    readPage(.reload, fromEnd: fromEnd, limit: pageSize + 1, waiting: active.waiting)
+                    return
+                }
                 let viewport = panelSnapshot()
                 let original = selectedEntryIDs
-                render(page, for: query, maximumVisible: limit - 1, fromEnd: fromEnd)
+                render(page, for: query, maximumVisible: limit - 1, fromEnd: fromEnd, offset: offset)
                 if let viewport { restoreViewport(viewport, restoresSelection: false) }
                 if !original.isEmpty, original != selectedEntryIDs {
                     // A missing anchor must not turn Down + Return into a paste
@@ -2143,45 +2193,65 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
                 render(page, for: query, fromEnd: fromEnd, preservingUnloadedSelection: true, keepMatchCount: !pageNeedsRefresh)
                 scrollToResultBoundary(fromEnd: fromEnd)
             case .selectAll:
-                guard applySelectAll(page) else { searchInput = SearchInput(); updateFooter(); return }
+                guard applySelectAll(selection ?? selectionPage(for: page)) else {
+                    searchInput = SearchInput()
+                    updateFooter()
+                    return
+                }
             }
             guard active.waiting else { return }
             updateCandidateShortcuts()
             replaySearchInput(for: query)
         }
+        if case .selectAll = purpose, let onSelectAll {
+            onSelectAll(query, panelSnapshot()?.firstVisibleID, Self.maximumBatchSelection, read.token) {
+                receive($0?.rows, $0)
+            }
+        } else {
+            onSearch(query, offset, limit, fromEnd, read.token) { receive($0, nil) }
+        }
     }
 
-    // Both directions read exactly one overlapping row and one lookahead.
-    // This keeps the cost of paging from the bottom independent of scroll depth.
-    private func extendPage(_ overlap: [ClipSummary], fromEnd: Bool) -> Bool {
-        let edge = fromEnd ? entries.first : entries.last
-        guard fromEnd == loadedFromEnd, let edge, overlap.first?.id == edge.id else { return false }
-        let page = overlap.dropFirst()
-        let added = page.prefix(pageSize)
-        // A reorder can move an item across the seam without moving the
-        // overlapping row. Never insert a second copy of an existing ID.
-        let newIDs = Set(added.map(\.id))
-        guard newIDs.count == added.count, !entries.contains(where: { newIDs.contains($0.id) }) else { return false }
-        let viewport = fromEnd ? panelSnapshot() : nil
-        let prior = fromEnd ? selectedEntryIDs : unloadedSelection
+    private func extendPage(_ page: [ClipSummary], returning: Bool, waiting: Bool) -> Bool {
+        guard let step = pages.move(page, returning: returning, over: entries) else { return false }
+        // The user may already be back on the page we were about to evict.
+        if !waiting, !step.removed.isEmpty, let visibleRows, visibleRows.overlaps(step.removed) { return true }
+        let shiftsRows = step.prepend || !step.removed.isEmpty
+        let viewport = shiftsRows ? panelSnapshot() : nil
+        let prior = shiftsRows ? selectedEntryIDs : unloadedSelection
+        let priorOrder = prior.map(displayOrder) ?? []
+        let first = firstSelectedEntry
         refreshing = true
-        needsMore = page.count > pageSize
-        if !added.isEmpty {
-            let start = fromEnd ? 0 : entries.count
-            if fromEnd { entries.insert(contentsOf: added.reversed(), at: 0) }
-            else { entries.append(contentsOf: added) }
-            let indexes = start..<(start + added.count)
+        pages = step.window
+        if !step.added.isEmpty {
             changingSelection = true
-            if style == .grid {
-                grid.insertItems(at: Set(indexes.map { IndexPath(item: $0, section: 0) }))
+            if !step.removed.isEmpty {
+                // Replace both edges as one AppKit update. No intermediate
+                // selection, row count, or candidate numbers escape the swap.
+                entries.removeSubrange(step.removed)
+                entries.insert(contentsOf: step.added, at: step.prepend ? 0 : entries.count)
+                if style == .grid { grid.reloadData() } else { timeline.reloadData() }
             } else {
-                timeline.insertRows(at: IndexSet(integersIn: indexes), withAnimation: [])
+                let start = step.prepend ? 0 : entries.count
+                entries.insert(contentsOf: step.added, at: start)
+                let indexes = start..<(start + step.added.count)
+                if style == .grid {
+                    grid.insertItems(at: Set(indexes.map { IndexPath(item: $0, section: 0) }))
+                } else {
+                    timeline.insertRows(at: IndexSet(integersIn: indexes), withAnimation: [])
+                }
             }
             changingSelection = false
-            if let prior { restoreSelection(prior, keepsUnloaded: true) }
+            if let prior {
+                restoreSelection(prior, keepsUnloaded: true)
+                if unloadedSelection != nil {
+                    offPageOrder = priorOrder
+                    offPageEntry = first
+                }
+            }
         }
-        finishRefreshing()
         if let viewport { restoreViewport(viewport, restoresSelection: false) }
+        else { finishRefreshing() }
         if !needsMore || totalMatches == nil { refreshMatchCount(for: currentQuery) }
         updateFooter()
         scheduleCandidateShortcutsUpdate()
@@ -2280,7 +2350,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private func refreshMatchCount(for query: Query) {
         countRequest?.cancel()
         countRequest = nil
-        totalMatches = needsMore ? nil : entries.count
+        totalMatches = needsMore ? nil : pages.minimumCount
         guard needsMore, let onMatchCount else { return }
         let request = HistorySearchCancellation()
         countRequest = request
@@ -2365,7 +2435,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         } else if let totalMatches {
             footer.stringValue = totalMatches == 1 ? uiText("1 item") : uiText("%lld items", Int64(totalMatches))
         } else {
-            footer.stringValue = uiText("%lld+ items", Int64(entries.count))
+            footer.stringValue = uiText("%lld+ items", Int64(pages.minimumCount))
         }
         footer.toolTip = uiText("↑ ↓ Choose   Space Preview")
         // Keep scroll views in the responder chain for queued navigation.
@@ -2545,8 +2615,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let resume = openingPage?.resume
         let fromEnd = resume?.loadedFromEnd ?? false
         let additional = fromEnd ? 0 : (openingPage?.capturedWhileClosed ?? 0) + capturesSinceRender
-        let rows = resume.map { min(Self.maximumBatchSelection, max(pageSize, $0.requiredRows + additional)) } ?? pageSize
-        let complete: ([ClipSummary]?) -> Void = { [weak self] results in
+        let range = resume?.readRange(adding: additional) ?? (0..<pageSize)
+        requestWindow(query, range: range, fromEnd: fromEnd, request: request) { [weak self] results, start in
             guard let self, searchRequest === request, !request.isCancelled, currentQuery == query else { return }
             searchRequest = nil
             showsSearchProgress = false
@@ -2558,7 +2628,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             }
             let pinnedRefresh = openingPage?.pinnedRefresh == true
             openingPage = nil
-            render(results, for: query, maximumVisible: rows, fromEnd: fromEnd)
+            render(results, for: query, maximumVisible: range.count, fromEnd: fromEnd, offset: start)
             if let resume {
                 restoreViewport(resume, pinnedRefresh: pinnedRefresh)
                 if requiresReselection, let command = searchInput.command {
@@ -2574,11 +2644,26 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             }
             replaySearchInput(for: query)
         }
+    }
+
+    // Retention or deletion may have removed a saved range. In that case
+    // re-read the origin once, under the same cancellable request.
+    private func requestWindow(_ query: Query, range: Range<Int>, fromEnd: Bool, request: HistorySearchCancellation,
+                               completion: @escaping ([ClipSummary]?, Int) -> Void) {
+        let offset = range.lowerBound
+        let limit = range.count + 1
+        let receive: ([ClipSummary]?) -> Void = { [weak self] page in
+            guard !request.isCancelled else { return }
+            if offset > 0, page?.isEmpty == true {
+                self?.requestWindow(query, range: 0..<range.count, fromEnd: fromEnd,
+                                    request: request, completion: completion)
+            } else { completion(page, offset) }
+        }
         if let onSearch {
-            onSearch(query, 0, rows + 1, fromEnd, request, complete)
+            onSearch(query, offset, limit, fromEnd, request, receive)
         } else {
             let fetch = fromEnd ? onEndingPage : onFilter
-            complete(fetch?(query.filter, query.text, 0, rows + 1) ?? [])
+            receive(fetch?(query.filter, query.text, offset, limit) ?? [])
         }
     }
 
@@ -3432,9 +3517,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             window?.contentView?.layoutSubtreeIfNeeded()
             // Load before scrolling if a page would cross the current data boundary.
             let viewport = scroll.documentVisibleRect
-            if needsMore, loadedFromEnd != forward, let bounds = scroll.documentView?.bounds,
+            if pages.canLoad(towardEnd: forward), let bounds = scroll.documentView?.bounds,
                forward ? bounds.maxY - viewport.maxY <= viewport.height : viewport.minY - bounds.minY <= viewport.height {
-                if loadMoreIfNeeded(atPageBoundary: true) {
+                if loadMoreIfNeeded(towardEnd: forward) {
                     _ = waitForSearch(.navigate(command))
                     return
                 }
@@ -3451,7 +3536,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private func jumpToResultBoundary(fromEnd: Bool) {
-        if fromEnd != loadedFromEnd, needsMore {
+        if pages.canLoad(towardEnd: fromEnd) {
             if onSearch != nil {
                 readPage(.boundary, fromEnd: fromEnd, limit: pageSize + 1, waiting: true)
                 return
@@ -3517,8 +3602,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             }
             return selectionOrder.last
         }
-        if let selected = currentRow(), loadedFromEnd == (offset < 0), !entries.indices.contains(selected + offset) {
-            if loadMoreIfNeeded(atPageBoundary: true) {
+        if let selected = currentRow(), !entries.indices.contains(selected + offset) {
+            if loadMoreIfNeeded(towardEnd: offset > 0) {
                 if let command { _ = waitForSearch(.navigate(command)) }
                 else if let previewID {
                     searchInput.previewAnchor = previewID
@@ -3545,7 +3630,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             keyboardSelectionRange = nil
             select(IndexSet(integer: row), scrollTo: row)
         }
-        if loadedFromEnd ? row < 4 : row >= entries.count - 4 { loadMoreIfNeeded() }
+        if row < 4 || row >= entries.count - 4 { loadMoreIfNeeded() }
         return true
     }
 
@@ -3557,9 +3642,16 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             range.leadID == currentID ? range : nil
         }
         let anchor = savedRange.flatMap { range in entries.firstIndex { $0.id == range.anchorID } }
-        var range = (anchor == nil ? nil : savedRange) ?? KeyboardSelectionRange(
+        var range = savedRange ?? KeyboardSelectionRange(
             anchorID: currentID, leadID: currentID, originalIDs: Set(selectedEntryIDs))
-        let anchorRow = anchor ?? startingRow
+        let anchorRow: Int
+        if let anchor { anchorRow = anchor }
+        else if savedRange != nil, let position = offPageOrder.firstIndex(of: range.anchorID) {
+            // The anchor can be outside the resident rows. Use its side of
+            // the window to distinguish extension from a reversal.
+            let visible = Set(entries.map(\.id))
+            anchorRow = position < (offPageOrder.firstIndex(where: visible.contains) ?? position) ? -1 : entries.count
+        } else { anchorRow = startingRow }
         var extended = selectionRange
         var carried = unloadedSelection
         // A vertical grid step can add or remove several items, or cross the anchor.
@@ -3574,6 +3666,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
                 carried?.removeAll { $0 == id }
             }
         }
+        // Keep the last complete selection at the batch limit, including
+        // vertical grid steps that cross it by several rows at once.
+        guard (carried?.count ?? extended.count) <= Self.maximumBatchSelection else { return }
         range.leadID = newID
         keyboardSelectionRange = range
         select(extended, scrollTo: row, unloadedIDs: carried)
@@ -3598,17 +3693,24 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     private func selectAllClips() {
         guard !waitForSearch(.navigate(.selectAll)), hasReadyResults else { return }
-        if needsMore, onSearch != nil {
+        if pages.incomplete, onSearch != nil {
             readPage(.selectAll, fromEnd: false, limit: Self.maximumBatchSelection + 1, waiting: true)
             return
         }
-        let matches = needsMore ? (onFilter?(filter, searchText, 0, Self.maximumBatchSelection + 1) ?? []) : entries
-        _ = applySelectAll(matches)
+        let matches = pages.incomplete ? (onFilter?(filter, searchText, 0, Self.maximumBatchSelection + 1) ?? []) : entries
+        _ = applySelectAll(selectionPage(for: matches))
     }
 
-    @discardableResult
-    private func applySelectAll(_ matches: [ClipSummary]) -> Bool {
-        if matches.count > Self.maximumBatchSelection {
+    private func selectionPage(for matches: [ClipSummary]) -> HistorySelectionPage? {
+        HistorySelectionPage(ids: matches.map(\.id), anchor: panelSnapshot()?.firstVisibleID,
+                             maximum: Self.maximumBatchSelection) { offset, limit in
+            Array(matches.dropFirst(offset).prefix(limit))
+        }
+    }
+
+    private func applySelectAll(_ selection: HistorySelectionPage?) -> Bool {
+        guard let selection else { return false }
+        if selection.ids.count > Self.maximumBatchSelection {
             guard let window else { return false }
             let alert = NSAlert()
             alert.messageText = uiText("More than 10,000 clips match")
@@ -3616,11 +3718,23 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             alert.beginSheetModal(for: window)
             return false
         }
-        if matches != entries || loadedFromEnd {
-            render(matches, for: currentQuery, maximumVisible: matches.count)
-        }
         keyboardSelectionRange = nil
-        select(IndexSet(integersIn: entries.indices))
+        let matches = selection.rows
+        if selection.ids.count > HistoryPageWindow.capacity {
+            let viewport = panelSnapshot()
+            render(matches, for: currentQuery, maximumVisible: HistoryPageWindow.capacity, offset: selection.offset)
+            restoreSelection(selection.ids, keepsUnloaded: true)
+            offPageEntry = selection.first
+            offPageOrder = selection.ids
+            totalMatches = selection.ids.count
+            if let viewport { restoreViewport(viewport, restoresSelection: false) }
+            updateFooter()
+        } else {
+            if matches != entries || loadedFromEnd || pages.offset > 0 || needsMore {
+                render(matches, for: currentQuery, maximumVisible: matches.count)
+            }
+            select(IndexSet(integersIn: entries.indices))
+        }
         return true
     }
 

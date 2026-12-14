@@ -13,6 +13,7 @@ struct ClipboardCoreChecks {
             ("long searches check every keyword and match content and metadata", suite.testLongSearchTerms),
             ("picker keywords match title and body within every search page", suite.testPickerSearchScope),
             ("history count matches filters across all pages", suite.testHistoryEntryCount),
+            ("select-all IDs follow display order, filters and cancellation without decoding summaries", suite.testSelectionIDs),
             ("cancellable history reads preserve sorting, visibility and a stable snapshot during capture", suite.testSearchSnapshots),
             ("database pages sort globally and track list membership, deletion and cancellation", suite.testDatabasePages),
             ("smart list source apps keep the latest usable name and respect history visibility", suite.testSourceApplications),
@@ -435,6 +436,66 @@ struct ClipboardCoreChecks {
         } catch is CancellationError {}
     }
 
+    private func testSelectionIDs(_ directory: URL) throws {
+        let url = directory.appendingPathComponent("selection.sqlite")
+        let store = try HistoryStore(url: url)
+        let start = Date(timeIntervalSince1970: 1_750_000_000)
+        let ids = try store.recordBatch((0..<110).map { index in
+            plain("Café sample \(index)", date: start.addingTimeInterval(Double(index / 2)))
+        })
+        let manual = try store.createList(name: "Manual", sortMode: .manual)
+        let order = [ids[3], ids[80], ids[0]]
+        let pins = [ids[0], ids[3], ids[80]]
+        try store.setMembership(true, entryIDs: order, listID: manual)
+        try store.reorderMemberships(order, listID: manual)
+        try store.setPinned(true, entryIDs: pins)
+        try store.reorderPinned(pins)
+        try store.setHiddenFromHistory(true, entryIDs: [ids[3]])
+        try store.stageDeletion([ids[109]])
+
+        let request = HistorySearchCancellation()
+        try expectEqual(try store.selectionIDs(), try store.entries().map(\.id))
+        try expectEqual(try store.selectionIDs(pinnedFirst: false, limit: 101, cancellation: request),
+                        Array(ids.dropLast().reversed().prefix(101)))
+        try expectEqual(try store.selectionIDs(limit: 0), [])
+        try expectEqual(try store.selectionIDs(limit: -1), [])
+        try expectEqual(try store.selectionIDs(listID: manual, cancellation: request), order)
+        try expectEqual(try store.selectionIDs(pinnedOnly: true, cancellation: request), pins)
+        try expectEqual(try store.selectionIDs(search: "CAFE", listID: manual), [ids[80], ids[3], ids[0]])
+        try expectEqual(try store.selectionIDs(search: "sample", pinnedOnly: true, excludingHiddenFromHistory: true),
+                        [ids[80], ids[0]])
+        try expectEqual(try store.selectionIDs(search: "Test Writer", searchScope: .titleAndBody), [])
+        let since = start.addingTimeInterval(1)
+        let filtered = try store.entries(search: "CAFE", searchScope: .titleAndBody, kind: .text,
+                                         pasteNowUniformType: "public.text", pinnedFirst: false, since: since,
+                                         limit: 200, excludingHiddenFromHistory: true, cancellation: request)
+        try expectEqual(filtered.count, ids.count - 4)
+        try expectEqual(try store.selectionIDs(search: "CAFE", searchScope: .titleAndBody, kind: .text,
+                                              pasteNowUniformType: "public.text", pinnedFirst: false, since: since,
+                                              limit: 200, excludingHiddenFromHistory: true, cancellation: request),
+                        filtered.map(\.id))
+
+        request.cancel()
+        do {
+            _ = try store.selectionIDs(cancellation: request)
+            throw CheckFailure(reason: "cancelled selection returned IDs")
+        } catch is CancellationError {}
+        #if DEBUG
+        let interrupt = HistorySearchCancellation { $0.cancel() }
+        do {
+            _ = try store.selectionIDs(search: "sample", cancellation: interrupt)
+            throw CheckFailure(reason: "interrupted selection returned partial IDs")
+        } catch is CancellationError {}
+        #endif
+
+        // A summary decoder would fail on an unknown kind. The ID projection needs only the key.
+        let raw = try openFixtureConnection(url)
+        defer { sqlite3_close(raw) }
+        try fixtureSQL(raw, "UPDATE clips SET kind = 'unknown' WHERE id = \(ids[80])")
+        try expectError { _ = try store.entry(for: ids[80]) }
+        try expectEqual(try store.selectionIDs(listID: manual), order)
+    }
+
     private func testSearchSnapshots(_ directory: URL) throws {
         let store = try HistoryStore(url: directory.appendingPathComponent("search.sqlite"))
         let start = Date(timeIntervalSince1970: 1_750_000_000)
@@ -460,6 +521,8 @@ struct ClipboardCoreChecks {
         let matches = try store.entries(search: "resume SAMPLE", searchScope: .titleAndBody,
                                         listID: smart, cancellation: request)
         try expectEqual(matches.map(\.id), [ids[1]])
+        try expectEqual(try store.selectionIDs(search: "resume SAMPLE", searchScope: .titleAndBody,
+                                              listID: smart, cancellation: request), matches.map(\.id))
         try expectEqual(matches.first?.isHiddenFromHistory, true)
         try expectEqual(try store.countEntries(search: "RESUME", searchScope: .titleAndBody,
                                                listID: smart, cancellation: request), 1)

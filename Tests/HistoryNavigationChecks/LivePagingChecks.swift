@@ -109,5 +109,6 @@ extension HistoryNavigationChecks {
                        "An expired off-page clip cancels the whole confirmation in \(style)")
         }
         print("PASS live capture at page boundaries, concurrent insertion and removal, off-page selection recovery")
+        try checkSlidingHistoryPaging()
     }
 }

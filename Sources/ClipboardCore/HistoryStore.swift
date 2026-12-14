@@ -228,6 +228,32 @@ public final class HistoryStore: @unchecked Sendable {
         excludingHiddenFromHistory: Bool = false,
         cancellation: HistorySearchCancellation? = nil, clipID: Int64? = nil
     ) throws -> [ClipSummary] {
+        try orderedEntries(columns: Self.summaryColumns, search: search, searchScope: searchScope,
+                           kind: kind, pasteNowUniformType: pasteNowUniformType, listID: listID,
+                           pinnedOnly: pinnedOnly, pinnedFirst: pinnedFirst, since: since, limit: limit,
+                           offset: offset, fromEnd: fromEnd, excludingHiddenFromHistory: excludingHiddenFromHistory,
+                           cancellation: cancellation, clipID: clipID, decode: summary)
+    }
+
+    /// Returns up to `limit` matching IDs in display order without loading off-page summaries.
+    public func selectionIDs(
+        search: String = "", searchScope: HistorySearchScope = .includingSource,
+        kind: ClipKind? = nil, pasteNowUniformType: String? = nil, listID: Int64? = nil, pinnedOnly: Bool = false,
+        pinnedFirst: Bool = true, since: Date? = nil, limit: Int = 100, excludingHiddenFromHistory: Bool = false,
+        cancellation: HistorySearchCancellation? = nil
+    ) throws -> [Int64] {
+        try orderedEntries(columns: "c.id", search: search, searchScope: searchScope,
+                           kind: kind, pasteNowUniformType: pasteNowUniformType, listID: listID,
+                           pinnedOnly: pinnedOnly, pinnedFirst: pinnedFirst, since: since, limit: limit,
+                           excludingHiddenFromHistory: excludingHiddenFromHistory, cancellation: cancellation) { $0.integer(0) }
+    }
+
+    private func orderedEntries<Row>(
+        columns: String, search: String, searchScope: HistorySearchScope, kind: ClipKind?, pasteNowUniformType: String?,
+        listID: Int64?, pinnedOnly: Bool, pinnedFirst: Bool, since: Date?, limit: Int, offset: Int = 0,
+        fromEnd: Bool = false, excludingHiddenFromHistory: Bool, cancellation: HistorySearchCancellation?,
+        clipID: Int64? = nil, decode: (SQLiteStatement) throws -> Row
+    ) throws -> [Row] {
         try withEntryQuery(search: search, searchScope: searchScope, kind: kind, pasteNowUniformType: pasteNowUniformType,
                            listID: listID, pinnedOnly: pinnedOnly, since: since,
                            excludingHiddenFromHistory: excludingHiddenFromHistory, cancellation: cancellation) { match, reader in
@@ -247,11 +273,11 @@ public final class HistoryStore: @unchecked Sendable {
             if let clipID { bindings.append(.integer(clipID)) }
             bindings += [.integer(Int64(max(0, limit))), .integer(Int64(max(0, offset)))]
             let query = try reader.statement("""
-                SELECT \(Self.summaryColumns) FROM clips c \(joins) \(match.whereClause) \(idClause)
+                SELECT \(columns) FROM clips c \(joins) \(match.whereClause) \(idClause)
                 ORDER BY \(order) LIMIT ? OFFSET ?
                 """, bindings)
-            var results: [ClipSummary] = []
-            while try query.next() { results.append(try summary(query)) }
+            var results: [Row] = []
+            while try query.next() { results.append(try decode(query)) }
             return results
         } ?? []
     }
