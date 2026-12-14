@@ -206,6 +206,22 @@ extension HistoryNavigationChecks {
         try clickSearch()
         try expect(finish() == nil, "An explicit click also cancels Return when search already has focus")
         history.vimNavigation = true
+        for filter in [HistoryFilter.all, .pinned] {
+            try start(filter)
+            try key(kVK_ANSI_J, "j")
+            try confirm()
+            try expect(finish() == [ids[1]] && history.panelSnapshot()?.query == "",
+                       "Vim J then Return waits for the first page without entering search")
+        }
+        try start(.all)
+        try expect(finish(reset: true) == nil && history.panelSnapshot()?.focusesResults == true,
+                   "An opening copy must not change Vim navigation to search")
+        try key(kVK_ANSI_L, "l")
+        try expect(history.filter == .pinned, "Vim L switches collections immediately after an opening copy")
+        try start(.all)
+        try key(kVK_ANSI_Slash, "/")
+        try expect(finish(reset: true) == nil && search.currentEditor() != nil,
+                   "A pending opening copy must respect explicit Vim search focus")
         try start(.all)
         try down()
         try key(kVK_Space, " ")

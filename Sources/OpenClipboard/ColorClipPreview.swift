@@ -28,7 +28,10 @@ enum ColorClipPresentation {
 
 @MainActor
 final class ColorClipPreview: NSView {
-    init(color: ClipboardHexColor, caption: NSView, frame: NSRect) {
+    let captionTextView: NSTextView?
+
+    init(color: ClipboardHexColor, caption: NSScrollView, frame: NSRect) {
+        captionTextView = caption.documentView as? NSTextView
         super.init(frame: frame)
         let sample = ColorSwatchView(color: color)
         for child in [sample, caption] {

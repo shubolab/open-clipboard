@@ -92,6 +92,7 @@ extension HistoryNavigationChecks {
         tools.performActionForItem(at: tools.indexOfItem(withTitle: uiText("Show Status Bar")))
         try expect(height() == initial && !prefs.hidesHistoryStatusBar, "The gear menu can restore the footer")
         try checkEmptyHistory(history, views: views, regular: .list(regular), smart: text)
+        try checkMinimumEmptyHistory()
         try checkLayoutAfterPaging(history: history, store: store)
         try checkStatusMenu(history: history)
         print("PASS toolbar menus, Command-Slash, footer sizing, new text destination and status clicks")
@@ -181,6 +182,61 @@ extension HistoryNavigationChecks {
         try checkMessage(title, hint)
         history.hidesStatusBar = false
         print("PASS empty history guidance, active shortcut, paused capture, permission recovery and filtered empty states")
+    }
+
+    static func checkMinimumEmptyHistory() throws {
+        let history = HistoryWindow()
+        guard let window = history.window, let root = window.contentView else {
+            throw Failure(message: "Missing empty panel")
+        }
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        let size = NSSize(width: 320, height: 240)
+        let shortcut = "⌃⌥⌘V"
+        history.onFilter = { _, _, _, _ in [] }
+        history.shortcutLabel = shortcut
+        history.hidesStatusBar = false
+        history.setMonitoring(true, needsAccess: false)
+        history.navigate(.all)
+        window.setContentSize(size)
+        root.layoutSubtreeIfNeeded()
+        let tools = history.historyToolsMenu()
+        let index = tools.indexOfItem(withTitle: uiText("Show Collections Sidebar"))
+        try expect(index >= 0, "Missing sidebar toggle on the empty panel")
+        tools.performActionForItem(at: index)
+        root.layoutSubtreeIfNeeded()
+
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let views = descendants(root)
+        let buttons = views.compactMap { $0 as? NSButton }
+        let table = views.compactMap { $0 as? NSTableView }.first { $0.doubleAction != nil }
+        guard let area = table?.enclosingScrollView?.superview,
+              let footer = buttons.first(where: { $0.action == NSSelectorFromString("showLayouts:") })?.superview,
+              let examples = buttons.first(where: { $0.action == NSSelectorFromString("createExamples") }),
+              let message = views.compactMap({ $0 as? NSTextField }).first(where: {
+                  $0.isDescendant(of: area) && !$0.isHiddenOrHasHiddenAncestor &&
+                      ($0.stringValue.contains(uiText("No clipboard history yet")) || $0.stringValue.contains(shortcut))
+              }), let cell = message.cell else { throw Failure(message: "Missing narrow empty history controls") }
+        let region = area.convert(area.bounds, to: root)
+        let footerRect = footer.convert(footer.bounds, to: root)
+        try expect(!window.isVisible && root.bounds.size == size && region.minX > 0 && !footer.isHiddenOrHasHiddenAncestor
+                   && footerRect.height == 30 && root.bounds.contains(footerRect) && !region.intersects(footerRect),
+                   "Exercise the minimum panel offscreen with both sidebar and footer visible: \(region), \(footerRect)")
+        let label = message.convert(message.bounds, to: root)
+        let button = examples.convert(examples.bounds, to: root)
+        let required = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: label.width, height: 1_000)).height
+        try expect(!examples.isHiddenOrHasHiddenAncestor && !label.isEmpty && !button.isEmpty
+                   && region.contains(label) && region.contains(button) && !label.intersects(button)
+                   && label.height + 1 >= required,
+                   "Empty guidance \(label) needs \(required)pt and examples \(button) must both fit inside \(region)")
+        try expect(message.stringValue.contains(shortcut) || message.toolTip?.contains(shortcut) == true,
+                   "Keep the active shortcut available even when only the heading fits")
+        window.setContentSize(NSSize(width: 490, height: 500))
+        root.layoutSubtreeIfNeeded()
+        try expect(message.stringValue.contains(shortcut) && message.toolTip == nil &&
+                   area.bounds.contains(examples.frame) && area.bounds.contains(message.frame),
+                   "Growing the panel restores the full guidance without another search")
+        print("PASS 320x240 empty panel guidance and example button with sidebar and status bar")
     }
 
     private static func checkLayoutAfterPaging(history: HistoryWindow, store: HistoryStore) throws {

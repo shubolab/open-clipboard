@@ -1,3 +1,10 @@
+0.19.64
+• Search reuses the folded title for single-line clips. Saving new clips avoids scanning every collection when history fits the storage limit.
+• Reselecting the current collection with the keyboard cancels a pending paste.
+• With Vim navigation enabled, H/J/K/L work as soon as the picker opens with an empty search. Press / to type a query.
+• In small panels, empty history keeps its example button visible. Resize for the full instructions.
+• The preview toolbar leaves room for the final line of links and color descriptions. Find works in color descriptions.
+
 0.19.63
 • Hiding or minimizing the standalone window pauses list updates and frees preview caches. Capture continues, and the window refreshes when you return.
 • Sharing links and files reads addresses and paths first. Large fallback images no longer prevent sharing available originals.

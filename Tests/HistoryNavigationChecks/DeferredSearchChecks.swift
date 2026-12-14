@@ -472,6 +472,18 @@ extension HistoryNavigationChecks {
         refocused.reply(matches)
         try expect(search.currentEditor() != nil && pastes.isEmpty, "Command-F keeps focus and cancels queued input")
 
+        try begin("same collection")
+        try down()
+        try confirm()
+        let reselected = try pending("same collection")
+        try key(kVK_LeftArrow, "\u{f702}", .command)
+        reselected.reply(matches)
+        try expect(!reselected.token.isCancelled && history.visibleEntries == matches && pastes.isEmpty
+                   && history.selectedEntries() == [matches[0]] && window.firstResponder === table,
+                   "Reselecting the first collection keeps the search but discards queued movement and confirmation")
+        try confirm()
+        try expect(pastes == [[matches[0]]], "A fresh Return uses the first match after reselection")
+
         try begin("focus")
         try confirm()
         let blurred = try pending("focus")

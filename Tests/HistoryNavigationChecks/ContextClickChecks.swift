@@ -181,5 +181,35 @@ extension HistoryNavigationChecks {
         try expect(submitted.isEmpty && history.handleKey(enter) == nil && submitted.count == 1,
                    "Opening a collection menu revokes the old Return and allows a fresh one")
         print("PASS current tab, collection and sidebar menus cancel queued and in-flight pastes")
+
+        func navigate(_ code: Int, _ text: String, _ flags: NSEvent.ModifierFlags) throws {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text,
+                isARepeat: false, keyCode: UInt16(code))!
+            try expect(history.handleKey(event) == nil, "Handle the collection shortcut")
+        }
+        func checkReselection(_ filter: HistoryFilter, using reselect: () throws -> Void) throws {
+            history.navigate(filter, search: "clip")
+            try expect(window.makeFirstResponder(table) && history.selectContextTarget(at: 1),
+                       "Start with a non-initial selection in the results")
+            try checkCancellation(reselect)
+            try expect(window.firstResponder === table && history.selectedEntries() == [rows[1]],
+                       "Reselecting a collection preserves the keyboard target and selected clip")
+
+            history.present(anchor: .centered, lists: [], startIn: filter, waitsForOpeningCapture: true)
+            submitted.removeAll()
+            try expect(history.handleKey(enter) == nil, "Queue Return during capture")
+            try reselect()
+            history.finishOpeningCapture(newCaptures: 1, resetsHistory: false, canPaste: true)
+            try expect(history.filter == filter && submitted.isEmpty && history.handleKey(enter) == nil && submitted.count == 1,
+                       "Reselection cancels the queued Return and accepts a new confirmation")
+        }
+        try checkReselection(.all) { try navigate(kVK_LeftArrow, "\u{f702}", .command) }
+        try checkReselection(.pinned) { try navigate(kVK_RightArrow, "\u{f703}", .command) }
+        try checkReselection(.pinned) { history.navigateFromMenu(HistoryNavigationItem(.last)) }
+        history.setLists([], layout: HistoryCollectionLayout(pinnedName: nil))
+        try expect(history.sections.count == 1, "A single collection wraps to itself")
+        try checkReselection(.all) { try navigate(kVK_Tab, "\t", .control) }
+        print("PASS current collection keyboard jumps, menu and single-collection cycle revoke stale pastes")
     }
 }

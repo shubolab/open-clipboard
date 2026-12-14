@@ -9,6 +9,19 @@ enum PreviewTextMatches {
     private static let highlight = NSColor(srgbRed: 1, green: 0.85, blue: 0.32, alpha: 1)
     private static let current = NSColor(srgbRed: 1, green: 0.59, blue: 0.17, alpha: 1)
 
+    // Layout and Find must target the same text, including wrapped previews.
+    // A link keeps the address around while a web page is displayed. Its
+    // frame stays reserved, but Find only operates on an attached text view.
+    static func textView(in content: NSView?) -> NSTextView? {
+        switch content {
+        case let scroll as NSScrollView: return scroll.documentView as? NSTextView
+        case let page as PagedTextPreview: return page.textView
+        case let link as LinkClipPreview: return link.addressTextView
+        case let color as ColorClipPreview: return color.captionTextView
+        default: return nil
+        }
+    }
+
     private final class State {
         let terms: [String]
         var hits: [NSRange] = []

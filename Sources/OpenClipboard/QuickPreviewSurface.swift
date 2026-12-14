@@ -78,7 +78,7 @@ final class QuickPreviewSurface: NSView {
         // Keep the final line selectable even when hovering reveals the bar.
         // The space belongs to this host, so pinning the same view releases
         // it without changing the text container, selection or scroll insets.
-        if view is PagedTextPreview || (view as? NSScrollView)?.documentView is NSTextView {
+        if PreviewTextMatches.textView(in: view) != nil {
             view.frame = bounds.divided(atDistance: toolbar.frame.height, from: .minYEdge).remainder
         } else {
             view.frame = bounds

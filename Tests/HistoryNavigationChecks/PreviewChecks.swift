@@ -447,6 +447,7 @@ extension HistoryNavigationChecks {
         try expect(dismissed.popover == nil && dismissed.window == nil && closes == 2,
                    "AppKit-driven dismissal releases the preview (closed \(closes), shown \(dismissed.popover?.isShown == true))")
         print("PASS live preview anchoring, selection, keyboard, resize, pinning, close and deallocation")
+        try checkWrappedPreview(store: store, parent: parent, anchor: anchor)
         try checkGridPreviewKeys(store: store, rows: entries)
         try checkPreviewFindMenu(store: store)
     }

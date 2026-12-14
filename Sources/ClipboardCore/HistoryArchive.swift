@@ -188,7 +188,7 @@ extension HistoryStore {
                  THEN x.identifiers ELSE X'' END
             """ : "NULL"
         let clips = try archive.statement("""
-            SELECT c.id, c.kind, c.title, c.excerpt, c.search_text, c.search_metadata, c.source_app, c.source_bundle,
+            SELECT c.id, c.kind, c.title, c.excerpt, c.search_text, c.search_metadata IS NOT NULL, c.source_app, c.source_bundle,
                 c.created_at, c.pinned, c.custom_title, p.data, \(pasteNowColumns), \(typeColumns), \(historyVisibility),
                 \(searchOverflow), \(pendingOverflow), \(fileImageChecked), \(exclusionData)
             FROM clips c LEFT JOIN clip_payloads p ON p.clip_id = c.id \(pasteNowJoin) \(typeJoin) \(exclusionJoin)
@@ -199,7 +199,7 @@ extension HistoryStore {
         var newPinnedIDs: [Int64] = []
         while try clips.next() {
             guard let rawKind = clips.text(1), let kind = ClipKind(rawValue: rawKind), let title = clips.text(2),
-                  let search = clips.text(4), let metadata = clips.text(5), let encoded = clips.blob(11) else {
+                  let search = clips.text(4), clips.integer(5) != 0, let encoded = clips.blob(11) else {
                 throw HistoryStoreError.invalidArchive
             }
             let payload = try Self.decodePayload(encoded)
@@ -218,8 +218,11 @@ extension HistoryStore {
             let pasteNowTypes = try Self.archivedPasteNowTypes(clips)
             let exclusionTypes = clips.blob(23)
             if let exclusionTypes { _ = try Self.decodeExclusionTypes(exclusionTypes) }
-            func fields(title: String, metadata: String, excerpt: String?, search: String) -> [SQLiteValue] {
-                [.text(rawKind), .text(title), .textOrNull(excerpt), .text(search), .text(metadata),
+            func fields(title: String, excerpt: String?, search: String) -> [SQLiteValue] {
+                // Rebuild the title/source boundary from the merged values. Archives
+                // may contain stale folded metadata from an older title.
+                let metadata = Self.metadata(title: title, sourceApp: sourceApp, bundleID: sourceBundleID)
+                return [.text(rawKind), .text(title), .textOrNull(excerpt), .text(search), .text(metadata),
                  .textOrNull(sourceApp), .textOrNull(sourceBundleID), .real(createdAt)]
             }
             func updateMatchFields(id: Int64, excerpt: String?) throws {
@@ -256,9 +259,6 @@ extension HistoryStore {
                 if createdAt > existingDate {
                     let keepExistingTitle = existingHasCustomTitle && !hasCustomTitle
                     let mergedTitle = keepExistingTitle ? (existing.text(1) ?? "") : title
-                    let mergedMetadata = keepExistingTitle
-                        ? Self.metadata(title: mergedTitle, sourceApp: sourceApp, bundleID: sourceBundleID)
-                        : metadata
                     var mergedExcerpt = excerpt
                     var mergedSearch = search
                     var keptExistingBody = false
@@ -273,7 +273,7 @@ extension HistoryStore {
                     try connection.run("""
                         UPDATE clips SET kind = ?, title = ?, excerpt = ?, search_text = ?, search_metadata = ?, source_app = ?,
                             source_bundle = ?, created_at = ?, custom_title = ? WHERE id = ?
-                        """, fields(title: mergedTitle, metadata: mergedMetadata, excerpt: mergedExcerpt, search: mergedSearch)
+                        """, fields(title: mergedTitle, excerpt: mergedExcerpt, search: mergedSearch)
                             + [.integer(keepExistingTitle || hasCustomTitle ? 1 : 0), .integer(entryID)])
                     if pasteNowFields != nil || !keptExistingBody {
                         try updateMatchFields(id: entryID, excerpt: mergedExcerpt)
@@ -306,7 +306,7 @@ extension HistoryStore {
                 try connection.run("""
                     INSERT INTO clips(kind, title, excerpt, search_text, search_metadata, source_app, source_bundle, created_at,
                         custom_title, bytes, fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, fields(title: title, metadata: metadata, excerpt: excerpt, search: search)
+                    """, fields(title: title, excerpt: excerpt, search: search)
                         + [.integer(hasCustomTitle ? 1 : 0), .integer(Int64(encoded.count)), .integer(fingerprint)])
                 let entryID = sqlite3_last_insert_rowid(connection.handle)
                 try PayloadInsert.insertEncoded(encoded, id: entryID, into: connection)

@@ -734,16 +734,14 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     }
 
     private func handleMatch(_ command: MatchCommand) -> Bool {
-        guard canUseContent, let query, !query.isEmpty else { return false }
-        if let paged = previewContent as? PagedTextPreview, paged.window != nil,
-           !paged.isHiddenOrHasHiddenAncestor, paged.textView.isSelectable {
+        guard canUseContent, let query, !query.isEmpty,
+              let text = PreviewTextMatches.textView(in: previewContent), text.window != nil,
+              !text.isHiddenOrHasHiddenAncestor, text.isSelectable else { return false }
+        if let paged = previewContent as? PagedTextPreview {
             // A page with no local hit can still lead to a match in another section.
             guard case .move(let backwards) = command else { return true }
             return paged.moveMatch(backwards: backwards)
         }
-        let text = ((previewContent as? NSScrollView)?.documentView as? NSTextView)
-            ?? (previewContent as? LinkClipPreview)?.addressTextView
-        guard let text, text.window != nil, !text.isHiddenOrHasHiddenAncestor else { return false }
         guard case .move(let backwards) = command else { return PreviewTextMatches.activeRange(in: text) != nil }
         return PreviewTextMatches.move(in: text, backwards: backwards)
     }

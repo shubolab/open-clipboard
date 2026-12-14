@@ -418,6 +418,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private let empty = NSTextField(wrappingLabelWithString: "")
     private let exampleButton = NSButton()
     private var emptyCenter: NSLayoutConstraint?
+    private var emptyMessage: (full: NSAttributedString, short: NSAttributedString)?
     var exampleState = ExampleClipState() {
         didSet {
             guard oldValue != exampleState else { return }
@@ -694,10 +695,13 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         else if !isPresented { placeStandalone(window) }
         reveal()
         if !preservesMarkedSearch {
-            let firstResponder: NSResponder
-            if targetClipID != nil || resume?.focusesResults == true { firstResponder = style == .grid ? grid : timeline }
-            else { firstResponder = search }
-            window.makeFirstResponder(firstResponder)
+            // An empty Vim picker starts in navigation mode, including while
+            // the first page is loading. Preserve a restored query's editor.
+            if targetClipID != nil || resume?.focusesResults == true || (vimNavigation && searchText.isEmpty) {
+                window.makeFirstResponder(style == .grid ? grid : timeline)
+            } else {
+                window.makeFirstResponder(search)
+            }
         }
         if !waitsForOpeningCapture, !loadInBackground, let resume, targetClipID == nil { restoreViewport(resume) }
     }
@@ -1669,6 +1673,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         empty.font = .systemFont(ofSize: 14, weight: .medium)
         empty.textColor = .secondaryLabelColor
         empty.alignment = .center
+        contentArea.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(sizeEmptyMessage),
+                                               name: NSView.frameDidChangeNotification, object: contentArea)
         exampleButton.bezelStyle = .rounded
         exampleButton.controlSize = .regular
         exampleButton.title = uiText("Create Example Clips")
@@ -2124,7 +2131,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         if !capture.changedQuery, !isComposing, resetsHistory, newCaptures > 0 {
             changeFilter(sections.first?.filter ?? .all, query: "")
             resume = nil
-            if !isChoosing { window.makeFirstResponder(search) }
+            if !isChoosing && !(vimNavigation && hadResultsFocus) { window.makeFirstResponder(search) }
         }
 
         // The empty placeholder is not a completed page. Hand over the pending
@@ -2584,6 +2591,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let canOfferExamples = !covered && !searching && hasReadyResults && entries.isEmpty
             && filter == .all && searchText.isEmpty && monitoring && !accessBlocked
             && !exampleState.offersUndo && !exampleState.busy && !hasUndo
+        emptyMessage = nil
+        empty.toolTip = nil
+        empty.setAccessibilityHelp(nil)
         exampleButton.isHidden = !canOfferExamples
         emptyCenter?.constant = canOfferExamples ? -20 : 0
         if covered {
@@ -2635,7 +2645,24 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         ])
         label.addAttributes([.font: NSFont.systemFont(ofSize: 16, weight: .semibold), .foregroundColor: NSColor.labelColor],
                             range: NSRange(location: 0, length: title.utf16.count))
-        empty.attributedStringValue = label
+        let short = label.attributedSubstring(from: NSRange(location: 0, length: title.utf16.count))
+        emptyMessage = (label, short)
+        sizeEmptyMessage()
+    }
+
+    @objc private func sizeEmptyMessage() {
+        guard let emptyMessage, !empty.isHidden else { return }
+        // A sidebar can narrow the content even without a window resize.
+        // Keep the action visible and restore the full hint as soon as it fits.
+        let area = contentArea.bounds.size
+        let size = NSSize(width: max(1, area.width - 48), height: .greatestFiniteMagnitude)
+        let required = emptyMessage.full.boundingRect(with: size, options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let reserve: CGFloat = exampleButton.isHidden ? 8 : 48
+        let compact = area.width > 48 && area.height > 0 && ceil(required.height) + reserve > area.height
+        empty.attributedStringValue = compact ? emptyMessage.short : emptyMessage.full
+        let hint = compact ? emptyMessage.full.string : nil
+        empty.toolTip = hint
+        empty.setAccessibilityHelp(hint)
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
@@ -4244,6 +4271,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         if target != filter || transientLinkQuery != nil {
             navigateFromPicker(target, search: transientLinkQuery == nil ? searchText : "")
         } else {
+            // A keyboard jump can land on the active collection without
+            // changing the query or moving focus back to the search field.
+            if !focusSearch { invalidatePendingPaste() }
             collectionStrip.revealSelection()
         }
         sidebar.scrollRowToVisible(index)

@@ -117,6 +117,8 @@ public final class HistoryStore: @unchecked Sendable {
             -- Some system SQLite builds disable spilling even with a small cache.
             PRAGMA cache_spill = ON;
             CREATE INDEX IF NOT EXISTS clips_chronological ON clips(created_at DESC, id DESC);
+            -- Retention reads just the byte count and rowid, not the indexed text of every clip.
+            CREATE INDEX IF NOT EXISTS clips_bytes ON clips(bytes);
             CREATE INDEX IF NOT EXISTS clips_fingerprint_recency ON clips(fingerprint, created_at DESC, id DESC);
             DROP INDEX IF EXISTS clips_fingerprint;
             CREATE INDEX IF NOT EXISTS clips_plain_text_prefix
@@ -599,10 +601,22 @@ public final class HistoryStore: @unchecked Sendable {
             guard maxCount != .max || maxBytes != nil else {
                 return sqlite3_total_changes64(connection.handle) != initialChanges
             }
-            let protected = try connection.statement("SELECT count(*), coalesce(sum(c.bytes), 0) FROM clips c WHERE \(Self.visible) AND (\(Self.preserved))")
-            guard try protected.next() else { return sqlite3_total_changes64(connection.handle) != initialChanges }
-            let permittedCount = max(0, Int64(max(0, maxCount)) - protected.integer(0))
-            if let maxBytes {
+            // A staged hide still counts against both budgets. Staged deletions and
+            // quarantined payloads do not. Usually neither table needs a per-row lookup.
+            let excluded = try connection.scalar("""
+                SELECT EXISTS (\(Self.pendingDeletionIDs)) OR EXISTS (SELECT 1 FROM quarantined_payloads)
+                """) == 1
+            let scope = excluded ? "WHERE \(Self.visible)" : ""
+            let countLimit = Int64(max(0, maxCount))
+            let totals = maxBytes == nil ? "count(*)" : "count(*), coalesce(sum(c.bytes), 0)"
+            let usage = try connection.statement("SELECT \(totals) FROM clips c \(scope)")
+            guard try usage.next() else { return sqlite3_total_changes64(connection.handle) != initialChanges }
+            if let maxBytes, usage.integer(1) > Int64(max(0, maxBytes)) {
+                let protected = try connection.statement("""
+                    SELECT count(*), coalesce(sum(c.bytes), 0) FROM clips c WHERE \(Self.visible) AND (\(Self.preserved))
+                    """)
+                guard try protected.next() else { return sqlite3_total_changes64(connection.handle) != initialChanges }
+                let permittedCount = max(0, countLimit - protected.integer(0))
                 let permittedBytes = max(0, Int64(max(0, maxBytes)) - protected.integer(1))
                 // A clip too large to fit even by itself must consume neither
                 // budget. Keep the newest prefix of the remaining clips.
@@ -617,13 +631,15 @@ public final class HistoryStore: @unchecked Sendable {
                         ) WHERE bytes > ?1 OR used > ?1 OR position > ?2
                     )
                     """, [.integer(permittedBytes), .integer(permittedCount)])
-            } else {
+            } else if usage.integer(0) > countLimit {
+                // With room for every byte, remove only the excess from the old
+                // end of the time index. Protected clips still occupy count slots.
                 try connection.run("""
                     DELETE FROM clips WHERE id IN (
                         SELECT c.id FROM clips c WHERE \(Self.visible) AND NOT (\(Self.preserved))
-                        ORDER BY \(Self.chronologicalOrder()) LIMIT -1 OFFSET ?
+                        ORDER BY \(Self.chronologicalOrder(fromEnd: true)) LIMIT ?
                     )
-                    """, [.integer(permittedCount)])
+                    """, [.integer(usage.integer(0) - countLimit)])
             }
             return sqlite3_total_changes64(connection.handle) != initialChanges
         }
@@ -821,9 +837,22 @@ public final class HistoryStore: @unchecked Sendable {
     private func appendSearch(_ search: String, scope: HistorySearchScope = .includingSource,
                               to filters: inout [String], bindings: inout [SQLiteValue]) {
         let words = Self.searchTerms(search)
-        let titleField = scope == .titleAndBody ? "openclipboard_fold_title(c.title)" : "c.search_metadata"
         func matches(_ parameter: String) -> String {
-            "instr(c.search_text, \(parameter)) > 0 OR instr(\(titleField), \(parameter)) > 0 OR \(Self.searchOverflowMatch(parameter))"
+            let metadataMatch: String
+            if scope == .titleAndBody {
+                // metadata() starts with the folded title and LF. A search term
+                // contains no whitespace, so a match before LF cannot span into
+                // the source. Use positions instead of substr to preserve NULs.
+                // Custom multiline titles and legacy rows need the full fold.
+                metadataMatch = """
+                    CASE WHEN instr(c.title, char(10)) = 0 AND instr(c.search_metadata, char(10)) > 0
+                         THEN instr(c.search_metadata, \(parameter)) BETWEEN 1 AND instr(c.search_metadata, char(10)) - 1
+                         ELSE instr(openclipboard_fold_title(c.title), \(parameter)) > 0 END
+                    """
+            } else {
+                metadataMatch = "instr(c.search_metadata, \(parameter)) > 0"
+            }
+            return "instr(c.search_text, \(parameter)) > 0 OR \(metadataMatch) OR \(Self.searchOverflowMatch(parameter))"
         }
         if words.count <= 16 {
             for word in words {

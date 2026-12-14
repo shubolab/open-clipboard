@@ -136,6 +136,11 @@ extension HistoryNavigationChecks {
         history.present(anchor: .centered, lists: [], startIn: .all)
         defer { history.dismiss() }
         window.contentView?.layoutSubtreeIfNeeded()
+        try expect(history.panelSnapshot()?.focusesResults == true &&
+                   history.handleKey(key(kVK_ANSI_J, "j")) == nil && history.selectedEntries() == [rows[1]],
+                   "Vim handles the first J on opening an empty query")
+        try expect(history.handleKey(slash) == nil && history.panelSnapshot()?.focusesResults == false,
+                   "Slash explicitly switches a freshly opened Vim picker to text input")
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         guard let root = window.contentView,
               let search = descendants(root).compactMap({ $0 as? NSSearchField }).first,
@@ -185,6 +190,12 @@ extension HistoryNavigationChecks {
         history.navigate(.all, search: "拼音")
         try expect(window.makeFirstResponder(search) && search.currentEditor() != nil && search.stringValue == "拼音",
                    "Edit a committed Chinese search with multiple matching clips")
+        let savedQuery = history.panelSnapshot()
+        history.present(anchor: .centered, lists: [], resume: savedQuery)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let literalJ = key(kVK_ANSI_J, "j")
+        try expect(savedQuery?.query == "拼音" && search.currentEditor() != nil && search.stringValue == "拼音"
+                   && history.handleKey(literalJ) === literalJ, "A restored Vim query keeps its editor and literal keys")
         if let fieldEditor = search.currentEditor() {
             let text = fieldEditor.convert(fieldEditor.visibleRect, to: search)
             try expect(!text.isEmpty && search.bounds.contains(text)

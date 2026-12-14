@@ -12,6 +12,7 @@ struct ClipboardCoreChecks {
             ("repeated keywords leave room for other search terms", suite.testRepeatedSearchTerms),
             ("long searches check every keyword and match content and metadata", suite.testLongSearchTerms),
             ("picker keywords match title and body within every search page", suite.testPickerSearchScope),
+            ("picker search reuses folded titles without matching source names or stale archive indexes", suite.testPickerTitleBoundaries),
             ("history count matches filters across all pages", suite.testHistoryEntryCount),
             ("select-all IDs follow display order, filters and cancellation without decoding summaries", suite.testSelectionIDs),
             ("cancellable history reads preserve sorting, visibility and a stable snapshot during capture", suite.testSearchSnapshots),
@@ -64,6 +65,7 @@ struct ClipboardCoreChecks {
             ("composed smart conditions, dates and archive compatibility", suite.testComposedSmartRules),
             ("retention, editing and stable IDs", suite.testPruningAndEditKeepSavedIdentity),
             ("calendar retention, month ends, leap years, DST and exact cutoff", suite.testCalendarRetention),
+            ("retention counts visible clips after aging and removes only the oldest excess", suite.testCountRetention),
             ("oversized clips do not displace retainable history", suite.testOversizedClipRetention),
             ("clip titles skip empty lines and preserve creation, editing and import limits", suite.testClipTitles),
             ("hex color recognition, historical display and text editing", suite.testHexColors),
@@ -370,6 +372,47 @@ struct ClipboardCoreChecks {
                                              listID: list, limit: 1, fromEnd: true).map(\.id), [match])
         try expectEqual(try reopened.entries(search: longQuery, searchScope: .titleAndBody,
                                              limit: 1, offset: 1, fromEnd: true).count, 0)
+    }
+
+    private func testPickerTitleBoundaries(_ directory: URL) throws {
+        let source = try HistoryStore(url: directory.appendingPathComponent("source.sqlite"))
+        let text = "Remaining body"
+        let id = try source.record(ClipDraft(kind: .text, title: "Old heading", text: text,
+                                             sourceApp: "SourceOnly\n中文来源", sourceBundleID: "org.example.exclusive",
+                                             payload: plain(text).payload))
+        let title = "🔎设计 Résumé\0尾部１２７ Ｆ"
+        try source.rename(id, title: title)
+        func check(_ store: HistoryStore, _ expectedID: Int64) throws {
+            for term in ["设计", "resume\0尾部127", "尾部127", "F remaining", "🔎设计"] {
+                try expectEqual(try store.selectionIDs(search: term, searchScope: .titleAndBody,
+                                                       cancellation: .init()), [expectedID])
+                try expectEqual(try store.countEntries(search: term, searchScope: .titleAndBody), 1)
+            }
+            for term in ["sourceonly", "中文来源", "exclusive"] {
+                try expectEqual(try store.countEntries(search: term), 1)
+                try expectEqual(try store.entries(search: term, searchScope: .titleAndBody).count, 0)
+            }
+        }
+        try check(source, id)
+        let archive = directory.appendingPathComponent("archived.ocarchive")
+        try source.exportArchive(to: archive)
+        let handle = try openFixtureConnection(archive)
+        try fixtureSQL(handle, "UPDATE clips SET search_metadata = 'stale' || char(10) || 'other' || char(10)")
+        sqlite3_close(handle)
+        let imported = try HistoryStore(url: directory.appendingPathComponent("imported.sqlite"))
+        try imported.importArchive(from: archive)
+        let restored = try unwrap(imported.entries().first)
+        try check(imported, restored.id)
+        try expectEqual(try imported.countEntries(search: "stale"), 0)
+        try imported.rename(restored.id, title: "一行\nCafé\n文档")
+        try expectEqual(try imported.countEntries(search: "cafe 文档", searchScope: .titleAndBody), 1)
+        try expectEqual(try imported.countEntries(search: "设计", searchScope: .titleAndBody), 0)
+
+        // Legacy writers did not always provide the title/source separator.
+        let old = try openFixtureConnection(imported.url)
+        try fixtureSQL(old, "UPDATE clips SET title = 'FÓLDER', search_metadata = ''")
+        sqlite3_close(old)
+        try expectEqual(try imported.countEntries(search: "folder", searchScope: .titleAndBody), 1)
     }
 
     private func testLongSearchBodies(_ directory: URL) throws {
@@ -2213,6 +2256,59 @@ struct ClipboardCoreChecks {
         try store.editText("#ABCDEF", id: id, formatted: rtf, recognizesHexColors: true)
         try expectEqual(try store.entry(for: id)?.kind, .richText)
         try expectEqual(try store.payload(for: id)?.items[0].representations.first, rtf)
+    }
+
+    private func testCountRetention(_ directory: URL) throws {
+        let url = directory.appendingPathComponent("history.sqlite")
+        let store = try HistoryStore(url: url)
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        func add(_ value: String, _ secondsAgo: TimeInterval) throws -> Int64 {
+            try store.record(plain(value, date: now.addingTimeInterval(-secondsAgo)))
+        }
+        func ids() throws -> [Int64] { try store.entries(pinnedFirst: false).map(\.id) }
+        let pinned = try add("Pinned", 120)
+        let saved = try add("Saved", 110)
+        let hidden = try add("Hidden", 100)
+        let stagedHide = try add("Hide later", 90)
+        let pending = try add("Delete later", 80)
+        let quarantined = try add("Unavailable", 70)
+        let expired = try add("Expired", 61)
+        let first = try add("First at cutoff", 60)
+        let second = try add("Second at cutoff", 60)
+        let latest = try add("Latest", 0)
+        let list = try store.createList(name: "Keep")
+        try store.setPinned(true, id: pinned)
+        try store.setMembership(true, entryIDs: [saved, stagedHide, pinned], listID: list)
+        try store.setHiddenFromHistory(true, entryIDs: [hidden])
+        let batch = try store.stageDeletion([pending, stagedHide], hidingCollectionMembers: true)
+        try expectEqual(batch.deletedIDs, [pending])
+        try expectEqual(batch.hiddenIDs, [stagedHide])
+        let raw = try openFixtureConnection(url)
+        defer { sqlite3_close(raw) }
+        try fixtureSQL(raw, "INSERT INTO quarantined_payloads VALUES (\(quarantined))")
+        let protected = [stagedHide, hidden, saved, pinned]
+        let budget = try store.entries().filter { $0.id != expired }.reduce(0) { $0 + $1.byteCount }
+        try expect(try store.prune(maxCount: 7, maxAge: 60, maxBytes: budget, now: now))
+        try expectEqual(try ids(), [latest, second, first] + protected)
+        try expectEqual(try store.entry(for: saved)?.isHiddenFromHistory, true)
+        try expect(try !store.prune(maxCount: 7, maxAge: 60, maxBytes: budget, now: now))
+        try expect(try store.prune(maxCount: 6, maxBytes: budget))
+        try expectEqual(try ids(), [latest, second] + protected)
+        try expect(try store.prune(maxCount: 5))
+        try expectEqual(try ids(), [latest] + protected)
+        try expect(try store.prune(maxCount: .min, maxBytes: .max))
+        try expectEqual(try ids(), protected)
+        try expect(try !store.prune(maxCount: .max, maxBytes: .min))
+        try expect(try store.undoDeletion())
+        try fixtureSQL(raw, "DELETE FROM quarantined_payloads WHERE clip_id = \(quarantined)")
+        try expectEqual(try ids(), [quarantined, pending] + protected)
+        try expectEqual(try store.entry(for: stagedHide)?.isHiddenFromHistory, false)
+
+        // Simulate several GiB of usage without allocating a matching payload.
+        try fixtureSQL(raw, "UPDATE clips SET bytes = 4294967296 WHERE id = \(quarantined)")
+        try expect(try !store.prune(maxCount: .max, maxBytes: .max))
+        try expect(try store.prune(maxCount: .max, maxBytes: Int(UInt32.max)))
+        try expectEqual(try ids(), [pending] + protected)
     }
 
     private func testOversizedClipRetention(_ directory: URL) throws {

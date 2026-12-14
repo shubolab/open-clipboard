@@ -40,11 +40,17 @@ extension HistoryNavigationChecks {
             let deadline = Date().addingTimeInterval(3)
             // Wait for the same deferred reveal used by a Space preview. Do
             // not scroll here, as that would mask a missing initial reveal.
-            while PreviewTextMatches.visibleMatch(in: text) != hit && Date() < deadline {
+            // The caption can already show a fraction of the last line. Let
+            // AppKit run the initial scroll before checking the whole glyph.
+            var installed = false
+            DispatchQueue.main.async { installed = true }
+            while (!installed || PreviewTextMatches.visibleMatch(in: text) != hit) && Date() < deadline {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.01))
             }
+            try expect(PreviewTextMatches.visibleMatch(in: text) == hit, "Reveal the final match before selection")
             let frame = content.frame
             let visible = text.visibleRect
+            text.setSelectedRange(hit)
             for type: NSEvent.EventType in [.mouseEntered, .mouseExited, .mouseEntered] {
                 guard let event = NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0,
                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)
@@ -52,8 +58,8 @@ extension HistoryNavigationChecks {
                 if type == .mouseEntered { surface.mouseEntered(with: event) }
                 else { surface.mouseExited(with: event) }
                 surface.layoutSubtreeIfNeeded()
-                try expect(content.frame == frame && text.visibleRect == visible,
-                           "Hovering must not resize or scroll preview text")
+                try expect(content.frame == frame && text.visibleRect == visible && text.selectedRange() == hit,
+                           "Hovering must not resize, scroll or deselect preview text")
             }
             surface.isSharing = true
             try checkLastLine(hit, in: text, on: surface)
@@ -80,6 +86,35 @@ extension HistoryNavigationChecks {
             try check(scroll, text: text)
         }
 
+        // The address and color caption are scroll views nested in another
+        // view. Exercise both at the narrow width of a preview beside a panel.
+        window.setContentSize(NSSize(width: 280, height: 200))
+        let link = "https://example.invalid/" + String(repeating: "a/b/c/", count: 220) + term
+        guard let url = URL(string: link) else { throw Failure(message: "Missing long address fixture") }
+        for isLink in [true, false] {
+            let scroll = NSTextView.scrollableTextView()
+            guard let text = scroll.documentView as? NSTextView else { throw Failure(message: "Missing nested text") }
+            text.textContainerInset = NSSize(width: 14, height: 14)
+            text.isEditable = false
+            text.isSelectable = true
+            text.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+            text.string = isLink ? link : "#55CC55\n85, 204, 85\nsRGB\n" + term
+            let content: NSView
+            if isLink {
+                let browsers = LinkClipPreview.Browsers(defaultBundleID: nil, safariURL: nil) { _, _ in }
+                text.textStorage?.addAttribute(.link, value: url, range: NSRange(location: 0, length: link.utf16.count))
+                content = LinkClipPreview(url: url, addressView: scroll, frame: surface.bounds, browsers: browsers)
+            } else {
+                content = ColorClipPreview(color: .init(red: 85, green: 204, blue: 85),
+                                           caption: scroll, frame: surface.bounds)
+            }
+            PreviewTextMatches.apply(term, to: text)
+            try check(content, text: text)
+            try expect(scroll.convert(scroll.bounds, to: surface).minY >= 40 && scroll.bounds.height > 50,
+                       "The entire nested text viewport stays clear of the toolbar at small heights")
+        }
+        window.setContentSize(size)
+
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try HistoryStore(url: directory.appendingPathComponent("paged-preview.sqlite"))
@@ -97,5 +132,51 @@ extension HistoryNavigationChecks {
         surface.installContent(image)
         try expect(image.frame == surface.bounds, "Switching from paged text to an image restores the full surface")
         print("PASS final match above quick preview tools, hit testing, stable hover and full-height images")
+    }
+
+    static func checkWrappedPreview(store: HistoryStore, parent: NSWindow, anchor: NSRect) throws {
+        func fixture(_ value: String, kind: ClipKind, query: String) throws -> ClipPreviewLoader.Content {
+            let payload = ClipboardPayload(items: [.init(representations: [
+                .init(type: "public.utf8-plain-text", data: Data(value.utf8))
+            ])])
+            let id = try store.record(.init(kind: kind, title: "Preview", text: value, payload: payload))
+            guard let entry = try store.entry(for: id) else { throw Failure(message: "Missing preview fixture") }
+            return .init(entry: entry, payload: payload, query: query)
+        }
+        let address = "https://example.invalid/" + String(repeating: "section/", count: 240) + "target"
+        let link = try fixture(address, kind: .link, query: "target")
+        let color = try fixture("#55CC55", kind: .color, query: "55")
+        let preview = ClipPreview(entry: link.entry, loadsWebPagesAutomatically: false)
+        defer { preview.close() }
+        preview.update(link)
+        preview.present(relativeTo: parent, rect: anchor)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.25))
+        guard let surface = preview.popover?.contentViewController?.view as? QuickPreviewSurface,
+              let web = surface.content as? LinkClipPreview, let text = web.addressTextView else {
+            throw Failure(message: "Missing address in quick preview")
+        }
+        try expect(web.webView == nil && preview.handleResultFind(.validate), "Find is available on the offline address")
+        surface.isSharing = true
+        try checkLastLine((address as NSString).range(of: "target"), in: text, on: surface)
+        surface.isSharing = false
+
+        preview.update(color)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.10))
+        guard let swatch = surface.content as? ColorClipPreview, let caption = swatch.captionTextView else {
+            throw Failure(message: "Missing color caption in quick preview")
+        }
+        try expect(web.superview == nil && PreviewTextMatches.activeRange(in: caption) == NSRange(location: 1, length: 2)
+                   && preview.handleResultFind(.move(backwards: false)), "Find moves within the new color caption")
+        let last = NSRange(location: 5, length: 2)
+        surface.isSharing = true
+        try checkLastLine(last, in: caption, on: surface)
+        surface.isSharing = false
+        preview.pin()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.25))
+        guard let pinned = preview.window else { throw Failure(message: "Missing pinned color") }
+        try expect(pinned.contentView === swatch && swatch.frame.size == pinned.contentRect(forFrameRect: pinned.frame).size
+                   && caption.selectedRange() == last && !preview.handleResultFind(.validate),
+                   "Pinning restores the whole viewport, preserves the color selection and releases history Find")
+        print("PASS nested link and color matches, toolbar clearance, selection and full-height pinned preview")
     }
 }
