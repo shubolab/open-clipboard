@@ -87,6 +87,7 @@ enum ClipAction {
     case open, revealInFinder
     case newList, newSmartList, editList(HistorySection), deleteList(HistorySection), sortListByTime(HistoryFilter)
     case restoreCollections, collectionDatabase(HistorySection?)
+    case createExamples, undoExamples
     case preferences, clipboardPermissions, clear, clearClipboard
     case export, exportPasteNow, importArchive, importPasteNow
 
@@ -387,6 +388,18 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private let grid = HistoryGridView()
     private let search = NSSearchField()
     private let empty = NSTextField(wrappingLabelWithString: "")
+    private let exampleButton = NSButton()
+    private var emptyCenter: NSLayoutConstraint?
+    var exampleState = ExampleClipState() {
+        didSet {
+            guard oldValue != exampleState else { return }
+            updateFooter()
+            if offersExampleUndo && !oldValue.offersUndo { announceFooter() }
+        }
+    }
+    private var offersExampleUndo: Bool {
+        exampleState.offersUndo && deletedCount == 0 && !showAccessHint && !exampleState.busy
+    }
     private let footer = NSTextField(labelWithString: "")
     private let statusBar = NSView()
     private var statusBarBottom: NSLayoutConstraint?
@@ -1335,11 +1348,15 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
                 offPageEntry = previousFirst
             }
         }
-        if protectsSelection, selectedEntryIDs.count != priorIDs.count {
+        if entries.isEmpty {
+            // There is nothing to reselect. A later insertion into this
+            // empty history should behave like any other first clip.
+            requiresReselection = false
+        } else if protectsSelection, selectedEntryIDs.count != priorIDs.count {
             // Retention may also have removed a selected clip during capture.
             // Never submit a replacement or a partial batch on the next Return.
             clearExpiredSelection()
-        } else if !keepsSelection, !requiresReselection, selectionRange.isEmpty, !entries.isEmpty {
+        } else if !keepsSelection, !requiresReselection, selectionRange.isEmpty {
             select(IndexSet(integer: fromEnd ? entries.count - 1 : 0))
         }
         finishRefreshing()
@@ -1554,6 +1571,13 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         empty.font = .systemFont(ofSize: 14, weight: .medium)
         empty.textColor = .secondaryLabelColor
         empty.alignment = .center
+        exampleButton.bezelStyle = .rounded
+        exampleButton.controlSize = .regular
+        exampleButton.title = uiText("Create Example Clips")
+        exampleButton.toolTip = uiText("Add examples to local history without changing the clipboard.")
+        exampleButton.target = self
+        exampleButton.action = #selector(createExamples)
+        exampleButton.isHidden = true
         footer.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         footer.alignment = .center
         footer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -1561,7 +1585,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         footer.lineBreakMode = .byTruncatingTail
         undoButton.title = uiText("Undo")
         undoButton.target = self
-        undoButton.action = #selector(undoDelete)
+        undoButton.action = #selector(undoHistoryChange)
         undoButton.isHidden = true
         undoButton.toolTip = uiText("Restore deleted clips")
         clipboardPermissionButton.title = uiText("Clipboard Settings…")
@@ -1595,7 +1619,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             statusBar.addSubview(view)
             view.translatesAutoresizingMaskIntoConstraints = false
         }
-        for view in [listScroll, gridScroll, empty] {
+        let messageCenter = empty.centerYAnchor.constraint(equalTo: contentArea.centerYAnchor)
+        emptyCenter = messageCenter
+        for view in [listScroll, gridScroll, empty, exampleButton] {
             contentArea.addSubview(view)
             view.translatesAutoresizingMaskIntoConstraints = false
         }
@@ -1644,7 +1670,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             bottomDivider.topAnchor.constraint(equalTo: statusBar.topAnchor),
             empty.leadingAnchor.constraint(equalTo: contentArea.leadingAnchor, constant: 24),
             empty.trailingAnchor.constraint(equalTo: contentArea.trailingAnchor, constant: -24),
-            empty.centerYAnchor.constraint(equalTo: contentArea.centerYAnchor),
+            messageCenter,
+            exampleButton.topAnchor.constraint(equalTo: empty.bottomAnchor, constant: 12),
+            exampleButton.centerXAnchor.constraint(equalTo: contentArea.centerXAnchor),
+            exampleButton.widthAnchor.constraint(lessThanOrEqualTo: contentArea.widthAnchor, constant: -12),
         ])
         for scroll in [listScroll, gridScroll] {
             let top = scroll.topAnchor.constraint(equalTo: contentArea.topAnchor)
@@ -2310,6 +2339,12 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         dragAnchorEvent = nil
     }
 
+    func invalidateSelection(removing ids: Set<Int64>) {
+        guard !ids.isDisjoint(with: selectedEntryIDs) else { return }
+        cancelSelectionRead()
+        clearExpiredSelection()
+    }
+
     private func clearExpiredSelection() {
         keyboardSelectionRange = nil
         requiresReselection = true
@@ -2383,7 +2418,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let isConfirming = pendingDeletion != nil
         cancelDeletionButton.isHidden = !isConfirming
         confirmDeletionButton.isHidden = !isConfirming
-        undoButton.isHidden = isConfirming || deletedCount == 0
+        let hasUndo = deletedCount > 0 || offersExampleUndo
+        undoButton.isHidden = isConfirming || !hasUndo
+        undoButton.toolTip = offersExampleUndo ? uiText("Remove unchanged example clips") : uiText("Restore deleted clips")
         if !undoButton.isHidden {
             undoButton.title = resultsHaveFocus ? uiText("Undo ⌘Z") : uiText("Undo")
         }
@@ -2393,13 +2430,13 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let wantsAutoPaste = mode == .panel && pastesSelection
         let copiesSelection = !wantsAutoPaste || !automaticPasteAvailable
         // Confirmation, undo and blocked-access controls must always remain reachable.
-        let collapsed = hidesStatusBar && !isConfirming && deletedCount == 0 && !accessBlocked
+        let collapsed = hidesStatusBar && !isConfirming && !hasUndo && !accessBlocked
             && !requiresReselection && offPageCount == 0
         if statusBar.isHidden != collapsed {
             statusBar.isHidden = collapsed
             statusBarBottom?.constant = collapsed ? Self.statusBarHeight : 0
         }
-        footer.textColor = isConfirming || deletedCount > 0 ? .labelColor : .secondaryLabelColor
+        footer.textColor = isConfirming || hasUndo ? .labelColor : .secondaryLabelColor
         if let request = pendingDeletion {
             confirmDeletionButton.title = removesFromUnsearchedHistory ? uiText("Remove") : uiText("Delete")
             footer.stringValue = removesFromUnsearchedHistory
@@ -2416,6 +2453,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             } else {
                 footer.stringValue = deletedCount == 1 ? uiText("Clip deleted") : uiText("%lld clips deleted", Int64(deletedCount))
             }
+        } else if offersExampleUndo {
+            footer.stringValue = uiText("Added %lld example clips", Int64(exampleState.count))
         } else if !monitoring {
             footer.stringValue = uiText("Capture paused")
         } else if accessBlocked {
@@ -2444,6 +2483,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let opacity: CGFloat = covered ? 0 : searching && openingCapture == nil ? 0.45 : 1
         listScroll.alphaValue = opacity
         gridScroll.alphaValue = opacity
+        let canOfferExamples = !covered && !searching && hasReadyResults && entries.isEmpty
+            && filter == .all && searchText.isEmpty && monitoring && !accessBlocked
+            && !exampleState.offersUndo && !exampleState.busy && !hasUndo
+        exampleButton.isHidden = !canOfferExamples
+        emptyCenter?.constant = canOfferExamples ? -20 : 0
         if covered {
             empty.stringValue = searchFailed ? uiText("Could not search history. Press Return to retry.") : progressText
             empty.isHidden = false
@@ -3254,7 +3298,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             case "n": perform(.newText)
             case "s":
                 if !waitForSearch(.save) { performSingleCommand(.save) }
-            case "z" where editing == nil && deletedCount > 0: undoDelete()
+            case "z" where editing == nil && (deletedCount > 0 || offersExampleUndo): undoHistoryChange()
             case ",": perform(.preferences)
             default: return event
             }
@@ -3861,9 +3905,16 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         confirmSelection(returnPasteAction(modifiers: modifiers))
     }
     @objc private func openClipboardPermissions() { perform(.clipboardPermissions) }
-    @objc private func undoDelete() {
+    @objc private func undoHistoryChange() {
         cancelDeletion()
-        perform(.undoDelete)
+        if deletedCount > 0 { perform(.undoDelete) }
+        else if offersExampleUndo { onAction?(.undoExamples, []) }
+    }
+
+    @objc private func createExamples() {
+        guard !exampleButton.isHidden, !exampleState.busy, hasReadyResults, filter == .all,
+              searchText.isEmpty, entries.isEmpty else { return }
+        onAction?(.createExamples, [])
     }
 
     @objc private func cancelDeletion() {
@@ -4159,6 +4210,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     func addMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(item(uiText("New Text Clip…"), .newText))
+        if exampleState.offersUndo {
+            menu.addItem(item(uiText("Undo Example Clips"), .undoExamples))
+        } else if filter == .all, searchText.isEmpty {
+            menu.addItem(item(uiText("Create Example Clips"), .createExamples))
+        }
         menu.addItem(.separator())
         populateAddMenu(menu)
         return menu
@@ -4200,6 +4256,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     @objc private func handleMenuItem(_ sender: ActionMenuItem) {
         guard let action = sender.clipAction else { return }
         guard let context = sender.context else {
+            guard canUseExampleCommand(sender) else { return }
             finishTitleEditing(save: true)
             onAction?(action, [])
             return
@@ -4208,6 +4265,16 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         guard accepts(context), !action.isPaste || context.destination == pasteDestination?.processIdentifier else { return }
         // Reading off-page summaries a second time would wait on the database while dispatching the click.
         dispatchSelection(action, context.selection)
+    }
+
+    private func canUseExampleCommand(_ item: ActionMenuItem) -> Bool {
+        switch item.clipAction {
+        case .createExamples:
+            return !exampleState.busy && !exampleState.offersUndo && hasReadyResults && filter == .all && searchText.isEmpty
+        case .undoExamples:
+            return !exampleState.busy && exampleState.offersUndo
+        default: return true
+        }
     }
 
     private func accepts(_ context: EntryMenuContext) -> Bool {
@@ -4729,7 +4796,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
 extension HistoryWindow: NSMenuDelegate, NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if let context = (menuItem as? ActionMenuItem)?.context { return accepts(context) }
+        if let item = menuItem as? ActionMenuItem {
+            if let context = item.context { return accepts(context) }
+            return canUseExampleCommand(item)
+        }
         let focused = window?.isKeyWindow == true
         switch menuItem.action {
         case #selector(saveSelection(_:)):

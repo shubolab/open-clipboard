@@ -371,3 +371,5 @@
 "Quick paste source" = "快速粘贴来源";
 "Most recent history item" = "历史最新一条";
 "First result in the current view" = "当前分组或搜索的第一条";
+"Enable Rule" = "启用规则";
+"Disable Rule" = "停用规则";

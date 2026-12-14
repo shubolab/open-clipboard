@@ -953,6 +953,71 @@ struct CheckPanelPaste {
         print("PASS pinned and standalone copy, immediate search, Command-2 and subsequent reorder")
     }
 
+    private static func checkExampleClips(_ history: HistoryWindow, store: HistoryStore,
+                                          board: NSPasteboard) async throws {
+        let changeCount = board.changeCount
+        func views(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(views) }
+        guard let window = history.window, let root = window.contentView else { throw Failure(reason: "No history view") }
+        let buttons = views(root).compactMap { $0 as? NSButton }
+        guard let create = buttons.first(where: { $0.title == uiText("Create Example Clips") }) else {
+            throw Failure(reason: "No example button")
+        }
+        try await wait("New installations must start empty and offer examples") {
+            !create.isHiddenOrHasHiddenAncestor && history.visibleEntries.isEmpty
+        }
+        let initial = try store.countEntries()
+        try check(initial == 0 && board.name != .general, "An example cannot be inserted during launch")
+        let stale = history.addMenu()
+        let index = stale.indexOfItem(withTitle: uiText("Create Example Clips"))
+        try check(index >= 0, "Missing + command for examples")
+        try await withLockedStore(store) {
+            create.performClick(nil)
+            stale.performActionForItem(at: index)
+            try check(history.exampleState.busy && window.isKeyWindow && create.isHidden,
+                      "Creating examples must not wait for a database lock or accept double clicks")
+        }
+        try await wait("Five examples must be available in the original panel") {
+            history.visibleEntries.count == 5 && history.exampleState.count == 5
+        }
+        let rows = history.visibleEntries
+        try check(rows.map(\.kind) == [.text, .link, .image, .color, .richText] && board.changeCount == changeCount,
+                  "The example set must be ordered, local and leave the clipboard alone")
+        guard let data = try store.payload(for: rows[2].id)?.items.first?.representations.first?.data,
+              NSImage(data: data)?.isValid == true, let rich = try store.payload(for: rows[4].id),
+              RichTextPreview.excerpt(rich)?.string == ClipPresentation.plainText(rich),
+              let undo = buttons.first(where: { $0.toolTip == uiText("Remove unchanged example clips") }) else {
+            throw Failure(reason: "Missing image, styled text, or undo for example clips")
+        }
+        try check(!undo.isHiddenOrHasHiddenAncestor, "Example undo must be reachable from the footer")
+        try await withLockedStore(store) {
+            undo.performClick(nil)
+            try check(history.exampleState.busy && window.isKeyWindow, "Undo should not block the panel")
+        }
+        try await wait("Undo did not restore empty history") {
+            history.visibleEntries.isEmpty && !create.isHidden && history.exampleState == ExampleClipState()
+        }
+        let stalePrompt = uiText("History is ready. Choose a clip again.")
+        let text = views(root).compactMap { $0 as? NSTextField }
+        try check(!text.contains(where: { !$0.isHiddenOrHasHiddenAncestor && $0.stringValue == stalePrompt }),
+                  "An empty history has no clip to reselect")
+        let addAgain = history.addMenu()
+        addAgain.performActionForItem(at: addAgain.indexOfItem(withTitle: uiText("Create Example Clips")))
+        try await wait("Recreating examples must select the first visible clip") {
+            history.visibleEntries.count == 5 && history.pasteContext?.ids == [history.visibleEntries[0].id]
+        }
+        try key(kVK_DownArrow, "\u{f701}", in: window)
+        try await wait("Results did not get focus after adding examples") {
+            window.firstResponder is NSTableView
+        }
+        try key(kVK_ANSI_Z, "z", .command, in: window)
+        try await wait("Command-Z must remove the new example batch from results") {
+            history.visibleEntries.isEmpty && !create.isHidden && history.exampleState == ExampleClipState()
+        }
+        let remaining = try store.countEntries()
+        try check(remaining == 0 && board.changeCount == changeCount, "Undo affected the clipboard or left examples")
+        print("PASS opt-in native examples, locked creation and undo, original pasteboard untouched")
+    }
+
     private static func checkWelcome(_ delegate: AppDelegate, preferences: AppPreferences, board: NSPasteboard,
                                      keys: PanelKeys, button: NSStatusBarButton) async throws {
         try check(board.name != .general, "Expected an isolated welcome session")
@@ -986,6 +1051,8 @@ struct CheckPanelPaste {
         }
         guard let history = NSApp.keyWindow?.windowController as? HistoryWindow,
               let shortcut = keys.handlers[.panelDefault] else { throw Failure(reason: "No picker or shortcut") }
+        guard let (store, _, _, _) = delegate.panelTestSession else { throw Failure(reason: "Missing local store") }
+        try await checkExampleClips(history, store: store, board: board)
         let tools = history.historyToolsMenu()
         let pin = tools.indexOfItem(withTitle: uiText("Keep Window Open"))
         try check(pin >= 0 && !history.isPinnedPanel, "Missing pin action")

@@ -95,7 +95,50 @@ extension HistoryNavigationChecks {
             !$0.isHidden && $0.stringValue == title + "\n" + hint
         }) else { throw Failure(message: "Missing empty history guidance without a global shortcut") }
 
+        let create = uiText("Create Example Clips")
+        guard let button = views.compactMap({ $0 as? NSButton }).first(where: { $0.title == create }),
+              let root = history.window?.contentView else { throw Failure(message: "Missing example controls") }
+        root.layoutSubtreeIfNeeded()
+        try expect(!button.isHidden && !message.frame.intersects(button.frame)
+                   && button.superview?.bounds.contains(button.frame) == true,
+                   "The example action must fit below the empty history instructions")
+        var commands = [String]()
+        let prior = history.onAction
+        defer { history.onAction = prior }
+        history.onAction = { action, clips in
+            guard clips.isEmpty else { commands.append("unexpected selection"); return }
+            switch action {
+            case .createExamples: commands.append("add")
+            case .undoExamples: commands.append("undo")
+            case .undoDelete: commands.append("restore")
+            default: break
+            }
+        }
+        let plus = history.addMenu()
+        let add = plus.indexOfItem(withTitle: create)
+        try expect(add >= 0, "Missing example command under + in All")
+        button.performClick(nil)
+        history.exampleState = ExampleClipState(busy: true)
+        plus.performActionForItem(at: add)
+        try expect(button.isHidden && commands == ["add"], "A busy picker rejects a second request")
+        history.exampleState = ExampleClipState(count: 5)
+        root.layoutSubtreeIfNeeded()
+        let undo = history.addMenu()
+        let remove = undo.indexOfItem(withTitle: uiText("Undo Example Clips"))
+        try expect(remove >= 0 && button.isHidden, "Offer Undo after adding a set")
+        undo.performActionForItem(at: remove)
+        history.exampleState = ExampleClipState()
+        undo.performActionForItem(at: remove)
+        try expect(commands == ["add", "undo"], "Expired example menu actions never repeat")
+        history.navigate(.all, search: "missing")
+        plus.performActionForItem(at: add)
+        try expect(button.isHidden && commands == ["add", "undo"] && history.addMenu().item(withTitle: create) == nil,
+                   "An old + menu cannot create examples while searching")
+        history.navigate(.all)
+        print("PASS example entry points, layout, busy state and expired actions")
+
         func checkMessage(_ heading: String, _ detail: String) throws {
+            if heading != title { try expect(button.isHidden, "Do not cover recovery or list guidance with examples") }
             let value = message.attributedStringValue
             try expect(!message.isHidden && value.string == heading + "\n" + detail,
                        "Empty panel should show \(heading) with its own instructions")

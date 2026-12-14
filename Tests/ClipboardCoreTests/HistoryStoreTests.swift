@@ -72,6 +72,8 @@ struct ClipboardCoreChecks {
             ("image edits preserve identity and reject stale results", suite.testReplaceImage),
             ("single-page image group edits, combined limits, privacy and revision conflicts", suite.testReplaceImagePage),
             ("reversible batch deletion", suite.testReversibleBatchDeletion),
+            ("example creation skips duplicates and respects count and byte budgets atomically", suite.testExampleCreation),
+            ("example undo protects changed clips and preserves ordinary deletion undo", suite.testExampleUndo),
             ("history removal, undo, search and recopy of collection members", suite.testHistoryVisibility),
             ("history cleanup preserves hidden clips and saves aged collection members", suite.testHistoryVisibilityRetention),
             ("local and PasteNow archive round trips retain effective history visibility", suite.testHistoryVisibilityArchives),
@@ -2585,6 +2587,80 @@ struct ClipboardCoreChecks {
         try store.commitDeletion()
         try expect(try reopened.entry(for: kept) == nil)
         try expect(try store.undoDeletion() == false)
+    }
+
+    private func testExampleCreation(_ directory: URL) throws {
+        let store = try HistoryStore(url: directory.appendingPathComponent("examples.sqlite"))
+        let date = Date(timeIntervalSince1970: 1_750_000_000)
+        let original = try store.record(plain("Already saved", date: date))
+        let staged = try store.record(plain("Pending deletion", date: date))
+        try store.rename(original, title: "Keep this label")
+        try store.setHiddenFromHistory(true, entryIDs: [original])
+        let before = try store.entries()
+        let existingBytes = before.reduce(0) { $0 + $1.byteCount }
+        try store.stageDeletion([staged])
+        let sameText = ClipDraft(kind: .richText, title: "Formatted", text: "Already saved",
+                                 payload: .init(items: [.init(representations: [
+                                    .init(type: "public.rtf", data: Data("{\\rtf1 Already saved}".utf8))
+                                 ])]))
+        let samePayload = ClipDraft(kind: .other, title: "Different label", payload: plain("Already saved").payload)
+        let duplicates = [plain("Already saved", source: "other"), sameText, samePayload, plain("Pending deletion")]
+        let empty = try unwrap(store.addExamples(duplicates, maximumCount: 0, maximumBytes: 0))
+        try expectEqual(empty.ids, [])
+        try expectEqual(try store.undoExamples(empty), 0)
+
+        let drafts = duplicates + [plain("One example"), plain("One example"), plain("Another example")]
+        try expect(try store.addExamples(drafts, maximumCount: 3, maximumBytes: nil) == nil)
+        try expect(try store.addExamples(drafts, maximumCount: .max, maximumBytes: existingBytes) == nil)
+        try expectEqual(try store.entries(), before.filter { $0.id != staged })
+        let batch = try unwrap(store.addExamples(drafts, maximumCount: 4, maximumBytes: nil))
+        let added = try batch.ids.map { try unwrap(store.entry(for: $0)) }
+        try expectEqual(added.compactMap(\.text), ["One example", "Another example"])
+        try expectEqual(try store.usageStatistics(), HistoryUsageStatistics())
+        try expectEqual(try store.pendingDeletionBatch().deletedIDs, [staged])
+        try expectEqual(try store.undoExamples(batch), 2)
+        try expectEqual(try store.undoExamples(batch), 0)
+
+        let exact = existingBytes + added.reduce(0) { $0 + $1.byteCount }
+        try expect(try store.addExamples(drafts, maximumCount: .max, maximumBytes: exact - 1) == nil)
+        let fit = try unwrap(store.addExamples(drafts, maximumCount: 4, maximumBytes: exact))
+        try expectEqual(try store.undoExamples(fit), 2)
+        try expect(try store.undoDeletion())
+        try expectEqual(try store.entries(), before)
+    }
+
+    private func testExampleUndo(_ directory: URL) throws {
+        let url = directory.appendingPathComponent("examples.sqlite")
+        let store = try HistoryStore(url: url)
+        let other = try HistoryStore(url: url)
+        let list = try store.createList(name: "Saved")
+        let ordinary = try store.record(plain("Regular clip"))
+        let drafts = (0..<12).map { plain("Example \($0)") }
+        let batch = try unwrap(store.addExamples(drafts, maximumCount: .max, maximumBytes: nil))
+        let separate = try unwrap(store.addExamples([plain("Separate batch")], maximumCount: .max, maximumBytes: nil))
+        let ids = batch.ids
+        try expectEqual(ids.count, drafts.count)
+        try expectEqual(try other.undoExamples(batch), 0)
+        try store.editText("Revised", id: ids[0])
+        try store.rename(ids[1], title: "Retitled")
+        try store.setMembership(true, entryIDs: [ids[2]], listID: list)
+        try store.setPinned(true, entryIDs: [ids[3]])
+        try expectEqual(try store.record(drafts[4]), ids[4]) // Identical timestamp and source.
+        try expectEqual(try store.record(plain("Example 5", source: "changed")), ids[5])
+        try store.setHiddenFromHistory(true, entryIDs: [ids[6]])
+        try store.stageDeletion([ordinary, ids[7]])
+        try store.setPinned(true, entryIDs: [ids[8]])
+        try store.setPinned(false, entryIDs: [ids[8]])
+        try other.rename(ids[9], title: "Edited in another window")
+        try expectEqual(try store.undoExamples(batch), 2)
+        try expectEqual(try store.pendingDeletionBatch().deletedIDs, [ordinary, ids[7]])
+        try expect(try store.undoDeletion())
+        try expectEqual(try store.undoExamples(batch), 0)
+        try expectEqual(try store.undoExamples(separate), 1)
+        try expectEqual(Set(try store.entries().map(\.id)), Set([ordinary] + Array(ids.prefix(10))))
+        try expectEqual(try store.entries(listID: list).map(\.id), [ids[2]])
+        try expectEqual(try store.entry(for: ids[0])?.text, "Revised")
+        try expectEqual(try store.entry(for: ids[9])?.title, "Edited in another window")
     }
 
     private func testHistoryVisibility(_ directory: URL) throws {

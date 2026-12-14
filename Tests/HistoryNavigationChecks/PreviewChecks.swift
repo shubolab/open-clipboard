@@ -234,6 +234,7 @@ extension HistoryNavigationChecks {
 
     static func checkQuickPreview() throws {
         try checkTextExport()
+        try checkPreviewToolbarClearance()
         let large = NSSize(width: 2000, height: 1000)
         try expect(QuickPreviewSize.fitted(to: large) == NSSize(width: 800, height: 600),
                    "Default quick preview uses 40% by 60%")
@@ -406,15 +407,24 @@ extension HistoryNavigationChecks {
             let capped = (body.content as? NSScrollView)?.documentView as? NSTextView
             try expect(capped?.string.hasSuffix(NSLocalizedString("Preview truncated.", comment: "")) == true,
                        "An oversized preview clearly indicates truncation")
-            preview?.update(entry: mixedEntry, payload: mixed.payload)
+            preview?.update(.init(entry: mixedEntry, payload: mixed.payload, query: "Last"))
+            settle()
             let text = (body.content as? NSScrollView)?.documentView as? NSTextView
             try expect(text?.string == mixed.body, "Quick preview includes every plain and HTML-only item")
+            let finalHit = (mixed.body as NSString).range(of: "Last")
+            guard let text else { throw Failure(message: "Missing text in live quick preview") }
+            body.isSharing = true
+            try checkLastLine(finalHit, in: text, on: body)
+            body.isSharing = false
             let moved = body.content
             preview?.pin()
             settle()
             try expect(pins == 1 && !pop.isShown && preview?.isPinned == true && preview?.window?.isVisible == true
-                       && preview?.window?.contentView === moved && text?.string == mixed.body,
+                       && preview?.window?.contentView === moved && text.string == mixed.body,
                        "Move the complete text into the pinned window")
+            guard let pinned = preview?.window else { throw Failure(message: "Missing pinned preview") }
+            try expect(moved.frame.size == pinned.contentRect(forFrameRect: pinned.frame).size &&
+                       text.selectedRange() == finalHit, "Pinning restores the full viewport and keeps the selection")
             try expect(preview?.isVimNavigationEnabled == nil && preview?.handlePreviewKey(j) == false && navigated == 1,
                        "Pinning disconnects keyboard navigation from the history selection")
             preview?.close()

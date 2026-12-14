@@ -507,3 +507,16 @@
 "Last Section" = "最后一段";
 "Section %lld of %lld" = "第 %lld 段，共 %lld 段";
 "Unable to load this section. Reopen the preview to try again." = "无法读取这段内容，请重新打开预览后再试。";
+
+"Create Example Clips" = "创建示例项目";
+"Add examples to local history without changing the clipboard." = "将示例加入本地历史，保留系统剪贴板内容。";
+"Undo Example Clips" = "撤销创建示例项目";
+"Remove unchanged example clips" = "移除未改动的示例项目";
+"Added %lld example clips" = "已添加 %lld 条示例";
+"Removed %lld example clips" = "已移除 %lld 条示例";
+"No unchanged examples to remove" = "没有可移除的未改动示例";
+"Not enough space in history for examples" = "剩余历史容量不足，未添加示例";
+"Example clips already exist" = "示例项目已存在";
+"Could not update example clips" = "无法更新示例项目";
+"Design review\nBring both covers at 10 am." = "设计评审\n明早 10 点见，带上两版封面。";
+"Sunset over the lake" = "湖畔日落";

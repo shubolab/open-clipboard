@@ -119,6 +119,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var memorySource: (any DispatchSourceMemoryPressure)?
     private var memoryPressure: DispatchSource.MemoryPressureEvent = .normal
     private let diagnosticEvents = DiagnosticEvents()
+    private var exampleBatch: HistoryExampleBatch?
+    private var exampleExpiry: Timer?
+    private var exampleState = ExampleClipState() {
+        didSet { browser?.exampleState = exampleState }
+    }
     private var deleteTimer: Timer?
     private var deletedCount = 0
     private var undoIncludesHiddenClips = false
@@ -446,6 +451,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func makeBrowser(mode: HistoryWindow.Mode) -> HistoryWindow {
         let history = HistoryWindow(mode: mode)
         history.showsPinButton = preferences.showsPinButton
+        history.exampleState = exampleState
         history.hidesStatusBar = preferences.hidesHistoryStatusBar
         history.onStatusBarChange = { [weak self] hidden in self?.preferences.hidesHistoryStatusBar = hidden }
         history.shortcutLabel = effectivePanelShortcut?.displayLabel
@@ -1691,6 +1697,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.settings?.setDatabaseResetInProgress(false)
                 switch result {
                 case .success(let (installed, lists)):
+                    self.offerExampleUndo(nil)
                     self.preferences.applyHistoryReset(installed)
                     self.cachedLists = lists
                     self.cachedPinnedSortMode = .byTime
@@ -2163,6 +2170,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } else if case .list(let id) = section.filter, let list = try store.lists().first(where: { $0.id == id }) {
                     editList(section, smart: list.rule != nil, rule: list.rule)
                 }
+            case .createExamples:
+                changeExamples(removing: false, in: store)
+            case .undoExamples:
+                changeExamples(removing: true, in: store)
             case .restoreCollections:
                 try preferences.installCollections(in: store, restoringMissing: true)
                 refreshBrowser(collectionsChanged: true)
@@ -2194,6 +2205,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             errorAlert(uiText("Open Clipboard could not complete the action"), error)
         }
+    }
+
+    private enum ExampleChange {
+        case added(HistoryExampleBatch?)
+        case removed(Int, Set<Int64>)
+    }
+
+    private func changeExamples(removing: Bool, in store: HistoryStore) {
+        guard !resettingDatabase, !exampleState.busy, removing == (exampleBatch != nil) else { return }
+        let previous = exampleBatch
+        let limits = retention
+        exampleExpiry?.invalidate()
+        exampleState.busy = true
+        work.async { [weak self] in
+            let result = Result<ExampleChange, Error> {
+                if let previous {
+                    let count = try store.undoExamples(previous)
+                    let missing = previous.ids.filter { (try? store.entry(for: $0)) == nil }
+                    return .removed(count, Set(missing))
+                }
+                return .added(try store.addExamples(ExampleClips.drafts(), maximumCount: limits.count,
+                                                   maximumBytes: limits.bytes))
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.store === store else { return }
+                if resettingDatabase { offerExampleUndo(nil); return }
+                switch result {
+                case .failure(let error):
+                    offerExampleUndo(previous)
+                    errorAlert(uiText("Could not update example clips"), error)
+                    return
+                case .success(.added(let batch)):
+                    guard let batch, !batch.ids.isEmpty else {
+                        offerExampleUndo(nil)
+                        showStatus(batch == nil ? uiText("Not enough space in history for examples")
+                                              : uiText("Example clips already exist"), symbol: "info.circle")
+                        return
+                    }
+                    offerExampleUndo(batch)
+                    if browser?.isPresented != true || deletedCount > 0 {
+                        showStatus(uiText("Added %lld example clips", Int64(batch.ids.count)), symbol: "checkmark.circle")
+                    }
+                case .success(.removed(let count, let missing)):
+                    offerExampleUndo(nil)
+                    for (id, controller) in pinnedPreviews where missing.contains(id) { controller.close() }
+                    if let id = (preview?.loadingEntry ?? preview?.entry)?.id, missing.contains(id) { preview?.close() }
+                    browser?.invalidateSelection(removing: missing)
+                    showStatus(count == 0 ? uiText("No unchanged examples to remove")
+                                          : uiText("Removed %lld example clips", Int64(count)), symbol: "checkmark.circle")
+                }
+                if browser?.isPresented == true { browser?.refreshAfterStorageChange(waitingForReorder: true) }
+                if database?.window?.isVisible == true { database?.refresh() }
+            }
+        }
+    }
+
+    // Keep this separate from a pending deletion. Creating examples must not
+    // commit it, change its deadline or replace its undo action.
+    private func offerExampleUndo(_ batch: HistoryExampleBatch?) {
+        exampleExpiry?.invalidate()
+        exampleExpiry = nil
+        exampleBatch = batch
+        exampleState = ExampleClipState(count: batch?.ids.count ?? 0)
+        guard batch != nil else { return }
+        let timer = Timer(timeInterval: 12, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.offerExampleUndo(nil) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        exampleExpiry = timer
     }
 
     private func stageDelete(_ entries: [ClipSummary]) {

@@ -75,7 +75,14 @@ final class QuickPreviewSurface: NSView {
     func installContent(_ view: NSView) {
         content.removeFromSuperview()
         content = view
-        view.frame = bounds
+        // Keep the final line selectable even when hovering reveals the bar.
+        // The space belongs to this host, so pinning the same view releases
+        // it without changing the text container, selection or scroll insets.
+        if view is PagedTextPreview || (view as? NSScrollView)?.documentView is NSTextView {
+            view.frame = bounds.divided(atDistance: toolbar.frame.height, from: .minYEdge).remainder
+        } else {
+            view.frame = bounds
+        }
         view.autoresizingMask = [.width, .height]
         addSubview(view, positioned: .below, relativeTo: toolbar)
     }
@@ -102,7 +109,7 @@ final class QuickPreviewSurface: NSView {
     private func setToolsVisible(_ visible: Bool) {
         guard !isSharing, visible != showingTools else { return }
         showingTools = visible
-        let origin = NSPoint(x: 0, y: visible ? 0 : -40)
+        let origin = NSPoint(x: 0, y: visible ? 0 : -toolbar.frame.height)
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             toolbar.setFrameOrigin(origin)
         } else {

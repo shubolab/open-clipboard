@@ -1,3 +1,8 @@
+0.19.57
+• Choose Create Example Clips in an empty history to try text, images, links, colors and rich text. Undo within 12 seconds to remove unchanged examples.
+• You can select the last line of a text preview above the toolbar. Pinning keeps the selection.
+• Right-click a content exclusion rule to enable, disable, edit or remove it.
+
 0.19.56
 • The picker keeps only a few pages of summaries while scrolling. Reopen it to return directly to your last position.
 • Extend or shrink a selection across pages with Shift. Select All reads IDs first and preserves display order.

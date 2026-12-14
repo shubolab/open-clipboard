@@ -3,11 +3,34 @@ import ClipboardCore
 import UniformTypeIdentifiers
 
 @MainActor
+private final class ContentRulesTable: NSTableView {
+    var menuForRow: ((Int) -> NSMenu?)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        if event.type == .keyDown || event.type == .keyUp { return menuForRow?(selectedRow) }
+        return menuForRow?(row(at: convert(event.locationInWindow, from: nil)))
+    }
+}
+
+// AppKit turns the system context-menu key into a click at the center of this rect.
+@available(macOS 15.0, *)
+extension ContentRulesTable: NSViewContentSelectionInfo {
+    nonisolated var selectionAnchorRect: NSRect {
+        guard Thread.isMainThread else { return .null }
+        return MainActor.assumeIsolated {
+            selectedRow >= 0 ? rect(ofRow: selectedRow) : .null
+        }
+    }
+}
+
+@MainActor
 final class ContentExclusionRulesWindowController: NSWindowController, NSWindowDelegate {
     private static let statisticsColumn = NSUserInterfaceItemIdentifier("statistics")
+    private enum RuleAction: Int { case toggle, edit, remove }
 
     private let preferences: AppPreferences
-    private let table = NSTableView()
+    private let table = ContentRulesTable()
+    private weak var activeRuleMenu: NSMenu?
     private let editButton = NSButton()
     private let removeButton = NSButton()
     private let testButton = NSButton()
@@ -69,6 +92,7 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
     }
 
     func windowWillClose(_ notification: Notification) {
+        activeRuleMenu = nil
         onClose?()
     }
 
@@ -94,6 +118,7 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
         table.delegate = self
         table.target = self
         table.doubleAction = #selector(editRule(_:))
+        table.menuForRow = { [weak self] row in self?.ruleMenu(at: row) }
         table.setAccessibilityLabel(settingsText("Content Rules"))
 
         let scroll = NSScrollView()
@@ -176,6 +201,7 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
     }
 
     private func reload(selecting id: UUID? = nil) {
+        activeRuleMenu = nil
         rules = preferences.contentExclusionRules
         table.reloadData()
         if let id, let index = rules.firstIndex(where: { $0.id == id }) {
@@ -256,11 +282,48 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
         formatCaption.isHidden = value == nil
     }
 
+    private func ruleMenu(at row: Int) -> NSMenu? {
+        activeRuleMenu = nil
+        guard rules.indices.contains(row), window?.attachedSheet == nil else { return nil }
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        let rule = rules[row]
+        let menu = NSMenu()
+        func add(_ title: String, _ action: RuleAction) {
+            let item = menu.addItem(withTitle: title, action: #selector(performRuleAction(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = action.rawValue
+            item.representedObject = rule
+        }
+        add(rule.isEnabled ? settingsText("Disable Rule") : settingsText("Enable Rule"), .toggle)
+        add(settingsText("Edit Rule…"), .edit)
+        menu.addItem(.separator())
+        add(settingsText("Remove Rule"), .remove)
+        activeRuleMenu = menu
+        return menu
+    }
+
+    @objc private func performRuleAction(_ sender: NSMenuItem) {
+        guard let menu = sender.menu, menu === activeRuleMenu else { return }
+        activeRuleMenu = nil
+        guard window?.attachedSheet == nil, let rule = sender.representedObject as? ClipboardExclusionRule,
+              selectedRule == rule, let action = RuleAction(rawValue: sender.tag) else { return }
+        // An import can replace the rules while AppKit is tracking this menu.
+        guard rules == preferences.contentExclusionRules else { return refreshRules() }
+        switch action {
+        case .toggle: setEnabled(!rule.isEnabled, at: table.selectedRow)
+        case .edit: editRule(sender)
+        case .remove: removeRule()
+        }
+    }
+
     @objc private func toggleRule(_ sender: NSButton) {
-        let row = table.row(for: sender)
+        setEnabled(sender.state == .on, at: table.row(for: sender))
+    }
+
+    private func setEnabled(_ enabled: Bool, at row: Int) {
         guard rules.indices.contains(row) else { return }
         var updated = rules
-        updated[row].isEnabled = sender.state == .on
+        updated[row].isEnabled = enabled
         do {
             try save(updated, selecting: selectedRule?.id)
         } catch {
@@ -486,6 +549,7 @@ extension ContentExclusionRulesWindowController: NSTableViewDataSource, NSTableV
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
+        activeRuleMenu = nil
         updateControls()
     }
 }
