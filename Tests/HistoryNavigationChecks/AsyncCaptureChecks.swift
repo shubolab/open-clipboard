@@ -104,6 +104,23 @@ extension HistoryNavigationChecks {
             try await require(.published)
         }
 
+        try commands.fileHandleForWriting.write(contentsOf: Data([SlowProvider.Command.delayed.rawValue]))
+        try await require(.published)
+        let inspector = PasteboardInspector.controller(for: board, autosaveName: nil)
+        let start = ContinuousClock.now
+        inspector.inspectSelected()
+        let read = inspector.inspection
+        try await require(.reading)
+        try expect(read != nil && inspector.preview == nil && ContinuousClock.now - start < .milliseconds(400),
+                   "Inspect must not block AppKit for a promised representation")
+        inspector.showClipboard()
+        try await require(.finished)
+        await read?.value
+        try expect(inspector.preview == nil && inspector.details.string.isEmpty && inspector.inspection == nil,
+                   "Refreshing the very same clipboard generation discards the promised value")
+        inspector.close()
+        print("PASS responsive viewer during promised reads and cancellation on refresh")
+
         var captures = [(draft: ClipDraft, version: Int)]()
         let monitor = MacClipboard(pasteboard: board) { draft, _, version in captures.append((draft, version)) }
         monitor.pollingInterval = .normal

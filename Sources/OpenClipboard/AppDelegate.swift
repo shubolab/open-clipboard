@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var browser: HistoryWindow?
     private var appliedAllLayout: HistoryPanelStyle?
     private var returningToMenuBar: (window: Int, target: pid_t, until: ContinuousClock.Instant)?
+    private var dockRemovalObserver: NSObjectProtocol?
     // Keep just the collection metadata when dismissing the picker. Reading it
     // from SQLite while a new capture is being saved would delay the first frame.
     private var cachedLists: [ClipList] = []
@@ -339,6 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cancelPasteDelivery()
         if let boardAccessObserver { NSWorkspace.shared.notificationCenter.removeObserver(boardAccessObserver) }
         if let keyboardLayoutObserver { DistributedNotificationCenter.default().removeObserver(keyboardLayoutObserver) }
+        cancelDockRemovalObserver()
         for observer in calendarObservers { NotificationCenter.default.removeObserver(observer) }
         stopMonitoringShortcutRecovery()
         retentionTimer?.invalidate()
@@ -645,7 +647,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.statusItem?.button?.highlight(false)
             self?.preview?.close()
             if self?.browser === history { self?.invalidateRichTextExcerpts() }
-            if history?.mode == .standalone { self?.setHistoryActivationPolicy(for: .panel) }
+            if history?.mode == .standalone { self?.scheduleDockRemoval() }
             DispatchQueue.main.async { [weak self, weak history] in
                 if self?.browser === history, history?.isPresented == false {
                     self?.browser = nil
@@ -667,7 +669,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         previousPanel = (state, captureCount)
     }
 
+    // Moving out of the Dock can asynchronously deactivate an already-key
+    // viewer or editor. Let AppKit finish the focus change, then stay in the
+    // Dock only until the foreground window hands off its keyboard focus.
+    private func scheduleDockRemoval() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, NSApp.activationPolicy() == .regular,
+                  !(self.browser?.mode == .standalone && self.browser?.isPresented == true) else { return }
+            self.cancelDockRemovalObserver()
+            if NSApp.isActive, let key = NSApp.keyWindow, key.isVisible,
+               !key.styleMask.contains(.nonactivatingPanel) {
+                self.dockRemovalObserver = NotificationCenter.default.addObserver(
+                    forName: NSWindow.didResignKeyNotification, object: key, queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.scheduleDockRemoval() }
+                }
+            } else {
+                self.setHistoryActivationPolicy(for: .panel)
+            }
+        }
+    }
+
+    private func cancelDockRemovalObserver() {
+        guard let dockRemovalObserver else { return }
+        NotificationCenter.default.removeObserver(dockRemovalObserver)
+        self.dockRemovalObserver = nil
+    }
+
     private func setHistoryActivationPolicy(for mode: HistoryWindow.Mode) {
+        cancelDockRemovalObserver()
         // The two-process panel check exercises the actual window transition.
         guard !testing || pasteEvents != nil else { return }
         let policy: NSApplication.ActivationPolicy = mode == .standalone ? .regular : .accessory
@@ -2774,6 +2804,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             history?.onPreviewKey = { [weak controller] event in
                 controller?.handleResultKey(event) == true
             }
+            history?.onPreviewFind = { [weak controller] command in
+                controller?.handleResultFind(command) == true
+            }
             preview = controller
             updateQuickPreview(for: entry)
         }
@@ -2827,6 +2860,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         preview = nil
         browser?.onPreviewSelectionChange = nil
         browser?.onPreviewKey = nil
+        browser?.onPreviewFind = nil
     }
 
     private func copyPreviewedClip(_ preview: ClipPreview) {

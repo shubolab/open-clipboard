@@ -1,9 +1,23 @@
 import AppKit
+import Carbon
+import ClipboardCore
 import UniformTypeIdentifiers
 
 @MainActor
+private final class InspectorFormatTable: NSTableView {
+    var turnPage: ((Int) -> Bool)?
+
+    override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+           event.keyCode == kVK_LeftArrow || event.keyCode == kVK_RightArrow,
+           turnPage?(event.keyCode == kVK_LeftArrow ? -1 : 1) == true { return }
+        super.keyDown(with: event)
+    }
+}
+
+@MainActor
 private final class InspectorDropScrollView: NSScrollView {
-    var onDrop: ((NSPasteboard) -> Bool)?
+    var onDrop: ((NSPasteboard, Bool) -> Bool)?
 
     func registerInspectorTypes() {
         let standard: [NSPasteboard.PasteboardType] = [
@@ -30,7 +44,7 @@ private final class InspectorDropScrollView: NSScrollView {
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         layer?.borderWidth = 0
         guard sender.draggingSourceOperationMask.contains(.copy) else { return false }
-        return onDrop?(sender.draggingPasteboard) ?? false
+        return onDrop?(sender.draggingPasteboard, sender.draggingSource != nil) ?? false
     }
 }
 
@@ -52,15 +66,25 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
         let type: NSPasteboard.PasteboardType
     }
 
-    let table = NSTableView()
+    private let formats = InspectorFormatTable()
+    var table: NSTableView { formats }
     private let clipboard: NSPasteboard
-    private var drop: (board: NSPasteboard, generation: Int)?
+    private var drop: (board: NSPasteboard, generation: Int, local: Bool)?
     private let itemScroll = InspectorDropScrollView()
     private let status = NSTextField(labelWithString: "")
     private let heading = NSTextField(labelWithString: "")
     private let prompt = HistoryDialogs.note("")
     let details: NSTextView
     private let detailScroll: NSScrollView
+    private let canvas = NSView()
+    private let picture = NSImageView()
+    private let caption = NSTextField(labelWithString: "")
+    private lazy var previous = icon("chevron.left", "Previous Page") { [weak self] in self?.movePage(-1) }
+    private lazy var next = icon("chevron.right", "Next Page") { [weak self] in self?.movePage(1) }
+    private lazy var destinationButton = DialogActionButton("") { [weak self] in self?.openDestination() }
+    private lazy var controls = NSStackView(views: [previous, caption, next, destinationButton])
+    private var quickLook: FileClipPreview?
+    private(set) var inspection: Task<Void, Never>?
     private let info = NSStackView()
     private let identifier = NSTextField(labelWithString: "")
     private let item = NSTextField(labelWithString: "")
@@ -105,13 +129,14 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
         table.delegate = self
         table.target = self
         table.doubleAction = #selector(inspectSelected)
+        formats.turnPage = { [weak self] in self?.movePage($0) == true }
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         table.autoresizingMask = .width
         table.setAccessibilityLabel(settingsText("Clipboard Formats"))
         itemScroll.documentView = table
         itemScroll.hasVerticalScroller = true
         itemScroll.registerInspectorTypes()
-        itemScroll.onDrop = { [weak self] in self?.showDrop($0) ?? false }
+        itemScroll.onDrop = { [weak self] in self?.showDrop($0, local: $1) ?? false }
         details.setAccessibilityLabel(settingsText("Selected clipboard representation"))
         buildContent(in: window)
         window.initialFirstResponder = table
@@ -126,6 +151,8 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
     required init?(coder: NSCoder) { nil }
 
     func windowWillClose(_ notification: Notification) {
+        clearPreview()
+        drop = nil
         if Self.active === self { Self.active = nil }
     }
 
@@ -175,25 +202,42 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
             dropHint.widthAnchor.constraint(equalTo: sidebar.widthAnchor)
         ])
 
-        let center = NSView()
+        let center = NSStackView(views: [canvas, controls])
+        center.orientation = .vertical
+        center.alignment = .centerX
+        center.spacing = 8
+        controls.alignment = .centerY
+        controls.spacing = 8
+        caption.textColor = .secondaryLabelColor
+        caption.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        picture.imageScaling = .scaleProportionallyDown
+        for axis in [NSLayoutConstraint.Orientation.horizontal, .vertical] {
+            picture.setContentCompressionResistancePriority(.init(1), for: axis)
+            picture.setContentHuggingPriority(.init(1), for: axis)
+        }
         detailScroll.borderType = .noBorder
         details.textContainerInset = NSSize(width: 10, height: 14)
         prompt.setContentHuggingPriority(.init(1), for: .horizontal)
         prompt.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         prompt.alignment = .center
         prompt.font = .systemFont(ofSize: 14, weight: .medium)
-        for view in [detailScroll, prompt] {
+        for view in [detailScroll, picture, prompt] {
             view.translatesAutoresizingMaskIntoConstraints = false
-            center.addSubview(view)
+            canvas.addSubview(view)
         }
         NSLayoutConstraint.activate([
-            detailScroll.topAnchor.constraint(equalTo: center.topAnchor),
-            detailScroll.bottomAnchor.constraint(equalTo: center.bottomAnchor),
-            detailScroll.leadingAnchor.constraint(equalTo: center.leadingAnchor),
-            detailScroll.trailingAnchor.constraint(equalTo: center.trailingAnchor),
-            prompt.centerYAnchor.constraint(equalTo: center.centerYAnchor),
-            prompt.leadingAnchor.constraint(equalTo: center.leadingAnchor, constant: 18),
-            prompt.trailingAnchor.constraint(equalTo: center.trailingAnchor, constant: -18)
+            canvas.widthAnchor.constraint(equalTo: center.widthAnchor),
+            detailScroll.topAnchor.constraint(equalTo: canvas.topAnchor),
+            detailScroll.bottomAnchor.constraint(equalTo: canvas.bottomAnchor),
+            detailScroll.leadingAnchor.constraint(equalTo: canvas.leadingAnchor),
+            detailScroll.trailingAnchor.constraint(equalTo: canvas.trailingAnchor),
+            picture.topAnchor.constraint(equalTo: canvas.topAnchor),
+            picture.bottomAnchor.constraint(equalTo: canvas.bottomAnchor),
+            picture.leadingAnchor.constraint(equalTo: canvas.leadingAnchor),
+            picture.trailingAnchor.constraint(equalTo: canvas.trailingAnchor),
+            prompt.centerYAnchor.constraint(equalTo: canvas.centerYAnchor),
+            prompt.leadingAnchor.constraint(equalTo: canvas.leadingAnchor, constant: 18),
+            prompt.trailingAnchor.constraint(equalTo: canvas.trailingAnchor, constant: -18)
         ])
 
         info.orientation = .vertical
@@ -317,11 +361,11 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
     }
 
     @discardableResult
-    func showDrop(_ pasteboard: NSPasteboard) -> Bool {
+    func showDrop(_ pasteboard: NSPasteboard, local: Bool = false) -> Bool {
         let change = pasteboard.changeCount
         guard pasteboard.pasteboardItems?.contains(where: { !$0.types.isEmpty }) == true,
               pasteboard.changeCount == change else { return false }
-        drop = (pasteboard, change)
+        drop = (pasteboard, change, local)
         showDroppedItems()
         return !entries.isEmpty
     }
@@ -343,6 +387,13 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
     }
 
     private func clearPreview() {
+        inspection?.cancel()
+        inspection = nil
+        closeQuickLook()
+        picture.image = nil
+        picture.isHidden = true
+        controls.isHidden = true
+        detailScroll.isHidden = false
         preview = nil
         details.string = ""
         heading.stringValue = ""
@@ -369,9 +420,11 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
         prompt.stringValue = settingsText("Double-click a format or press Return to inspect it.")
     }
 
-    @objc func inspectSelected() {
+    @objc func inspectSelected() { inspect(page: 1) }
+
+    private func inspect(page: Int) {
         let row = table.selectedRow
-        guard entries.indices.contains(row) else { return }
+        guard entries.indices.contains(row), inspection == nil else { return }
         let dropped = source.selectedSegment == 1
         guard let pasteboard = dropped ? drop?.board : clipboard, pasteboard.changeCount == generation,
               !dropped || drop?.generation == generation else {
@@ -379,24 +432,32 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
             return
         }
         let entry = entries[row]
-        let items = pasteboard.pasteboardItems ?? []
-        let value = items.indices.contains(entry.item) ? items[entry.item].data(forType: entry.type) : nil
-        guard pasteboard.changeCount == generation else {
-            reportSourceChange()
-            return
-        }
+        let version = generation
+        let request = InspectorReader.Request(name: pasteboard.name.rawValue, generation: version, item: entry.item,
+                                              format: entry.type.rawValue, localDrag: dropped && drop?.local == true)
         clearPreview()
-        prompt.isHidden = true
-        guard let data = value else {
-            details.string = settingsText("This representation is unavailable.")
-            return
+        inspectButton.isEnabled = false
+        prompt.stringValue = settingsText("Preparing preview…")
+        inspection = Task(priority: .userInitiated) { [weak self] in
+            let result = await InspectorReader.shared.read(request, page: page)
+            guard !Task.isCancelled, let self else { return }
+            self.inspection = nil
+            guard pasteboard.changeCount == version else {
+                self.reportSourceChange()
+                return
+            }
+            self.prompt.isHidden = true
+            self.inspectButton.isEnabled = true
+            guard let result else {
+                self.details.string = settingsText("This representation is unavailable.")
+                return
+            }
+            self.preview = result
+            self.size.stringValue = settingsText("%lld bytes", Int64(result.byteCount))
+            self.rawButton.isEnabled = result.decoded != nil || result.artwork != nil
+            self.rawButton.state = self.rawButton.isEnabled ? .off : .on
+            self.updatePreview()
         }
-        let result = InspectorPreview(data: data, type: entry.type)
-        preview = result
-        size.stringValue = settingsText("%lld bytes", Int64(result.byteCount))
-        rawButton.isEnabled = result.decoded != nil
-        rawButton.state = result.decoded == nil ? .on : .off
-        updatePreview()
     }
 
     private var excerpt: String? {
@@ -405,18 +466,94 @@ final class PasteboardInspector: NSWindowController, NSWindowDelegate, NSTableVi
     }
 
     private func updatePreview() {
-        guard let preview, let excerpt else { return }
-        heading.stringValue = rawButton.state == .on ? settingsText("Raw Bytes") : preview.title
+        guard let preview else { return }
+        closeQuickLook()
+        let raw = rawButton.state == .on
+        let artwork = raw ? nil : preview.artwork
+        let destination = raw ? nil : preview.destination
+        heading.stringValue = raw ? settingsText("Raw Bytes") : preview.title
+        controls.isHidden = artwork == nil && destination == nil
+        previous.isHidden = artwork?.isPDF != true
+        next.isHidden = previous.isHidden
+        caption.isHidden = artwork == nil
+        destinationButton.isHidden = destination == nil
+        detailScroll.isHidden = artwork != nil
+        picture.isHidden = artwork == nil
+        let label = settingsText(artwork == nil ? "Copy Preview" : "Copy Preview as Image")
+        copyButton.toolTip = label
+        copyButton.setAccessibilityLabel(label)
+        if let artwork {
+            let image = artwork.image
+            picture.image = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+            previous.isEnabled = artwork.page > 1
+            next.isEnabled = artwork.page < artwork.pageCount
+            caption.stringValue = artwork.isPDF
+                ? settingsText("Page %lld of %lld", Int64(artwork.page), Int64(artwork.pageCount))
+                : settingsText("%lld × %lld pixels", Int64(image.width), Int64(image.height))
+            picture.setAccessibilityLabel(preview.title + ", " + caption.stringValue)
+            details.string = ""
+            copyButton.isEnabled = true
+            return
+        }
+        picture.image = nil
+        if let destination {
+            destinationButton.title = settingsText(destination.isFileURL ? "Quick Look" : "Open in Browser")
+        }
+        guard let excerpt else { return }
         copyButton.isEnabled = !excerpt.isEmpty
-        details.font = .monospacedSystemFont(ofSize: rawButton.state == .on ? 11 : 13, weight: .regular)
+        details.font = .monospacedSystemFont(ofSize: raw ? 11 : 13, weight: .regular)
         details.string = settingsText("%@\n%lld bytes", identifier.stringValue, Int64(preview.byteCount)) + "\n\n" + excerpt
         details.scrollToBeginningOfDocument(nil)
     }
 
+    @discardableResult
+    private func movePage(_ delta: Int) -> Bool {
+        guard rawButton.state == .off, let artwork = preview?.artwork, artwork.isPDF else { return false }
+        if (1...artwork.pageCount).contains(artwork.page + delta) { inspect(page: artwork.page + delta) }
+        return true
+    }
+
+    private func openDestination() {
+        guard rawButton.state == .off, let url = preview?.destination else { return }
+        guard url.isFileURL else {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        if quickLook != nil {
+            closeQuickLook()
+            return
+        }
+        let path = ClipboardRepresentation(type: NSPasteboard.PasteboardType.fileURL.rawValue, data: Data(url.absoluteString.utf8))
+        guard let files = FilePreviewGroup(payload: .init(items: [.init(representations: [path])])) else { return }
+        let view = FileClipPreview(frame: canvas.bounds, files: files)
+        view.autoresizingMask = [.width, .height]
+        canvas.addSubview(view)
+        quickLook = view
+        detailScroll.isHidden = true
+        destinationButton.title = settingsText("Show File URL")
+    }
+
+    private func closeQuickLook() {
+        guard let quickLook else { return }
+        quickLook.close()
+        quickLook.removeFromSuperview()
+        self.quickLook = nil
+        destinationButton.title = settingsText("Quick Look")
+        detailScroll.isHidden = false
+    }
+
     func copyPreview() {
-        guard let excerpt, !excerpt.isEmpty else { return }
+        guard let preview else { return }
+        let item = NSPasteboardItem()
+        if rawButton.state == .off, let artwork = preview.artwork {
+            guard let bytes = NSBitmapImageRep(cgImage: artwork.image).tiffRepresentation(using: .none, factor: 0),
+                  item.setData(bytes, forType: .tiff) else { return }
+        } else {
+            guard let excerpt, !excerpt.isEmpty, item.setString(excerpt, forType: .string) else { return }
+        }
+        if preview.concealed { item.setData(Data(), forType: MacClipboard.concealedType) }
         clipboard.clearContents()
-        clipboard.setString(excerpt, forType: .string)
+        clipboard.writeObjects([item])
     }
 
     private func reportSourceChange() {

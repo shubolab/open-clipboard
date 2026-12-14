@@ -296,6 +296,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         didSet { if isPagingPreview { cancelPageRead() } }
     }
     var onPreviewKey: ((NSEvent) -> Bool)?
+    var onPreviewFind: ((ClipPreview.MatchCommand) -> Bool)?
     var isPagingPreview: Bool { searchInput.previewAnchor != nil }
     var onDismiss: ((HistoryPanelSnapshot?) -> Void)?
     var onSwitchMode: (() -> Void)?
@@ -400,6 +401,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private var offersExampleUndo: Bool {
         exampleState.offersUndo && deletedCount == 0 && !showAccessHint && !exampleState.busy
     }
+    private var hasHistoryUndo: Bool { deletedCount > 0 || offersExampleUndo }
     private let footer = NSTextField(labelWithString: "")
     private let statusBar = NSView()
     private var statusBarBottom: NSLayoutConstraint?
@@ -433,10 +435,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private var activePickerMenu: NSMenu?
     private var isChoosing: Bool { activePickerMenu != nil || collectionPopover != nil }
     private let contentArea = NSView()
-    private let listScroll = NSScrollView()
+    private let listScroll = ResultsScrollView()
     private var listTopInset: NSLayoutConstraint?
     private var listBottomInset: NSLayoutConstraint?
-    private let gridScroll = NSScrollView()
+    private let gridScroll = ResultsScrollView()
     private var lists: [ClipList] = []
     private var sidebarOrder: [String] = []
     private var collectionLayout = HistoryCollectionLayout()
@@ -2418,7 +2420,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let isConfirming = pendingDeletion != nil
         cancelDeletionButton.isHidden = !isConfirming
         confirmDeletionButton.isHidden = !isConfirming
-        let hasUndo = deletedCount > 0 || offersExampleUndo
+        let hasUndo = hasHistoryUndo
         undoButton.isHidden = isConfirming || !hasUndo
         undoButton.toolTip = offersExampleUndo ? uiText("Remove unchanged example clips") : uiText("Restore deleted clips")
         if !undoButton.isHidden {
@@ -3298,7 +3300,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             case "n": perform(.newText)
             case "s":
                 if !waitForSearch(.save) { performSingleCommand(.save) }
-            case "z" where editing == nil && (deletedCount > 0 || offersExampleUndo): undoHistoryChange()
+            case "z" where editing == nil && hasHistoryUndo: undoHistoryChange()
             case ",": perform(.preferences)
             default: return event
             }
@@ -3438,6 +3440,24 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         canEditResults && (unloadedSelection?.count ?? selectionRange.count) > 0
     }
 
+    // Receive undo: before NSWindow's text undo manager, only on the two
+    // results views' responder path. Deleting the last row must still be undoable.
+    private final class ResultsScrollView: NSScrollView, NSMenuItemValidation {
+        private var undoTarget: HistoryWindow? {
+            guard let history = window?.delegate as? HistoryWindow, window?.isKeyWindow == true,
+                  history.acceptsHistoryCommand, history.resultsHaveFocus, history.hasHistoryUndo else { return nil }
+            return history
+        }
+
+        func validateMenuItem(_ item: NSMenuItem) -> Bool {
+            item.action != #selector(undoResults(_:)) || undoTarget != nil
+        }
+
+        @objc(undo:) func undoResults(_ sender: Any?) {
+            undoTarget?.undoHistoryChange()
+        }
+    }
+
     @objc(save:) func saveSelection(_ sender: Any?) {
         guard window?.isKeyWindow == true, canSaveSelection else { return }
         performSingleCommand(.save)
@@ -3446,7 +3466,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     @objc(performFindPanelAction:) func findInHistory(_ sender: Any?) {
         guard let item = sender as? NSMenuItem, item.action == #selector(findInHistory(_:)),
               validateMenuItem(item) else { return }
-        focusHistorySearch()
+        if item.tag == Int(NSTextFinder.Action.showFindInterface.rawValue) {
+            focusHistorySearch()
+        } else {
+            _ = onPreviewFind?(.move(backwards: item.tag == Int(NSTextFinder.Action.previousMatch.rawValue)))
+        }
     }
 
     @objc(delete:) func deleteSelectedClips(_ sender: Any?) {
@@ -4807,7 +4831,13 @@ extension HistoryWindow: NSMenuDelegate, NSMenuItemValidation {
         case #selector(pasteSelectedClip(_:)), #selector(pasteSelectedClipAsPlainText(_:)):
             return focused && canPasteSelectedClip
         case #selector(findInHistory(_:)):
-            return focused && canFocusHistorySearch && menuItem.tag == Int(NSTextFinder.Action.showFindInterface.rawValue)
+            guard focused, canFocusHistorySearch else { return false }
+            switch menuItem.tag {
+            case Int(NSTextFinder.Action.showFindInterface.rawValue): return true
+            case Int(NSTextFinder.Action.nextMatch.rawValue), Int(NSTextFinder.Action.previousMatch.rawValue):
+                return canEditResults && onPreviewFind?(.validate) == true
+            default: return false
+            }
         case #selector(copySelectedClips(_:)), #selector(deleteSelectedClips(_:)):
             return canEditSelection
         case #selector(selectAllFromMenu(_:)):

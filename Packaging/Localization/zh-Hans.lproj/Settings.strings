@@ -304,6 +304,17 @@
 "Raw Bytes" = "原始字节";
 "Property List" = "属性列表";
 "Copy Preview" = "复制预览内容";
+"Copy Preview as Image" = "将当前预览复制为图片";
+"Previous Page" = "上一页";
+"Next Page" = "下一页";
+"Page %lld of %lld" = "第 %lld 页，共 %lld 页";
+"%lld × %lld pixels" = "%lld × %lld 像素";
+"Image Preview" = "图片预览";
+"Preparing preview…" = "正在准备预览…";
+"File URL" = "文件地址";
+"Quick Look" = "快速查看";
+"Show File URL" = "显示文件地址";
+"Open in Browser" = "在浏览器中打开";
 "Show Details" = "显示详细信息";
 "Item %lld" = "条目 %lld";
 "%lld bytes" = "%lld 字节";

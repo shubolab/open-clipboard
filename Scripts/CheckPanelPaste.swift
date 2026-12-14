@@ -623,6 +623,46 @@ struct CheckPanelPaste {
         try await checkDelayedReorder(delegate, store: store, preferences: preferences, board: board, button: button)
         try await checkQuickPasteScan(delegate, store: store, preferences: preferences, board: board, button: button)
         try await checkSearchDuringReorder(delegate, store: store, preferences: preferences, board: board, button: button)
+        try await checkInspectorMenu(delegate, writer: writer)
+    }
+
+    private static func checkInspectorMenu(_ delegate: AppDelegate, writer: MacClipboard) async throws {
+        let board = writer.inspectionPasteboard
+        try check(board.name != .general, "Inspector needs a private board")
+        writer.stop()
+        defer { writer.start() }
+        guard let sample = try ExampleClips.drafts().first(where: { $0.kind == .image }),
+              let png = sample.payload.items.first?.representations.first(where: { $0.type == "public.png" }) else {
+            throw Failure(reason: "Missing sample picture")
+        }
+        board.clearContents()
+        try check(board.setData(png.data, forType: .png), "Supply a private image")
+        let version = board.changeCount
+        func invoke(_ menu: NSMenu) throws {
+            let index = menu.indexOfItem(withTitle: uiText("Pasteboard Viewer"))
+            try check(index >= 0, "Missing pasteboard viewer action")
+            menu.performActionForItem(at: index)
+        }
+        try invoke(delegate.makeActionsMenu())
+        try await wait("Inspector did not become key") { NSApp.keyWindow?.windowController is PasteboardInspector }
+        guard let window = NSApp.keyWindow, let viewer = window.windowController as? PasteboardInspector else {
+            throw Failure(reason: "Missing inspector window")
+        }
+        defer { if window.isVisible { window.close() } }
+        try check(viewer.preview == nil && viewer.inspection == nil && viewer.table.selectedRow == 0,
+                  "Opening the viewer must stop at the list of formats")
+        try key(kVK_Return, "\r", in: window)
+        try await wait("Return did not inspect the selected image") { viewer.preview?.artwork != nil }
+        // The Dock transition from the previous standalone history can
+        // deactivate the new key window after it first accepted Return.
+        try await Task.sleep(for: .milliseconds(180))
+        try check(window.isKeyWindow && NSApp.isActive, "Leaving the Dock took focus from the inspector")
+        try invoke(delegate.makeActionsMenu(historyTools: NSMenu(title: "History")))
+        try check(NSApp.keyWindow === window && viewer.preview?.byteCount == png.data.count && board.changeCount == version,
+                  "Reopening through the picker gear must preserve the selected image and source")
+        window.close()
+        try await wait("Closing the inspector did not restore menu bar mode") { NSApp.activationPolicy() == .accessory }
+        print("PASS menu bar inspector, keyboard image inspection and reopening from picker actions")
     }
 
     private static func showsStatus(_ title: String) -> Bool {

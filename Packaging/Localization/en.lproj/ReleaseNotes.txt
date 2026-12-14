@@ -1,3 +1,10 @@
+0.19.58
+• Double-click an image or PDF format in the Pasteboard Viewer to see its preview. Use the arrow keys in the format list to browse PDF pages or switch to raw bytes with #.
+• The viewer reads the selected format in the background. Use Quick Look on file URLs or open web URLs in your browser.
+• Preview large uncompressed TIFFs one row at a time to reduce memory use for single images and groups.
+• Use the Edit menu in the standalone window to undo deletions or example creation and to find the next or previous match in a text preview.
+• Keep keyboard focus when opening the viewer immediately after closing the standalone history window.
+
 0.19.57
 • Choose Create Example Clips in an empty history to try text, images, links, colors and rich text. Undo within 12 seconds to remove unchanged examples.
 • You can select the last line of a text preview above the toolbar. Pinning keeps the selection.

@@ -68,7 +68,7 @@ elif [[ "${1:-}" == --measure-capture ]]; then
         done
     done
 elif [[ "${1:-}" == --measure-images ]]; then
-    for mode in seed card tiff preview whole edit text list plain original full richcard richpreview textpage textmatches links exclusion files; do
+    for mode in seed card tiff tiff-preview group-preview inspector preview whole edit text list plain original full richcard richpreview textpage textmatches links exclusion files; do
         run_checks image "$mode" "$work"
     done
 elif [[ "${1:-}" == --measure-drag ]]; then

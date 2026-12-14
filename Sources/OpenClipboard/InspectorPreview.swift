@@ -1,6 +1,44 @@
 import AppKit
 import UniformTypeIdentifiers
 
+/// Isolate promises and decoding from the UI and the capture worker. Do not
+/// move AppKit pasteboard items between actors.
+actor InspectorReader {
+    static let shared = InspectorReader()
+
+    struct Request {
+        let name: String
+        let generation: Int
+        let item: Int
+        let format: String
+        let localDrag: Bool
+
+        func fetch() -> (Data, Bool)? {
+            autoreleasepool {
+                guard !Task.isCancelled else { return nil }
+                let board = NSPasteboard(name: .init(name))
+                let type = NSPasteboard.PasteboardType(format)
+                guard board.changeCount == generation, let items = board.pasteboardItems,
+                      items.indices.contains(item), items[item].types.contains(type), !Task.isCancelled,
+                      board.changeCount == generation, let data = items[item].data(forType: type),
+                      board.changeCount == generation, !Task.isCancelled else { return nil }
+                let concealed = items.contains { !MacClipboard.concealedTypes.isDisjoint(with: $0.types) }
+                return (data, concealed)
+            }
+        }
+    }
+
+    func read(_ request: Request, page: Int) async -> InspectorPreview? {
+        // AppKit calls an in-process drag provider synchronously and requires
+        // that callback on the main thread. Decode its bytes here as usual.
+        let value = request.localDrag ? await MainActor.run { request.fetch() } : request.fetch()
+        guard let (data, concealed) = value, !Task.isCancelled else { return nil }
+        return autoreleasepool {
+            InspectorPreview(data: data, type: .init(request.format), page: page, concealed: concealed)
+        }
+    }
+}
+
 /// Only the rendered excerpts survive the user's request to inspect a representation.
 struct InspectorPreview {
     static let textLimit = 48_000
@@ -11,10 +49,20 @@ struct InspectorPreview {
     let decoded: String?
     let raw: String
     let byteCount: Int
+    let artwork: InspectorArtwork?
+    let concealed: Bool
+    private(set) var destination: URL?
 
-    init(data: Data, type: NSPasteboard.PasteboardType) {
+    init(data: Data, type: NSPasteboard.PasteboardType, page: Int = 1, concealed: Bool = false) {
+        self.concealed = concealed
         byteCount = data.count
         raw = Self.hexDump(data)
+        artwork = InspectorArtwork.render(data, type: type, page: page)
+        if let artwork {
+            title = artwork.isPDF ? "PDF" : settingsText("Image Preview")
+            decoded = nil
+            return
+        }
         let uti = UTType(type.rawValue)
         let isPlist = uti?.conforms(to: .propertyList) == true || type.rawValue == "NSFilenamesPboardType"
             || data.starts(with: "bplist".utf8) || data.starts(with: "<plist".utf8)
@@ -24,8 +72,20 @@ struct InspectorPreview {
             decoded = value
         } else if !data.starts(with: "bplist".utf8),
                   type == .URL || type == .fileURL || uti?.conforms(to: .text) == true {
-            title = settingsText("Text")
-            decoded = Self.text(data, type: type)
+            let text = Self.text(data, type: type)
+            decoded = text
+            if (type == .URL || type == .fileURL), data.count <= Self.textLimit,
+               !text.contains("\u{fffd}"), !text.contains("%00"), let url = URL(string: text, encodingInvalidCharacters: false) {
+                if url.isFileURL, url.host?.isEmpty != false || url.host?.lowercased() == "localhost",
+                   url.path.hasPrefix("/"), !url.path.utf8.contains(0), url.user == nil, url.port == nil,
+                   url.query == nil, url.fragment == nil {
+                    destination = url
+                } else if type == .URL, ["http", "https"].contains(url.scheme?.lowercased()),
+                          url.host?.isEmpty == false {
+                    destination = url
+                }
+            }
+            title = destination == nil ? settingsText("Text") : (destination?.isFileURL == true ? settingsText("File URL") : "URL")
         } else {
             title = settingsText("Raw Bytes")
             decoded = nil

@@ -1,8 +1,10 @@
 import AppKit
+import Carbon
+import PDFKit
 @testable import OpenClipboard
 
 extension HistoryNavigationChecks {
-    static func checkPasteboardInspector() throws {
+    static func checkPasteboardInspector() async throws {
         let board = NSPasteboard.withUniqueName()
         let drop = NSPasteboard.withUniqueName()
         defer {
@@ -15,9 +17,12 @@ extension HistoryNavigationChecks {
         let item = NSPasteboardItem()
         try expect(item.setDataProvider(provider, forTypes: [type]), "Install a delayed representation")
         board.clearContents()
-        try expect(board.writeObjects([item]), "Write a private pasteboard fixture")
+        board.setString("Untouched", forType: .string)
+        drop.clearContents()
+        try expect(drop.writeObjects([item]), "Write a private pasteboard fixture")
         let inspector = PasteboardInspector.controller(for: board, autosaveName: nil)
         defer { inspector.close() }
+        try expect(inspector.showDrop(drop, local: true), "Receive an in-process promised drag")
         guard let window = inspector.window, let root = window.contentView,
               let formats = inspector.table.enclosingScrollView, let detail = inspector.details.enclosingScrollView else {
             try expect(false, "The viewer needs a window, a format table and a detail pane")
@@ -48,16 +53,19 @@ extension HistoryNavigationChecks {
                    && inspector.details.string.isEmpty && !provider.wasRead,
                    "Listing and selecting formats must not read their payloads")
         inspector.inspectSelected()
-        try expect(provider.wasRead && inspector.details.string.contains(type.rawValue),
+        await inspector.inspection?.value
+        try expect(provider.wasRead && provider.onMainThread && inspector.details.string.contains(type.rawValue),
                    "Inspect reads the requested representation")
 
         try expect(inspector.details.string.contains("0000  01 02"), "Show bytes for custom binary types")
+        drop.clearContents()
         inspector.showDroppedItems()
         try expect(inspector.table.numberOfRows == 0 && inspector.preview == nil, "Do not inspect the general board in drag mode")
         drop.setString("Dropped sample", forType: .string)
         try expect(formats.registeredDraggedTypes.contains(.string) && inspector.showDrop(drop),
                    "The format table accepts a separate dropped source")
         inspector.inspectSelected()
+        await inspector.inspection?.value
         try expect(inspector.details.string.contains("Dropped sample"), "Inspect the dropped source")
         try expect(PasteboardInspector.controller(for: board, autosaveName: nil) === inspector
                    && inspector.details.string.contains("Dropped sample"), "Reopening preserves the current inspection")
@@ -65,19 +73,28 @@ extension HistoryNavigationChecks {
         inspector.showDroppedItems()
         try expect(inspector.details.string.isEmpty, "Switch sources without reading a payload")
         inspector.inspectSelected()
+        await inspector.inspection?.value
         try expect(inspector.details.string.contains("Dropped sample"), "Return to a valid dropped source")
         drop.clearContents()
         inspector.inspectSelected()
+        await inspector.inspection?.value
         try expect(!inspector.details.string.contains("Dropped sample"), "Discard stale dropped data")
         inspector.showClipboard()
         board.clearContents()
         board.setString("Replacement sample", forType: .string)
         inspector.inspectSelected()
+        await inspector.inspection?.value
         try expect(!inspector.details.string.contains("Replacement sample"), "A source change requires a fresh selection")
         inspector.inspectSelected()
+        await inspector.inspection?.value
         try expect(inspector.details.string.contains("Replacement sample"), "Refresh reads only after confirmation")
-        try checkInspectorPreview(inspector, root: root, board: board, drop: drop)
+        try await checkInspectorPreview(inspector, root: root, board: board, drop: drop)
+        try await checkInspectorMedia(inspector, root: root, board: board, drop: drop)
+        inspector.inspectSelected()
+        let pending = inspector.inspection
         window.close()
+        await pending?.value
+        try expect(inspector.preview == nil && inspector.inspection == nil, "Close clears any outstanding inspection")
         let reopened = PasteboardInspector.controller(for: board, autosaveName: nil)
         defer { reopened.close() }
         try expect(reopened !== inspector && reopened.details.string.isEmpty, "Closing releases the active inspection")
@@ -85,7 +102,7 @@ extension HistoryNavigationChecks {
     }
 
     private static func checkInspectorPreview(_ inspector: PasteboardInspector, root: NSView,
-                                              board: NSPasteboard, drop: NSPasteboard) throws {
+                                              board: NSPasteboard, drop: NSPasteboard) async throws {
         let plist = try PropertyListSerialization.data(fromPropertyList: ["title": "星光", "pinned": true,
             "tags": ["work", "personal"], "bytes": Data([0x01, 0x02])] as [String: Any], format: .binary, options: 0)
         let type = NSPasteboard.PasteboardType("com.apple.property-list")
@@ -93,6 +110,7 @@ extension HistoryNavigationChecks {
         drop.setData(plist, forType: type)
         try expect(inspector.showDrop(drop), "Accept a binary plist")
         inspector.inspectSelected()
+        await inspector.inspection?.value
         let text = inspector.preview?.decoded ?? ""
         try expect(text.contains("星光") && text.contains("true") && text.contains("work")
                    && inspector.details.string.contains(text) && board.changeCount == count,
@@ -111,6 +129,7 @@ extension HistoryNavigationChecks {
         drop.setString("new drag", forType: .string)
         inspector.showDroppedItems()
         inspector.inspectSelected()
+        await inspector.inspection?.value
         try expect(inspector.table.numberOfRows == 0 && inspector.preview == nil && !inspector.details.string.contains("new drag"),
                    "Switching sources cannot silently inspect a different drag")
 
@@ -138,10 +157,134 @@ extension HistoryNavigationChecks {
 final class InspectorDataProvider: NSObject, NSPasteboardItemDataProvider {
     private let lock = NSLock()
     private var requested = false
+    private(set) var onMainThread = false
     var wasRead: Bool { lock.withLock { requested } }
 
     func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
-        lock.withLock { requested = true }
+        lock.withLock { requested = true; onMainThread = Thread.isMainThread }
         item.setData(Data([0x01, 0x02]), forType: type)
+    }
+}
+
+extension HistoryNavigationChecks {
+    private static func checkInspectorMedia(_ inspector: PasteboardInspector, root: NSView,
+                                            board: NSPasteboard, drop: NSPasteboard) async throws {
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func button(_ title: String) throws -> NSButton {
+            guard let result = descendants(root).compactMap({ $0 as? NSButton }).first(where: {
+                ($0.title == settingsText(title) || $0.toolTip == settingsText(title)) && !$0.isHiddenOrHasHiddenAncestor
+            }) else { throw Failure(message: "Missing viewer button " + title) }
+            return result
+        }
+        func load(_ bytes: Data, type: NSPasteboard.PasteboardType) async throws {
+            drop.clearContents()
+            try expect(drop.setData(bytes, forType: type) && inspector.showDrop(drop), "Inspect private drop")
+            inspector.inspectSelected()
+            await inspector.inspection?.value
+            root.layoutSubtreeIfNeeded()
+        }
+        let change = board.changeCount
+        let sample = try bitmap(width: 2048, height: 512)
+        let alternate = try bitmap(width: 200, height: 300, tiff: true)
+        let item = NSPasteboardItem()
+        item.setData(sample.data, forType: .png)
+        item.setData(alternate.data, forType: .tiff)
+        item.setData(Data(), forType: MacClipboard.concealedType)
+        drop.clearContents()
+        try expect(drop.writeObjects([item]) && inspector.showDrop(drop), "Advertise two independent bitmaps")
+        inspector.inspectSelected()
+        let pending = inspector.inspection
+        inspector.table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        await pending?.value
+        try expect(pending?.isCancelled == true && inspector.preview == nil && inspector.details.string.isEmpty,
+                   "Changing selected format invalidates the pending decode")
+        inspector.inspectSelected()
+        await inspector.inspection?.value
+        try expect(inspector.preview?.artwork?.image.width == 200 && inspector.preview?.artwork?.image.height == 300,
+                   "Inspect the exact selected TIFF, even when PNG is first")
+        inspector.table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        inspector.inspectSelected()
+        await inspector.inspection?.value
+        root.layoutSubtreeIfNeeded()
+        let picture = descendants(root).compactMap { $0 as? NSImageView }.first { $0.image?.size.width == 1600 }
+        try expect(picture?.image?.size == NSSize(width: 1600, height: 400) && picture?.isHidden == false
+                   && (picture?.frame.width ?? 0) > 100 && inspector.details.string.isEmpty
+                   && inspector.preview?.byteCount == sample.data.count && board.changeCount == change,
+                   "Bound the preview, release the TIFF and preserve both source boards")
+        let raw = try button("Raw Bytes")
+        raw.performClick(nil)
+        try expect(picture?.image == nil && inspector.details.string.contains("89 50 4E 47"),
+                   "Switch the selected image to its original bytes")
+        inspector.copyPreview()
+        try expect(board.string(forType: .string) == inspector.preview?.raw && board.types?.contains(MacClipboard.concealedType) == true,
+                   "Hex copy must keep the sensitive marker")
+        raw.performClick(nil)
+        inspector.copyPreview()
+        try expect(board.data(forType: .tiff).flatMap(NSBitmapImageRep.init(data:))?.pixelsWide == 1600
+                   && board.types?.contains(MacClipboard.concealedType) == true, "Copy only the rendered image")
+        try await load(Data([0, 1, 2, 3]), type: .png)
+        try expect(picture?.image == nil && !raw.isEnabled && inspector.details.string.contains("00 01 02 03"),
+                   "Bad images stay raw and release the previous bitmap")
+        print("PASS inspector exact image format, resize, byte toggle, copy, concealment and cancellation")
+
+        let pdf = PDFDocument()
+        for bounds in [NSRect(x: 0, y: 0, width: 160, height: 80), NSRect(x: 0, y: 0, width: 90, height: 120)] {
+            let page = NSView(frame: bounds)
+            let data = page.dataWithPDF(inside: page.bounds)
+            guard let decoded = PDFDocument(data: data)?.page(at: 0) else { throw Failure(message: "Missing page") }
+            pdf.insert(decoded, at: pdf.pageCount)
+        }
+        guard let bytes = pdf.dataRepresentation() else { throw Failure(message: "Missing PDF") }
+        try await load(bytes, type: .pdf)
+        let next = try button("Next Page")
+        let previous = try button("Previous Page")
+        try expect(!previous.isEnabled && next.isEnabled && inspector.preview?.artwork?.image.height == 800
+                   && inspector.preview?.artwork?.pageCount == 2, "Begin with page one")
+        next.performClick(nil)
+        await inspector.inspection?.value
+        try expect(previous.isEnabled && !next.isEnabled && inspector.preview?.artwork?.image.width == 1200
+                   && inspector.preview?.artwork?.page == 2, "Render the selected PDF page only")
+        raw.performClick(nil)
+        try expect(inspector.details.string.contains("%PDF"), "Inspect the PDF bytes from page two")
+        raw.performClick(nil)
+        try expect(inspector.preview?.artwork?.page == 2, "Raw bytes toggle retains the PDF page")
+        for (key, page) in [(kVK_LeftArrow, 1), (kVK_RightArrow, 2)] {
+            let character = page == 1 ? "\u{f702}" : "\u{f703}"
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: inspector.window!.windowNumber, context: nil, characters: character,
+                charactersIgnoringModifiers: character, isARepeat: false, keyCode: UInt16(key))!
+            inspector.table.keyDown(with: event)
+            await inspector.inspection?.value
+            try expect(inspector.table.selectedRow == 0 && inspector.preview?.artwork?.page == page,
+                       "Arrow keys in the format table turn PDF pages without switching formats")
+        }
+        drop.clearContents()
+        previous.performClick(nil)
+        await inspector.inspection?.value
+        try expect(inspector.preview == nil && inspector.table.numberOfRows == 0 && picture?.image == nil,
+                   "A changed drag cannot supply a page of a different PDF")
+        print("PASS inspector PDF pages, aspect ratios, raw bytes and source change during paging")
+
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".icns")
+        try await load(Data(file.absoluteString.utf8), type: .fileURL)
+        try expect(inspector.preview?.destination == file && !descendants(root).contains { $0 is FileClipPreview },
+                   "Inspecting a file URL must not open or read a file")
+        try button("Quick Look").performClick(nil)
+        root.layoutSubtreeIfNeeded()
+        try expect(descendants(root).contains { $0 is FileClipPreview }, "Quick Look requires an explicit action")
+        raw.performClick(nil)
+        try expect(!descendants(root).contains { $0 is FileClipPreview }, "Raw mode releases Quick Look")
+        let web = "https://example.invalid/abc?q=1"
+        try await load(Data(web.utf8), type: .URL)
+        let open = try button("Open in Browser")
+        try expect(inspector.preview?.destination?.absoluteString == web && inspector.details.string.contains(web)
+                   && open.isEnabled, "Offer a browser action without contacting a website")
+        for text in ["file://remote.invalid/tmp/x", "file:///tmp/a%00b", "x-callback-url:abc", web + " other"] {
+            let item = InspectorPreview(data: Data(text.utf8), type: .URL)
+            try expect(item.destination == nil && item.decoded == text, "Invalid or non-web URLs are plain data")
+        }
+        try expect(InspectorPreview(data: Data(web.utf8), type: .string).destination == nil,
+                   "Plain text is not an actionable URL representation")
+        print("PASS inspector local file opt-in, web URL actions and inert malformed addresses")
     }
 }

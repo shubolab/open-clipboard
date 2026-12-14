@@ -266,26 +266,51 @@ struct CheckImageMemory {
             let peak = peakMiB()
             print(String(format: "Image edit, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
                          Double(row.byteCount) / 1_048_576, peak, peak - base))
+        } else if mode == "inspector" {
+            let row = try store.entries().first { $0.title == "single" }!
+            guard let source = try store.imageParts(for: row.id)?.first?.first,
+                  source.type == "public.tiff" else { throw CocoaError(.fileReadCorruptFile) }
+            // AppKit hands the viewer the complete selected representation.
+            // Include these bytes in the peak and isolate the additional cost.
+            let data = try source.data()
+            let base = peakMiB()
+            let preview = InspectorPreview(data: data, type: .tiff)
+            guard preview.artwork?.image.width == 1600, preview.artwork?.image.height == 1067,
+                  preview.raw.contains("0FF8"), preview.byteCount == data.count else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let peak = peakMiB()
+            guard peak - base < 20 else { throw CocoaError(.fileReadTooLarge) }
+            print(String(format: "Image inspector, %.2f MiB input, %.2f MiB peak, %.2f MiB added to peak",
+                         Double(data.count) / 1_048_576, peak, peak - base))
         } else {
-            let name = mode == "tiff" ? "single" : "both"
+            let name = mode == "group-preview" ? "group" : mode.hasPrefix("tiff") ? "single" : "both"
             let row = try store.entries().first { $0.title == name }!
             precondition(row.byteCount > 24 * 1024 * 1024)
             let base = peakMiB()
             let image: NSImage?
             switch mode {
             case "card", "tiff": image = await HistoryThumbnailDecoder().decode(row.id, in: store)
-            case "preview": image = try await ClipPreviewLoader.shared.load(row.id, in: store)?.image
+            case "preview", "tiff-preview": image = try await ClipPreviewLoader.shared.load(row.id, in: store)?.image
+            case "group-preview":
+                guard let group = try await ClipPreviewLoader.shared.load(row.id, in: store)?.imageGroup,
+                      case .image(let page) = await ClipPreviewLoader.shared.page(in: group, at: 0)
+                else { throw CocoaError(.fileReadCorruptFile) }
+                image = page
             case "whole":
                 let payload = try store.payload(for: row.id)!
                 image = ClipPresentation.thumbnail(payload)
             default: fatalError("Unknown image check")
             }
-            guard let image, image.size.width == (mode == "preview" ? 1600 : 220),
+            guard let image, image.size.width == (mode.hasSuffix("preview") ? 1600 : 220),
                   image.cgImage(forProposedRect: nil, context: nil, hints: nil) != nil else {
                 throw CocoaError(.fileReadCorruptFile)
             }
             let peak = peakMiB()
             if mode == "tiff", peak - base >= 12 { throw CocoaError(.fileReadTooLarge) }
+            if ["tiff-preview", "group-preview"].contains(mode), peak - base >= 20 {
+                throw CocoaError(.fileReadTooLarge)
+            }
             print(String(format: "Image %@, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
                          mode, Double(row.byteCount) / 1_048_576, peak, peak - base))
         }

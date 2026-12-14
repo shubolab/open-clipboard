@@ -448,6 +448,66 @@ extension HistoryNavigationChecks {
                    "AppKit-driven dismissal releases the preview (closed \(closes), shown \(dismissed.popover?.isShown == true))")
         print("PASS live preview anchoring, selection, keyboard, resize, pinning, close and deallocation")
         try checkGridPreviewKeys(store: store, rows: entries)
+        try checkPreviewFindMenu(store: store)
+    }
+
+    private static func checkPreviewFindMenu(store: HistoryStore) throws {
+        let value = "one hit, another hit"
+        let payload = ClipboardPayload(items: [.init(representations: [
+            .init(type: "public.utf8-plain-text", data: Data(value.utf8))
+        ])])
+        let id = try store.record(.init(kind: .text, title: value, text: value, payload: payload))
+        guard let entry = try store.entry(for: id) else { throw Failure(message: "Missing Find fixture") }
+        let history = HistoryWindow()
+        let window = history.window!
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        history.onFilter = { _, _, _, _ in [entry] }
+        history.present(anchor: .centered, lists: [], startIn: .all)
+        defer { history.dismiss() }
+        history.navigate(.all, search: "hit")
+        let down = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\u{f701}",
+            charactersIgnoringModifiers: "\u{f701}", isARepeat: false, keyCode: UInt16(kVK_DownArrow))!
+        _ = history.handleKey(down)
+        let preview = ClipPreview(entry: entry)
+        defer { preview.close() }
+        history.onPreviewFind = { [weak preview] in preview?.handleResultFind($0) == true }
+        let find = EditingMenus.edit().items.compactMap(\.submenu)[0]
+        let show = find.items[0], replace = find.items[1], next = find.items[2], previous = find.items[3]
+        func send(_ item: NSMenuItem) -> Bool { NSApp.sendAction(item.action!, to: nil, from: item) }
+        preview.update(.init(entry: entry, payload: payload, query: history.previewQuery(for: entry)))
+        find.update()
+        try expect(!next.isEnabled && !previous.isEnabled, "An unpresented preview cannot claim Find")
+
+        preview.present(relativeTo: window, rect: history.previewRect(for: id))
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.25))
+        guard let surface = preview.popover?.contentViewController?.view as? QuickPreviewSurface,
+              let text = (surface.content as? NSScrollView)?.documentView as? NSTextView else {
+            throw Failure(message: "Missing Find popover text")
+        }
+        let first = (value as NSString).range(of: "hit")
+        let last = (value as NSString).range(of: "hit", options: .backwards)
+        find.update()
+        try expect(window.firstResponder is NSTableView && next.isEnabled && previous.isEnabled && !replace.isEnabled
+                   && PreviewTextMatches.activeRange(in: text) == first, "Validating Find never advances the preview")
+        try expect(send(next) && PreviewTextMatches.activeRange(in: text) == last && send(previous)
+                   && PreviewTextMatches.activeRange(in: text) == first && window.firstResponder is NSTableView,
+                   "Native Find commands move preview matches without leaving the results")
+        preview.isCurrentSelection = { _ in false }
+        find.update()
+        try expect(!next.isEnabled && !previous.isEnabled && send(next) && PreviewTextMatches.activeRange(in: text) == first,
+                   "Late Find actions cannot move a stale preview")
+        preview.isCurrentSelection = nil
+        try expect(send(show) && window.firstResponder is NSTextView && !history.validateMenuItem(next),
+                   "Find focuses search and hands subsequent commands to the field editor")
+        _ = history.handleKey(down)
+        preview.update(.init(entry: entry, payload: payload, query: "title-only"))
+        find.update()
+        try expect(!previous.isEnabled && !next.isEnabled, "A short body with no matching text disables result Find")
+        preview.close()
+        try expect(!history.validateMenuItem(next), "A closed preview cannot claim result Find")
+        print("PASS native Find menu navigation, validation, stale selection and search focus in a live popover")
     }
 
     private static func checkGridPreviewKeys(store: HistoryStore, rows: [ClipSummary]) throws {

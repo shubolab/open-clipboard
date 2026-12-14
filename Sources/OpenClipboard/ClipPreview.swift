@@ -38,27 +38,31 @@ enum ClipPresentation {
         let bound = min(max(1, maxPixelSize), 2048)
         if part.type == NSPasteboard.PasteboardType.pdf.rawValue {
             guard let document = CGPDFDocument(provider), let page = document.page(at: 1) else { return nil }
-            let box = page.getBoxRect(.cropBox)
-            guard box.width > 0, box.height > 0, box.width.isFinite, box.height.isFinite else { return nil }
-            let scale = CGFloat(bound) / max(box.width, box.height)
-            guard scale.isFinite else { return nil }
-            let rotated = page.rotationAngle % 180 != 0
-            let width = max(1, Int(((rotated ? box.height : box.width) * scale).rounded()))
-            let height = max(1, Int(((rotated ? box.width : box.height) * scale).rounded()))
-            guard let canvas = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-            else { return nil }
-            let rect = CGRect(x: 0, y: 0, width: width, height: height)
-            canvas.setFillColor(CGColor(gray: 1, alpha: 1))
-            canvas.fill(rect)
-            canvas.concatenate(page.getDrawingTransform(.cropBox, rect: rect, rotate: 0, preserveAspectRatio: true))
-            canvas.drawPDFPage(page)
-            guard let image = canvas.makeImage() else { return nil }
-            return NSImage(cgImage: image, size: rect.size)
+            guard let image = pdfImage(page, maxSide: bound) else { return nil }
+            return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
         }
         guard let source = CGImageSourceCreateWithDataProvider(provider,
             [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         return thumbnail(source, bound: bound, prefersHDR: prefersHDR)
+    }
+
+    static func pdfImage(_ page: CGPDFPage, maxSide: Int) -> CGImage? {
+        let box = page.getBoxRect(.cropBox)
+        guard box.width.isFinite, box.height.isFinite, box.width > 0, box.height > 0 else { return nil }
+        let scale = CGFloat(maxSide) / max(box.width, box.height)
+        guard scale.isFinite, !Task.isCancelled else { return nil }
+        let rotated = page.rotationAngle % 180 != 0
+        let width = max(1, Int(((rotated ? box.height : box.width) * scale).rounded()))
+        let height = max(1, Int(((rotated ? box.width : box.height) * scale).rounded()))
+        guard let canvas = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                     space: CGColorSpaceCreateDeviceRGB(),
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let rect = CGRect(x: 0, y: 0, width: width, height: height)
+        canvas.setFillColor(CGColor(gray: 1, alpha: 1))
+        canvas.fill(rect)
+        canvas.concatenate(page.getDrawingTransform(.cropBox, rect: rect, rotate: 0, preserveAspectRatio: true))
+        canvas.drawPDFPage(page)
+        return Task.isCancelled ? nil : canvas.makeImage()
     }
 
     static func thumbnail(_ payload: ClipboardPayload, maxPixelSize: Int = 220, prefersHDR: Bool = false) -> NSImage? {
@@ -709,17 +713,39 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         return (previewContent as? FileClipPreview)?.moveSelection(by: event.keyCode == kVK_LeftArrow ? -1 : 1) == true
     }
 
+    enum MatchCommand {
+        case validate
+        case move(backwards: Bool)
+    }
+
+    // Validation runs while AppKit tracks the Find menu. Never start a scan
+    // or retain the outgoing text view just to decide whether to enable it.
+    func handleResultFind(_ command: MatchCommand) -> Bool {
+        guard !isPinned, popover?.isShown == true, popover?.isDetached == false,
+              surface?.isSharing != true else { return false }
+        return handleMatch(command)
+    }
+
     private func handleMatchKey(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
         guard event.type == .keyDown, modifiers == .command || modifiers == [.command, .shift],
-              event.charactersIgnoringModifiers?.lowercased() == "g", canUseContent, query != nil else { return false }
-        if let paged = previewContent as? PagedTextPreview, paged.window != nil, !paged.isHiddenOrHasHiddenAncestor {
-            return paged.moveMatch(backwards: modifiers.contains(.shift))
+              event.charactersIgnoringModifiers?.lowercased() == "g" else { return false }
+        return handleMatch(.move(backwards: modifiers.contains(.shift)))
+    }
+
+    private func handleMatch(_ command: MatchCommand) -> Bool {
+        guard canUseContent, let query, !query.isEmpty else { return false }
+        if let paged = previewContent as? PagedTextPreview, paged.window != nil,
+           !paged.isHiddenOrHasHiddenAncestor, paged.textView.isSelectable {
+            // A page with no local hit can still lead to a match in another section.
+            guard case .move(let backwards) = command else { return true }
+            return paged.moveMatch(backwards: backwards)
         }
         let text = ((previewContent as? NSScrollView)?.documentView as? NSTextView)
             ?? (previewContent as? LinkClipPreview)?.addressTextView
         guard let text, text.window != nil, !text.isHiddenOrHasHiddenAncestor else { return false }
-        return PreviewTextMatches.move(in: text, backwards: modifiers.contains(.shift))
+        guard case .move(let backwards) = command else { return PreviewTextMatches.activeRange(in: text) != nil }
+        return PreviewTextMatches.move(in: text, backwards: backwards)
     }
 
     // Use the unmodified letter because Option-K can be a dead key.

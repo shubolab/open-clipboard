@@ -48,7 +48,25 @@ actor ClipPreviewLoader {
 
     func thumbnail(for frame: ClipboardRepresentation) -> NSImage? {
         guard !Task.isCancelled else { return nil }
-        return autoreleasepool { ClipPresentation.thumbnail(frame, maxPixelSize: 1600, prefersHDR: true) }
+        return autoreleasepool { Self.render(frame) }
+    }
+
+    private static func render(_ frame: ClipboardRepresentation) -> NSImage? {
+        if frame.type == NSPasteboard.PasteboardType.tiff.rawValue,
+           let image = try? TIFFCardThumbnail(data: frame.data).image(maxPixelSize: 1600) {
+            return image
+        }
+        guard !Task.isCancelled else { return nil }
+        return ClipPresentation.thumbnail(frame, maxPixelSize: 1600, prefersHDR: true)
+    }
+
+    private func thumbnail(for part: ClipboardImagePart) -> NSImage? {
+        if part.type == NSPasteboard.PasteboardType.tiff.rawValue,
+           let image = try? TIFFCardThumbnail(part).image(maxPixelSize: 1600) {
+            return image
+        }
+        guard !Task.isCancelled else { return nil }
+        return ClipPresentation.thumbnail(part, maxPixelSize: 1600, prefersHDR: true)
     }
 
     func fileThumbnail(for entry: FilePreviewGroup.Entry) -> NSImage? {
@@ -71,9 +89,7 @@ actor ClipPreviewLoader {
                     guard let data = try? part.data() else { return .unavailable }
                     return .pdf(data)
                 }
-                guard let image = ClipPresentation.thumbnail(part, maxPixelSize: 1600, prefersHDR: true) else {
-                    return .unavailable
-                }
+                guard let image = thumbnail(for: part) else { return .unavailable }
                 return .image(image)
             }
             guard !Task.isCancelled, let frame = try? group.representation(at: index),
@@ -138,7 +154,7 @@ actor ClipPreviewLoader {
                 image = renderedImage
             } else if entry.kind == .image, let source = ClipPresentation.imageRepresentation(payload),
                source.type != NSPasteboard.PasteboardType.pdf.rawValue {
-                image = ClipPresentation.thumbnail(source, maxPixelSize: 1600, prefersHDR: true)
+                image = ClipPreviewLoader.render(source)
             } else {
                 image = nil
             }
@@ -221,7 +237,7 @@ actor ClipPreviewLoader {
                     let pdf = ClipboardRepresentation(type: part.type, data: try part.data())
                     return Content(entry: entry, payload: .init(items: [.init(representations: [pdf])]))
                 }
-                if let image = ClipPresentation.thumbnail(part, maxPixelSize: 1600, prefersHDR: true) {
+                if let image = thumbnail(for: part) {
                     return Content(entry: entry, payload: .init(items: []), renderedImage: image)
                 }
             }
