@@ -119,12 +119,65 @@ extension HistoryNavigationChecks {
         print("PASS selective plain text loading, private markers, mixed formats, fallback and live size limits")
     }
 
+    private static func checkCompleteFilePaths() throws {
+        let type = NSPasteboard.PasteboardType.fileURL.rawValue
+        let url = ClipboardRepresentation(type: type, data: Data("file:///fixture/a%20b.txt".utf8))
+        let badURL = ClipboardRepresentation(type: type, data: Data("https://example.invalid/".utf8))
+        let file = ClipboardItem(representations: [url])
+        func legacy(_ paths: [String]) throws -> ClipboardRepresentation {
+            let data = try PropertyListSerialization.data(fromPropertyList: paths, format: .binary, options: 0)
+            return ClipboardRepresentation(type: ClipPresentation.legacyFileType, data: data)
+        }
+        let paths = ["/fixture/二.txt", "/fixture/二.txt", "/fixture/third.pdf"]
+        let list = try legacy(paths)
+        let mixed = ClipboardPayload(items: [
+            .init(representations: [url, list]), .init(representations: [badURL, list]), file
+        ])
+        let expected = ["/fixture/a b.txt"] + paths + ["/fixture/a b.txt"]
+        try expect(ClipPresentation.completeFilePaths(mixed) == expected.joined(separator: "\n"),
+                   "Keep repeated files and item order, using each legacy list only as a fallback")
+        let output = expected.joined(separator: "\n")
+        let bytes = output.utf8.count
+        try expect(ClipPresentation.completeFilePaths(mixed, maximumBytes: bytes) == output
+                   && ClipPresentation.completeFilePaths(mixed, maximumBytes: bytes - 1) == nil,
+                   "Count the UTF-8 bytes of decoded paths and every separator across items")
+        let chinese = ClipboardPayload(items: [.init(representations: [try legacy(["/文", "/件"])])])
+        try expect(ClipPresentation.completeFilePaths(chinese, maximumBytes: 9) == "/文\n/件"
+                   && ClipPresentation.completeFilePaths(chinese, maximumBytes: 8) == nil
+                   && ClipPresentation.completeFilePaths(chinese, maximumBytes: 0) == nil,
+                   "The newline between two legacy paths needs its own byte")
+        let longPath = "/fixture/" + String(repeating: "长", count: 200) + ".txt"
+        let repeated = try legacy(Array(repeating: longPath, count: 512))
+        let expanded = ClipboardPayload(items: [.init(representations: [repeated])])
+        try expect(ClipPresentation.completeFilePaths(expanded, maximumBytes: 2 * longPath.utf8.count + 1) == nil,
+                   "Repeated references to a long plist string must each consume the output budget")
+        let mixedTypes = try PropertyListSerialization.data(fromPropertyList: ["/ok", 7] as [Any],
+                                                             format: .binary, options: 0)
+        let invalid: [[ClipboardRepresentation]] = [
+            [], [badURL], [url, badURL], [try legacy([])], [try legacy(["/ok", "relative"])],
+            [try legacy(["/ok", ""])], [try legacy(["/ok", "/bad\0path"])],
+            [.init(type: ClipPresentation.legacyFileType, data: mixedTypes)],
+            [.init(type: ClipPresentation.legacyFileType, data: Data([1, 2, 3]))],
+            [.init(type: NSPasteboard.PasteboardType.string.rawValue, data: Data("/fixture/text".utf8))]
+        ]
+        for formats in invalid {
+            let partial = ClipboardPayload(items: [file, .init(representations: formats), file])
+            try expect(ClipPresentation.completeFilePaths(partial) == nil,
+                       "A broken file or legacy list must cancel the entire path conversion")
+        }
+        try expect(ClipPresentation.completeFilePaths(ClipboardPayload(items: [])) == nil,
+                   "Empty selections have no path output")
+    }
+
     private static func checkReferenceLoading(in store: HistoryStore) async throws {
         let image = ClipboardRepresentation(type: NSPasteboard.PasteboardType.tiff.rawValue,
                                             data: Data(repeating: 7, count: 1_100_000))
-        let marker = ClipboardRepresentation(type: MacClipboard.concealedType.rawValue, data: Data([8, 5]))
+        let linkMarker = ClipboardRepresentation(type: "com.agilebits.onepassword", data: Data([8, 5]))
+        let fileMarker = ClipboardRepresentation(type: "net.antelle.keeweb", data: Data([3, 2]))
         let urls = ["https://example.invalid/a", "https://example.invalid/b"]
         let first = ClipboardRepresentation(type: NSPasteboard.PasteboardType.URL.rawValue, data: Data(urls[0].utf8))
+        let name = ClipboardRepresentation(type: LinkTitles.urlName, data: Data("First title".utf8))
+        let oversizedName = ClipboardRepresentation(type: LinkTitles.urlName, data: image.data)
         let fallback = ClipboardRepresentation(type: NSPasteboard.PasteboardType.string.rawValue,
                                                data: Data("https://example.invalid/fallback".utf8))
         let bookmarks = ClipboardRepresentation(type: LinkTitles.webURLsWithTitles[1],
@@ -134,14 +187,17 @@ extension HistoryNavigationChecks {
         let paths = ["/fixture/二.txt", "/fixture/third.pdf"]
         let legacy = ClipboardRepresentation(type: ClipPresentation.legacyFileType,
             data: try PropertyListSerialization.data(fromPropertyList: paths, format: .binary, options: 0))
-        let group = ClipboardItem(representations: [image, first, marker, bookmarks, fallback])
-        let file = ClipboardItem(representations: [fallback, marker, image, path])
-        let reducedGroup = ClipboardItem(representations: [first, marker, bookmarks, fallback])
-        let reducedFile = ClipboardItem(representations: [marker, path])
+        let group = ClipboardItem(representations: [image, first, linkMarker, bookmarks, fallback, oversizedName])
+        let file = ClipboardItem(representations: [fallback, fileMarker, image, path])
+        let reducedGroup = ClipboardItem(representations: [first, linkMarker, bookmarks, fallback])
+        let reducedFile = ClipboardItem(representations: [fileMarker, path])
         let projections = [(ClipReference.file, file, reducedFile), (ClipReference.link, group, reducedGroup)]
         for (reference, source, expected) in projections {
             let formats = source.representations
-            let selected = try reference.item(types: formats.map(\.type)) { index in
+            let selected = try reference.item(types: formats.map(\.type), sizes: formats.map(\.data.count)) { index in
+                guard formats[index].type != LinkTitles.urlName || formats[index].data.count <= 8192 else {
+                    throw Failure(message: "An oversized title was read before checking its size")
+                }
                 guard formats[index].type != image.type else { throw Failure(message: "Requested an unrelated TIFF") }
                 return formats[index].data
             }
@@ -149,10 +205,10 @@ extension HistoryNavigationChecks {
         }
         let files = ClipboardPayload(items: [file, .init(representations: [legacy])])
         let links = ClipboardPayload(items: [group])
-        let single = ClipboardPayload(items: [.init(representations: [fallback, image, first])])
+        let single = ClipboardPayload(items: [.init(representations: [fallback, image, first, name])])
         let expectedFiles = ClipboardPayload(items: [reducedFile, .init(representations: [legacy])])
         let expectedLinks = ClipboardPayload(items: [reducedGroup])
-        let expectedSingle = ClipboardPayload(items: [.init(representations: [fallback, first])])
+        let expectedSingle = ClipboardPayload(items: [.init(representations: [fallback, first, name])])
         let ids = try store.recordBatch([
             .init(kind: .file, title: "Files", payload: files),
             .init(kind: .link, title: "Group", payload: links),
@@ -183,13 +239,35 @@ extension HistoryNavigationChecks {
             return values
         }
         let loadedFiles = try await load([entries[0]], as: .file)
-        try expect(loadedFiles == [expectedFiles] && ClipPresentation.fileURLs(loadedFiles[0]).map(\.path)
-                   == ["/fixture/first file.png"] + paths, "Preserve Finder URL and legacy path order without the TIFF")
+        let filePaths = ["/fixture/first file.png"] + paths
+        try expect(loadedFiles == [expectedFiles] && ClipPresentation.fileURLs(loadedFiles[0]).map(\.path) == filePaths
+                   && ClipPresentation.completeFilePaths(loadedFiles[0]) == filePaths.joined(separator: "\n"),
+                   "Preserve Finder URL and legacy path order without the TIFF")
         let loadedLinks = try await load([entries[2], entries[1]], as: .link)
         try expect(loadedLinks == [expectedSingle, expectedLinks]
                    && LinkTitles.markdown(for: loadedLinks[0], title: "Single") == "[Single](\(urls[0]))"
                    && LinkTitles.markdown(for: loadedLinks[1], title: "Group") == "[A](\(urls[0]))\n[B](\(urls[1]))",
                    "Keep reversed selection order, prefer the original URL and convert all grouped bookmarks")
+        let combinedLinks = ClipboardPayload(items: loadedLinks.flatMap(\.items))
+        try expect(ClipReference.isConcealed(loadedFiles[0]) && ClipReference.isConcealed(combinedLinks)
+                   && !ClipReference.isConcealed(loadedLinks[0]) && ClipReference.isConcealed(loadedLinks[1]),
+                   "Preserve imported privacy markers individually and across the whole selection")
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let writer = MacClipboard(pasteboard: board) { _, _, _ in }
+        let standard = ClipboardRepresentation(type: MacClipboard.concealedType.rawValue, data: Data())
+        for marker in [fileMarker, linkMarker, standard] {
+            let small = ClipboardPayload(items: [.init(representations: [first]), .init(representations: [first, marker])])
+            guard let text = LinkTitles.markdown(for: small, title: "Imported"),
+                  writer.writeText(text, concealed: ClipReference.isConcealed(small)) else {
+                throw Failure(message: "Write a small converted link selection to a private pasteboard")
+            }
+            try expect(board.types?.contains(MacClipboard.concealedType) == true,
+                       "Normalize even a final imported marker to the standard concealed pasteboard type")
+        }
+        try expect(LinkTitles.markdown(for: combinedLinks, title: "Bookmarks")
+                   == "[First title](\(urls[0]))\n[A](\(urls[0]))\n[B](\(urls[1]))",
+                   "Keep per-item native titles alongside grouped bookmarks after projecting large links")
         // Small selections can still contain icons after the synchronous load.
         let originals = [(entries[2], single), (entries[1], links)]
         try expect(DocumentPasteSequence.mode(for: originals, targetBundleID: nil) == .images
@@ -203,6 +281,7 @@ extension HistoryNavigationChecks {
 
     static func checkPasteLoading() async throws {
         try checkListFormatting()
+        try checkCompleteFilePaths()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
@@ -223,19 +302,28 @@ extension HistoryNavigationChecks {
             .init(type: MacClipboard.concealedType.rawValue, data: Data())
         ])
         let indexedID = try store.record(.init(kind: .text, title: "Indexed list", payload: .init(items: [withImage])))
-        guard let textOnly = try BatchPaste.textListSource(for: indexedID, in: store, limit: limit, cancellation: .init()) else {
-            throw Failure(message: "Missing indexed text list")
-        }
-        try expect(textOnly.items.first?.representations == Array(withImage.representations.dropFirst()) &&
-                   BatchPaste.textListStyles(for: textOnly) == [.withoutBullet],
-                   "Select just the text and privacy marker for the menu and final paste")
+        let selectedIDs = [entries[3].id, indexedID]
+        let scan = try BatchPaste.textList(for: selectedIDs, in: store, limit: limit, cancellation: .init())
+        let stripped = try BatchPaste.textList(for: selectedIDs, in: store, limit: limit,
+                                               style: .withoutBullet, cancellation: .init())
+        try expect(scan?.styles == [.withoutBullet] && stripped?.payload?.items.first?.representations == [
+            .init(type: "public.utf8-plain-text", data: Data("Private fixture 3\nDesign - Build\n".utf8)),
+            .init(type: MacClipboard.concealedType.rawValue, data: Data())
+        ], "Read markers in later rows and preserve privacy across a mixed selection")
         do {
-            _ = try BatchPaste.textListSource(for: indexedID, in: store, limit: 1024, cancellation: .init())
+            _ = try BatchPaste.textList(for: selectedIDs, in: store, limit: 1024, cancellation: .init())
             throw Failure(message: "A small text alternative cannot bypass the paste budget")
         } catch HistoryStoreError.selectionTooLarge {}
-        try store.stageDeletion([indexedID])
-        let removed = try BatchPaste.textListSource(for: indexedID, in: store, limit: limit, cancellation: .init())
-        try expect(removed == nil, "An indexed list cannot be prepared after deletion")
+        let other = try store.record(.init(kind: .other, title: "Unknown",
+            payload: .init(items: [.init(representations: [.init(type: "dev.test.opaque", data: Data([7]))])])))
+        do {
+            _ = try BatchPaste.textList(for: [indexedID, other], in: store, limit: limit, cancellation: .init())
+            throw Failure(message: "Even a marker in the first row cannot hide an unreadable item")
+        } catch PasteSelectionLoader.PreparationError.textList {}
+        try store.stageDeletion([indexedID, other])
+        let removed = try BatchPaste.textList(for: selectedIDs, in: store, limit: limit,
+                                              style: .dash, cancellation: .init())
+        try expect(removed == nil, "A missing last row invalidates the whole list")
         try store.commitDeletion()
         print("PASS indexed list preparation keeps privacy, skips images and respects storage and size guards")
         let loader = PasteSelectionLoader()
@@ -268,6 +356,14 @@ extension HistoryNavigationChecks {
         try await settle()
         let batch = try result?.get()
         try expect(batch == drafts.reversed().map(\.payload) && staleCalls == 0, "Deliver only the latest ordered selection")
+        result = nil
+        loader.load(entries.reversed(), from: store, limit: limit, listStyle: .numbered) { result = $0 }
+        try expect(loader.isPending, "Multi-row conversion must leave the main thread")
+        try await settle()
+        let combined = try result?.get()
+        let numbered = entries.indices.reversed().enumerated().map { "\($0.offset + 1). Private fixture \($0.element)\n" }.joined()
+        try expect(combined == [AppDelegate.textDraft(numbered).payload], "Number continuously across database batches")
+        print("PASS multi-row text lists preserve display order across batches and reject incomplete selections")
         let release = DispatchSemaphore(value: 0)
         let timedOut = DispatchSemaphore(value: 0)
         await withCheckedContinuation { ready in

@@ -6,6 +6,7 @@ import Security
 
 enum LinkTitles {
     static let urlName = "public.url-name"
+    static let maximumURLNameBytes = 8_192
     static let webURLsWithTitles = [
         "WebURLsWithTitlesPboardType",
         "dyn.ah62d4rv4gu8zs3pcnzme2641rf4guzdmsv0gn64uqm10c6xenv61a3k",
@@ -51,15 +52,36 @@ enum LinkTitles {
         return WebKitGroup(links: size <= maximumWebKitBytes ? links : nil)
     }
 
-    static func markdown(for payload: ClipboardPayload, title: String) -> String? {
-        guard let group = webKitGroup(in: payload) else {
-            return ClipPresentation.linkText(payload).flatMap { ClipLink.markdown(title: title, destination: $0) }
+    static let maximumMarkdownBytes = 32 * 1_024 * 1_024
+
+    static func markdown(for payload: ClipboardPayload, title: String,
+                         maximumBytes: Int = maximumMarkdownBytes) -> String? {
+        guard !payload.items.isEmpty else { return nil }
+        var result = ""
+        func append(_ line: String) -> Bool {
+            let separator = result.isEmpty ? 0 : 1
+            guard line.utf8.count + separator <= maximumBytes - result.utf8.count else { return false }
+            if separator > 0 { result.append("\n") }
+            result.append(line)
+            return true
         }
-        guard let links = group.links else { return nil }
-        let lines = links.compactMap {
-            ClipLink.markdown(title: polished($0.title, limit: maximumWebKitBytes) ?? $0.url, destination: $0.url)
+        for item in payload.items {
+            // A WebKit list replaces the compatibility URL on its own pasteboard item only.
+            let single = ClipboardPayload(items: [item])
+            if let group = webKitGroup(in: single) {
+                guard let links = group.links else { return nil }
+                for link in links {
+                    let label = polished(link.title, limit: maximumWebKitBytes) ?? link.url
+                    guard let line = ClipLink.markdown(title: label, destination: link.url), append(line) else { return nil }
+                }
+                continue
+            }
+            guard let url = destination(in: single) ?? ClipPresentation.plainText(single) else { return nil }
+            let label = payload.items.count == 1
+                ? title : nativeTitle(in: single, for: url, limit: maximumWebKitBytes) ?? url
+            guard let line = ClipLink.markdown(title: label, destination: url), append(line) else { return nil }
         }
-        return lines.count == links.count ? lines.joined(separator: "\n") : nil
+        return result
     }
 
     static func destination(in payload: ClipboardPayload) -> String? {
@@ -72,19 +94,19 @@ enum LinkTitles {
         return nil
     }
 
-    static func nativeTitle(in payload: ClipboardPayload, for destination: String?) -> String? {
+    static func nativeTitle(in payload: ClipboardPayload, for destination: String?, limit: Int = 120) -> String? {
         guard let destination else { return nil }
         for item in payload.items {
             let direct = item.representations.first { $0.type == urlType }.flatMap { decodeString($0.data) }
             let links = webKitLinks(in: item)
             if direct == destination || (direct == nil && links?.first?.url == destination),
                let representation = item.representations.first(where: { $0.type == urlName }),
-               representation.data.count <= 8_192, let value = decodeString(representation.data),
-               let title = polished(value), title != destination {
+               representation.data.count <= maximumURLNameBytes, let value = decodeString(representation.data),
+               let title = polished(value, limit: limit), title != destination {
                 return title
             }
             if let value = links?.first(where: { $0.url == destination })?.title,
-               let title = polished(value), title != destination {
+               let title = polished(value, limit: limit), title != destination {
                 return title
             }
         }

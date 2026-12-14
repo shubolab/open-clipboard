@@ -385,6 +385,7 @@
 "Open in Safari" = "使用 Safari 打开";
 "Could not drag the whole selection. Try again." = "无法拖出全部选中项，请重试。";
 "Could not format every link as Markdown" = "无法将全部链接转换为 Markdown，已取消操作。";
+"Could not read all file paths" = "无法读取全部文件路径，已取消操作。";
 "Show Link" = "显示网址";
 "Retry Web Page" = "重新加载网页";
 "Loading web page…" = "正在加载网页…";

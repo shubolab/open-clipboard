@@ -25,39 +25,59 @@ enum BatchPaste {
         return text.count == 1 ? text[0] : text.joined(separator: "\n")
     }
 
-    /// The list submenu and the final conversion need the same text formats,
-    /// even if the source application also supplied a large image.
-    nonisolated static func textListSource(for id: Int64, in store: HistoryStore,
-                                          limit: Int = .max, cancellation: HistorySearchCancellation) throws -> ClipboardPayload? {
-        if cancellation.isCancelled { throw CancellationError() }
-        if let layout = try store.payloadLayout(for: id, maximumEncodedBytes: limit) {
-            if cancellation.isCancelled { throw CancellationError() }
-            return try store.payload(matching: layout, including: EditableClipText.accepts)
-        }
-        // Older, small and file-based records may not have a layout index.
-        return try store.payloads(for: [id], maximumEncodedBytes: limit, cancellation: cancellation)?.first
-    }
+    /// Scan one item at a time. The submenu only detects existing markers.
+    /// The final action writes UTF-8 directly into a single pasteboard representation.
+    struct TextList {
+        let style: PlainTextListStyle?
+        private var remainingBytes: Int
+        private var result = Data()
+        private var lineNumber = 1
+        private var concealed = false
+        private var marked = false
 
-    nonisolated static func textListStyles(for payload: ClipboardPayload,
-                                          cancellation: HistorySearchCancellation? = nil) -> [PlainTextListStyle] {
-        guard cancellation?.isCancelled != true, let text = plainText(payload) else { return [] }
-        let reachedEnd = visitListLines(in: text, cancellation: cancellation) { line, lineNumber in
-            line.isEmpty || bulletPrefix(in: line.trimmingCharacters(in: .whitespacesAndNewlines), lineNumber: lineNumber) == nil
+        init(style: PlainTextListStyle? = nil, maximumBytes: Int = maximumTextListBytes) {
+            self.style = style
+            remainingBytes = min(maximumBytes, maximumTextListBytes)
         }
-        guard cancellation?.isCancelled != true else { return [] }
-        return reachedEnd ? [.dash, .star, .numbered] : [.withoutBullet]
-    }
 
-    // Build the pasteboard representation on the reader queue. This avoids a
-    // second large string and UTF-8 conversion on the main thread.
-    nonisolated static func textListPayload(_ payload: ClipboardPayload, style: PlainTextListStyle,
-                                            cancellation: HistorySearchCancellation? = nil,
-                                            maximumBytes: Int = maximumTextListBytes) -> ClipboardPayload? {
-        guard cancellation?.isCancelled != true, let text = plainText(payload) else { return nil }
-        var result = Data()
-        var remainingBytes = min(maximumBytes, maximumTextListBytes)
-        let reachedEnd = visitListLines(in: text, cancellation: cancellation) { line, lineNumber in
-            let trimmed = line.isEmpty ? "" : line.trimmingCharacters(in: .whitespacesAndNewlines)
+        var styles: [PlainTextListStyle] {
+            marked ? [.withoutBullet] : [.dash, .star, .numbered]
+        }
+
+        var payload: ClipboardPayload? {
+            guard style != nil, !result.isEmpty else { return nil }
+            var formats = [ClipboardRepresentation(type: NSPasteboard.PasteboardType.string.rawValue, data: result)]
+            if concealed { formats.append(.init(type: MacClipboard.concealedType.rawValue, data: Data())) }
+            return ClipboardPayload(items: [.init(representations: formats)])
+        }
+
+        mutating func append(_ source: ClipboardPayload, cancellation: HistorySearchCancellation?) -> Bool {
+            guard !source.items.isEmpty else { return false }
+            for item in source.items {
+                guard cancellation?.isCancelled != true else { return false }
+                if item.representations.contains(where: { ClipReference.isPrivacyMarker($0.type) }) {
+                    concealed = true
+                }
+                let complete = autoreleasepool {
+                    guard let text = plainText(.init(items: [item])), !text.isEmpty else { return false }
+                    if style == nil && marked { return true }
+                    // An ending newline already finishes the row. Do not add a second
+                    // line break for the boundary between two selected records.
+                    let end = visitListLines(in: text, cancellation: cancellation) { line in
+                        defer { lineNumber += 1 }
+                        let trimmed = line.isEmpty ? "" : line.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if let style { return write(trimmed, style: style) }
+                        marked = bulletPrefix(in: trimmed, lineNumber: lineNumber) != nil
+                        return !marked
+                    }
+                    return end || (style == nil && marked)
+                }
+                guard complete else { return false }
+            }
+            return cancellation?.isCancelled != true
+        }
+
+        private mutating func write(_ trimmed: String, style: PlainTextListStyle) -> Bool {
             if trimmed.isEmpty && style != .withoutBullet { return true }
             let prefix: String
             var body = trimmed[...]
@@ -82,22 +102,52 @@ enum BatchPaste {
             result.append(10)
             return true
         }
-        guard reachedEnd, cancellation?.isCancelled != true else { return nil }
-        var formats = [ClipboardRepresentation(type: NSPasteboard.PasteboardType.string.rawValue, data: result)]
-        let concealed = MacClipboard.concealedType.rawValue
-        if payload.items.contains(where: { $0.representations.contains { $0.type == concealed } }) {
-            formats.append(.init(type: concealed, data: Data()))
-        }
-        return ClipboardPayload(items: [.init(representations: formats)])
+    }
+
+    nonisolated static func textList(for ids: [Int64], in store: HistoryStore, limit: Int,
+                                     style: PlainTextListStyle? = nil,
+                                     cancellation: HistorySearchCancellation) throws -> TextList? {
+        guard !ids.isEmpty else { return nil }
+        var list = TextList(style: style)
+        let complete = try store.visitPayloads(for: ids, maximumEncodedBytes: limit, cancellation: cancellation,
+            projecting: { _, types, _, read in
+                // A group can advertise a string for its first bookmark only.
+                let primary = types.firstIndex(of: NSPasteboard.PasteboardType.string.rawValue)
+                    ?? types.firstIndex(of: NSPasteboard.PasteboardType.URL.rawValue)
+                let indices = types.indices.filter {
+                    if ClipReference.isPrivacyMarker(types[$0]) || LinkTitles.webURLsWithTitles.contains(types[$0]) { return true }
+                    if let primary { return $0 == primary }
+                    return EditableClipText.accepts(types[$0])
+                }
+                return try ClipboardItem(representations: indices.map { .init(type: types[$0], data: try read($0)) })
+            }) { source in
+                guard list.append(source, cancellation: cancellation) else {
+                    if cancellation.isCancelled { throw CancellationError() }
+                    throw PasteSelectionLoader.PreparationError.textList
+                }
+            }
+        return complete ? list : nil
+    }
+
+    nonisolated static func textListStyles(for payload: ClipboardPayload,
+                                          cancellation: HistorySearchCancellation? = nil) -> [PlainTextListStyle] {
+        var list = TextList()
+        return list.append(payload, cancellation: cancellation) ? list.styles : []
+    }
+
+    nonisolated static func textListPayload(_ payload: ClipboardPayload, style: PlainTextListStyle,
+                                            cancellation: HistorySearchCancellation? = nil,
+                                            maximumBytes: Int = maximumTextListBytes) -> ClipboardPayload? {
+        var list = TextList(style: style, maximumBytes: maximumBytes)
+        return list.append(payload, cancellation: cancellation) ? list.payload : nil
     }
 
     nonisolated private static func visitListLines(in text: String, cancellation: HistorySearchCancellation? = nil,
-                                                   _ visit: (Substring, Int) -> Bool) -> Bool {
+                                                   _ visit: (Substring) -> Bool) -> Bool {
         // Count blank source lines, but treat CRLF as one line ending.
         let scalars = text.unicodeScalars
         let newlines = CharacterSet.newlines
         var lineStart = scalars.startIndex
-        var lineNumber = 1
         var scanned = 0
         var index = lineStart
         while index != scalars.endIndex {
@@ -107,14 +157,13 @@ enum BatchPaste {
             let scalar = scalars[index]
             scalars.formIndex(after: &index)
             guard newlines.contains(scalar) else { continue }
-            guard visit(text[lineStart..<end], lineNumber) else { return false }
+            guard visit(text[lineStart..<end]) else { return false }
             if scalar == "\r", index != scalars.endIndex, scalars[index] == "\n" {
                 scalars.formIndex(after: &index)
             }
             lineStart = index
-            lineNumber += 1
         }
-        return lineStart == scalars.endIndex || visit(text[lineStart...], lineNumber)
+        return lineStart == scalars.endIndex || visit(text[lineStart...])
     }
 
     nonisolated private static func bulletPrefix(in line: String, lineNumber: Int) -> String? {
@@ -162,6 +211,9 @@ enum BatchPaste {
         for index in types.indices where types[index] == concealed {
             result.append(try representation(index))
         }
+        if result.count == 1 && types.contains(where: ClipReference.isPrivacyMarker) {
+            result.append(.init(type: concealed, data: Data()))
+        }
         return ClipboardItem(representations: result)
     }
 
@@ -176,7 +228,7 @@ enum BatchPaste {
         guard payloads.count > 1, payloads.allSatisfy({ !$0.items.isEmpty }) else { return nil }
         let items = payloads.flatMap(\.items)
         let concealed = MacClipboard.concealedType.rawValue
-        let isConcealed = items.contains { $0.representations.contains { $0.type == concealed } }
+        let isConcealed = items.contains { $0.representations.contains { ClipReference.isPrivacyMarker($0.type) } }
         if !items.contains(where: { $0.representations.contains { richTypes.contains($0.type) } }) {
             // Join directly in the representation we write to the pasteboard. Long plain-text
             // selections do not need an attributed string or the rich-text conversion buffer.

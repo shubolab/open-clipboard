@@ -106,18 +106,15 @@ final class PasteSelectionLoader {
                 guard let listStyle else {
                     // Even for original-format copies, materialize the individual
                     // representations without also retaining the whole encoded blob.
-                    return try store.payloads(for: ids, maximumEncodedBytes: limit, cancellation: token) { id, types, read in
-                        if let reference { return try reference.item(types: types, read: read) }
+                    return try store.payloads(for: ids, maximumEncodedBytes: limit, cancellation: token) { id, types, sizes, read in
+                        if let reference { return try reference.item(types: types, sizes: sizes, read: read) }
                         guard plainTextIDs.contains(id) else { return nil }
                         return try BatchPaste.plainTextItem(types: types, read: read)
                     }
                 }
-                guard ids.count == 1 else { throw PreparationError.textList }
-                guard let source = try BatchPaste.textListSource(for: ids[0], in: store, limit: limit,
-                                                                cancellation: token) else { return nil }
-                guard let list = BatchPaste.textListPayload(source, style: listStyle, cancellation: token) else {
-                    throw PreparationError.textList
-                }
+                guard let conversion = try BatchPaste.textList(for: ids, in: store, limit: limit,
+                                                                style: listStyle, cancellation: token) else { return nil }
+                guard let list = conversion.payload else { throw PreparationError.textList }
                 return [list]
             }
             guard !token.isCancelled else { return }

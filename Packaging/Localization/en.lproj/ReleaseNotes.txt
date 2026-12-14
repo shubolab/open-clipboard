@@ -1,3 +1,8 @@
+0.19.50
+• Copy or paste selected text as one numbered or bulleted list in display order. Choose a different copy format even when automatic paste is off.
+• Save the main content of each text, image or link in a batch before optional formats. Search for or exclude individual addresses even when the browser supplies labels.
+• Keep all URLs and their titles when copying a clip as Markdown. If a link or file path cannot be converted, the previous clipboard stays intact.
+
 0.19.49
 • Press Space after a search, then use ⌘G or ⇧⌘G to find the next or previous match across long text sections. Navigation wraps at either end.
 • Preview multiple UTF-8 text items in sections on demand. Keep reading after pinning, renaming or copying a clip again.

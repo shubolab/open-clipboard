@@ -126,6 +126,29 @@ extension HistoryNavigationChecks {
         try expect(LinkTitles.webKitGroup(in: single) == nil && LinkTitles.nativeTitle(in: single, for: first) == "Alpha"
                    && LinkTitles.markdown(for: single, title: "Renamed") == "[Renamed](\(first))",
                    "A single URL keeps its original behavior and editable title")
+        let named = ClipboardItem(representations: [
+            .init(type: "public.url", data: Data(second.utf8)),
+            .init(type: LinkTitles.urlName, data: Data(secondTitle.utf8))
+        ])
+        let unnamed = ClipboardItem(representations: [.init(type: "public.url", data: Data(first.utf8))])
+        let plainLink = ClipboardItem(representations: [.init(type: "public.utf8-plain-text", data: Data(second.utf8))])
+        let mixed = ClipboardPayload(items: [named, source.items[0], unnamed, single.items[0], plainLink])
+        let expected = [
+            "[\(escaped)](\(second))", "[Alpha](\(first))", "[\(escaped)](\(second))",
+            "[\(first)](\(first))", "[Alpha](\(first))", "[\(second)](\(second))"
+        ].joined(separator: "\n")
+        let budget = expected.utf8.count
+        try expect(LinkTitles.markdown(for: mixed, title: "Collection", maximumBytes: budget) == expected &&
+                   LinkTitles.markdown(for: mixed, title: "Collection", maximumBytes: budget - 1) == nil,
+                   "The output budget includes every Markdown label, escaped character and newline")
+        try expect(LinkTitles.markdown(for: mixed, title: "Collection") == expected,
+                   "Preserve item order, individual titles and repeated URLs while expanding each group only once")
+        let invalidItem = ClipboardItem(representations: [.init(type: "public.url", data: Data("file:///tmp/fixture".utf8))])
+        for other in [invalidItem, ClipboardItem(representations: [])] {
+            let partial = ClipboardPayload(items: [named, other, unnamed])
+            try expect(LinkTitles.markdown(for: partial, title: "Collection") == nil,
+                       "Reject the full collection when a native item is missing a valid web link")
+        }
         let invalid = try [
             payload([first, second], ["Missing one"]),
             payload([first, "file:///tmp/fixture"], ["Alpha", "Local"]),
@@ -136,6 +159,9 @@ extension HistoryNavigationChecks {
                        "Do not offer a partial or non-web group")
             try expect(LinkTitles.markdown(for: group, title: "Group") == nil,
                        "Malformed, non-web and oversized groups cannot export partial Markdown")
+            let collection = ClipboardPayload(items: [named, group.items[0], unnamed])
+            try expect(LinkTitles.markdown(for: collection, title: "Collection") == nil,
+                       "A damaged nested group cannot fall back to its compatibility URL")
             do {
                 let partial = try PreviewShareItem.prepare(entry: entry, payload: group, keeping: [], stagingRoot: root)
                 partial.discardStagedFile()

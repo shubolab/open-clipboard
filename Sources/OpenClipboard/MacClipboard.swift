@@ -139,6 +139,7 @@ final class MacClipboard {
         let payload: ClipboardPayload
         let plainText: String?
         let incompleteText: [String?]?
+        let prefersTextOverImage: Bool
         let firstTypeOrder: [String]?
         let sourceApp: String?
         let sourceBundleID: String?
@@ -672,6 +673,37 @@ final class MacClipboard {
         return .ready(items)
     }
 
+    private enum BatchContent { case text, image, link }
+
+    private nonisolated static func batchContent(_ items: [NSPasteboardItem], plainTextOnly: Bool) -> BatchContent? {
+        guard items.count > 1 else { return nil }
+        if plainTextOnly { return .text }
+        var allText = true
+        var allImages = true
+        var allLinks = true
+        for item in items {
+            let types = item.types
+            guard !types.contains(.fileURL), !types.contains(legacyFileType), !types.contains(.color) else { return nil }
+            allLinks = allLinks && types.contains(.URL)
+            allText = allText && types.contains(.string) && !types.contains(.URL)
+                && !types.contains(where: { LinkTitles.webURLsWithTitles.contains($0.rawValue) })
+            allImages = allImages && types.contains {
+                !skipsWordPDF($0, in: types) && ClipPresentation.isImageType($0.rawValue)
+            }
+            if !allText && !allImages && !allLinks { return nil }
+        }
+        // Browser icons and image captions are secondary to their respective originals.
+        if allLinks { return .link }
+        if allImages { return .image }
+        return .text
+    }
+
+    private nonisolated static func skipsWordPDF(_ type: NSPasteboard.PasteboardType,
+                                                 in types: [NSPasteboard.PasteboardType]) -> Bool {
+        // Fulfilling Word's PDF promise for an OLE reference can add a bookmark to its source document.
+        type == .pdf && types.contains(wordObjectLink) && types.contains(wordLinkSource)
+    }
+
     private nonisolated static func readItems(
         from boardItems: [NSPasteboardItem],
         types: [NSPasteboard.PasteboardType],
@@ -683,7 +715,7 @@ final class MacClipboard {
         savePlainTextForExcelContentOver100K: Bool = false,
         isCurrent: () -> Bool = { true }
     ) -> ReadAttempt {
-        guard maximumBytes > 0 else { return .ignored }
+        guard maximumBytes > 0, !Task.isCancelled else { return .ignored }
         var remainingBytes = maximumBytes
         var items: [ClipboardItem] = []
         var firstTypeOrder: [String]?
@@ -692,30 +724,69 @@ final class MacClipboard {
         let checkExcel = savePlainTextForExcelContentOver100K && sourceBundleID == "com.microsoft.Excel"
             && types.first == .html
         var plainTextOnly = false
+        // Excel can also promise a PDF and an image. Check the leading HTML once
+        // before requesting those formats, and release oversized HTML immediately.
+        var html: Data?
+        if checkExcel {
+            html = autoreleasepool {
+                guard let data = boardItems.first?.data(forType: .html) else {
+                    waiting = true
+                    return nil
+                }
+                plainTextOnly = data.count > 100_000
+                return plainTextOnly ? nil : data
+            }
+            if waiting && !allowPartial { return .waiting }
+        }
+        // Reserve each item's main formats before any optional data can use their budget.
+        let batch = batchContent(boardItems, plainTextOnly: plainTextOnly)
+        var reserved: [[ClipboardRepresentation]] = []
+        if let batch {
+            for item in boardItems {
+                guard !Task.isCancelled else { return .ignored }
+                let advertised = item.types
+                var primary: [ClipboardRepresentation] = []
+                var pending = false
+                func reserve(_ alternatives: [NSPasteboard.PasteboardType]) -> Bool {
+                    for type in alternatives {
+                        guard !Task.isCancelled, remainingBytes > 0 || type == .string else { return false }
+                        guard let data = autoreleasepool(invoking: { item.data(forType: type) }) else {
+                            pending = true
+                            continue
+                        }
+                        guard data.count <= remainingBytes, !data.isEmpty || type == .string else { continue }
+                        primary.append(.init(type: type.rawValue, data: data))
+                        remainingBytes -= data.count
+                        return true
+                    }
+                    return false
+                }
+                switch batch {
+                case .text:
+                    guard advertised.contains(.string), reserve([.string]) else { return pending ? .waiting : .ignored }
+                case .image:
+                    let images = representationTypes(for: advertised).filter { ClipPresentation.isImageType($0.rawValue) }
+                    guard reserve(images) else { return pending ? .waiting : .ignored }
+                case .link:
+                    guard reserve([.URL]) else { return pending ? .waiting : .ignored }
+                    // public.url may represent only the first bookmark in a WebKit list.
+                    let bookmarks = advertised.filter { LinkTitles.webURLsWithTitles.contains($0.rawValue) }
+                    if !bookmarks.isEmpty, !reserve(bookmarks) { return pending ? .waiting : .ignored }
+                }
+                reserved.append(primary)
+            }
+            guard isCurrent() else { return .ignored }
+        }
         for (index, boardItem) in boardItems.enumerated() {
             guard !Task.isCancelled else { return .ignored }
             let advertised = boardItem.types
             isConcealed = isConcealed || !concealedTypes.isDisjoint(with: advertised)
             var itemWaiting = advertised.isEmpty
-            // Excel can also promise a PDF and an image. Check the leading HTML once
-            // before requesting those formats, and release oversized HTML immediately.
-            let checkHTML = checkExcel && index == 0
-            var html: Data?
-            if checkHTML {
-                html = autoreleasepool {
-                    guard let data = boardItem.data(forType: .html) else {
-                        itemWaiting = true
-                        return nil
-                    }
-                    plainTextOnly = data.count > 100_000
-                    return plainTextOnly ? nil : data
-                }
-                if itemWaiting && !allowPartial { return .waiting }
-            }
             let itemTypes = plainTextOnly ? advertised.filter { $0 == .string } : advertised
-            let representations = readRepresentations(types: itemTypes, remainingBytes: &remainingBytes,
+            let representations = readRepresentations(types: itemTypes, reserved: reserved.isEmpty ? [] : reserved[index],
+                                                      remainingBytes: &remainingBytes,
                                                       waiting: &itemWaiting) { type in
-                checkHTML && type == .html ? html : boardItem.data(forType: type)
+                checkExcel && index == 0 && type == .html ? html : boardItem.data(forType: type)
             }
             waiting = waiting || itemWaiting
             if itemTypes.contains(.fileURL), !representations.contains(where: {
@@ -742,23 +813,44 @@ final class MacClipboard {
         let payload = ClipboardPayload(items: items)
         var parts: [String?] = []
         parts.reserveCapacity(items.count)
-        for item in items {
+        var prefersText = batch == .text || batch == .link
+        for (index, item) in items.enumerated() {
             guard !Task.isCancelled else { return .ignored }
+            if batch == .text, let text = String(data: reserved[index][0].data, encoding: .utf8) {
+                // A blank text alternative cannot stand in for a picture.
+                if prefersText, isBlank(text) { prefersText = false }
+                parts.append(text)
+                continue
+            }
+            if batch == .text { prefersText = false }
             parts.append(autoreleasepool {
-                ClipPresentation.plainText(items.count == 1 ? payload : ClipboardPayload(items: [item]))
+                let single = items.count == 1 ? payload : ClipboardPayload(items: [item])
+                let text = ClipPresentation.plainText(single)
+                guard batch == .link, LinkTitles.webKitGroup(in: single) == nil,
+                      let url = LinkTitles.destination(in: single) else { return text }
+                var values: [String] = []
+                if let title = LinkTitles.nativeTitle(in: single, for: url, limit: LinkTitles.maximumURLNameBytes),
+                   title != text { values.append(title) }
+                if let text, !text.isEmpty, text != url { values.append(text) }
+                values.append(url)
+                return values.joined(separator: "\n")
             })
         }
         guard !Task.isCancelled else { return .ignored }
         let text = joinedText(parts.compactMap { $0 })
         return .ready(CapturedItems(payload: payload, plainText: text, incompleteText: parts.contains(nil) ? parts : nil,
-                                    firstTypeOrder: firstTypeOrder,
+                                    prefersTextOverImage: prefersText, firstTypeOrder: firstTypeOrder,
                                     sourceApp: sourceApp, sourceBundleID: sourceBundleID, fromFinder: fromFinder))
+    }
+
+    private nonisolated static func isBlank(_ text: String) -> Bool {
+        text.unicodeScalars.allSatisfy(CharacterSet.whitespacesAndNewlines.contains)
     }
 
     private static func makeDraft(_ contents: CapturedItems, skipBlank: Bool, recognizesHexColors: Bool) -> ClipDraft? {
         let metadata = metadata(for: contents, recognizesHexColors: recognizesHexColors)
         if skipBlank, metadata.kind == .text || metadata.kind == .richText,
-           let text = metadata.text, text.unicodeScalars.allSatisfy(CharacterSet.whitespacesAndNewlines.contains) {
+           let text = metadata.text, isBlank(text) {
             return nil
         }
         return ClipDraft(kind: metadata.kind, title: metadata.title, text: metadata.text,
@@ -787,12 +879,8 @@ final class MacClipboard {
         }
     }
 
-    private nonisolated static func readRepresentations(
-        types advertised: [NSPasteboard.PasteboardType],
-        remainingBytes: inout Int,
-        waiting: inout Bool,
-        dataForType: (NSPasteboard.PasteboardType) -> Data?
-    ) -> [ClipboardRepresentation] {
+    private nonisolated static func representationTypes(for advertised: [NSPasteboard.PasteboardType])
+        -> [NSPasteboard.PasteboardType] {
         let types: [NSPasteboard.PasteboardType]
         if advertised.contains(.fileURL) {
             // Finder can offer expensive image representations for the same on-disk file.
@@ -808,12 +896,20 @@ final class MacClipboard {
                     || identifier.conforms(to: .audiovisualContent)
             }
         }
-        let hasWordReference = advertised.contains(wordObjectLink) && advertised.contains(wordLinkSource)
-        var representations: [ClipboardRepresentation] = []
-        for type in types.prefix(16) {
+        return types.prefix(16).filter { !skipsWordPDF($0, in: advertised) }
+    }
+
+    private nonisolated static func readRepresentations(
+        types advertised: [NSPasteboard.PasteboardType],
+        reserved: [ClipboardRepresentation],
+        remainingBytes: inout Int,
+        waiting: inout Bool,
+        dataForType: (NSPasteboard.PasteboardType) -> Data?
+    ) -> [ClipboardRepresentation] {
+        var representations = reserved
+        for type in representationTypes(for: advertised) {
             guard !Task.isCancelled, remainingBytes > 0 else { break }
-            // Fulfilling Word's PDF promise for an OLE reference can add a bookmark to its source document.
-            if type == .pdf, hasWordReference { continue }
+            if reserved.contains(where: { $0.type == type.rawValue }) { continue }
             let data = autoreleasepool { () -> Data? in
                 guard let data = dataForType(type) else {
                     waiting = true
@@ -849,7 +945,7 @@ final class MacClipboard {
             let hex = ColorClipPresentation.nativeColor(in: payload)?.hexString
             return (.color, title(from: plainText, fallback: hex ?? "Color"), hex ?? plainText)
         }
-        if types.contains(where: ClipPresentation.isImageType) {
+        if !contents.prefersTextOverImage, types.contains(where: ClipPresentation.isImageType) {
             let fallback = types.contains(NSPasteboard.PasteboardType.pdf.rawValue) ? "PDF" : "Image"
             return (.image, title(from: plainText, fallback: fallback), plainText)
         }
@@ -860,6 +956,10 @@ final class MacClipboard {
         let storedLink = LinkTitles.destination(in: payload)
         if types.contains(NSPasteboard.PasteboardType.URL.rawValue) || storedLink != nil || isWebURL(plainText) {
             let link = storedLink ?? plainText
+            if payload.items.count > 1, contents.prefersTextOverImage, storedLink != nil {
+                return (.link, LinkTitles.nativeTitle(in: payload, for: link)
+                        ?? title(from: plainText ?? link, fallback: "Link"), plainText ?? link)
+            }
             let indexed = plainText.flatMap { text in
                 link.flatMap { $0 == text ? nil : text + "\n" + $0 }
             } ?? link

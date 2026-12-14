@@ -428,31 +428,51 @@ public final class HistoryStore: @unchecked Sendable {
             return try payloads(for: ids, maximumEncodedBytes: maximumEncodedBytes, cancellation: cancellation,
                                 projecting: nil)
         }
-        return try synchronized { try readPayloads(ids, limit: maximumEncodedBytes, from: connection, cancellation: nil) }
+        return try synchronized {
+            var result: [ClipboardPayload] = []
+            let complete = try readPayloads(ids, limit: maximumEncodedBytes, from: connection, cancellation: nil) {
+                result.append($0)
+            }
+            return complete ? result : nil
+        }
     }
 
     /// For large items the caller can request individual formats by position.
     /// Returning nil keeps every original representation of that item.
-    package typealias ItemProjection = (_ id: Int64, _ types: [String], _ read: (Int) throws -> Data) throws -> ClipboardItem?
+    package typealias ItemProjection = (_ id: Int64, _ types: [String], _ sizes: [Int], _ read: (Int) throws -> Data) throws -> ClipboardItem?
 
     package func payloads(for ids: [Int64], maximumEncodedBytes: Int, cancellation: HistorySearchCancellation,
                           projecting: ItemProjection?) throws -> [ClipboardPayload]? {
-        guard !ids.isEmpty else { return [] }
+        var result: [ClipboardPayload] = []
+        let complete = try visitPayloads(for: ids, maximumEncodedBytes: maximumEncodedBytes,
+                                         cancellation: cancellation, projecting: projecting, batchSize: 400) {
+            result.append($0)
+        }
+        return complete ? result : nil
+    }
+
+    /// The visitor can discard each source after conversion. Publish the result only
+    /// when this returns true, as a later row may have disappeared or exceeded the budget.
+    package func visitPayloads(for ids: [Int64], maximumEncodedBytes: Int, cancellation: HistorySearchCancellation,
+                               projecting: ItemProjection?, batchSize: Int = 16,
+                               visit: (ClipboardPayload) throws -> Void) throws -> Bool {
+        guard !ids.isEmpty else { return true }
         // Keep pending deletions, format reads and fallbacks on the same WAL snapshot.
         let reader = try synchronized { try databaseReader(cancellation: cancellation) }
         return try reader.withSearchCancellation(cancellation) {
             try readPayloads(ids, limit: maximumEncodedBytes, from: reader, cancellation: cancellation,
-                             projecting: projecting)
+                             projecting: projecting, batchSize: batchSize, visit: visit)
         }
     }
 
     private func readPayloads(_ ids: [Int64], limit maximumEncodedBytes: Int, from reader: SQLiteConnection,
                               cancellation: HistorySearchCancellation?,
-                              projecting: ItemProjection? = nil) throws -> [ClipboardPayload]? {
-        var result: [ClipboardPayload] = []
+                              projecting: ItemProjection? = nil, batchSize: Int = 400,
+                              visit: (ClipboardPayload) throws -> Void) throws -> Bool {
+        let step = min(max(batchSize, 1), 400)
         var remaining = maximumEncodedBytes
-        for start in stride(from: 0, to: ids.count, by: 400) {
-            let batch = ids[start..<min(start + 400, ids.count)]
+        for start in stride(from: 0, to: ids.count, by: step) {
+            let batch = ids[start..<min(start + step, ids.count)]
             let inlineLimit = projecting == nil ? remaining : min(remaining, 64 * 1024)
             let query = try reader.statement("""
                 SELECT c.id, length(p.data), CASE WHEN length(p.data) <= ? THEN p.data END
@@ -478,19 +498,20 @@ public final class HistoryStore: @unchecked Sendable {
                     try cancellation?.checkCancellation()
                     // A snapshot can outlive an edit. Only quarantine a corrupt live payload.
                     _ = try payload(for: id)
-                    return nil
+                    return false
                 }
                 batchLimit -= bytes
                 rows[id] = (payload, bytes)
             }
             for id in batch {
-                guard let row = rows[id] else { return nil }
+                try cancellation?.checkCancellation()
+                guard let row = rows[id] else { return false }
                 guard row.bytes <= remaining else { throw HistoryStoreError.selectionTooLarge }
                 remaining -= row.bytes
-                result.append(row.payload)
+                try visit(row.payload)
             }
         }
-        return result
+        return true
     }
 
     /// Reorder a reuse batch without displacing a more recent copy that

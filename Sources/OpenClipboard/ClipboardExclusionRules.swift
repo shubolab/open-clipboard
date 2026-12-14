@@ -539,10 +539,17 @@ struct ClipboardExclusionMatcher: Sendable {
 
         if draft.kind != .file, let matched = match(draft.text) { return matched }
         if draft.kind == .link {
-            if let matched = match(LinkTitles.destination(in: draft.payload)) { return matched }
-            if let links = LinkTitles.webKitGroup(in: draft.payload)?.links {
-                for link in links {
-                    if let matched = match(link.url) ?? match(link.title) { return matched }
+            // A browser may use a label as the string alternative to each URL.
+            for item in draft.payload.items {
+                let payload = ClipboardPayload(items: [item])
+                let url = LinkTitles.destination(in: payload)
+                if let matched = match(url) { return matched }
+                if let links = LinkTitles.webKitGroup(in: payload)?.links {
+                    for link in links {
+                        if let matched = match(link.url) ?? match(link.title) { return matched }
+                    }
+                } else if let matched = match(LinkTitles.nativeTitle(in: payload, for: url, limit: LinkTitles.maximumURLNameBytes)) {
+                    return matched
                 }
             }
         }

@@ -148,6 +148,28 @@ struct ClipboardCoreChecks {
         try expectEqual(try store.payloads(for: order, maximumEncodedBytes: limit), expected)
         try expectEqual(try store.payloads(for: order, maximumEncodedBytes: limit,
                                            cancellation: HistorySearchCancellation()), expected)
+        var streamed: [ClipboardPayload] = []
+        let complete = try store.visitPayloads(for: order, maximumEncodedBytes: limit, cancellation: token,
+                                               projecting: nil) { value in
+            if streamed.isEmpty { try store.stageDeletion([ids[0]]) }
+            streamed.append(value)
+        }
+        try expect(complete)
+        try expectEqual(streamed, expected)
+        try expectEqual(try store.visitPayloads(for: order, maximumEncodedBytes: limit, cancellation: token,
+                                                projecting: nil) { _ in }, false)
+        try expect(try store.undoDeletion())
+        let stop = HistorySearchCancellation()
+        var visits = 0
+        do {
+            _ = try store.visitPayloads(for: order, maximumEncodedBytes: limit, cancellation: stop,
+                                        projecting: nil) { _ in
+                visits += 1
+                stop.cancel()
+            }
+            throw CheckFailure(reason: "A cancelled conversion must stop inside its current batch")
+        } catch is CancellationError {}
+        try expectEqual(visits, 1)
         try expectEqual(try store.payloads(for: [], maximumEncodedBytes: 0), [])
         try expectEqual(try store.payloads(for: [ids[0], -1], maximumEncodedBytes: limit), nil)
         do {
@@ -227,12 +249,12 @@ struct ClipboardCoreChecks {
         try fixtureSQL(raw, "DELETE FROM clip_payload_layouts WHERE clip_id = \(id)")
         do {
             _ = try store.payloads(for: [id, id], maximumEncodedBytes: size * 2 - 1,
-                                   cancellation: HistorySearchCancellation()) { _, _, _ in other }
+                                   cancellation: HistorySearchCancellation()) { _, _, _, _ in other }
             throw CheckFailure(reason: "Duplicated clips must count their original encoded bytes twice")
         } catch HistoryStoreError.selectionTooLarge {}
         let token = HistorySearchCancellation()
         do {
-            _ = try store.payloads(for: [id], maximumEncodedBytes: size, cancellation: token) { _, _, read in
+            _ = try store.payloads(for: [id], maximumEncodedBytes: size, cancellation: token) { _, _, _, read in
                 token.cancel()
                 _ = try read(0)
                 throw CheckFailure(reason: "A cancelled projection should stop before reading image data")
@@ -244,7 +266,8 @@ struct ClipboardCoreChecks {
         let ids = [id] + Array(repeating: short, count: 400) + [id]
         var visits: [[String]] = []
         let result = try store.payloads(for: ids, maximumEncodedBytes: .max,
-                                        cancellation: HistorySearchCancellation()) { row, types, read in
+                                        cancellation: HistorySearchCancellation()) { row, types, sizes, read in
+            try self.expectEqual(sizes, types.count == 2 ? [70_000, 5] : [3])
             try self.expectEqual(row, id)
             if visits.isEmpty { try self.expect(try writer.editText("Changed", id: id)) }
             visits.append(types)
@@ -262,19 +285,19 @@ struct ClipboardCoreChecks {
         let wide = ClipboardPayload(items: [.init(representations: [image] + extras)])
         let wideID = try store.record(.init(kind: .image, title: "Wide", payload: wide))
         let fallback = try store.payloads(for: [wideID], maximumEncodedBytes: .max,
-                                          cancellation: HistorySearchCancellation()) { _, _, _ in nil }
+                                          cancellation: HistorySearchCancellation()) { _, _, _, _ in nil }
         try expectEqual(fallback, [wide])
 
         // Stale summary byte counts must not hide an oversized or unreadable replacement.
         try fixtureSQL(raw, "UPDATE clip_payloads SET data = zeroblob(70000) WHERE clip_id = \(id)")
         do {
             _ = try store.payloads(for: [id], maximumEncodedBytes: 69_999,
-                                   cancellation: HistorySearchCancellation()) { _, _, _ in nil }
+                                   cancellation: HistorySearchCancellation()) { _, _, _, _ in nil }
             throw CheckFailure(reason: "An oversized replacement was accepted")
         } catch HistoryStoreError.selectionTooLarge {}
         do {
             _ = try store.payloads(for: [id], maximumEncodedBytes: 70_000,
-                                   cancellation: HistorySearchCancellation()) { _, _, _ in nil }
+                                   cancellation: HistorySearchCancellation()) { _, _, _, _ in nil }
             throw CheckFailure(reason: "A damaged large payload was accepted")
         } catch HistoryStoreError.unreadablePayload {}
         try expect(try store.entry(for: id) == nil)

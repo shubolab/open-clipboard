@@ -615,6 +615,7 @@ struct CheckPanelPaste {
         try await checkManualCaptureMenu(delegate, store: store, writer: writer, preferences: preferences)
         try await checkQuickPasteSource(delegate, store: store, board: board, preferences: preferences, keys: keys)
         try await checkBookmarkGroup(store, writer: writer, button: button)
+        try await checkSelectionFormats(delegate, store: store, preferences: preferences, board: board, button: button)
         try await checkLongSearch(delegate, store: store, writer: writer, button: button)
         try await checkGroupedImageEditing(delegate, store: store, writer: writer, button: button)
         try await checkMixedGridPreview(delegate, store: store, board: board, button: button)
@@ -1336,6 +1337,80 @@ struct CheckPanelPaste {
             board.changeCount != after && board.string(forType: .string) == older
         }
         print("PASS quick paste switches between latest history and custom first collection, stripping HTML")
+    }
+
+    private static func checkSelectionFormats(_ delegate: AppDelegate, store: HistoryStore, preferences: AppPreferences,
+                                              board: NSPasteboard, button: NSStatusBarButton) async throws {
+        try check(board.name != .general, "Format actions require a private pasteboard")
+        if let history = NSApp.keyWindow?.windowController as? HistoryWindow { history.dismiss() }
+        let move = preferences.movePastedToTop, automatic = preferences.pasteImmediately
+        defer {
+            preferences.movePastedToTop = move
+            preferences.pasteImmediately = automatic
+        }
+        preferences.movePastedToTop = false
+        preferences.pasteImmediately = false
+        let query = "listFormatFixture"
+        let now = Date()
+        let ids = try store.recordBatch([
+            AppDelegate.textDraft(query + " A\r\n第二行\r\n", createdAt: now),
+            AppDelegate.textDraft(query + " B", createdAt: now.addingTimeInterval(-2))
+        ])
+        button.performClick(nil)
+        try await wait("Missing copy-only picker") { NSApp.keyWindow?.windowController is HistoryWindow }
+        guard let panel = NSApp.keyWindow, let history = panel.windowController as? HistoryWindow else {
+            throw Failure(reason: "Missing text selection picker")
+        }
+        defer { history.dismiss() }
+        history.navigate(.all, search: query)
+        try await wait("Missing text fixtures") { history.visibleEntries.map(\.id) == ids }
+        try key(kVK_DownArrow, "\u{f701}", in: panel)
+        try key(kVK_UpArrow, "\u{f700}", .shift, in: panel)
+        try await wait("Missing bottom-to-top selection") { history.pasteContext?.ids == Array(ids.reversed()) }
+        let menu = NSMenu()
+        history.populateEntryMenu(menu, selected: history.selectedEntries(), target: nil, option: false)
+        guard let formats = menu.item(withTitle: uiText("Copy As"))?.submenu else {
+            throw Failure(reason: "Missing Copy As for multiple rows")
+        }
+        history.menuNeedsUpdate(formats)
+        let numbering = uiText("Plain Text with Numbering")
+        try await wait("Missing asynchronous numbering action") { formats.item(withTitle: numbering) != nil }
+        formats.performActionForItem(at: formats.indexOfItem(withTitle: numbering))
+        let numbered = "1. \(query) A\n2. 第二行\n3. \(query) B\n"
+        try await wait("List numbering did not follow the visible rows") { board.string(forType: .string) == numbered }
+        try check(board.pasteboardItems?.count == 1, "A list must paste as one plain text item")
+        func item(_ type: String, _ value: String, _ title: String? = nil) -> ClipboardItem {
+            var formats = [ClipboardRepresentation(type: type, data: Data(value.utf8))]
+            if let title { formats.append(.init(type: LinkTitles.urlName, data: Data(title.utf8))) }
+            return .init(representations: formats)
+        }
+        func record(_ kind: ClipKind, _ items: [ClipboardItem]) throws -> ClipSummary {
+            let id = try store.record(.init(kind: kind, title: "Batch", payload: .init(items: items)))
+            guard let clip = try store.entry(for: id) else { throw Failure(reason: "Missing format fixture") }
+            return clip
+        }
+        let urlType = NSPasteboard.PasteboardType.URL.rawValue
+        let fileType = NSPasteboard.PasteboardType.fileURL.rawValue
+        let first = item(urlType, "https://example.invalid/one", "One")
+        let second = item(urlType, "https://example.invalid/two", "二")
+        let links = try record(.link, [first, second])
+        history.onAction?(.copyMarkdown, [links])
+        try await wait("One record lost a link or name") {
+            board.string(forType: .string) == "[One](https://example.invalid/one)\n[二](https://example.invalid/two)"
+        }
+        let path = item(fileType, "file:///fixture/A%20B")
+        let files = try record(.file, [path, path])
+        history.onAction?(.copyPath, [files])
+        try await wait("Duplicate paths were lost") { board.string(forType: .string) == "/fixture/A B\n/fixture/A B" }
+        let version = board.changeCount
+        let badFile = try record(.file, [path, item(fileType, "https://example.invalid/not-a-file")])
+        let badLink = try record(.link, [first, item(urlType, "invalid link")])
+        for (action, entries) in [(ClipAction.copyPath, [files, badFile]), (.copyMarkdown, [links, badLink])] {
+            history.onAction?(action, entries)
+            try await wait("Format action did not settle") { !delegate.isLoadingPasteForTesting }
+            try check(board.changeCount == version, "A partial conversion overwrote the previous clipboard")
+        }
+        print("PASS private board, reverse selection Copy As with continuous numbering, complete paths and per-item Markdown")
     }
 
     private static func checkBookmarkGroup(_ store: HistoryStore, writer: MacClipboard,

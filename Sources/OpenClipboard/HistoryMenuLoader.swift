@@ -16,12 +16,10 @@ struct HistoryMenuLoader {
         read(cancellation, { try? store.membershipCounts(for: ids, cancellation: cancellation) }, completion)
     }
 
-    func listStyles(_ id: Int64, cancellation: HistorySearchCancellation,
+    func listStyles(_ ids: [Int64], limit: Int, cancellation: HistorySearchCancellation,
                     completion: @escaping ([PlainTextListStyle]) -> Void) {
         read(cancellation, {
-            guard let payload = try? BatchPaste.textListSource(for: id, in: store, cancellation: cancellation),
-                  !cancellation.isCancelled else { return [] }
-            return BatchPaste.textListStyles(for: payload, cancellation: cancellation)
+            (try? BatchPaste.textList(for: ids, in: store, limit: limit, cancellation: cancellation)?.styles) ?? []
         }, completion)
     }
 

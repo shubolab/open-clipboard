@@ -68,6 +68,7 @@ extension HistoryNavigationChecks {
     }
 
     static func checkAsyncCapture() async throws {
+        try await checkMultiItemTextCapture()
         try await checkManualCapture()
 
         let name = SlowProvider.prefix + UUID().uuidString

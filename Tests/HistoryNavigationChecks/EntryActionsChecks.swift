@@ -60,9 +60,9 @@ extension HistoryNavigationChecks {
         let file2 = try make(.file, "file:///tmp/fixture2")
         let history = HistoryWindow()
         var styleReads: [Int64] = []
-        history.onTextListStyles = { id, _, reply in
-            styleReads.append(id)
-            reply(id == text.id ? [.dash, .star, .numbered] : [])
+        history.onTextListStyles = { ids, _, reply in
+            styleReads.append(contentsOf: ids)
+            reply(ids == [text.id] ? [.dash, .star, .numbered] : [])
         }
         history.onFilter = { _, _, _, _ in [text] }
         history.navigate(.all)
@@ -94,9 +94,18 @@ extension HistoryNavigationChecks {
         try expect(url.items.first?.title == uiText("Copy") && copy?.items.first?.title == uiText("Original Text")
                    && copy?.item(withTitle: "Markdown") != nil, "Copy-only menu with link conversion")
         let multiple = menu([link, text])
-        try expect(multiple.item(withTitle: uiText("Copy As")) == nil &&
-                   multiple.item(withTitle: uiText("Paste As"))?.submenu?.items.count == 1 &&
-                   multiple.item(withTitle: uiText("Add Exclusion Rule…")) == nil, "Mixed selection hides single clip actions")
+        let alternateCopy = multiple.item(withTitle: uiText("Copy As"))?.submenu
+        let choice = alternateCopy?.items.first
+        try expect(choice?.title == uiText("Original Text") && choice?.keyEquivalent == "c" &&
+                   choice?.keyEquivalentModifierMask == [.command, .option] &&
+                   alternateCopy?.item(withTitle: uiText("Copy Link to Clip")) == nil &&
+                   multiple.item(withTitle: uiText("Paste As"))?.submenu?.items.first?.title == uiText("Original Text") &&
+                   multiple.item(withTitle: uiText("Add Exclusion Rule…")) == nil,
+                   "Mixed text selection offers the alternate format without single-clip commands")
+        history.temporaryPlainTextModifier = .command
+        let commandCopy = menu([text]).item(withTitle: uiText("Copy As"))?.submenu?.items.first
+        try expect(commandCopy?.keyEquivalent == "", "Command alone is reserved for ordinary Copy")
+        history.temporaryPlainTextModifier = .option
         let files = menu([file1, file2])
         try expect(files.item(withTitle: uiText("Copy As"))?.submenu?.items.map(\.title) == [uiText("Full Path")],
                    "A file selection can copy all paths")
@@ -165,7 +174,8 @@ extension HistoryNavigationChecks {
         try expect(menu([text]).items.first?.title == uiText("Copy"), "Disabling automatic paste hides paste actions")
         let copyLinks = menu([link, secondLink])
         try expect(copyLinks.item(withTitle: uiText("Paste As")) == nil &&
-                   copyLinks.item(withTitle: uiText("Copy As"))?.submenu?.items.map(\.title) == ["Markdown"],
+                   copyLinks.item(withTitle: uiText("Copy As"))?.submenu?.items.prefix(2).map(\.title)
+                       == [uiText("Original Text"), "Markdown"],
                    "Manual mode offers Markdown for multiple links without any single-clip actions")
         if case .editImage? = HistoryItemCommand.editText.action(for: .image) {} else {
             try expect(false, "Command-E edits images")
@@ -189,7 +199,9 @@ extension HistoryNavigationChecks {
         history.navigate(.all)
         let loader = HistoryMenuLoader(store: store)
         history.onMemberships = loader.memberships
-        history.onTextListStyles = loader.listStyles
+        history.onTextListStyles = { ids, token, reply in
+            loader.listStyles(ids, limit: .max, cancellation: token, completion: reply)
+        }
         func menu() -> NSMenu {
             let menu = NSMenu()
             history.populateEntryMenu(menu, selected: [entry], target: nil, option: false)

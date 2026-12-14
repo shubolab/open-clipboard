@@ -172,11 +172,12 @@ struct CheckImageMemory {
             let row = try store.entries().first { $0.title == "caption" }!
             precondition(row.byteCount > 24 * 1_048_576)
             let base = peakMiB()
-            guard let input = try BatchPaste.textListSource(for: row.id, in: store, cancellation: .init()),
-                  input.items.first?.representations.count == 1,
-                  BatchPaste.textListStyles(for: input).contains(.numbered),
-                  let list = BatchPaste.textListPayload(input, style: .numbered),
-                  list.items.first?.representations.first?.data == Data("1. Caption\n".utf8) else {
+            let limit = 32 * 1_048_576
+            guard let scan = try BatchPaste.textList(for: [row.id], in: store, limit: limit, cancellation: .init()),
+                  scan.styles.contains(.numbered),
+                  let list = try BatchPaste.textList(for: [row.id], in: store, limit: limit,
+                                                     style: .numbered, cancellation: .init()),
+                  list.payload?.items.first?.representations.first?.data == Data("1. Caption\n".utf8) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
             let peak = peakMiB()

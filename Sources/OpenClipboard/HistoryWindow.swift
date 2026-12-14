@@ -344,7 +344,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
     var onLoadSelection: (([Int64], HistorySearchCancellation, @escaping ([ClipSummary]?) -> Void) -> Void)?
     var onMemberships: (([Int64], HistorySearchCancellation, @escaping ([Int64: Int]?) -> Void) -> Void)?
-    var onTextListStyles: ((Int64, HistorySearchCancellation, @escaping ([PlainTextListStyle]) -> Void) -> Void)?
+    var onTextListStyles: (([Int64], HistorySearchCancellation, @escaping ([PlainTextListStyle]) -> Void) -> Void)?
     var adaptsRichTextInDarkMode = true {
         didSet {
             if oldValue != adaptsRichTextInDarkMode { reloadVisiblePreviews() }
@@ -3117,11 +3117,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             pasteFromKeyboard(pasteAction, target: .candidate(index), event: event)
             return nil
         }
-        let copyModifiers = modifiers == .command || modifiers == NSEvent.ModifierFlags.command.union(formatModifier)
+        let copyModifiers = modifiers == .command || (panelAction == nil && modifiers == NSEvent.ModifierFlags.command.union(formatModifier))
         if copyModifiers, editing == nil, commandKey == "c" {
             guard !event.isARepeat else { return nil }
             consumedKey = event.keyCode
-            let copy = ClipAction.copyUsingTextFormat(format)
+            let copy = ClipAction.copyUsingTextFormat(modifiers == .command ? defaultTextPasteFormat : format)
             if !waitForSearch(.copy(copy)), hasReadyResults { perform(copy) }
             return nil
         }
@@ -4145,10 +4145,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         return parent
     }
 
-    private func formatMenu(pasting: Bool, single: Bool, paths: Bool, links: Bool) -> NSMenuItem {
+    private func formatMenu(pasting: Bool, single: Bool, text: Bool, paths: Bool, links: Bool) -> NSMenuItem {
         let menu = EntryDetailMenu()
         menu.pasting = pasting
-        if single || pasting {
+        if text {
             let alternate = defaultTextPasteFormat.toggled
             let title = alternate == .plainText ? uiText("Plain Text") : uiText("Original Text")
             let action: ClipAction = pasting ? .pasteUsingTextFormat(alternate) : .copyUsingTextFormat(alternate)
@@ -4156,6 +4156,12 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             if pasting && temporaryPlainTextModifier != .off {
                 choice.keyEquivalent = "\r"
                 choice.keyEquivalentModifierMask = temporaryPlainTextModifier.flags
+            } else if !pasting {
+                let modifiers = NSEvent.ModifierFlags.command.union(temporaryPlainTextModifier.flags)
+                if modifiers != .command, panelShortcutAction(keyCode: UInt16(kVK_ANSI_C), modifiers: modifiers) == nil {
+                    choice.keyEquivalent = "c"
+                    choice.keyEquivalentModifierMask = modifiers
+                }
             }
             menu.addItem(choice)
         }
@@ -4176,16 +4182,18 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         }
     }
 
-    private func deferListStyles(in menu: NSMenu, for entry: ClipSummary, context: EntryMenuContext) {
-        guard let load = onTextListStyles,
-              entry.kind.canEditText || (entry.kind == .other && entry.text?.isEmpty == false) else { return }
+    private func deferListStyles(in menu: NSMenu, for selected: [ClipSummary], context: EntryMenuContext) {
+        guard let load = onTextListStyles, selected.allSatisfy({
+            $0.kind.canEditText || ($0.kind == .other && $0.text?.isEmpty == false)
+        }) else { return }
         let expand = { [weak self, weak menu] in
             guard let self, let menu, self.accepts(context), !context.cancellation.isCancelled else { return }
             // Both format submenus share a single read and the same cancellation token.
             for submenu in menu.items.compactMap({ $0.submenu as? EntryDetailMenu }) where submenu.stylePlaceholder != nil {
                 submenu.onExpand = nil
             }
-            load(entry.id, context.cancellation) { [weak self, weak menu] styles in
+            let ids = self.orderedForDocumentPaste(selected).map(\.id)
+            load(ids, context.cancellation) { [weak self, weak menu] styles in
                 guard let self, let menu, !context.cancellation.isCancelled, self.accepts(context) else { return }
                 for submenu in menu.items.compactMap({ $0.submenu as? EntryDetailMenu }) {
                     guard let placeholder = submenu.stylePlaceholder else { continue }
@@ -4222,6 +4230,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         guard let first = selected.first else { return }
         context.selection = selected
         let single = selected.count == 1
+        let text = single || selected.contains { $0.kind.canEditText }
         let paths = selected.allSatisfy { $0.kind == .file }
         let links = selected.allSatisfy { $0.kind == .link }
         let count = Int64(selected.count)
@@ -4230,13 +4239,15 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             let paste = item(title, .paste, key: "\r")
             paste.keyEquivalentModifierMask = []
             menu.addItem(paste)
-            menu.addItem(formatMenu(pasting: true, single: single, paths: paths, links: links))
+            if text || paths || links {
+                menu.addItem(formatMenu(pasting: true, single: single, text: text, paths: paths, links: links))
+            }
         }
         menu.addItem(item(single ? uiText("Copy") : uiText("Copy %lld Items", count), .copy, key: "c"))
-        if single || paths || links {
-            menu.addItem(formatMenu(pasting: false, single: single, paths: paths, links: links))
+        if text || paths || links {
+            menu.addItem(formatMenu(pasting: false, single: single, text: text, paths: paths, links: links))
         }
-        if single { deferListStyles(in: menu, for: first, context: context) }
+        if text { deferListStyles(in: menu, for: selected, context: context) }
         menu.addItem(.separator())
         if single {
             if first.kind == .image {

@@ -131,6 +131,27 @@ enum ClipPresentation {
         payload.items.flatMap { fileURLs(in: $0.representations) }
     }
 
+    /// A preview may show a subset. Copy and paste must account for every item.
+    static func completeFilePaths(_ payload: ClipboardPayload, maximumBytes: Int = 32 * 1_024 * 1_024) -> String? {
+        guard maximumBytes > 0 else { return nil }
+        var result = ""
+        var remaining = maximumBytes
+        for item in payload.items {
+            let complete = visitFileURLs(in: item.representations, requiringComplete: true) { url in
+                let path = url.path
+                let bytes = path.utf8.count
+                let separator = result.isEmpty ? 0 : 1
+                guard bytes <= remaining - separator else { return false }
+                remaining -= bytes + separator
+                if separator > 0 { result.append("\n") }
+                result.append(path)
+                return true
+            }
+            guard complete else { return nil }
+        }
+        return result.isEmpty ? nil : result
+    }
+
     static func plainText(_ payload: ClipboardPayload) -> String? {
         let text = payload.items.compactMap { item -> String? in
             let representations = item.representations
@@ -182,18 +203,45 @@ enum ClipPresentation {
     }
 
     private static func fileURLs(in representations: [ClipboardRepresentation]) -> [URL] {
-        let urls = representations.compactMap { representation -> URL? in
-            guard representation.type == NSPasteboard.PasteboardType.fileURL.rawValue,
-                  let text = decodeString(representation.data),
-                  let url = URL(string: text), url.isFileURL else { return nil }
-            return url
+        var urls: [URL] = []
+        let complete = visitFileURLs(in: representations, requiringComplete: false) { url in
+            urls.append(url)
+            return true
         }
-        if !urls.isEmpty { return urls }
+        return complete ? urls : []
+    }
+
+    private static func visitFileURLs(in representations: [ClipboardRepresentation], requiringComplete: Bool,
+                                      _ visit: (URL) -> Bool) -> Bool {
+        func validPath(_ path: String) -> Bool { path.hasPrefix("/") && !path.utf8.contains(0) }
+        var hasURL = false
+        var invalidURL = false
+        for representation in representations where representation.type == NSPasteboard.PasteboardType.fileURL.rawValue {
+            guard let text = decodeString(representation.data),
+                  let url = URL(string: text), url.isFileURL,
+                  !requiringComplete || validPath(url.path) else {
+                invalidURL = true
+                continue
+            }
+            hasURL = true
+            guard visit(url) else { return false }
+        }
+        if hasURL { return !requiringComplete || !invalidURL }
+        // Finder can supply the same files twice, once in each format. Only
+        // consult the legacy list if the item has no usable modern file URL.
         guard let legacy = representations.first(where: { $0.type == legacyFileType }),
-              let paths = try? PropertyListSerialization.propertyList(from: legacy.data, format: nil) as? [String] else {
-            return []
+              let paths = try? PropertyListSerialization.propertyList(from: legacy.data, format: nil) as? NSArray,
+              paths.count > 0 else { return false }
+        // A binary plist may reuse one long string many times. Bridge paths
+        // individually and stop as soon as the expanded output is too large.
+        for value in paths {
+            let accepted = autoreleasepool {
+                guard let path = value as? String, !requiringComplete || validPath(path) else { return false }
+                return visit(URL(fileURLWithPath: path, isDirectory: path.hasSuffix("/")))
+            }
+            guard accepted else { return false }
         }
-        return paths.map { URL(fileURLWithPath: $0, isDirectory: $0.hasSuffix("/")) }
+        return true
     }
 
     private static func decodeString(_ data: Data) -> String? {

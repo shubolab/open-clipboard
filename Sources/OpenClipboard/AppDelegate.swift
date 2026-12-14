@@ -529,7 +529,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let loader = HistoryMenuLoader(store: store)
             history.onLoadSelection = loader.selection
             history.onMemberships = loader.memberships
-            history.onTextListStyles = loader.listStyles
+            history.onTextListStyles = { [weak self] ids, cancellation, reply in
+                guard let self else { return }
+                loader.listStyles(ids, limit: self.preferences.clipSizeLimits.pasteBytes(for: ids.count),
+                                  cancellation: cancellation, completion: reply)
+            }
         }
         history.onThumbnail = { [weak self] entry in self?.thumbnails.object(forKey: NSNumber(value: entry.id)) }
         history.onLoadThumbnail = { [weak self] id in await self?.loadThumbnail(id) }
@@ -2808,24 +2812,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard board.changeCount == submissionOwner else { return }
             }
             let payload = ClipboardPayload(items: payloads.flatMap(\.items))
-            let concealed = payload.items.contains { item in
-                item.representations.contains { $0.type == MacClipboard.concealedType.rawValue }
-            }
+            let concealed = ClipReference.isConcealed(payload)
             let written: Bool
             switch action {
             case .pastePath, .copyPath:
-                let paths = ClipPresentation.fileURLs(payload).map(\.path)
-                written = !paths.isEmpty && board.writeText(paths.joined(separator: "\n"), concealed: concealed,
-                                                           expectingChangeCount: submissionOwner)
-            case .copyMarkdown, .pasteMarkdown:
-                let links = zip(entries, payloads).compactMap { entry, value -> String? in
-                    LinkTitles.markdown(for: value, title: entry.title)
-                }
-                guard links.count == entries.count else {
-                    showStatus(uiText("Could not format every link as Markdown"), symbol: "exclamationmark.circle")
+                guard let paths = ClipPresentation.completeFilePaths(payload) else {
+                    showStatus(uiText("Could not read all file paths"), symbol: "exclamationmark.circle")
                     return
                 }
-                written = board.writeText(links.joined(separator: "\n"), concealed: concealed, expectingChangeCount: submissionOwner)
+                written = board.writeText(paths, concealed: concealed, expectingChangeCount: submissionOwner)
+            case .copyMarkdown, .pasteMarkdown:
+                var markdown = ""
+                guard entries.count == payloads.count else { return }
+                for (entry, value) in zip(entries, payloads) {
+                    if !markdown.isEmpty { markdown.append("\n") }
+                    let remaining = LinkTitles.maximumMarkdownBytes - markdown.utf8.count
+                    guard let lines = LinkTitles.markdown(for: value, title: entry.title, maximumBytes: remaining) else {
+                        showStatus(uiText("Could not format every link as Markdown"), symbol: "exclamationmark.circle")
+                        return
+                    }
+                    markdown.append(lines)
+                }
+                written = board.writeText(markdown, concealed: concealed, expectingChangeCount: submissionOwner)
             case .copyTextList, .pasteTextList:
                 written = board.write(payload, expectingChangeCount: submissionOwner)
             case .quickPastePlainText:
@@ -2948,15 +2956,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func documentPasteSteps(for clips: [(ClipSummary, ClipboardPayload)], action: ClipAction,
                                     format: TextPasteFormat?) -> [DocumentPasteSequence.Step] {
-        clips.compactMap { entry, payload in
+        var remaining = LinkTitles.maximumMarkdownBytes
+        return clips.compactMap { entry, payload in
             let contents: DocumentPasteSequence.Contents
             switch action {
             case .pasteMarkdown:
-                guard let text = LinkTitles.markdown(for: payload, title: entry.title) else { return nil }
-                let concealed = payload.items.contains { item in
-                    item.representations.contains { $0.type == MacClipboard.concealedType.rawValue }
-                }
-                contents = .text(text, concealed: concealed)
+                guard let text = LinkTitles.markdown(for: payload, title: entry.title, maximumBytes: remaining) else { return nil }
+                remaining -= text.utf8.count + 1
+                contents = .text(text, concealed: ClipReference.isConcealed(payload))
             default:
                 let asPlainText = format == .plainText && entry.kind.canEditText
                 contents = .original(asPlainText ? BatchPaste.preferringPlainText(payload) : payload)
@@ -3038,6 +3045,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch action {
         case .pasteUsingTextFormat(let format), .copyUsingTextFormat(let format):
             return format
+        case .copy where preferences.temporaryPlainTextModifier == .command:
+            return preferences.defaultTextPasteFormat
         case .paste, .copy:
             let format = preferences.defaultTextPasteFormat
             let modifiers = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags

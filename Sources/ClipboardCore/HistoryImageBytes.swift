@@ -104,7 +104,7 @@ final class PayloadBlob {
                 cached[range] = bytes
                 return bytes
             }
-            if let projected = try projecting(id, formats.map(\.type), load) { return projected }
+            if let projected = try projecting(id, formats.map(\.type), formats.map(\.range.count), load) { return projected }
             return try ClipboardItem(representations: formats.indices.map { index in
                 ClipboardRepresentation(type: formats[index].type, data: try load(index))
             })

@@ -363,6 +363,20 @@ extension HistoryNavigationChecks {
         let multiple = history.selectedEntries()
         try expect(multiple.count > 1 && history.handleKey(paste) === paste && history.handleKey(plain) === plain && actions.count == 2,
                    "Command-V leaves multiple selections alone")
+        history.temporaryPlainTextModifier = .command
+        _ = history.handleKey(key(kVK_ANSI_C, "c"))
+        guard case .copyUsingTextFormat(let ordinary) = actions.last?.0,
+              ordinary == history.defaultTextPasteFormat, actions.last?.1 == multiple else {
+            throw Failure(message: "The copy command itself must not switch formats")
+        }
+        actions.removeLast()
+        history.temporaryPlainTextModifier = .option
+        _ = history.handleKey(key(kVK_ANSI_C, "c", [.command, .option]))
+        guard case .copyUsingTextFormat(let alternate) = actions.last?.0,
+              alternate == history.defaultTextPasteFormat.toggled, actions.last?.1 == multiple else {
+            throw Failure(message: "Option-Command-C copies every selected row with the alternate format")
+        }
+        actions.removeLast()
         _ = history.handleKey(key(kVK_ANSI_C, "c"))
         guard actions.count == 3, case .copyUsingTextFormat = actions[2].0, actions[2].1 == multiple else {
             throw Failure(message: "Multi-selection still supports Command-C")
