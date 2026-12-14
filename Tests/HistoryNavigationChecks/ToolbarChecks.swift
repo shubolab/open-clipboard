@@ -59,12 +59,12 @@ extension HistoryNavigationChecks {
             throw Failure(message: "History search is missing")
         }
         let originalSize = window.frame.size
-        for width in [window.minSize.width, 360, 480] {
+        for width in [window.minSize.width, 324, 360, 480] {
             window.setContentSize(NSSize(width: width, height: originalSize.height))
             root.layoutSubtreeIfNeeded()
             let frame = field.convert(field.bounds, to: root)
             try expect(frame.height == 24 && abs(frame.midX - root.bounds.midX) < 1
-                       && frame.minX == 62 && field.searchTextBounds.width >= 125,
+                       && frame.minX == 57 && frame.width == width - 114 && field.searchTextBounds.width >= 125,
                        "Search remains centered with room for both toolbar buttons at width \(width): \(frame)")
         }
         window.setContentSize(originalSize)

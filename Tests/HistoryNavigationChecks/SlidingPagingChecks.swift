@@ -144,11 +144,57 @@ extension HistoryNavigationChecks {
                            "An arrow across the unloaded edge at \(edge) must keep its column in \(style)")
                 try quickPaste()
             }
+
+            // Moving up in a two-column grid adds two IDs in ascending order.
+            // The last added ID is not the one the next arrow must start from.
+            history.updateCandidateModifiers([])
+            for reverse in [false, true] {
+                history.navigate(.all)
+                let anchor = 6
+                let step = (reverse ? -1 : 1) * (style == .grid ? 2 : 1)
+                try expect(window.makeFirstResponder(style == .grid ? grid : table)
+                           && history.selectContextTarget(at: anchor), "Focus a \(style) range anchor")
+                for _ in 0..<2 {
+                    try key(reverse ? kVK_UpArrow : kVK_DownArrow, reverse ? "\u{f700}" : "\u{f701}", .shift)
+                }
+                try expect(history.selectedEntries().count == 1 + 2 * abs(step), "Extend twice in \(style)")
+                submitted.removeAll()
+                try reopenShiftSelection(history) {
+                    try key(reverse ? kVK_DownArrow : kVK_UpArrow, reverse ? "\u{f701}" : "\u{f700}", .shift)
+                    try key(kVK_Return, "\r")
+                    try expect(submitted.isEmpty, "Wait for the saved range before confirming")
+                }
+                let lead = anchor + step
+                let expected = Array(rows[min(anchor, lead)...max(anchor, lead)])
+                try expect(submitted == [expected] && history.selectedEntries().first == rows[anchor],
+                           "Shrink the restored \(style) selection from \(anchor) to \(lead) before Return")
+            }
         }
+        print("PASS Shift selection restoration and queued reversal before Return in lists and grids")
         print("PASS bounded bidirectional history scrolling, stable anchors, off-page selections, digits and edge arrows")
         // A permutation breaks both increasing and decreasing ID order. Keep
         // one extra row after six pages to exercise a short final page.
         try checkSlidingSelection((0..<481).map { rows[($0 * 73) % 481] })
+    }
+
+    private static func reopenShiftSelection(_ history: HistoryWindow, whileLoading: () throws -> Void = {}) throws {
+        var snapshot: HistoryPanelSnapshot?
+        history.onDismiss = { snapshot = $0 }
+        history.dismiss()
+        history.onDismiss = nil
+        guard let snapshot else { throw Failure(message: "Missing selection on dismissal") }
+        var deliver: (() -> Void)?
+        history.onSearch = { [head = history.onFilter, tail = history.onEndingPage] query, offset, limit, fromEnd, _, reply in
+            let page = (fromEnd ? tail : head)?(query.filter, query.text, offset, limit)
+            deliver = { reply(page) }
+        }
+        history.savedSize = { _ in NSSize(width: 360, height: 520) }
+        history.present(anchor: .centered, lists: [], resume: snapshot, loadsInitialPageAsynchronously: true)
+        guard let deliver else { throw Failure(message: "Missing page request for saved range") }
+        try whileLoading()
+        history.onSearch = nil
+        deliver()
+        history.window?.contentView?.layoutSubtreeIfNeeded()
     }
 
     private static func checkSlidingSelection(_ rows: [ClipSummary]) throws {
@@ -200,6 +246,7 @@ extension HistoryNavigationChecks {
                 distance = next
                 let lead = anchor + (reverse ? -next : next)
                 let expected = Array(rows[min(anchor, lead)...max(anchor, lead)])
+                if next == 416 { try reopenShiftSelection(history) }
                 let selected = history.selectedEntries()
                 if next > 400 {
                     try expect(!history.visibleEntries.contains(rows[anchor]), "The range must outlive its loaded anchor")
@@ -234,6 +281,6 @@ extension HistoryNavigationChecks {
             try expect((forward ? history.visibleEntries.last : history.visibleEntries.first) == end,
                        "Select All must allow scrolling to both ends")
         }
-        print("PASS compact Shift selection across evicted anchors and Select All document order in both directions")
+        print("PASS compact Shift selection restored across evicted anchors and Select All document order in both directions")
     }
 }

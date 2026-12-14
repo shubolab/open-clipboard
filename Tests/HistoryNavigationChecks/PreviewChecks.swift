@@ -101,9 +101,10 @@ extension HistoryNavigationChecks {
               let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
             throw Failure(message: "Missing test bitmap")
         }
-        let id = try store.record(.init(kind: .image, title: "Wide image", payload: .init(items: [
+        let draft = ClipDraft(kind: .image, title: "Wide image", payload: .init(items: [
             .init(representations: [.init(type: NSPasteboard.PasteboardType.png.rawValue, data: png)])
-        ])))
+        ]))
+        let id = try store.record(draft)
         let loader = ClipPreviewLoader()
         guard let loaded = try await loader.load(id, in: store), let thumbnail = loaded.image else {
             throw Failure(message: "Could not load the preview bitmap")
@@ -119,6 +120,21 @@ extension HistoryNavigationChecks {
               let bitmap = imageView.image else {
             throw Failure(message: "Missing single-image preview")
         }
+        let source = try HistoryStore(url: directory.appendingPathComponent("source.sqlite"))
+        let sourceID = try source.record(draft)
+        try source.rename(sourceID, title: "Imported panorama")
+        let archive = directory.appendingPathComponent("title.ocarchive")
+        try source.exportArchive(to: archive)
+        let version = pinned.contentVersion
+        try store.importArchive(from: archive)
+        let writer = DispatchQueue(label: "test.preview-import")
+        pinned.refreshTitleAfterImport(in: store, on: writer)
+        await withCheckedContinuation { continuation in
+            writer.async { DispatchQueue.main.async { continuation.resume() } }
+        }
+        try expect(pinned.entryID == id && pinned.title == "Imported panorama" && pinned.window?.title == pinned.title
+                   && imageView.accessibilityLabel() == pinned.title && pinned.contentVersion == version && imageView.image === bitmap,
+                   "An imported title updates an open preview without decoding or replacing the original bitmap")
         let renamed = try renamePreview(loaded.entry, to: "Wide panorama", in: store)
         pinned.applyRename(renamed)
         try expect(pinned.window?.title == renamed.title && imageView.accessibilityLabel() == renamed.title

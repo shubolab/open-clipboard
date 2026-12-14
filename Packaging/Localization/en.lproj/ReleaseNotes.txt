@@ -1,3 +1,21 @@
+0.19.69
+• After you scroll to the end, the arrow keys in Quick Preview move from the clip you’re viewing.
+• Reopen the panel and press Shift with the opposite arrow to shrink a selection. Lists and grids remember where you started.
+• The search field is 10 points wider. The buttons on either side keep their original hit areas.
+• If the previewed clip moves off the current page, the panel fetches one nearby page in the background. Pressing Return while it loads won’t paste the old clip.
+
+0.19.68
+• With more than 20 regular collections, use Add to Collection → Find a Collection to search by name.
+• See how many selected clips already belong to each collection. Remove them when all are included, or add just the missing clips.
+• Adding, removing and clearing memberships happens in the background. Reopening the menu waits for your last change to be saved.
+• Collection search now refreshes the results and button after you commit or cancel marked text, without another keystroke. The picker keeps keyboard focus when reopened immediately after the standalone window closes.
+
+0.19.67
+• The picker reopens faster when automatic paste is off. With more than 20 collections, right-click All and choose Find a Collection to switch.
+• Search uses the final text when you move to the results after composing or cancelling input. Closing the picker invalidates its old menu commands.
+• Files and images no longer offer an ineffective plain text option. Importing a custom title for an existing clip also updates its open previews.
+• When copying several images, Open Clipboard skips formats already known to exceed the size limit to avoid reading large images twice.
+
 0.19.66
 • Reopen the picker faster. Closing a regular panel clears results and previews, and keeps the empty window for three seconds. Memory pressure releases it immediately.
 • Composing text hides numbered shortcuts and cancels queued pastes. The numbers and search results follow the final input, even after cancellation.

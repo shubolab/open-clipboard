@@ -81,6 +81,32 @@ extension HistoryNavigationChecks {
         clipboard.maximumBytes -= 1
         try expect(!clipboard.captureCurrent(), "Do not capture a partial image group")
 
+        let alternatives = try item("one", image: true)
+        try expect(alternatives.setData(tiff, forType: .tiff), "Supply a fallback for the leading PNG")
+        try publish([alternatives, item("two", image: true)])
+        // Leave room for both captions and another PNG so the optional pass
+        // cannot bypass the test simply by running out of bytes.
+        let imageLimit = tiff.count + 2 * png.count + 6
+        func readAlternatives(firstPNG: Data?) -> (ClipDraft?, Int) {
+            var requests = 0
+            let draft = MacClipboard.draft(from: board, maximumBytes: imageLimit) { source, type in
+                guard type == .png, source.string(forType: .string) == "one" else {
+                    return source.data(forType: type)
+                }
+                requests += 1
+                return requests == 1 ? firstPNG : png
+            }
+            return (draft, requests)
+        }
+        let (fallback, requests) = readAlternatives(firstPNG: Data(repeating: 0, count: imageLimit + 1))
+        try expect(requests == 1 && fallback?.kind == .image
+                   && fallback?.payload.items.compactMap { $0.representations.first?.data } == [tiff, png],
+                   "Do not fetch an oversized image twice or skip the next item's PNG")
+        let (retried, attempts) = readAlternatives(firstPNG: nil)
+        try expect(attempts == 2 && retried?.payload.byteCount == imageLimit
+                   && retried?.payload.items.first?.representations.contains { $0.data == png } == true,
+                   "A temporarily unavailable image can still arrive during the optional pass")
+
         let urls = ["https://example.invalid/a", "https://example.invalid/b", "https://example.invalid/c"]
         let bookmarks = try PropertyListSerialization.data(
             fromPropertyList: [Array(urls.prefix(2)), ["A", "B"]], format: .binary, options: 0)

@@ -26,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let logger = Logger(subsystem: "dev.openclipboard.app", category: "Application")
     private let work = DispatchQueue(label: "dev.openclipboard.persistence", qos: .utility)
     private let searchQueue = DispatchQueue(label: "dev.openclipboard.search", qos: .userInitiated)
-    private var pendingReorder: DispatchGroup?
+    private var pendingHistoryChange: DispatchGroup?
     private lazy var originalDataExportQueue = DispatchQueue(label: "dev.openclipboard.original-data-export", qos: .utility)
     private var store: HistoryStore?
     private var resettingDatabase = false
@@ -47,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isRecordingShortcut = false
     private var shortcutRecoveryObservation: NSKeyValueObservation?
     private var browser: HistoryWindow?
-    private var recentPanel: HistoryWindow?
+    private var recentPanel: (window: HistoryWindow, until: ContinuousClock.Instant)?
     private var panelExpiry: Task<Void, Never>?
     private var appliedAllLayout: HistoryPanelStyle?
     private var returningToMenuBar: (window: Int, target: pid_t, until: ContinuousClock.Instant)?
@@ -318,7 +318,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recovery?.resumeIfEnabled()
         settings?.refreshRecoveryControl()
         browser?.setMonitoring(preferences.monitorEnabled, needsAccess: board?.accessStatus == .denied)
-        browser?.automaticPasteAvailable = MacClipboard.canPostEvents
         settings?.refreshPasteAccess()
         recoverShortcuts()
         observeDiagnosticStatus()
@@ -493,9 +492,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard memoryPressure == .normal, !resettingDatabase, history.prepareForRapidReopen() else { return }
         // Keep the empty AppKit hierarchy separate from the active browser.
         // Capture, quick paste and settings must all see a closed panel.
-        recentPanel = history
+        let deadline = ContinuousClock.now + .seconds(3)
+        recentPanel = (history, deadline)
         panelExpiry = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
             guard !Task.isCancelled else { return }
             self?.recentPanel = nil
             self?.panelExpiry = nil
@@ -503,7 +503,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func makeBrowser(mode: HistoryWindow.Mode) -> HistoryWindow {
-        let reusable = mode == .panel ? recentPanel : nil
+        // The cleanup task can resume late if AppKit is busy tracking a menu.
+        let reusable = recentPanel.flatMap { mode == .panel && ContinuousClock.now < $0.until ? $0.window : nil }
         discardRecentPanel()
         let history = reusable ?? HistoryWindow(mode: mode, lists: cachedLists, layout: preferences.collectionLayout,
                                                order: preferences.sidebarOrder,
@@ -571,7 +572,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             // A newly opened picker can accept keystrokes immediately, but
             // its numbered slots must reflect the last confirmed selection.
-            if let reorder = self?.pendingReorder { reorder.notify(queue: searchQueue, work: read) }
+            if let change = self?.pendingHistoryChange { change.notify(queue: searchQueue, work: read) }
+            else { searchQueue.async(execute: read) }
+        }
+        history.onAnchoredPage = { [weak self, store, searchQueue] query, anchor, limit, token, completion in
+            let read = DispatchWorkItem {
+                guard !token.isCancelled else { return }
+                let match = CandidateMatch(filter: query.filter, search: query.text)
+                let page = try? store?.pageContaining(
+                    anchor, search: query.text, searchScope: .titleAndBody, kind: match.kind,
+                    pasteNowUniformType: match.nativeType, listID: match.listID, pinnedOnly: query.filter == .pinned,
+                    pinnedFirst: false, since: match.since, limit: limit, alignment: 2,
+                    excludingHiddenFromHistory: match.excludesHidden, cancellation: token)
+                guard !token.isCancelled else { return }
+                DispatchQueue.main.async { completion(page) }
+            }
+            if let change = self?.pendingHistoryChange { change.notify(queue: searchQueue, work: read) }
             else { searchQueue.async(execute: read) }
         }
         history.onSelectAll = { [weak self, store, searchQueue] query, anchor, maximum, token, completion in
@@ -581,7 +597,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard !token.isCancelled else { return }
                 DispatchQueue.main.async { completion(page) }
             }
-            if let reorder = self?.pendingReorder { reorder.notify(queue: searchQueue, work: read) }
+            if let change = self?.pendingHistoryChange { change.notify(queue: searchQueue, work: read) }
             else { searchQueue.async(execute: read) }
         }
         history.onMatchCount = { [store, searchQueue] filter, text, cancellation, completion in
@@ -602,7 +618,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let store {
             let loader = HistoryMenuLoader(store: store)
             history.onLoadSelection = loader.selection
-            history.onMemberships = loader.memberships
+            history.onMemberships = { [weak self, work] ids, token, reply in
+                // A second menu can open before the preceding edit reaches
+                // SQLite. Keep the read and event-tracking reply on the loader.
+                if let change = self?.pendingHistoryChange {
+                    change.notify(queue: work) {
+                        guard !token.isCancelled else { return }
+                        loader.memberships(ids, cancellation: token, completion: reply)
+                    }
+                } else {
+                    loader.memberships(ids, cancellation: token, completion: reply)
+                }
+            }
             history.onTextListStyles = { [weak self] ids, cancellation, reply in
                 guard let self else { return }
                 loader.listStyles(ids, limit: self.preferences.clipSizeLimits.pasteBytes(for: ids.count),
@@ -720,9 +747,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func rememberHistoryPanel(_ state: HistoryPanelSnapshot?) {
         guard var state else { return }
-        if pendingReorder != nil, !state.loadedFromEnd, state.pageOffset == 0, state.scrollY <= 0 {
-            // The old first clip is about to move down. Keep the viewport
-            // at the top, still restoring the selected clip by identity.
+        if pendingHistoryChange != nil, !state.loadedFromEnd, state.pageOffset == 0, state.scrollY <= 0 {
+            // A pending change can move or remove the first clip. Keep the
+            // viewport at the top, still restoring selection by identity.
             state.firstVisibleID = nil
         }
         previousPanel = (state, captureCount)
@@ -763,6 +790,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
     }
 
+    // Closing a standalone window and immediately opening a new picker can
+    // leave the same pending Dock handoff as switching the window in place.
+    // Only the original destination may trigger focus recovery.
+    private func expectMenuBarHandoff(for history: HistoryWindow, to target: NSRunningApplication?) {
+        guard let window = history.window, window.isVisible, let pid = target?.processIdentifier, pid != getpid() else { return }
+        returningToMenuBar = (window.windowNumber, pid, .now + .milliseconds(500))
+    }
+
     private func changeHistoryPresentation(to mode: HistoryWindow.Mode) {
         welcome?.close()
         if let history = browser, history.isPresented, history.mode != mode {
@@ -777,9 +812,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let target = mode == .panel ? board?.currentTarget() : nil
                 history.invocationTarget = target
                 history.invocationEditor = mode == .panel ? ClipEditorPaste.current : nil
-                if leavingDock, let window = history.window, let pid = target?.processIdentifier, pid != getpid() {
-                    returningToMenuBar = (window.windowNumber, pid, .now + .milliseconds(500))
-                }
+                if leavingDock { expectMenuBarHandoff(for: history, to: target) }
                 if history.isWaitingForOpeningCapture, let version = openingCaptureDestination?.version {
                     rebindOpeningCapture(history, version: version, target: target)
                 }
@@ -825,7 +858,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cancelOpeningCapture()
         let wasPresented = history.isPresented
         history.setMonitoring(preferences.monitorEnabled, needsAccess: board?.accessStatus == .denied)
-        history.automaticPasteAvailable = MacClipboard.canPostEvents
+        // Copy-only mode never sends a paste keystroke. Avoid the synchronous
+        // system permission check on every shortcut in that mode.
+        if history.pastesSelection { history.automaticPasteAvailable = MacClipboard.canPostEvents }
         history.setUndoCount(deletedCount, includesHiddenClips: undoIncludesHiddenClips)
         if !waitsForCapture { refreshOpeningCollections(in: history) }
         let lists = cachedLists
@@ -850,11 +885,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 startIn = preferences.initialCollection(in: lists, hasNewCopies: captureCount > 0)
             }
         }
+        let leavingDock = history.mode == .panel && NSApp.activationPolicy() == .regular && NSApp.isActive
         setHistoryActivationPolicy(for: history.mode)
         history.present(anchor: anchor ?? preferredHistoryPanelAnchor, lists: lists,
                         startIn: startIn, targetClipID: targetClipID, resume: resume,
                         capturedWhileClosed: closedCaptures,
                         waitsForOpeningCapture: waitsForCapture, loadsInitialPageAsynchronously: true)
+        if leavingDock { expectMenuBarHandoff(for: history, to: target) }
         statusItem?.button?.highlight(history.mode == .panel && history.isPresented)
         if waitsForCapture, let board, let clipboard {
             openingCaptureDestination = (clipboard.version, target)
@@ -1150,7 +1187,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         diagnosticEvents.observe(.interval(board.pollingInterval))
         diagnosticEvents.observe(.access(board.accessStatus))
         diagnosticEvents.observe(.automaticPaste(preferences.pasteImmediately))
-        diagnosticEvents.observe(.sendKeyEvents(MacClipboard.canPostEvents))
+        let canPostEvents = MacClipboard.canPostEvents
+        browser?.automaticPasteAvailable = canPostEvents
+        diagnosticEvents.observe(.sendKeyEvents(canPostEvents))
         observeRecoveryStatus()
         diagnosticEvents.observe(.memory(memoryPressure))
     }
@@ -2345,15 +2384,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .revealInFinder:
                 if let first { revealInFinder(first, in: store) }
             case .clearMemberships:
-                try store.clearMemberships(for: entries.map(\.id))
-                refreshBrowser()
+                let ids = entries.map(\.id)
+                changeMemberships(in: store, clearsPins: true) { try store.clearMemberships(for: ids) }
             case .addToList(let list):
-                let ordered = browser?.orderedForDocumentPaste(entries) ?? entries
-                try store.setMembership(true, entryIDs: ordered.reversed().map(\.id), listID: list)
-                refreshBrowser()
+                // Resolve the displayed order now, before the picker can
+                // switch pages or close. Manual collections prepend members.
+                let ids = (browser?.orderedForDocumentPaste(entries) ?? entries).reversed().map(\.id)
+                changeMemberships(in: store) { try store.setMembership(true, entryIDs: ids, listID: list) }
             case .removeFromList(let list):
-                try store.setMembership(false, entryIDs: entries.map(\.id), listID: list)
-                refreshBrowser()
+                let ids = entries.map(\.id)
+                changeMemberships(in: store) { try store.setMembership(false, entryIDs: ids, listID: list) }
             case .showInHistory:
                 try store.setHiddenFromHistory(false, entryIDs: entries.map(\.id))
                 refreshBrowser()
@@ -2399,6 +2439,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         } catch {
             errorAlert(uiText("Open Clipboard could not complete the action"), error)
+        }
+    }
+
+    private func changeMemberships(in store: HistoryStore, clearsPins: Bool = false,
+                                   _ change: @escaping @Sendable () throws -> Void) {
+        guard !resettingDatabase else { return }
+        enqueueHistoryChange(in: store) { [weak self] in
+            do {
+                try change()
+                if clearsPins {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.store === store, !resettingDatabase else { return }
+                        browser?.invalidateMembershipMenus()
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.store === store, !resettingDatabase else { return }
+                    errorAlert(uiText("Open Clipboard could not complete the action"), error)
+                }
+            }
         }
     }
 
@@ -3340,23 +3401,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateRecency(_ ids: [Int64], in store: HistoryStore, at date: Date) {
         guard !ids.isEmpty else { return }
-        // Order writes on the capture queue. Closing the picker and handing
-        // back keyboard focus must never wait for SQLite or another search.
-        let reorder = DispatchGroup()
-        pendingReorder = reorder
-        work.async(group: reorder) { [logger] in
+        enqueueHistoryChange(in: store) { [logger] in
             do { try store.touch(ids, at: date) }
             catch { logger.error("Unable to update history order after clipboard reuse") }
         }
+    }
+
+    private func enqueueHistoryChange(in store: HistoryStore, _ change: @escaping @Sendable () -> Void) {
+        // The serial capture queue guarantees the newest write also waits
+        // for every earlier membership or recency change.
+        let write = DispatchGroup()
+        pendingHistoryChange = write
+        work.async(group: write, execute: change)
         // Register the refresh now. Its onSearch waits for this write just
         // like a new query. Typing, changing collections or dismissing can
         // supersede it without a late refresh discarding the user's next key.
         if let browser, browser.isPresented {
             browser.refreshAfterStorageChange(waitingForReorder: true)
         }
-        reorder.notify(queue: .main) { [weak self] in
-            guard let self, pendingReorder === reorder else { return }
-            pendingReorder = nil
+        write.notify(queue: .main) { [weak self] in
+            guard let self, pendingHistoryChange === write else { return }
+            pendingHistoryChange = nil
             guard self.store === store, !resettingDatabase else { return }
             database?.refresh()
         }
@@ -3582,7 +3647,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 do {
                     if importing { try store.importArchive(from: url) }
                     else { try store.exportArchive(to: url) }
-                    if importing { DispatchQueue.main.async { self?.refreshBrowser(collectionsChanged: true) } }
+                    if importing { DispatchQueue.main.async { self?.refreshAfterImport() } }
                 } catch {
                     DispatchQueue.main.async { self?.errorAlert(importing ? uiText("Could not import archive") : uiText("Could not export archive"), error) }
                 }
@@ -3720,8 +3785,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func finishPasteNowImport(_ result: PasteNowImportSummary, importsRules: Bool, parent: NSWindow?) {
+    private func refreshAfterImport() {
+        if let store {
+            preview?.refreshTitleAfterImport(in: store, on: work)
+            for pinned in pinnedPreviews.values { pinned.refreshTitleAfterImport(in: store, on: work) }
+        }
         refreshBrowser(collectionsChanged: true)
+    }
+
+    private func finishPasteNowImport(_ result: PasteNowImportSummary, importsRules: Bool, parent: NSWindow?) {
+        refreshAfterImport()
         var parts: [String] = []
         if result.clipCount > 0 || result.smartListCount == 0 {
             parts.append(uiText("Imported %lld clips", Int64(result.clipCount)))

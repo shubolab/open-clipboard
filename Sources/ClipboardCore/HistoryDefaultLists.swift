@@ -24,6 +24,7 @@ extension HistoryStore {
             let installed = try updateDefaultSmartLists(named: names, restoringMissing: true, resetHistory: true)
             hasPendingSearchOverflow = false
             preparedPasteNowTypeDataVersion = nil
+            listSnapshot = nil
 
             // Deletion is already committed. Readers can delay reclaiming disk space, but
             // a busy checkpoint must not make the UI report that the old history survived.

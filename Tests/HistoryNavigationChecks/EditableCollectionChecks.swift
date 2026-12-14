@@ -1,6 +1,6 @@
 import AppKit
 import Carbon
-import ClipboardCore
+@testable import ClipboardCore
 @testable import OpenClipboard
 
 extension HistoryNavigationChecks {
@@ -129,10 +129,40 @@ extension HistoryNavigationChecks {
             _ = try next.saveCollection(in: store, editing: nil, name: "📌", rule: nil)
             try expect(false, "Do not shadow the pin tab when it is restored")
         } catch is CollectionNameConflict {}
+        try checkAllCollectionMenuSize()
         try checkCollectionSearch()
         try checkCollectionComposition()
         try checkCollectionNavigation(in: store)
         print("PASS editable sample lists, list menus, migration, deletion, quick paste order and restore")
+    }
+
+    private static func checkAllCollectionMenuSize() throws {
+        let history = HistoryWindow()
+        let search = uiText("Find a Collection…")
+        guard let action = history.historyToolsMenu().item(withTitle: search)?.action else {
+            throw Failure(message: "Missing collection search command")
+        }
+        for count in [20, 21, 512] {
+            // All and Pinned are already visible.
+            history.setLists((1...(count - 2)).map {
+                ClipList(id: Int64($0), name: "Group \($0)", rule: nil, sortMode: .manual)
+            })
+            try expect(history.sections.count == count, "Count visible collections including All and Pinned")
+            for option in [false, true] {
+                let menu = NSMenu()
+                history.populateCollectionMenu(menu, for: .all, option: option)
+                let commands = [uiText("Empty Items")] + (option ? [uiText("Delete List")] : [])
+                    + ["-", uiText("Database View"), "-"]
+                let links = count == 20 ? history.sections.filter { $0.filter != .all }.map(\.tabTitle) : [search]
+                let titles = menu.items.map { $0.isSeparatorItem ? "-" : $0.title }
+                try expect(titles == commands + links, "All keeps its commands and limits shortcuts at \(count) groups")
+                if count > 20 {
+                    let find = menu.items.last
+                    try expect(find?.target === history && find?.action == action,
+                               "The All menu reuses the collection picker for large lists")
+                }
+            }
+        }
     }
 
     private static func checkCollectionSearch() throws {
@@ -210,6 +240,32 @@ extension HistoryNavigationChecks {
         replace("工作")
         try expect(table.numberOfRows == 3 && table.selectedRow == 2 && command(confirm) && choices == [.list(4)],
                    "Committing a narrower query follows the selected ID across row changes and duplicate names")
+
+        // Exercise native selection notifications without a synthetic change,
+        // an extra command or a focus change to repair the results.
+        replace("工")
+        for commit in [false, true] {
+            let mark = commit ? "作" : "zuo"
+            editor.setMarkedText(mark, selectedRange: NSRange(location: mark.utf16.count, length: 0),
+                                 replacementRange: NSRange(location: 1, length: 0))
+            open.sendAction(open.action, to: open.target)
+            try expect(editor.hasMarkedText() && !table.isEnabled && !open.isEnabled && choices == [.list(4)],
+                       "A native mark blocks clicks on the last committed collection")
+            if commit { editor.unmarkText() }
+            else {
+                editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0),
+                                     replacementRange: NSRange(location: NSNotFound, length: 0))
+            }
+            let deadline = Date().addingTimeInterval(0.5)
+            while !table.isEnabled && Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+            }
+            try expect(!editor.hasMarkedText() && search.currentEditor() === editor && table.isEnabled && open.isEnabled
+                       && table.numberOfRows == (commit ? 3 : 4) && table.selectedRow == (commit ? 2 : 3),
+                       "An unmarked or cancelled search restores the selected collection before another key or click")
+        }
+        open.sendAction(open.action, to: open.target)
+        try expect(choices == [.list(4), .list(4)], "The enabled Open button dispatches the committed collection by ID")
         replace("工作室")
         try expect(table.selectedRow == 0 && command(confirm) && choices.last == .list(1),
                    "Fall back to the first match when the previous choice no longer matches")

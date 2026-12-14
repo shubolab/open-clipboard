@@ -135,6 +135,27 @@ extension HistoryNavigationChecks {
         history.onAction = { _, entries in confirmed.append(entries) }
         history.present(anchor: .centered, lists: [], startIn: .all)
         defer { history.dismiss() }
+        do {
+            func closedCopyMenu() throws -> (menu: NSMenu, copy: NSMenuItem) {
+                guard let menu = history.entryMenu(at: 0, option: false),
+                      let copy = menu.item(withTitle: uiText("Copy")), history.validateMenuItem(copy) else {
+                    throw Failure(message: "Missing first-row Copy command")
+                }
+                history.menuDidClose(menu)
+                return (menu, copy)
+            }
+            let prior = try closedCopyMenu()
+            history.dismiss()
+            try expect(history.prepareForRapidReopen(), "Reuse the closed picker for a second invocation")
+            history.present(anchor: .centered, lists: [], startIn: .all)
+            prior.menu.performActionForItem(at: prior.menu.index(of: prior.copy))
+            try expect(history.selectedEntries() == [rows[0]] && !history.validateMenuItem(prior.copy) && confirmed.isEmpty,
+                       "A delayed menu action cannot cross picker invocations with the same query and selection")
+            let current = try closedCopyMenu()
+            current.menu.performActionForItem(at: current.menu.index(of: current.copy))
+            try expect(confirmed == [[rows[0]]], "The current menu still dispatches normally after menuDidClose")
+            confirmed.removeAll()
+        }
         window.contentView?.layoutSubtreeIfNeeded()
         try expect(history.panelSnapshot()?.focusesResults == true &&
                    history.handleKey(key(kVK_ANSI_J, "j")) == nil && history.selectedEntries() == [rows[1]],
@@ -187,12 +208,18 @@ extension HistoryNavigationChecks {
                              replacementRange: NSRange(location: NSNotFound, length: 0))
         editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0),
                              replacementRange: NSRange(location: NSNotFound, length: 0))
-        let deadline = Date().addingTimeInterval(0.5)
-        while history.candidateShortcut(at: 0) == nil && Date() < deadline {
+        // AppKit may finish clearing the mark and refresh the shortcuts in
+        // separate run-loop turns, especially after a long paging test.
+        func restoredAfterCancellation() -> Bool {
+            !editor.hasMarkedText() && search.stringValue == "拼音" && history.candidateShortcut(at: 0) == "⌘ 1"
+        }
+        let deadline = Date().addingTimeInterval(2)
+        while !restoredAfterCancellation() && Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.005))
         }
-        try expect(!editor.hasMarkedText() && search.stringValue == "拼音" && history.candidateShortcut(at: 0) == "⌘ 1",
-                   "Cancelling composition restores held numbers without a flags or committed text change")
+        try expect(restoredAfterCancellation(),
+                   "Cancelling composition must restore held numbers. Marked \(editor.hasMarkedText()), " +
+                   "query \(search.stringValue), shortcut \(history.candidateShortcut(at: 0) ?? "hidden")")
         history.updateCandidateModifiers([])
         history.navigate(.all, search: "拼音")
         try expect(window.makeFirstResponder(search) && search.currentEditor() != nil && search.stringValue == "拼音",

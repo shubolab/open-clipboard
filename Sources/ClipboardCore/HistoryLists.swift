@@ -4,9 +4,28 @@ import Foundation
 extension HistoryStore {
     public func lists() throws -> [ClipList] {
         try synchronized {
+            // data_version covers other connections only. Never publish a
+            // transaction's provisional rows, even when a rollback is rare.
+            let canCache = sqlite3_get_autocommit(connection.handle) != 0
+            let localChanges = sqlite3_total_changes64(connection.handle)
+            if canCache, let snapshot = listSnapshot, snapshot.localChanges == localChanges,
+               try connection.scalar("PRAGMA data_version") == snapshot.dataVersion {
+                return snapshot.rows
+            }
+            listSnapshot = nil
             let query = try connection.statement("SELECT id, name, rule, sort_mode FROM lists ORDER BY position, id")
             var result: [ClipList] = []
-            while try query.next() { result.append(try list(from: query)) }
+            var dataVersion: Int64?
+            while try query.next() {
+                result.append(try list(from: query))
+                // Skip the extra query for small collections. Sample the version
+                // while SELECT still holds its snapshot, before any later commit
+                // could be mistaken for the version of these rows.
+                if canCache, result.count == 20 {
+                    dataVersion = try connection.scalar("PRAGMA data_version")
+                }
+            }
+            if let dataVersion { listSnapshot = (localChanges, dataVersion, result) }
             return result
         }
     }
@@ -137,14 +156,16 @@ extension HistoryStore {
     }
 
     public func membershipCounts(for entryIDs: [Int64], cancellation: HistorySearchCancellation? = nil) throws -> [Int64: Int] {
-        try synchronized {
-            try cancellation?.checkCancellation()
+        try cancellation?.checkCancellation()
+        guard !entryIDs.isEmpty else { return [:] }
+
+        func read(on reader: SQLiteConnection) throws -> [Int64: Int] {
             let ids = Array(Set(entryIDs))
             var counts: [Int64: Int] = [:]
             for start in stride(from: 0, to: ids.count, by: 500) {
                 try cancellation?.checkCancellation()
                 let batch = ids[start..<min(start + 500, ids.count)]
-                let query = try connection.statement("""
+                let query = try reader.statement("""
                     SELECT list_id, COUNT(*) FROM memberships
                     WHERE entry_id IN (\(Self.placeholders(batch.count))) AND entry_id NOT IN (\(Self.pendingDeletionIDs))
                     GROUP BY list_id
@@ -153,6 +174,16 @@ extension HistoryStore {
             }
             return counts
         }
+
+        // Only the asynchronous menu needs a separate snapshot. Synchronous
+        // callers and nested reads must see the writer's uncommitted changes.
+        guard let cancellation else { return try synchronized { try read(on: connection) } }
+        let reader: SQLiteConnection? = try synchronized {
+            guard sqlite3_get_autocommit(connection.handle) != 0 else { return nil }
+            return try databaseReader(cancellation: cancellation)
+        }
+        guard let reader else { return try synchronized { try read(on: connection) } }
+        return try reader.withSearchCancellation(cancellation) { try read(on: reader) }
     }
 
     /// Removing the last manual membership must not strand hidden records.

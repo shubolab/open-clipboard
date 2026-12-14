@@ -134,6 +134,7 @@
 "Unpin" = "取消置顶";
 "Pin" = "置顶";
 "Add to Collection" = "添加到分组";
+"%lld of %lld in collection" = "已加入 %lld/%lld 项";
 "Remove" = "移除";
 "Show in History" = "在历史中显示";
 "Remove from History…" = "从历史移除…";

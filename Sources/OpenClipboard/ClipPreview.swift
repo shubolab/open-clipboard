@@ -377,6 +377,18 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         (isLoading || window != nil) && self.query == query && Self.sameContent(loadingEntry ?? entry, requested)
     }
 
+    // A duplicate in an archive can supply a title for an existing ID.
+    // Read only these summaries on the same serial queue as manual renames.
+    func refreshTitleAfterImport(in store: HistoryStore, on writer: DispatchQueue) {
+        let ids = Set([entry.id, loadingEntry?.id].compactMap { $0 })
+        writer.async { [weak self] in
+            let updated = ids.compactMap { try? store.entry(for: $0) }
+            DispatchQueue.main.async { [weak self] in
+                for summary in updated { self?.applyRename(summary) }
+            }
+        }
+    }
+
     func applyRename(_ renamed: ClipSummary) {
         guard !closed else { return }
         if loadingEntry?.id == renamed.id { renamedDuringLoad = renamed }

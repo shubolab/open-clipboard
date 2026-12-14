@@ -153,6 +153,21 @@ extension HistoryNavigationChecks {
                    abs(window.frame.minX - expected.minX) <= 1,
                    "A delayed status window should not flash the top-right fallback first")
         history.dismiss()
+        // Simulate the first AppKit layout occupying the entire timeout.
+        // The first read can still see the offscreen status window.
+        var busyReads = 0
+        history.present(anchor: .menuBar(nil, whileStarting: {
+            busyReads += 1
+            if busyReads == 1 {
+                Thread.sleep(forTimeInterval: 0.42)
+                return nil
+            }
+            return icon
+        }), lists: [])
+        for _ in 0..<80 where window.alphaValue == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try expect(busyReads >= 4 && window.alphaValue == originalOpacity && abs(window.frame.minX - expected.minX) <= 1,
+                   "An overrun on the first read must not force fallback before the status item can move")
+        history.dismiss()
         var lateSlot: NSRect?
         let absent = HistoryPanelAnchor.menuBar(nil, whileStarting: { lateSlot })
         history.present(anchor: absent, lists: [])

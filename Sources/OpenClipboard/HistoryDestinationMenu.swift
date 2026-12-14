@@ -96,6 +96,21 @@ final class HistoryDestinationMenu: NSMenu, NSMenuDelegate {
         }
     }
 
+    // AppKit can highlight the item under a stationary pointer instead of
+    // the previewed file when fitting a long menu to the screen.
+    static func adjustedOrigin(_ point: NSPoint, size: NSSize, pointer: NSPoint, screen: NSRect) -> NSPoint {
+        let margin: CGFloat = 32
+        let bounds = screen.insetBy(dx: 12, dy: 0)
+        guard screen.contains(pointer), size.width > 0, size.width < bounds.width,
+              abs(pointer.y - point.y) <= size.height + margin else { return point }
+        let left = min(max(point.x, bounds.minX), bounds.maxX - size.width)
+        guard pointer.x >= left - margin, pointer.x <= left + size.width + margin else { return point }
+        let choices = [pointer.x - margin - size.width, pointer.x + margin]
+            .filter { $0 >= bounds.minX && $0 + size.width <= bounds.maxX }
+        guard let x = choices.min(by: { abs($0 - left) < abs($1 - left) }) else { return point }
+        return NSPoint(x: x, y: point.y)
+    }
+
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     @objc private func choose(_ item: NSMenuItem) {

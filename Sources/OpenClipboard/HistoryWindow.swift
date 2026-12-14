@@ -155,6 +155,7 @@ private final class HistoryBackground: NSVisualEffectView {
 
 @MainActor
 private final class EntryMenuContext {
+    let generation: UInt64
     let query: HistoryWindow.Query
     let ids: [Int64]
     let mode: HistoryWindow.Mode
@@ -163,7 +164,8 @@ private final class EntryMenuContext {
     var validatedSelection: UInt64?
     var selection: [ClipSummary] = []
 
-    init(query: HistoryWindow.Query, ids: [Int64], mode: HistoryWindow.Mode, destination: pid_t?) {
+    init(generation: UInt64, query: HistoryWindow.Query, ids: [Int64], mode: HistoryWindow.Mode, destination: pid_t?) {
+        self.generation = generation
         self.query = query
         self.ids = ids
         self.mode = mode
@@ -199,6 +201,7 @@ struct HistoryPanelSnapshot: Equatable {
     // A bounded summary for menu labels when the selected card is off the
     // loaded page. It must never serve as the source of an edit or paste.
     var offPageEntry: ClipSummary?
+    var keyboardSelectionRange: HistoryWindow.KeyboardSelectionRange?
 
     func readRange(adding captures: Int) -> Range<Int> {
         HistoryPageWindow(offset: pageOffset, count: requiredRows, fromEnd: loadedFromEnd)
@@ -237,7 +240,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let save: (String) -> Void
     }
 
-    private struct KeyboardSelectionRange {
+    struct KeyboardSelectionRange: Equatable {
         let anchorID: Int64
         var leadID: Int64
         let originalIDs: Set<Int64>
@@ -279,7 +282,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private struct PageRead {
-        enum Purpose { case extend(returning: Bool), reload, boundary, selectAll }
+        enum Purpose { case extend(returning: Bool), reload, boundary, selectAll, locate(Int64) }
         let purpose: Purpose
         let fromEnd: Bool
         let offset: Int
@@ -302,8 +305,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     var onResolveEntry: ((Int64) -> ClipSummary?)?
     var onResolveOpenApplication: ((ClipSummary, @escaping (String?) -> Void) -> Void)?
     private weak var trackedOpenItem: ActionMenuItem?
+    private var entryMenuGeneration: UInt64 = 0
     var onSearch: ((Query, _ offset: Int, _ limit: Int, _ fromEnd: Bool, HistorySearchCancellation,
                     @escaping ([ClipSummary]?) -> Void) -> Void)?
+    var onAnchoredPage: ((Query, _ anchor: Int64, _ limit: Int, HistorySearchCancellation,
+                         @escaping ((offset: Int, rows: [ClipSummary])?) -> Void) -> Void)?
     var onSelectAll: ((Query, _ anchor: Int64?, _ maximum: Int, HistorySearchCancellation,
                        @escaping (HistorySelectionPage?) -> Void) -> Void)?
     var clipboardVersion: (() -> Int?)?
@@ -482,7 +488,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private var showsSearchProgress = false
     private var searchGeneration = 0
     private var committedSearchText = ""
-    private var checkingMarkedSearch = false
+    private var markedSearchCheck: DispatchWorkItem?
     private var renderedQuery: Query?
     private struct CandidateRow: Equatable {
         let row: Int
@@ -1091,7 +1097,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
                     expected = window.frame
                     applied = frame
                 }
-                if waitingForSlot && ContinuousClock.now >= deadline {
+                // First layout can occupy the main thread for the entire
+                // timeout. Give AppKit the same four opportunities to publish
+                // an absent slot as we give a plausible placeholder to move.
+                if waitingForSlot && index >= 3 && ContinuousClock.now >= deadline {
                     // A real slot can arrive on the last timer tick. Allow
                     // that sample to settle before choosing the fallback.
                     if sample == nil || (previous != nil && index >= 4) { return }
@@ -1207,6 +1216,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     func dismiss() {
         guard isPresented, let window else { return }
+        // AppKit can send an action after menuDidClose. Reopening the same
+        // query and selection must not revive that menu's commands.
+        entryMenuGeneration &+= 1
         pressedClip = nil
         if let liftedClip { endClipDrag(sequence: liftedClip.sequence) }
         initialPlacement?.cancel()
@@ -1734,7 +1746,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
                         usesConstraints: false)
         let toolbar = NSStackView(views: [modeButton, search, more])
         toolbar.orientation = .horizontal
-        toolbar.spacing = 19
+        toolbar.spacing = 17
         toolbar.alignment = .centerY
 
         collectionStrip.onChoose = { [weak self] target in self?.chooseCollection(target) }
@@ -1837,8 +1849,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         contentLeadingCollapsed = contentArea.leadingAnchor.constraint(equalTo: root.leadingAnchor)
         NSLayoutConstraint.activate([
             search.heightAnchor.constraint(equalToConstant: 24),
-            toolbar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 19),
-            toolbar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -19),
+            toolbar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+            toolbar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
             top,
             toolbar.heightAnchor.constraint(equalToConstant: 28),
             tabs.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 15),
@@ -2162,7 +2174,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             keepsUnloadedSelection: hasCurrentRows && unloadedSelection != nil,
             offPageOrder: hasCurrentRows ? offPageOrder : [], style: style,
             focusesResults: window?.firstResponder === timeline || window?.firstResponder === grid,
-            offPageEntry: hasCurrentRows && unloadedSelection != nil ? firstSelectedEntry : nil
+            offPageEntry: hasCurrentRows && unloadedSelection != nil ? firstSelectedEntry : nil,
+            keyboardSelectionRange: hasCurrentRows ? keyboardSelectionRange : nil
         )
     }
 
@@ -2171,6 +2184,14 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         defer { finishRefreshing() }
         if restoresSelection, let previous = state.selection, !pinnedRefresh || !previous.isEmpty {
             restoreSelection(previous, keepsUnloaded: state.keepsUnloadedSelection, requiringAll: true)
+            // Reversing Shift must shrink only the range added by the keyboard.
+            // In a grid the moving end need not be the last ID in selection order.
+            if let range = state.keyboardSelectionRange, selectedEntryIDs == previous,
+               previous.contains(range.anchorID), previous.contains(range.leadID) {
+                keyboardSelectionRange = range
+            } else {
+                keyboardSelectionRange = nil
+            }
             if unloadedSelection != nil {
                 offPageOrder = state.offPageOrder
                 offPageEntry = state.offPageEntry
@@ -2374,7 +2395,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         pageRead = read
         searchFailed = false
         if waiting { waitForPage(read.token) }
-        let receive: ([ClipSummary]?, HistorySelectionPage?) -> Void = { [weak self] page, selection in
+        let receive: ([ClipSummary]?, HistorySelectionPage?, Int) -> Void = { [weak self] page, selection, start in
             guard let self, let active = pageRead, active.token === read.token, !read.token.isCancelled else { return }
             guard currentQuery == query, renderedQuery == query, openingCapture == nil, titleEdit == nil else {
                 cancelPageRead()
@@ -2394,8 +2415,25 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
                 } else { pageRead = nil }
                 return
             }
+            if case .locate(let anchor) = purpose {
+                let current = isPagingPreview
+                    ? onPreviewSelectionChange != nil && searchInput.previewAnchor == anchor && selectedEntryIDs.first == anchor
+                    : keyboardSelectionRange?.leadID == anchor && selectedEntryIDs.contains(anchor)
+                guard current, page.prefix(limit - 1).contains(where: { $0.id == anchor }) else {
+                    let expiredRange = current && !isPagingPreview
+                    cancelPageRead()
+                    if expiredRange { clearExpiredSelection() }
+                    return
+                }
+            }
             pageRead = nil
             switch purpose {
+            case .locate:
+                // Restoring a scrolled-away range continues the same gesture.
+                // An explicit Home/End jump can start a separate range.
+                let range = keyboardSelectionRange
+                render(page, for: query, maximumVisible: limit - 1, offset: start, preservingUnloadedSelection: true)
+                keyboardSelectionRange = range
             case .extend(let returning):
                 guard pages == requestedWindow, extendPage(page, returning: returning, waiting: active.waiting) else {
                     // A capture can move the boundary before its UI notification.
@@ -2433,12 +2471,15 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             updateCandidateShortcuts()
             replaySearchInput(for: query)
         }
-        if case .selectAll = purpose, let onSelectAll {
+        if case .locate(let anchor) = purpose {
+            guard let onAnchoredPage else { cancelPageRead(); return }
+            onAnchoredPage(query, anchor, limit, read.token) { receive($0?.rows, nil, $0?.offset ?? 0) }
+        } else if case .selectAll = purpose, let onSelectAll {
             onSelectAll(query, panelSnapshot()?.firstVisibleID, Self.maximumBatchSelection, read.token) {
-                receive($0?.rows, $0)
+                receive($0?.rows, $0, offset)
             }
         } else {
-            onSearch(query, offset, limit, fromEnd, read.token) { receive($0, nil) }
+            onSearch(query, offset, limit, fromEnd, read.token) { receive($0, nil, offset) }
         }
     }
 
@@ -2839,15 +2880,21 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         // Cancelling by replacing the marked range with an empty string can
         // clear the mark *after* the last notification, even for a replacement
         // that removed part of the old query. Read only the settled text.
-        guard !checkingMarkedSearch else { return }
-        checkingMarkedSearch = true
-        DispatchQueue.main.async { [weak self, weak editor] in
+        guard markedSearchCheck == nil else { return }
+        let check = DispatchWorkItem { [weak self, weak editor] in
             guard let self else { return }
-            checkingMarkedSearch = false
-            guard let editor, editor === search.currentEditor(), !editor.hasMarkedText(), isPresented else { return }
-            if search.stringValue != committedSearchText { searchTextDidChange() }
-            else { updateCandidateModifiers(candidateModifierFlags) }
+            markedSearchCheck = nil
+            guard let editor, editor === search.currentEditor() else { return }
+            settleSearchComposition()
         }
+        markedSearchCheck = check
+        DispatchQueue.main.async(execute: check)
+    }
+
+    private func settleSearchComposition() {
+        guard !switchingWindow, !isHistorySuspended, isPresented, !searchHasMarkedText else { return }
+        if search.stringValue != committedSearchText { searchTextDidChange() }
+        else { updateCandidateModifiers(candidateModifierFlags) }
     }
 
     func controlTextDidChange(_ notification: Notification) {
@@ -3069,7 +3116,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     func controlTextDidEndEditing(_ notification: Notification) {
         if notification.object as? NSSearchField === search {
             NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification, object: nil)
-            if !switchingWindow { committedSearchText = searchText }
+            // Moving focus can end editing before the deferred check runs.
+            // AppKit may immediately reuse this field editor for another control.
+            markedSearchCheck?.cancel()
+            markedSearchCheck = nil
+            settleSearchComposition()
             return
         }
         guard !switchingWindow else { return }
@@ -3921,6 +3972,21 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private func navigateResults(by offset: Int, extending: Bool, fromQuickPreview: Bool = false,
                                  command: HistoryResultNavigation? = nil) -> Bool {
         let previewID = fromQuickPreview ? selectedEntryIDs.first : nil
+        // A long scroll can evict the preview or the moving end of a Shift
+        // range. Neither arrow should start at an unrelated visible edge.
+        if fromQuickPreview && previewID == nil { return true }
+        if let anchor = previewID ?? (extending ? keyboardSelectionRange?.leadID : nil),
+           !entries.contains(where: { $0.id == anchor }) {
+            guard onSearch != nil, onAnchoredPage != nil else { return true }
+            if let previewID {
+                searchInput.previewAnchor = previewID
+                searchInput.previewSteps = [offset]
+            } else if let command {
+                searchInput.navigation = [command]
+            }
+            readPage(.locate(anchor), fromEnd: false, limit: pageSize + 1, waiting: true)
+            return true
+        }
         func currentRow() -> Int? {
             if let id = previewID ?? keyboardSelectionRange?.leadID {
                 if let row = entries.firstIndex(where: { $0.id == id }) { return row }
@@ -4452,7 +4518,13 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
               singleSelectedEntry == entry, let window, !window.isMiniaturized,
               let root = window.contentView, preparePicker(), let tracking = pasteContext else { return nil }
         let rect = previewRect(for: entry.id) ?? root.bounds
-        let point = NSPoint(x: rect.minX + 8, y: root.isFlipped ? rect.maxY : rect.minY)
+        var point = NSPoint(x: rect.minX + 8, y: root.isFlipped ? rect.maxY : rect.minY)
+        if menu.preferredItem != nil, let screen = window.screen {
+            let anchor = window.convertPoint(toScreen: root.convert(point, to: nil))
+            let origin = HistoryDestinationMenu.adjustedOrigin(anchor, size: menu.size, pointer: NSEvent.mouseLocation,
+                                                               screen: screen.visibleFrame)
+            point.x += origin.x - anchor.x
+        }
         activePickerMenu = menu
         present(menu, point, root)
         guard activePickerMenu === menu else { return nil }
@@ -4471,11 +4543,24 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private func presentCollectionPicker() {
-        let popover = NSPopover()
         let picker = HistoryCollectionPicker(sections: sections, current: filter)
-        picker.onChoose = { [weak self, weak popover] target in
-            popover?.close()
+        let anchor: NSView = collectionPickerButton.isHidden ? collectionStrip : collectionPickerButton
+        showPicker(picker, relativeTo: anchor.bounds, of: anchor, edge: .minY) { [weak self] target in
             self?.chooseCollection(target)
+        }
+    }
+
+    private func showPicker(_ picker: HistoryCollectionPicker, relativeTo rect: NSRect, of anchor: NSView,
+                            edge: NSRectEdge, choose: @escaping (HistoryFilter) -> Void) {
+        let popover = NSPopover()
+        picker.onChoose = { [weak self, weak popover] target in
+            guard let self, let popover, collectionPopover === popover, popover.isShown else { return }
+            // The command must validate against the original panel selection.
+            // Detach first, as normal history commands are disabled while choosing.
+            collectionPopover = nil
+            popover.close()
+            choose(target)
+            dismissIfFocusLeft()
         }
         picker.onCancel = { [weak popover] in popover?.close() }
         popover.contentViewController = picker
@@ -4483,8 +4568,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         popover.animates = false
         popover.delegate = self
         collectionPopover = popover
-        let anchor: NSView = collectionPickerButton.isHidden ? collectionStrip : collectionPickerButton
-        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+        popover.show(relativeTo: rect, of: anchor, preferredEdge: edge)
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -4569,7 +4653,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private func accepts(_ context: EntryMenuContext) -> Bool {
-        guard hasReadyResults, acceptsHistoryCommand, context.mode == mode, currentQuery == context.query else { return false }
+        guard context.generation == entryMenuGeneration, hasReadyResults, acceptsHistoryCommand,
+              context.mode == mode, currentQuery == context.query else { return false }
         // AppKit validates each command separately. Check a large batch only once per selection change.
         if context.validatedSelection != selectionRevision {
             guard selectedEntryIDs == context.ids else { return false }
@@ -4579,7 +4664,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private func menuContext(for ids: [Int64]) -> EntryMenuContext {
-        EntryMenuContext(query: currentQuery, ids: ids, mode: mode, destination: pasteDestination?.processIdentifier)
+        EntryMenuContext(generation: entryMenuGeneration, query: currentQuery, ids: ids,
+                         mode: mode, destination: pasteDestination?.processIdentifier)
     }
 
     func entryMenu(at row: Int, option: Bool) -> NSMenu? {
@@ -4649,7 +4735,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         if paths { menu.addItem(item(uiText("Full Path"), pasting ? .pastePath : .copyPath)) }
         if links { menu.addItem(item("Markdown", pasting ? .pasteMarkdown : .copyMarkdown)) }
         if single && !pasting {
-            menu.addItem(.separator())
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
             menu.addItem(item(uiText("Copy Link to Clip"), .copyLink))
             menu.addItem(item(uiText("Share Clip Link…"), .shareLink))
         }
@@ -4711,7 +4797,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         guard let first = selected.first else { return }
         context.selection = selected
         let single = selected.count == 1
-        let text = single || selected.contains { $0.kind.canEditText }
+        let text = selected.contains { $0.kind.canEditText }
+            || (single && first.kind == .other && first.text?.isEmpty == false)
         let paths = selected.allSatisfy { $0.kind == .file }
         let links = selected.allSatisfy { $0.kind == .link }
         let count = Int64(selected.count)
@@ -4725,7 +4812,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             }
         }
         menu.addItem(item(single ? uiText("Copy") : uiText("Copy %lld Items", count), .copy, key: "c"))
-        if text || paths || links {
+        if single || text || paths || links {
             menu.addItem(formatMenu(pasting: false, single: single, text: text, paths: paths, links: links))
         }
         if text { deferListStyles(in: menu, for: selected, context: context) }
@@ -4811,22 +4898,56 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         addTo.addItem(none)
         addTo.addItem(.separator())
         let regular = Set(lists.lazy.filter { $0.rule == nil }.map(\.id))
+        let status = CollectionMemberships(counts: memberships, total: count)
+        let searchable = HistoryCollectionMenu.prefersSearch(sectionCount: regular.count)
         for section in sections {
             let entry: NSMenuItem
-            let included: Int
             switch section.filter {
             case .pinned:
-                included = pins
                 entry = item(section.tabTitle, .pin)
+                entry.state = pins == 0 ? .off : pins == count ? .on : .mixed
                 entry.setAccessibilityLabel(section.title)
                 entry.toolTip = section.title
-            case .list(let id) where regular.contains(id):
-                included = memberships[id] ?? 0
-                entry = item(section.title, included == count ? .removeFromList(id) : .addToList(id))
+            case .list(let id) where !searchable && regular.contains(id):
+                entry = item(section.title, status.action(for: id))
+                entry.state = status.state(for: id)
             default: continue
             }
-            entry.state = included == 0 ? .off : included == count ? .on : .mixed
             addTo.addItem(entry)
+        }
+        if searchable {
+            let find = ActionMenuItem(title: uiText("Find a Collection…"), action: #selector(findMembership(_:)), keyEquivalent: "")
+            find.target = self
+            find.representedObject = status
+            addTo.addItem(find)
+        }
+    }
+
+    func invalidateMembershipMenus() {
+        // Clearing memberships also changes the pinned flags in a menu's
+        // selection. An old menu must not dispatch with those snapshots.
+        entryMenuGeneration &+= 1
+        if (collectionPopover?.contentViewController as? HistoryCollectionPicker)?.editsMemberships == true {
+            collectionPopover?.close()
+        }
+    }
+
+    @objc private func findMembership(_ sender: ActionMenuItem) {
+        guard let context = sender.context, accepts(context), let window, !window.isMiniaturized,
+              let root = window.contentView, let first = context.ids.first,
+              let status = sender.representedObject as? CollectionMemberships, preparePicker() else { return }
+        let regular = Set(lists.lazy.filter { $0.rule == nil }.map(\.id))
+        let destinations = sections.filter {
+            guard case .list(let id) = $0.filter else { return false }
+            return regular.contains(id)
+        }
+        guard !destinations.isEmpty else { return }
+        let picker = HistoryCollectionPicker(sections: destinations, current: filter, memberships: status)
+        let rect = previewRect(for: first) ?? root.bounds
+        showPicker(picker, relativeTo: rect, of: root, edge: .maxX) { [weak self, weak window] target in
+            guard let self, let window, self.window === window, window.isVisible, !window.isMiniaturized,
+                  accepts(context), case .list(let id) = target, acceptsCollectionEntries(target) else { return }
+            dispatchSelection(status.action(for: id), context.selection)
         }
     }
 
@@ -5198,6 +5319,12 @@ extension HistoryWindow: NSMenuDelegate, NSMenuItemValidation {
         menu.addItem(item(uiText("Database View"), .collectionDatabase(scope)))
         if destination == .all, sections.count > 1 {
             menu.addItem(.separator())
+            if HistoryCollectionMenu.prefersSearch(sectionCount: sections.count) {
+                let find = menu.addItem(withTitle: uiText("Find a Collection…"),
+                                        action: #selector(showCollectionPicker), keyEquivalent: "")
+                find.target = self
+                return
+            }
             for target in sections where target.filter != .all {
                 let link = menu.addItem(withTitle: target.tabTitle, action: #selector(jumpToCollection(_:)), keyEquivalent: "")
                 link.target = self

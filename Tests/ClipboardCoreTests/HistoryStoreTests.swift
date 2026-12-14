@@ -49,6 +49,7 @@ struct ClipboardCoreChecks {
             ("usage statistics count committed capture and reuse across reopen and archive import", suite.testHistoryUsageStatistics),
             ("concurrent usage updates preserve counts and clip deduplication", suite.testConcurrentHistoryUsageStatistics),
             ("list ordering and smart filters", suite.testOrderedManualListsAndSmartFilters),
+            ("large list snapshots reuse rows and invalidate on writes and rollback", suite.testListSnapshots),
             ("persistent default smart lists and explicit restoration", suite.testDefaultSmartLists),
             ("database reset is atomic and never reuses history or list IDs", suite.testResetHistory),
             ("deferred payloads preserve format order and reject stale revisions", { _ in try payloadLayoutChecks() }),
@@ -61,6 +62,7 @@ struct ClipboardCoreChecks {
             ("pinned manual order, filtered paging and local archive round trip", suite.testPinnedOrder),
             ("PasteNow pinned collection retains manual order across JSON import and export", suite.testNativePinnedCollection),
             ("atomic batch membership preserves manual collection order", suite.testAtomicCollectionMembership),
+            ("membership menu reads use a cancellable snapshot during collection changes", suite.testMembershipSnapshots),
             ("smart file extension filters and archive compatibility", suite.testSmartFileExtensions),
             ("composed smart conditions, dates and archive compatibility", suite.testComposedSmartRules),
             ("retention, editing and stable IDs", suite.testPruningAndEditKeepSavedIdentity),
@@ -519,8 +521,29 @@ struct ClipboardCoreChecks {
                                               pasteNowUniformType: "public.text", pinnedFirst: false, since: since,
                                               limit: 200, excludingHiddenFromHistory: true, cancellation: request),
                         filtered.map(\.id))
+        let page = try store.pageContaining(filtered[81].id, search: "CAFE", searchScope: .titleAndBody, kind: .text,
+                                            pasteNowUniformType: "public.text", pinnedFirst: false, since: since,
+                                            limit: 11, excludingHiddenFromHistory: true, cancellation: request)
+        try expectEqual(page.offset, 76)
+        try expectEqual(page.rows, Array(filtered[76...86]))
+        let gridPage = try store.pageContaining(ids[55], pinnedFirst: false, limit: 81, alignment: 2, cancellation: request)
+        try expectEqual(gridPage.offset, 12)
+        try expectEqual(gridPage.rows[41].id, ids[55])
+        try expectEqual(try store.pageContaining(ids[80], listID: manual, limit: 3, cancellation: request).rows.map(\.id),
+                        order)
+        try expectEqual(try store.pageContaining(ids[80], pinnedOnly: true, limit: 3, cancellation: request).rows.map(\.id),
+                        Array(pins.suffix(2)))
+        for unavailable in [ids[3], ids[109], Int64.max] {
+            try expect(try store.pageContaining(unavailable, limit: 81, excludingHiddenFromHistory: true,
+                                               cancellation: request).rows.isEmpty)
+        }
+        try expect(try store.pageContaining(ids[3], search: "absent", limit: 81, cancellation: request).rows.isEmpty)
 
         request.cancel()
+        do {
+            _ = try store.pageContaining(ids[0], limit: 81, cancellation: request)
+            throw CheckFailure(reason: "cancelled preview located a page")
+        } catch is CancellationError {}
         do {
             _ = try store.selectionIDs(cancellation: request)
             throw CheckFailure(reason: "cancelled selection returned IDs")
@@ -1831,6 +1854,57 @@ struct ClipboardCoreChecks {
         try expectEqual(try store.entries(listID: smartID).map(\.id), [first, second])
     }
 
+    private func testListSnapshots(_ directory: URL) throws {
+        let url = directory.appendingPathComponent("history.sqlite")
+        let store = try HistoryStore(url: url)
+        let other = try HistoryStore(url: url)
+        let ids = try (0..<24).map { try store.createList(name: "List \($0)", rule: .init(search: "term\($0)")) }
+        let original = try store.lists()
+        let repeatRead = try store.lists()
+        try expectEqual(original.map(\.id), ids)
+        try expect(original.withUnsafeBufferPointer { rows in
+            repeatRead.withUnsafeBufferPointer { $0.baseAddress == rows.baseAddress }
+        })
+        store.releaseCachedPages()
+        let reloaded = try store.lists()
+        try expect(original.withUnsafeBufferPointer { rows in
+            reloaded.withUnsafeBufferPointer { $0.baseAddress != rows.baseAddress }
+        })
+
+        try store.updateList(ids[0], name: "Local")
+        try expectEqual(try store.lists().first?.name, "Local")
+        try expectEqual(original.first?.name, "List 0")
+        let replacement = SmartListRule(search: "replacement")
+        try other.updateList(ids[0], name: "Local", rule: replacement)
+        try expectEqual(try store.lists().first?.rule, replacement)
+        try other.deleteList(ids[1])
+        try expectEqual(try store.lists().map(\.id), ids.filter { $0 != ids[1] })
+
+        let handle = try openFixtureConnection(url)
+        defer { sqlite3_close(handle) }
+        // A decoding error after the threshold must leave no partial result.
+        try fixtureSQL(handle, "UPDATE lists SET rule = x'7b' WHERE id = \(ids[23])")
+        try expectError { _ = try store.lists() }
+        try expectError { _ = try store.lists() }
+        try other.updateList(ids[23], name: "Repaired")
+        try expectEqual(try store.lists().last?.name, "Repaired")
+
+        // Keep enough renamed rows for resetHistory's internal lists() to
+        // qualify for caching, then force a rollback with an invalid name.
+        try fixtureSQL(handle, """
+            CREATE TRIGGER provisional_names BEFORE DELETE ON lists BEGIN
+                UPDATE lists SET name = 'Provisional' WHERE id = OLD.id;
+                SELECT RAISE(IGNORE);
+            END;
+            """)
+        let committed = try store.lists()
+        do {
+            _ = try store.resetHistory(defaultLists: [.today: " "])
+            throw CheckFailure(reason: "Invalid default list name accepted")
+        } catch HistoryStoreError.invalidListName {}
+        try expectEqual(try store.lists(), committed)
+    }
+
     private func testCollectionSortModes(_ directory: URL) throws {
         let store = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
         let now = Date.now
@@ -2103,6 +2177,56 @@ struct ClipboardCoreChecks {
         try store.setMembership(true, entryIDs: incoming, listID: list)
         try store.setMembership(false, entryIDs: incoming, listID: list)
         try expectEqual(try store.entries(listID: list).map(\.id), [saved])
+    }
+
+    private func testMembershipSnapshots(_ directory: URL) throws {
+        let store = try HistoryStore(url: directory.appendingPathComponent("members.sqlite"))
+        let ids = try store.recordBatch((0..<510).map { plain("Member \($0)") })
+        let saved = try store.createList(name: "Saved")
+        let some = try store.createList(name: "Some")
+        try store.setMembership(true, entryIDs: ids, listID: saved)
+        try store.setMembership(true, entryIDs: [ids[1], ids[2]], listID: some)
+        let selection = ids + [ids[2]]
+        let request = HistorySearchCancellation()
+        try expectEqual(try store.membershipCounts(for: [], cancellation: request), [:])
+        _ = try store.stageDeletion([ids[0]], hidingCollectionMembers: true)
+        try expectEqual(try store.membershipCounts(for: selection, cancellation: request), [saved: ids.count, some: 2])
+        try expect(try store.undoDeletion())
+        try store.stageDeletion([ids[0], ids[1]])
+        let visible = [saved: ids.count - 2, some: 1]
+        try expectEqual(try store.membershipCounts(for: selection), visible)
+        try expectEqual(try store.membershipCounts(for: selection, cancellation: request), visible)
+        request.cancel()
+        do {
+            _ = try store.membershipCounts(for: [], cancellation: request)
+            throw CheckFailure(reason: "A cancelled membership read returned a result")
+        } catch is CancellationError {}
+
+        #if DEBUG
+        let interrupt = HistorySearchCancellation { $0.cancel() }
+        do {
+            _ = try store.membershipCounts(for: selection, cancellation: interrupt)
+            throw CheckFailure(reason: "An interrupted membership read returned partial counts")
+        } catch is CancellationError {}
+
+        // Remove every saved membership during the first SQLite batch.
+        // The menu must see the original count even in its second batch.
+        let first = DispatchSemaphore(value: 0)
+        first.signal()
+        let writer = DispatchGroup()
+        let completedDuringScan = DispatchSemaphore(value: 0)
+        let token = HistorySearchCancellation { _ in
+            guard first.wait(timeout: .now()) == .success else { return }
+            DispatchQueue.global().async(group: writer) {
+                try? store.setMembership(false, entryIDs: ids, listID: saved)
+            }
+            if writer.wait(timeout: .now() + 5) == .success { completedDuringScan.signal() }
+        }
+        defer { writer.wait() }
+        try expectEqual(try store.membershipCounts(for: selection, cancellation: token), visible)
+        try expect(completedDuringScan.wait(timeout: .now()) == .success)
+        try expectEqual(try store.membershipCounts(for: selection, cancellation: HistorySearchCancellation()), [some: 1])
+        #endif
     }
 
     private func testSmartFileExtensions(_ directory: URL) throws {

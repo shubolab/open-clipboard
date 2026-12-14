@@ -447,7 +447,8 @@ final class MacClipboard {
         skipUniversalClipboard: Bool = false,
         skipAutomaticallyGenerated: Bool = true,
         contentExclusions: ClipboardExclusionMatcher = .init([]),
-        recognizesHexColors: Bool = false
+        recognizesHexColors: Bool = false,
+        readData: (NSPasteboardItem, NSPasteboard.PasteboardType) -> Data? = { $0.data(forType: $1) }
     ) -> ClipDraft? {
         let changeCount = pasteboard.changeCount
         guard let types = pasteboard.types,
@@ -456,7 +457,7 @@ final class MacClipboard {
                                                     skipAutomaticallyGenerated: skipAutomaticallyGenerated,
                                                      contentExclusions: contentExclusions),
               case .ready(let contents) = readItems(
-                from: items, types: types, maximumBytes: maximumBytes, allowPartial: true
+                from: items, types: types, maximumBytes: maximumBytes, allowPartial: true, readData: readData
               ), let draft = makeDraft(contents, skipBlank: skipBlank, recognizesHexColors: recognizesHexColors),
               // Reject a partial drop when an entire item was unsupported
               // or would exceed the byte limit. Alternate formats are optional.
@@ -691,6 +692,11 @@ final class MacClipboard {
 
     private enum BatchContent { case text, image, link }
 
+    private struct ItemReservation {
+        var primary: [ClipboardRepresentation] = []
+        var rejected: [NSPasteboard.PasteboardType] = []
+    }
+
     private nonisolated static func batchContent(_ items: [NSPasteboardItem], plainTextOnly: Bool) -> BatchContent? {
         guard items.count > 1 else { return nil }
         if plainTextOnly { return .text }
@@ -730,6 +736,7 @@ final class MacClipboard {
         sourceBundleID: String? = nil,
         fromFinder: Bool = false,
         savePlainTextForExcelContentOver100K: Bool = false,
+        readData: (NSPasteboardItem, NSPasteboard.PasteboardType) -> Data? = { $0.data(forType: $1) },
         isCurrent: () -> Bool = { true }
     ) -> ReadAttempt {
         guard maximumBytes > 0, !Task.isCancelled else { return .ignored }
@@ -746,7 +753,7 @@ final class MacClipboard {
         var html: Data?
         if checkExcel {
             html = autoreleasepool {
-                guard let data = boardItems.first?.data(forType: .html) else {
+                guard let first = boardItems.first, let data = readData(first, .html) else {
                     waiting = true
                     return nil
                 }
@@ -757,22 +764,27 @@ final class MacClipboard {
         }
         // Reserve each item's main formats before any optional data can use their budget.
         let batch = batchContent(boardItems, plainTextOnly: plainTextOnly)
-        var reserved: [[ClipboardRepresentation]] = []
+        var reserved: [ItemReservation] = []
         if let batch {
             for item in boardItems {
                 guard !Task.isCancelled else { return .ignored }
                 let advertised = item.types
-                var primary: [ClipboardRepresentation] = []
+                var reservation = ItemReservation()
                 var pending = false
                 func reserve(_ alternatives: [NSPasteboard.PasteboardType]) -> Bool {
                     for type in alternatives {
                         guard !Task.isCancelled, remainingBytes > 0 || type == .string else { return false }
-                        guard let data = autoreleasepool(invoking: { item.data(forType: type) }) else {
+                        guard let data = autoreleasepool(invoking: { readData(item, type) }) else {
                             pending = true
                             continue
                         }
-                        guard data.count <= remainingBytes, !data.isEmpty || type == .string else { continue }
-                        primary.append(.init(type: type.rawValue, data: data))
+                        // The budget can only shrink. Remember failed formats, never
+                        // their bytes. A nil promise above may still become available.
+                        guard data.count <= remainingBytes, !data.isEmpty || type == .string else {
+                            reservation.rejected.append(type)
+                            continue
+                        }
+                        reservation.primary.append(.init(type: type.rawValue, data: data))
                         remainingBytes -= data.count
                         return true
                     }
@@ -790,7 +802,7 @@ final class MacClipboard {
                     let bookmarks = advertised.filter { LinkTitles.webURLsWithTitles.contains($0.rawValue) }
                     if !bookmarks.isEmpty, !reserve(bookmarks) { return pending ? .waiting : .ignored }
                 }
-                reserved.append(primary)
+                reserved.append(reservation)
             }
             guard isCurrent() else { return .ignored }
         }
@@ -800,10 +812,10 @@ final class MacClipboard {
             isConcealed = isConcealed || !concealedTypes.isDisjoint(with: advertised)
             var itemWaiting = advertised.isEmpty
             let itemTypes = plainTextOnly ? advertised.filter { $0 == .string } : advertised
-            let representations = readRepresentations(types: itemTypes, reserved: reserved.isEmpty ? [] : reserved[index],
+            let representations = readRepresentations(types: itemTypes, reserved: reserved.isEmpty ? .init() : reserved[index],
                                                       remainingBytes: &remainingBytes,
                                                       waiting: &itemWaiting) { type in
-                checkExcel && index == 0 && type == .html ? html : boardItem.data(forType: type)
+                checkExcel && index == 0 && type == .html ? html : readData(boardItem, type)
             }
             waiting = waiting || itemWaiting
             if itemTypes.contains(.fileURL), !representations.contains(where: {
@@ -838,7 +850,7 @@ final class MacClipboard {
         var prefersText = batch == .text || batch == .link
         for (index, item) in items.enumerated() {
             guard !Task.isCancelled else { return .ignored }
-            if batch == .text, let text = String(data: reserved[index][0].data, encoding: .utf8) {
+            if batch == .text, let text = String(data: reserved[index].primary[0].data, encoding: .utf8) {
                 // A blank text alternative cannot stand in for a picture.
                 if prefersText, isBlank(text) { prefersText = false }
                 parts.append(text)
@@ -923,15 +935,15 @@ final class MacClipboard {
 
     private nonisolated static func readRepresentations(
         types advertised: [NSPasteboard.PasteboardType],
-        reserved: [ClipboardRepresentation],
+        reserved: ItemReservation,
         remainingBytes: inout Int,
         waiting: inout Bool,
         dataForType: (NSPasteboard.PasteboardType) -> Data?
     ) -> [ClipboardRepresentation] {
-        var representations = reserved
+        var representations = reserved.primary
         for type in representationTypes(for: advertised) {
             guard !Task.isCancelled, remainingBytes > 0 else { break }
-            if reserved.contains(where: { $0.type == type.rawValue }) { continue }
+            if reserved.rejected.contains(type) || reserved.primary.contains(where: { $0.type == type.rawValue }) { continue }
             let data = autoreleasepool { () -> Data? in
                 guard let data = dataForType(type) else {
                     waiting = true

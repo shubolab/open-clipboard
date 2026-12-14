@@ -77,6 +77,18 @@ extension HistoryNavigationChecks {
         print("PASS list and grid context clicks, Option menus and empty rows")
 
         let files = clip(3, .file, "Two files")
+        let screen = NSRect(x: -1440, y: 0, width: 1440, height: 900)
+        let anchor = NSPoint(x: -200, y: 620)
+        let size = NSSize(width: 460, height: 970)
+        func position(_ point: NSPoint, _ pointer: NSPoint) -> NSPoint {
+            HistoryDestinationMenu.adjustedOrigin(point, size: size, pointer: pointer, screen: screen)
+        }
+        let left = position(anchor, NSPoint(x: -300, y: 890))
+        let right = position(NSPoint(x: -1400, y: 620), NSPoint(x: -1300, y: 620))
+        try expect(left.x + size.width < -300 && left.y == anchor.y && right.x > -1300 &&
+                   position(anchor, NSPoint(x: -1200, y: 890)) == anchor &&
+                   position(anchor, NSPoint(x: 50, y: 620)) == anchor,
+                   "Open a preferred destination clear of the pointer on either side of a secondary display")
         let urls = ["one", "two"].map { URL(fileURLWithPath: "/tmp/\($0)/notes.txt", isDirectory: false) }
         let items = urls.map {
             ClipboardItem(representations: [.init(type: "public.file-url", data: Data($0.absoluteString.utf8))])

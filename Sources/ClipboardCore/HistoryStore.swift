@@ -66,6 +66,7 @@ public final class HistoryStore: @unchecked Sendable {
     private let databaseTextEncoding: String.Encoding
     var hasPendingSearchOverflow = false
     var preparedPasteNowTypeDataVersion: Int64?
+    var listSnapshot: (localChanges: Int64, dataVersion: Int64, rows: [ClipList])?
     var groupedLinkTextProvider: (@Sendable (ClipboardPayload) -> String?)?
 
     public init(url: URL) throws {
@@ -234,7 +235,22 @@ public final class HistoryStore: @unchecked Sendable {
                            kind: kind, pasteNowUniformType: pasteNowUniformType, listID: listID,
                            pinnedOnly: pinnedOnly, pinnedFirst: pinnedFirst, since: since, limit: limit,
                            offset: offset, fromEnd: fromEnd, excludingHiddenFromHistory: excludingHiddenFromHistory,
-                           cancellation: cancellation, clipID: clipID, decode: summary)
+                           cancellation: cancellation, clipID: clipID, decode: summary).rows
+    }
+
+    /// Find an off-page clip and read its neighbors from the same ordered snapshot.
+    /// A clip outside the current filter yields an empty page.
+    public func pageContaining(
+        _ id: Int64, search: String = "", searchScope: HistorySearchScope = .includingSource,
+        kind: ClipKind? = nil, pasteNowUniformType: String? = nil, listID: Int64? = nil, pinnedOnly: Bool = false,
+        pinnedFirst: Bool = true, since: Date? = nil, limit: Int, alignment: Int = 1, excludingHiddenFromHistory: Bool = false,
+        cancellation: HistorySearchCancellation
+    ) throws -> (offset: Int, rows: [ClipSummary]) {
+        try orderedEntries(columns: Self.summaryColumns, search: search, searchScope: searchScope,
+                           kind: kind, pasteNowUniformType: pasteNowUniformType, listID: listID,
+                           pinnedOnly: pinnedOnly, pinnedFirst: pinnedFirst, since: since, limit: limit,
+                           excludingHiddenFromHistory: excludingHiddenFromHistory, cancellation: cancellation,
+                           anchorID: id, alignment: alignment, decode: summary)
     }
 
     /// Returns up to `limit` matching IDs in display order without loading off-page summaries.
@@ -247,15 +263,15 @@ public final class HistoryStore: @unchecked Sendable {
         try orderedEntries(columns: "c.id", search: search, searchScope: searchScope,
                            kind: kind, pasteNowUniformType: pasteNowUniformType, listID: listID,
                            pinnedOnly: pinnedOnly, pinnedFirst: pinnedFirst, since: since, limit: limit,
-                           excludingHiddenFromHistory: excludingHiddenFromHistory, cancellation: cancellation) { $0.integer(0) }
+                           excludingHiddenFromHistory: excludingHiddenFromHistory, cancellation: cancellation) { $0.integer(0) }.rows
     }
 
     private func orderedEntries<Row>(
         columns: String, search: String, searchScope: HistorySearchScope, kind: ClipKind?, pasteNowUniformType: String?,
         listID: Int64?, pinnedOnly: Bool, pinnedFirst: Bool, since: Date?, limit: Int, offset: Int = 0,
         fromEnd: Bool = false, excludingHiddenFromHistory: Bool, cancellation: HistorySearchCancellation?,
-        clipID: Int64? = nil, decode: (SQLiteStatement) throws -> Row
-    ) throws -> [Row] {
+        clipID: Int64? = nil, anchorID: Int64? = nil, alignment: Int = 1, decode: (SQLiteStatement) throws -> Row
+    ) throws -> (offset: Int, rows: [Row]) {
         try withEntryQuery(search: search, searchScope: searchScope, kind: kind, pasteNowUniformType: pasteNowUniformType,
                            listID: listID, pinnedOnly: pinnedOnly, since: since,
                            excludingHiddenFromHistory: excludingHiddenFromHistory, cancellation: cancellation) { match, reader in
@@ -273,15 +289,29 @@ public final class HistoryStore: @unchecked Sendable {
             let idClause = clipID == nil ? "" : "AND c.id = ?"
             var bindings = match.bindings
             if let clipID { bindings.append(.integer(clipID)) }
-            bindings += [.integer(Int64(max(0, limit))), .integer(Int64(max(0, offset)))]
+            var start = max(0, offset)
+            if let anchorID {
+                // Rank only IDs. Do not decode the intervening summaries or
+                // retain a selection-sized array for a single arrow key.
+                guard limit > 0, let position = try reader.scalar("""
+                    SELECT position FROM (
+                        SELECT c.id, row_number() OVER (ORDER BY \(order)) - 1 AS position
+                        FROM clips c \(joins) \(match.whereClause)
+                    ) WHERE id = ? LIMIT 1
+                    """, bindings + [.integer(anchorID)]) else { return (0, []) }
+                start = max(0, Int(position) - (limit - 1) / 2)
+                // Keep complete grid rows when a previous page is prepended.
+                if alignment > 1, alignment <= limit / 2 { start -= start % alignment }
+            }
+            bindings += [.integer(Int64(max(0, limit))), .integer(Int64(start))]
             let query = try reader.statement("""
                 SELECT \(columns) FROM clips c \(joins) \(match.whereClause) \(idClause)
                 ORDER BY \(order) LIMIT ? OFFSET ?
                 """, bindings)
             var results: [Row] = []
             while try query.next() { results.append(try decode(query)) }
-            return results
-        } ?? []
+            return (start, results)
+        } ?? (0, [])
     }
 
     /// Counts matching history entries before pagination.
@@ -645,11 +675,14 @@ public final class HistoryStore: @unchecked Sendable {
         }
     }
 
-    /// Recovers at most the requested number of free pages per pass, then checkpoints without waiting on readers.
     public func releaseCachedPages() {
-        synchronized { _ = sqlite3_db_release_memory(connection.handle) }
+        synchronized {
+            listSnapshot = nil
+            _ = sqlite3_db_release_memory(connection.handle)
+        }
     }
 
+    /// Recovers at most the requested number of free pages per pass, then checkpoints without waiting on readers.
     public func maintainStorage(maxPages: Int = 128) throws {
         let pageLimit = max(0, min(maxPages, 4_096))
         try lock.withLock {

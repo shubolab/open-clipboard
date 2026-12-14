@@ -473,15 +473,43 @@ extension HistoryNavigationChecks {
                              replacementRange: NSRange(location: NSNotFound, length: 0))
         editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0),
                              replacementRange: NSRange(location: NSNotFound, length: 0))
-        let compositionDeadline = Date().addingTimeInterval(1)
-        while requests.count < 2 && Date() < compositionDeadline {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        func settledSearch(_ text: String) throws -> Request {
+            let deadline = Date().addingTimeInterval(1)
+            while requests.count < 2 && Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            }
+            return try pending(text, count: 2)
         }
-        let remainingText = try pending("position", count: 2)
+        let remainingText = try settledSearch("position")
         remainingText.reply(old)
         try expect(pastes.isEmpty && history.visibleEntries == old && search.stringValue == "position",
                    "Cancelling over a selection only searches the settled remaining text")
-        print("PASS native marked input, cancelled paste and committed search after replacement")
+
+        // Hand off the field editor in the same turn as the IME, while the
+        // original query and its Return are still pending.
+        for commit in [false, true] {
+            try begin("composition")
+            try confirm()
+            let stale = try pending("composition")
+            guard let input = search.currentEditor() as? NSTextView else { throw Failure(message: "Missing field editor") }
+            input.setSelectedRange(NSRange(location: 0, length: 3))
+            input.setMarkedText("拼", selectedRange: NSRange(location: 1, length: 0),
+                                replacementRange: NSRange(location: NSNotFound, length: 0))
+            if commit { input.unmarkText() }
+            else {
+                input.setMarkedText("", selectedRange: NSRange(location: 0, length: 0),
+                                    replacementRange: NSRange(location: NSNotFound, length: 0))
+            }
+            window.makeFirstResponder(table)
+            stale.reply(old)
+            let expected = commit ? "拼position" : "position"
+            let settled = try settledSearch(expected)
+            settled.reply(matches)
+            try expect(stale.token.isCancelled && search.stringValue == expected && window.firstResponder === table
+                       && history.visibleEntries == matches && pastes.isEmpty && reads.isEmpty,
+                       "Ending composition on focus transfer searches once and revokes the previous Return")
+        }
+        print("PASS native marked input, cancelled paste and settled search across focus changes")
 
         try begin("refocus")
         try down()

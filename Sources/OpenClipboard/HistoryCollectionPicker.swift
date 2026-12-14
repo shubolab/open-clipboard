@@ -1,5 +1,24 @@
 import AppKit
 
+/// The counts belong to one selection, including any items on other pages.
+struct CollectionMemberships {
+    let counts: [Int64: Int]
+    let total: Int
+
+    func state(for id: Int64) -> NSControl.StateValue {
+        let included = counts[id] ?? 0
+        return included == 0 ? .off : included == total ? .on : .mixed
+    }
+
+    func action(for id: Int64) -> ClipAction {
+        state(for: id) == .on ? .removeFromList(id) : .addToList(id)
+    }
+
+    func summary(for id: Int64) -> String {
+        uiText("%lld of %lld in collection", Int64(counts[id] ?? 0), Int64(total))
+    }
+}
+
 /// A snapshot for one tracking session. Titles can be identical and the
 /// visible order can change while AppKit is running its menu event loop.
 @MainActor
@@ -37,17 +56,22 @@ final class HistoryCollectionPicker: NSViewController, NSSearchFieldDelegate, NS
 
     private let sections: [HistorySection]
     private let current: HistoryFilter
+    private let memberships: CollectionMemberships?
+    var editsMemberships: Bool { memberships != nil }
+    private var membershipStatus: NSTextField?
     private var matches: [HistorySection] = []
     private var committedQuery: String?
+    private var markedSearchCheck: DispatchWorkItem?
     private let search = NSSearchField()
     private let results = NSTableView()
     private let empty = NSTextField(labelWithString: uiText("No matching collections"))
     private let openButton = NSButton()
     private let cellID = NSUserInterfaceItemIdentifier("Collection")
 
-    init(sections: [HistorySection], current: HistoryFilter) {
+    init(sections: [HistorySection], current: HistoryFilter, memberships: CollectionMemberships? = nil) {
         self.sections = sections
         self.current = current
+        self.memberships = memberships
         super.init(nibName: nil, bundle: nil)
         preferredContentSize = NSSize(width: 278, height: 276)
     }
@@ -71,7 +95,7 @@ final class HistoryCollectionPicker: NSViewController, NSSearchFieldDelegate, NS
         results.target = self
         results.action = #selector(clickCollection)
         results.nextKeyView = openButton
-        results.setAccessibilityLabel(uiText("Clipboard filters"))
+        results.setAccessibilityLabel(memberships == nil ? uiText("Clipboard filters") : uiText("Add to Collection"))
 
         let scroll = NSScrollView()
         scroll.drawsBackground = false
@@ -89,6 +113,21 @@ final class HistoryCollectionPicker: NSViewController, NSSearchFieldDelegate, NS
         for child in [search, scroll, empty, openButton] {
             view.addSubview(child)
             child.translatesAutoresizingMaskIntoConstraints = false
+        }
+        if memberships != nil {
+            let status = NSTextField(labelWithString: "")
+            status.font = .systemFont(ofSize: 11)
+            status.textColor = .secondaryLabelColor
+            status.lineBreakMode = .byTruncatingTail
+            status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            status.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(status)
+            membershipStatus = status
+            NSLayoutConstraint.activate([
+                status.leadingAnchor.constraint(equalTo: search.leadingAnchor),
+                status.trailingAnchor.constraint(lessThanOrEqualTo: openButton.leadingAnchor, constant: -6),
+                status.centerYAnchor.constraint(equalTo: openButton.centerYAnchor),
+            ])
         }
         NSLayoutConstraint.activate([
             search.topAnchor.constraint(equalTo: view.topAnchor, constant: 12),
@@ -117,7 +156,21 @@ final class HistoryCollectionPicker: NSViewController, NSSearchFieldDelegate, NS
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let cell = tableView.makeView(withIdentifier: cellID, owner: self) as? SectionCell ?? SectionCell()
         cell.identifier = cellID
-        cell.update(title: matches[row].title, symbol: matches[row].symbol)
+        let section = matches[row]
+        if let memberships, case .list(let id) = section.filter {
+            let symbol: String
+            switch memberships.state(for: id) {
+            case .on: symbol = "checkmark.circle.fill"
+            case .mixed: symbol = "minus.circle.fill"
+            default: symbol = "circle"
+            }
+            cell.update(title: section.title, symbol: symbol)
+            let description = section.title + " · " + memberships.summary(for: id)
+            cell.setAccessibilityLabel(description)
+            cell.toolTip = description
+        } else {
+            cell.update(title: section.title, symbol: section.symbol)
+        }
         return cell
     }
 
@@ -125,11 +178,45 @@ final class HistoryCollectionPicker: NSViewController, NSSearchFieldDelegate, NS
         updateOpenButton()
     }
 
+    func controlTextDidBeginEditing(_ notification: Notification) {
+        guard notification.object as? NSSearchField === search,
+              let editor = search.currentEditor() as? NSTextView else { return }
+        NotificationCenter.default.addObserver(self, selector: #selector(searchSelectionDidChange(_:)),
+                                               name: NSTextView.didChangeSelectionNotification, object: editor)
+    }
+
+    @objc private func searchSelectionDidChange(_ notification: Notification) {
+        // Marked input can change the selection without a control text change.
+        guard let editor = notification.object as? NSTextView, editor === search.currentEditor(),
+              editor.hasMarkedText() || !results.isEnabled else { return }
+        if editor.hasMarkedText() { updateMatches() }
+        checkCompositionAfterEditingEvent(editor)
+    }
+
+    private func checkCompositionAfterEditingEvent(_ editor: NSTextView) {
+        // Cancelling or unmarking can clear the mark after the last notification.
+        guard markedSearchCheck == nil else { return }
+        let check = DispatchWorkItem { [weak self, weak editor] in
+            guard let self else { return }
+            markedSearchCheck = nil
+            guard let editor, editor === search.currentEditor(), !editor.hasMarkedText(), !results.isEnabled else { return }
+            updateMatches()
+        }
+        markedSearchCheck = check
+        DispatchQueue.main.async(execute: check)
+    }
+
     func controlTextDidChange(_ notification: Notification) {
         updateMatches()
+        if let editor = search.currentEditor() as? NSTextView, editor.hasMarkedText() {
+            checkCompositionAfterEditingEvent(editor)
+        }
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
+        NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification, object: nil)
+        markedSearchCheck?.cancel()
+        markedSearchCheck = nil
         if !results.isEnabled { updateMatches() }
     }
 
@@ -153,6 +240,15 @@ final class HistoryCollectionPicker: NSViewController, NSSearchFieldDelegate, NS
 
     private func updateOpenButton() {
         openButton.isEnabled = results.isEnabled && !hasMarkedText && matches.indices.contains(results.selectedRow)
+        guard let memberships else { return }
+        guard matches.indices.contains(results.selectedRow), case .list(let id) = matches[results.selectedRow].filter else {
+            openButton.title = uiText("Add to Collection")
+            membershipStatus?.stringValue = ""
+            return
+        }
+        openButton.title = memberships.state(for: id) == .on ? uiText("Remove from Collection") : uiText("Add to Collection")
+        membershipStatus?.stringValue = memberships.summary(for: id)
+        membershipStatus?.toolTip = membershipStatus?.stringValue
     }
 
     private func updateMatches() {

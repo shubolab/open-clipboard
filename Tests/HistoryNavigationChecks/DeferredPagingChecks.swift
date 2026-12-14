@@ -279,6 +279,70 @@ extension HistoryNavigationChecks {
             try expect(cancelledPreview.token.isCancelled && history.selectedEntries() == [rows[79]],
                        "Closing the quick preview cancels its queued steps")
 
+            // Scrolling to a boundary doesn't change which clip Space previews.
+            // Navigate relative to that ID, even after its page has been evicted.
+            try begin(longHistory)
+            try expect(history.selectContextTarget(at: 52), "Select a middle row before End")
+            try key(kVK_End, "\u{f72b}")
+            deliver(try pending(0, 81, fromEnd: true))
+            let tail = history.visibleEntries
+            var lookups: [(Int64, Int, HistorySearchCancellation)] = []
+            var sendPage: (((offset: Int, rows: [ClipSummary])?) -> Void)?
+            history.onAnchoredPage = { _, anchor, limit, token, reply in
+                lookups.append((anchor, limit, token))
+                sendPage = reply
+            }
+            history.onPreviewSelectionChange = { _ in }
+            try expect(history.moveQuickPreviewSelection(by: -1) && history.isPagingPreview,
+                       "Locate the previewed clip instead of moving from the visible tail")
+            try expect(history.confirmQuickPreviewSelection(modifiers: []) && pastes.isEmpty,
+                       "Do not submit the old selection during a lookup")
+            let stalePreviewPage = sendPage
+            history.onPreviewSelectionChange = nil
+            stalePreviewPage?((12, Array(clips[12...92])))
+            try expect(lookups.first?.2.isCancelled == true && history.visibleEntries == tail,
+                       "Closing the preview invalidates a late lookup")
+            history.onPreviewSelectionChange = { _ in }
+            try expect(history.moveQuickPreviewSelection(by: 1), "Try the lookup again")
+            sendPage?((0, Array(clips[100...180])))
+            try expect(!history.isPagingPreview && history.visibleEntries == tail &&
+                       history.pasteContext?.ids == [clips[52].id] && pastes.isEmpty,
+                       "A page without the anchor cannot replace the preview selection")
+            try expect(history.moveQuickPreviewSelection(by: -1) && history.moveQuickPreviewSelection(by: -1)
+                       && history.moveQuickPreviewSelection(by: 1) && history.isPagingPreview,
+                       "Buffer preview arrows while locating a clip")
+            sendPage?((12, Array(clips[12...92])))
+            try expect(lookups.count == 3 && lookups.allSatisfy { $0.0 == clips[52].id && $0.1 == 81 }
+                       && !history.isPagingPreview && history.panelSnapshot()?.pageOffset == 12
+                       && history.selectedEntries() == [clips[51]] && history.previewRect(for: clips[51].id) != nil
+                       && pastes.isEmpty && reads == 0, "Resume next to the preview, even in \(style)")
+            try expect(history.confirmQuickPreviewSelection(modifiers: []) && pastes == [[clips[51]]],
+                       "Return now submits exactly the newly previewed clip")
+            history.onPreviewSelectionChange = nil
+            for expired in [false, true] {
+                try begin(longHistory)
+                try expect(window.makeFirstResponder(style == .grid ? grid : table) && history.selectContextTarget(at: 49),
+                           "Focus a range before scrolling it off-page")
+                for _ in 0..<2 { try key(kVK_DownArrow, "\u{f701}", .shift) }
+                let stride = style == .grid ? 2 : 1
+                let lead = 49 + 2 * stride
+                for edge in [79, 159, 239, 319, 399] {
+                    scrollToEdge(top: false)
+                    deliver(try pending(edge, 82))
+                }
+                try expect(!history.visibleEntries.contains(clips[lead]), "Evict both ends of the range")
+                sendPage = nil
+                try key(kVK_UpArrow, "\u{f700}", .shift)
+                try key(kVK_Return, "\r")
+                try expect(sendPage != nil && lookups.last?.0 == clips[lead].id && pastes.isEmpty,
+                           "Locate the moving end of the off-page range before shrinking it")
+                sendPage?(expired ? (0, []) : (10, Array(clips[10...90])))
+                let expected = expired ? [] : [Array(clips[49...(49 + stride)])]
+                try expect(pastes == expected && reads == 0,
+                           "Never extend a displaced selection from a visible edge in \(style)")
+            }
+            history.onAnchoredPage = nil
+
             try begin()
             let preview = ClipPreview(entry: rows[79])
             preview.onNavigate = { [weak history] in history?.moveQuickPreviewSelection(by: $0) == true }

@@ -180,9 +180,118 @@ extension HistoryNavigationChecks {
         if case .editImage? = HistoryItemCommand.editText.action(for: .image) {} else {
             try expect(false, "Command-E edits images")
         }
+        try checkNonTextFormats(file: file1, text: text)
+        try checkMembershipPicker([file1, file2])
         try checkEntryMenuSelection(link: link, secondLink: secondLink, firstFile: file1, secondFile: file2)
         try checkDestinationRequests(link: link, file: file1)
         try checkDeferredMenuDetails(history, store: store, entry: text, listID: group)
+    }
+
+    private static func checkMembershipPicker(_ clips: [ClipSummary]) throws {
+        let history = HistoryWindow()
+        let counts: [Int64: Int] = [1: 2, 2: 1]
+        let status = CollectionMemberships(counts: counts, total: clips.count)
+        let manual = (1...512).map { ClipList(id: Int64($0), name: "Folder \($0)", rule: nil, sortMode: .manual) }
+        let smart = ClipList(id: 700, name: "Smart", rule: .init(search: "x"), sortMode: .byTime)
+        history.onFilter = { _, _, _, _ in clips }
+        history.navigate(.all)
+        guard let table = findHistoryTable(in: history.window!.contentView!) else { throw Failure(message: "No timeline") }
+        table.selectRowIndexes([0, 1], byExtendingSelection: false)
+        var requests = 0
+        history.onMemberships = { _, _, done in requests += 1; done(counts) }
+        for count in [20, 21, 512] {
+            history.setLists([smart] + Array(manual.prefix(count)))
+            let before = requests
+            guard let menu = history.entryMenu(at: 1, option: false),
+                  let add = menu.item(withTitle: uiText("Add to Collection"))?.submenu else {
+                throw Failure(message: "Missing collection submenu")
+            }
+            try expect(requests == before, "Do not read memberships before expansion")
+            history.menuNeedsUpdate(add)
+            history.menuNeedsUpdate(add)
+            try expect(requests == before + 1 && add.items.first?.title == uiText("None") &&
+                       add.items[2].title == "📌" && add.item(withTitle: "Smart") == nil,
+                       "One membership read per menu, preserving None and Pin and excluding smart groups")
+            if count == 20 {
+                try expect(add.items.count == 23 && add.items[3].state == .on && add.items[4].state == .mixed
+                           && add.items[5].state == .off, "Exactly twenty regular groups retain the native submenu")
+            } else {
+                try expect(add.items.count == 4 && add.items.last?.title == uiText("Find a Collection…")
+                           && add.items.last?.target === history, "Only one search command for large collections")
+                history.menuDidClose(menu)
+                try expect(history.validateMenuItem(add.items[3]), "Closing the menu stops reads but still allows dispatch")
+                history.invalidateMembershipMenus()
+                try expect(!history.validateMenuItem(add.items[3]), "Clearing memberships invalidates the previous pin snapshot")
+            }
+        }
+        let sections = history.sections.filter { section in
+            if case .list(let id) = section.filter { return id <= 512 }
+            return false
+        }
+        let picker = HistoryCollectionPicker(sections: sections, current: .list(2), memberships: status)
+        guard let list = picker.view.subviews.compactMap({ ($0 as? NSScrollView)?.documentView as? NSTableView }).first,
+              let button = picker.view.subviews.compactMap({ $0 as? NSButton }).first,
+              let search = picker.view.subviews.compactMap({ $0 as? NSSearchField }).first else {
+            throw Failure(message: "Missing membership picker controls")
+        }
+        try expect(list.numberOfRows == 512 && list.selectedRow == 1, "Open on the current regular group")
+        var choices: [HistoryFilter] = []
+        picker.onChoose = { choices.append($0) }
+        for row in [1, 0, 511] {
+            let id = Int64(row + 1)
+            list.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            let cell = picker.tableView(list, viewFor: list.tableColumns.first, row: row)
+            try expect(button.title == uiText(row == 0 ? "Remove from Collection" : "Add to Collection")
+                       && cell?.toolTip == "Folder \(id) · " + status.summary(for: id),
+                       "The visible action and accessible count must follow the selected group")
+            button.sendAction(button.action, to: button.target)
+        }
+        search.stringValue = "nothing here"
+        picker.controlTextDidChange(.init(name: NSControl.textDidChangeNotification, object: search))
+        button.sendAction(button.action, to: button.target)
+        try expect(choices == [.list(2), .list(1), .list(512)] && !button.isEnabled && list.numberOfRows == 0,
+                   "A blank result cannot submit a previous choice")
+        print("PASS searchable membership menu at 21 and 512 regular groups, state, cancellation and actions")
+    }
+
+    private static func checkNonTextFormats(file: ClipSummary, text: ClipSummary) throws {
+        let history = HistoryWindow()
+        history.onTextListStyles = { _, _, reply in reply([]) }
+        func clip(_ id: Int64, _ kind: ClipKind, _ value: String?) -> ClipSummary {
+            ClipSummary(id: id, kind: kind, title: "Fixture", hasCustomTitle: false, text: value,
+                        sourceApp: nil, sourceBundleID: nil, createdAt: .now, isPinned: false,
+                        byteCount: 16, isHiddenFromHistory: false)
+        }
+        func formats(_ selection: [ClipSummary]) -> (paste: [String]?, copy: [String]?) {
+            let menu = NSMenu()
+            history.populateEntryMenu(menu, selected: selection, target: "Fixture", option: false)
+            func titles(_ name: String) -> [String]? {
+                menu.item(withTitle: name)?.submenu?.items.map { $0.isSeparatorItem ? "-" : $0.title }
+            }
+            return (titles(uiText("Paste As")), titles(uiText("Copy As")))
+        }
+        let image = clip(101, .image, "Image caption")
+        let binary = clip(102, .other, nil)
+        let otherText = clip(103, .other, "First\nSecond")
+        let clipLinks = [uiText("Copy Link to Clip"), uiText("Share Clip Link…")]
+        for format in TextPasteFormat.allCases {
+            history.defaultTextPasteFormat = format
+            for entry in [image, binary] {
+                let choices = formats([entry])
+                try expect(choices.paste == nil && choices.copy == clipLinks,
+                           "Non-text clips keep clip links without empty paste formats or a leading separator")
+            }
+            let paths = formats([file])
+            try expect(paths.paste == [uiText("Full Path")] && paths.copy == [uiText("Full Path"), "-"] + clipLinks,
+                       "A file offers path conversion and clip links without text-only options")
+            let alternate = format == .original ? uiText("Plain Text") : uiText("Original Text")
+            let mixed = formats([image, file, text])
+            try expect(mixed.paste == [alternate] && mixed.copy == [alternate],
+                       "Mixed selections still allow changing the text format")
+            let other = formats([otherText])
+            try expect(other.copy?.first == alternate && other.paste?.last == uiText("Loading list styles…"),
+                       "Other clips with text retain deferred list formatting")
+        }
     }
 
     private static func checkDestinationRequests(link: ClipSummary, file: ClipSummary) throws {

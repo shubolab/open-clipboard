@@ -625,6 +625,7 @@ struct CheckPanelPaste {
         try await checkExclusionMenus(delegate, store: store, preferences: preferences, board: board, button: button)
         try await checkDelayedReorder(delegate, store: store, preferences: preferences, board: board, button: button)
         try await checkQuickPasteScan(delegate, store: store, preferences: preferences, board: board, button: button)
+        try await checkMembershipWrites(delegate, store: store, board: board, button: button)
         try await checkSearchDuringReorder(delegate, store: store, preferences: preferences, board: board, button: button)
         try await checkInspectorMenu(delegate, writer: writer)
         try await checkRecoveryReturn()
@@ -1153,6 +1154,93 @@ struct CheckPanelPaste {
         print("PASS pinned and standalone copy, immediate search, Command-2 and subsequent reorder")
     }
 
+    private static func checkMembershipWrites(_ delegate: AppDelegate, store: HistoryStore,
+                                              board: NSPasteboard, button: NSStatusBarButton) async throws {
+        let version = board.changeCount
+        let listID = try store.createList(name: "Queued membership", sortMode: .manual)
+        let query = "membershipFixture"
+        let now = Date()
+        _ = try store.recordBatch((0..<3).map {
+            AppDelegate.textDraft(query + String($0), createdAt: now.addingTimeInterval(-Double($0 + 1)))
+        })
+        button.performClick(nil)
+        try await wait("Missing initial picker") { NSApp.keyWindow?.windowController is HistoryWindow }
+        guard let standalone = NSApp.keyWindow?.windowController as? HistoryWindow else {
+            throw Failure(reason: "Missing membership test window")
+        }
+        standalone.onSwitchMode?()
+        try await wait("Missing foreground standalone window") {
+            standalone.mode == .standalone && standalone.window?.isKeyWindow == true && NSApp.isActive
+        }
+        // No intervening run-loop turn: opening the new panel initiates
+        // the Dock handoff while that panel already owns the keyboard.
+        standalone.dismiss()
+        button.performClick(nil)
+        try await wait("Missing membership picker") {
+            (NSApp.keyWindow?.windowController as? HistoryWindow)?.sections.contains { $0.filter == .list(listID) } == true
+        }
+        guard let panel = NSApp.keyWindow, let history = panel.windowController as? HistoryWindow,
+              let read = history.onMemberships, let action = history.onAction, let filter = history.onFilter else {
+            throw Failure(reason: "Missing menu callbacks")
+        }
+        defer { history.dismiss() }
+        try await Task.sleep(for: .milliseconds(180))
+        try check(history.mode == .panel && panel.isKeyWindow && panel.isVisible,
+                  "Leaving the Dock dismissed the newly opened picker")
+        print("PASS immediate status click after standalone dismissal keeps keyboard focus")
+        history.navigate(.all, search: query)
+        let rows = history.visibleEntries
+        try check(rows.count == 3, "Missing membership fixtures")
+        let ids = rows.map(\.id)
+        var syncReads = 0
+        history.onFilter = { group, text, offset, limit in
+            syncReads += 1
+            return filter(group, text, offset, limit)
+        }
+        defer { history.onFilter = filter }
+
+        // Leave SQLite free so a menu read that races the queued edit would
+        // immediately return an empty set. Drain the independent reader to
+        // prove the second menu is waiting for the writer.
+        let release = DispatchSemaphore(value: 0), timeout = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        delegate.enqueuePanelWriteForTesting {
+            if release.wait(timeout: .now() + 5) == .timedOut { timeout.signal() }
+        }
+        action(.addToList(listID), Array(rows.reversed()))
+        try check(history.selectContextTarget(at: 1), "Could not select another row during the queued edit")
+        var counts: [Int64: Int]?, drained = false, cancelledReply = false
+        let cancelled = HistorySearchCancellation()
+        read(ids, cancelled) { _ in cancelledReply = true }
+        cancelled.cancel()
+        read(ids, HistorySearchCancellation()) { counts = $0 }
+        HistoryMenuLoader(store: store).memberships(ids, cancellation: HistorySearchCancellation()) { _ in drained = true }
+        try await wait("The independent menu reader blocked on the writer") { drained }
+        let before = try store.entries(listID: listID)
+        try check(before.isEmpty && counts == nil && syncReads == 0, "Editing blocked or a second menu received stale counts")
+        release.signal()
+        try await wait("The menu did not observe the committed membership") { counts?[listID] == ids.count }
+        let added = try store.entries(listID: listID).map(\.id)
+        try check(added == ids && history.pasteContext?.ids == [ids[1]] && !cancelledReply &&
+                  timeout.wait(timeout: .now()) == .timedOut,
+                  "Adding a reversed batch lost display order, replaced a new selection or revived a cancelled read")
+
+        try store.setPinned(true, entryIDs: ids)
+        try await withLockedStore(store) {
+            action(.removeFromList(listID), [rows[1]])
+            action(.clearMemberships, [rows[0], rows[2]])
+            action(.addToList(listID), [rows[2]])
+            history.dismiss()
+        }
+        await delegate.waitForPanelWritesForTesting()
+        let remaining = try store.entries(listID: listID).map(\.id)
+        let pinned = try store.entries(search: query, pinnedOnly: true).map(\.id)
+        try check(remaining == [ids[2]] && pinned == [ids[1]] && syncReads == 0 &&
+                  !panel.isVisible && board.changeCount == version,
+                  "Closing the panel should keep accepted edits in order without refreshing or changing the clipboard")
+        print("PASS deferred membership counts, manual display order, queued remove, clear and re-add after closing")
+    }
+
     private static func checkExampleClips(_ history: HistoryWindow, store: HistoryStore,
                                           board: NSPasteboard) async throws {
         let changeCount = board.changeCount
@@ -1581,8 +1669,13 @@ struct CheckPanelPaste {
                                                                    object: nil, queue: .main) { note in
                 MainActor.assumeIsolated {
                     guard let menu = note.object as? HistoryDestinationMenu else { return }
-                    let timer = Timer(timeInterval: 0.1, repeats: false) { _ in
+                    // Tracking can start before AppKit exposes the initial
+                    // highlight. Keep checking the first highlighted item.
+                    let deadline = Date().addingTimeInterval(1)
+                    let timer = Timer(timeInterval: 0.05, repeats: true) { timer in
                         MainActor.assumeIsolated {
+                            guard menu.highlightedItem != nil || Date() >= deadline else { return }
+                            timer.invalidate()
                             tracked.menu = menu
                             tracked.highlight = menu.highlightedItem?.tag
                             menu.cancelTrackingWithoutAnimation()
@@ -1596,7 +1689,9 @@ struct CheckPanelPaste {
             try await wait("Command-O did not present the file menu") { tracked.menu != nil && history.pasteContext != nil }
             try check(tracked.highlight == expected && tracked.menu?.preferredItem?.toolTip == urls[expected].path &&
                       tracked.menu?.selectedURL == nil && history.pasteContext?.ids == [id] && board.changeCount == version,
-                      "The chooser must honor the preview or search hit and leave selection intact on cancel")
+                      "File menu cancelled at \(expected), preferred \(tracked.menu?.preferredItem?.tag ?? -1), " +
+                      "highlighted \(tracked.highlight ?? -1), selected \(tracked.menu?.selectedURL != nil), " +
+                      "same clip \(history.pasteContext?.ids == [id]), same pasteboard \(board.changeCount == version)")
         }
         try await cancelOpenMenu(expected: urls.count - 2)
         try check(filePicker()?.indexOfSelectedItem == urls.count - 2, "Closing the file menu lost the current preview")
