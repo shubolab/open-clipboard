@@ -101,6 +101,22 @@ final class MacClipboard {
         NSPasteboard.PasteboardType(LinkTitles.urlName)
     ] + LinkTitles.webURLsWithTitles.map { NSPasteboard.PasteboardType($0) }
 
+    // AppKit routes a drag by its advertised types before draft(from:) runs.
+    // Include single-format drags even if the sender offers no TIFF or text
+    // fallback. Selection metadata and URL labels cannot stand on their own.
+    static let historyDropTypes: [NSPasteboard.PasteboardType] = {
+        var types = Set(knownTypes)
+        types.remove(.multipleTextSelection)
+        types.remove(NSPasteboard.PasteboardType(LinkTitles.urlName))
+        for identifier in NSImage.imageTypes where ClipPresentation.isImageType(identifier) {
+            types.insert(NSPasteboard.PasteboardType(identifier))
+        }
+        for format in [UTType.jpeg, .heic, .heif, .gif, .webP, .svg] {
+            types.insert(NSPasteboard.PasteboardType(format.identifier))
+        }
+        return Array(types)
+    }()
+
     private struct ApplicationSource: Sendable {
         let processIdentifier: pid_t
         let bundleIdentifier: String?

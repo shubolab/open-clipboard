@@ -31,6 +31,14 @@ extension HistoryNavigationChecks {
         let invalid = icon.offsetBy(dx: 0, dy: -screen.frame.height / 2)
         let size = HistoryPanelPlacement.panelDefaultSize(visibleHeight: screen.visibleFrame.height)
         let expected = HistoryPanelPlacement.frame(in: area, desired: size, minimum: window.minSize, anchor: .menuBar(icon))
+        try expect(size.width == 324 && size.height == (screen.visibleFrame.height * 0.8).rounded(),
+                   "Use a narrow picker on new displays")
+        let lower = NSRect(x: 0, y: -900, width: 1440, height: 900)
+        let negative = NSRect(x: 800, y: -24, width: 22, height: 22)
+        try expect(HistoryPanelPlacement.containsMenuBarButton(negative, screen: lower, menuBarHeight: 24)
+                   && !HistoryPanelPlacement.containsMenuBarButton(negative, screen: lower.offsetBy(dx: 0, dy: 900),
+                                                                 menuBarHeight: 24),
+                   "An offscreen status frame must be checked against the window's own display")
         var reads = 0
         var positions = [NSRect]()
         let anchor = HistoryPanelAnchor.menuBar(invalid, whileStarting: { [weak window] in
@@ -93,6 +101,61 @@ extension HistoryNavigationChecks {
         _ = history.handlePanelEvent(down)
         try await Task.sleep(for: .milliseconds(230))
         try expect(window.frame == clicked, "An initial click stops alignment before the candidate can move")
+        for type in [NSEvent.EventType.rightMouseDown, .otherMouseDown] {
+            history.present(anchor: late, lists: [])
+            let before = window.frame
+            guard let click = NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            else { throw Failure(message: "Missing mouse event") }
+            try expect(history.handlePanelEvent(click) === click, "Keep secondary button delivery intact")
+            try await Task.sleep(for: .milliseconds(210))
+            try expect(window.frame == before, "Stop menu bar tracking on any mouse button")
+        }
+        history.dismiss()
+        // A tiny nonzero opacity exercises the actual first paint policy
+        // without presenting visible clipboard contents during a test run.
+        window.alphaValue = 0.005
+        let originalOpacity = window.alphaValue
+        var earlyFrames = 0
+        var earlyPaint = false
+        let unresolved = HistoryPanelAnchor.menuBar(nil, whileStarting: { [weak window] in
+            earlyFrames += 1
+            if window?.alphaValue != 0 { earlyPaint = true }
+            return earlyFrames <= 3 ? transient : icon
+        })
+        var saved: [HistoryPanelLocation] = []
+        history.onSaveLocation = { saved.append($0) }
+        history.present(anchor: unresolved, lists: [], waitsForOpeningCapture: true)
+        guard let edit = window.firstResponder as? NSTextView else { throw Failure(message: "No opening editor") }
+        edit.string = "输入"
+        history.savePanelLocation()
+        try expect(saved.isEmpty && window.isVisible && window.isKeyWindow && window.alphaValue == 0,
+                   "Accept keys while keeping a provisional frame offscreen and unsaved")
+        for _ in 0..<80 where window.alphaValue == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try expect(!earlyPaint && earlyFrames >= 5 && window.alphaValue == originalOpacity &&
+                   abs(window.frame.minX - expected.minX) <= 1 && window.firstResponder === edit && edit.string == "输入",
+                   "First exposed frame must use the stable icon and keep the same editor")
+        history.dismiss()
+        let absent = HistoryPanelAnchor.menuBar(nil, whileStarting: { nil })
+        history.present(anchor: absent, lists: [])
+        try expect(window.alphaValue == 0, "Wait for the status item even if it has no window yet")
+        history.dismiss()
+        try expect(!window.isVisible && window.alphaValue == originalOpacity, "An early dismissal restores opacity")
+        history.present(anchor: absent, lists: [])
+        history.reveal(at: pointer)
+        try expect(window.alphaValue == originalOpacity && abs(window.frame.midX - target.midX) <= 1,
+                   "Changing anchors restores the first paint immediately")
+        history.dismiss()
+        history.present(anchor: absent, lists: [])
+        let fallback = window.frame
+        for _ in 0..<50 where window.alphaValue == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try expect(window.frame == fallback && window.alphaValue == originalOpacity && window.isKeyWindow,
+                   "A missing icon must not strand an invisible picker")
+        history.dismiss()
+        history.present(anchor: .menuBar(icon), lists: [])
+        try expect(window.alphaValue == originalOpacity && abs(window.frame.midX - expected.midX) <= 1,
+                   "Normal invocations use an available status item immediately")
+        print("PASS startup first paint, bounded fallback, typed search, secondary clicks and opacity restoration")
         print("PASS status item startup placement, transient frames, user moves and dismissal")
     }
 

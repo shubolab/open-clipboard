@@ -28,7 +28,7 @@ enum HistoryPanelAnchor {
 
 enum HistoryPanelPlacement {
     static func panelDefaultSize(visibleHeight: CGFloat?) -> NSSize {
-        NSSize(width: 360, height: visibleHeight.map { ($0 * 0.8).rounded() } ?? 640)
+        NSSize(width: 324, height: visibleHeight.map { ($0 * 0.8).rounded() } ?? 640)
     }
     static let standaloneDefaultSize = NSSize(width: 660, height: 480)
 

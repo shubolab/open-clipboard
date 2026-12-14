@@ -1,3 +1,10 @@
+0.19.65
+• New displays start with a 324-point-wide picker. Resized windows keep their saved widths.
+• In narrow panels, cards keep source icons, text and dates aligned. They still adapt when you show the sidebar.
+• When the menu bar icon is still moving at startup, the panel accepts keys while waiting briefly for its position. Clicking or scrolling stops alignment.
+• Drop JPEG, HEIC, PDF, native colors and rich text with attachments into history or a collection, even when no alternate format is offered.
+• Dropped clips now save in the background, sharing the capture queue’s byte and batch limits.
+
 0.19.64
 • Search reuses the folded title for single-line clips. Saving new clips avoids scanning every collection when history fits the storage limit.
 • Reselecting the current collection with the keyboard cancels a pending paste.

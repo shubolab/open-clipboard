@@ -539,6 +539,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
     private var liveResizeAnchor: ResizeAnchor?
     private var initialPlacement: Task<Void, Never>?
+    private var initialPanelAlpha: CGFloat?
     private var sharingPicker: NSSharingServicePicker?
     private var monitoring = true
     private var showAccessHint = false
@@ -830,6 +831,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         outgoing.makeFirstResponder(nil)
         outgoing.delegate = nil
         outgoing.orderOut(nil)
+        stopInitialPlacement()
         outgoing.contentView = nil
         outgoing.close()
 
@@ -862,11 +864,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     func windowWillMove(_ notification: Notification) {
-        if !applyingDisplayFrame { initialPlacement?.cancel() }
+        if !applyingDisplayFrame { stopInitialPlacement() }
     }
 
     func windowWillStartLiveResize(_ notification: Notification) {
-        initialPlacement?.cancel()
+        stopInitialPlacement()
         liveResizeAnchor = resizeAnchor()
     }
 
@@ -944,13 +946,31 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private func placePanel(at anchor: HistoryPanelAnchor, window: NSWindow) {
-        initialPlacement?.cancel()
-        initialPlacement = nil
+        stopInitialPlacement()
         if case .last = anchor, window.isVisible { return }
         applyPanelAnchor(anchor, window: window)
-        if case .menuBar(_, let readFrame?) = anchor {
+        if case .menuBar(let button, let readFrame?) = anchor {
+            // AppKit may publish the status window before assigning a menu bar
+            // slot. Keep accepting typing and selection while the first frame
+            // is offscreen, without flashing at the fallback location.
+            if !window.isVisible, button.flatMap({ Self.menuBarScreen(for: $0) }) == nil {
+                initialPanelAlpha = window.alphaValue
+                window.alphaValue = 0
+            }
             settleInitialPlacement(of: window, readFrame: readFrame)
         }
+    }
+
+    private func exposeInitialPanel() {
+        guard let alpha = initialPanelAlpha else { return }
+        initialPanelAlpha = nil
+        if let window, window.alphaValue == 0 { window.alphaValue = alpha }
+    }
+
+    private func stopInitialPlacement() {
+        initialPlacement?.cancel()
+        initialPlacement = nil
+        exposeInitialPanel()
     }
 
     private func applyPanelAnchor(_ anchor: HistoryPanelAnchor, window: NSWindow) {
@@ -991,21 +1011,35 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         // An on-screen placeholder can survive multiple samples. Keep watching
         // for the rest of the startup interval even after the first alignment.
         let original = window.frame
+        let waitingForSlot = initialPanelAlpha != nil
         initialPlacement = Task { [weak self, weak window] in
+            defer {
+                if !Task.isCancelled, let self, self.window === window {
+                    exposeInitialPanel()
+                    initialPlacement = nil
+                }
+            }
             var expected = original
             var previous: NSRect?
             var applied: NSRect?
-            for _ in 0..<12 {
-                try? await Task.sleep(for: .milliseconds(80))
+            let earlySamples = waitingForSlot ? 8 : 0
+            for index in 0..<(waitingForSlot ? 18 : 12) {
+                try? await Task.sleep(for: .milliseconds(index < earlySamples ? 20 : 80))
                 guard !Task.isCancelled, let self, let window, self.window === window,
                       mode == .panel, window.isVisible, !window.inLiveResize,
                       window.frame == expected, window.attachedSheet == nil, !isChoosing else { return }
                 let sample = readFrame()
-                guard let frame = sample, frame == previous else { previous = sample; continue }
-                guard frame != applied, Self.menuBarScreen(for: frame) != nil else { continue }
-                applyPanelAnchor(.menuBar(frame), window: window)
-                expected = window.frame
-                applied = frame
+                // Give transient positions up to four frames to settle. Release
+                // the fallback after 160 ms even if the icon never becomes visible.
+                if let frame = sample, frame == previous, frame != applied,
+                   (!waitingForSlot || index >= 3), Self.menuBarScreen(for: frame) != nil {
+                    applyPanelAnchor(.menuBar(frame), window: window)
+                    expected = window.frame
+                    applied = frame
+                    exposeInitialPanel()
+                }
+                previous = sample
+                if index + 1 == earlySamples { exposeInitialPanel() }
             }
         }
     }
@@ -1030,6 +1064,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     func savePanelLocation() {
+        guard initialPanelAlpha == nil else { return }
         guard let window, isPresented else { return }
         if mode == .standalone {
             guard !window.styleMask.contains(.fullScreen) else { return }
@@ -1129,6 +1164,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         isHistorySuspended = false
         if window.isMiniaturized { window.close() }
         else { window.orderOut(nil) }
+        stopInitialPlacement()
         removeKeyMonitor()
         keyboardSelectionRange = nil
         updateSelection([])
@@ -1650,7 +1686,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         }
         collectionStrip.sidebar = sidebar
         collectionStrip.onBeginMove = { [weak self] in self?.invalidatePendingPaste() }
-        collectionStrip.registerForDraggedTypes(dragTypes + [Self.listDragType])
+        collectionStrip.registerForDraggedTypes(Self.collectionDragTypes)
         collectionStrip.onMove = { [weak self] key, row in self?.moveCollection(key, before: row) ?? false }
         collectionStrip.acceptsDrop = { [weak self] target in self?.acceptsCollectionEntries(target) ?? false }
         collectionStrip.onDrop = { [weak self] info, target in self?.acceptCollectionDrop(info, into: target) ?? false }
@@ -1866,7 +1902,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         sidebar.menu = NSMenu()
         sidebar.menu?.delegate = self
         sidebar.setAccessibilityLabel(uiText("Clipboard filters"))
-        sidebar.registerForDraggedTypes(dragTypes + [Self.listDragType])
+        sidebar.registerForDraggedTypes(Self.collectionDragTypes)
         sidebar.setDraggingSourceOperationMask(.move, forLocal: true)
         sidebar.setDraggingSourceOperationMask([], forLocal: false)
         scroll.documentView = sidebar
@@ -1894,7 +1930,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         timeline.setAccessibilityLabel(uiText("Clipboard entries"))
         timeline.setDraggingSourceOperationMask(.copy, forLocal: false)
         timeline.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
-        timeline.registerForDraggedTypes(dragTypes)
+        timeline.registerForDraggedTypes(Self.dragTypes)
         listScroll.documentView = timeline
         listScroll.hasVerticalScroller = true
         listScroll.verticalScroller?.controlSize = .small
@@ -1915,7 +1951,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         grid.setAccessibilityLabel(uiText("Clipboard grid"))
         grid.setDraggingSourceOperationMask(.copy, forLocal: false)
         grid.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
-        grid.registerForDraggedTypes(dragTypes)
+        grid.registerForDraggedTypes(Self.dragTypes)
         grid.register(HistoryCard.self, forItemWithIdentifier: HistoryCard.identifier)
         grid.onDoubleClick = { [weak self] row in self?.activateCandidate(at: row) }
         gridScroll.documentView = grid
@@ -3133,7 +3169,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     private func installKeyMonitor() {
         guard localEventMonitor == nil else { return }
-        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .leftMouseDown, .leftMouseUp]) { [weak self] event in
+        let mask: NSEvent.EventTypeMask = [.keyDown, .flagsChanged, .leftMouseDown, .leftMouseUp,
+                                          .rightMouseDown, .otherMouseDown, .scrollWheel]
+        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
             var result: NSEvent? = event
             MainActor.assumeIsolated {
                 if let self { result = self.handlePanelEvent(event) }
@@ -3150,9 +3188,12 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             if window.isKeyWindow { updateCandidateModifiers(event.modifierFlags) }
         } else if event.window === window {
             if event.type == .keyDown { return handleKey(event) }
+            if event.type == .leftMouseDown || event.type == .rightMouseDown ||
+                event.type == .otherMouseDown || event.type == .scrollWheel {
+                // Keep the candidate under the pointer during a click, drag or scroll.
+                stopInitialPlacement()
+            }
             if event.type == .leftMouseDown {
-                // Keep the candidate under the pointer during a click or drag.
-                initialPlacement?.cancel()
                 recordCandidatePress(event)
                 if search.bounds.contains(search.convert(event.locationInWindow, from: nil)) {
                     // Leave caret placement in the field editor to AppKit.
@@ -4719,9 +4760,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     static let historyEntryDragType = NSPasteboard.PasteboardType("dev.openclipboard.app.clip-id")
     private static let listDragType = HistoryCollectionStrip.collectionType
 
-    private var dragTypes: [NSPasteboard.PasteboardType] {
-        [Self.historyEntryDragType, .string, .fileURL, .URL, .tiff, .png, .rtf, .html]
-    }
+    private static let dragTypes = [historyEntryDragType] + MacClipboard.historyDropTypes
+    private static let collectionDragTypes = dragTypes + [listDragType]
 
     private var hasSearchFilter: Bool {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

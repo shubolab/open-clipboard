@@ -124,6 +124,9 @@ enum HistoryCardLayout {
     static let spacing: CGFloat = 10
     static let rowInset = spacing / 2
     static let margin: CGFloat = 15
+    // Even the 320 pt panel has room for the full icon and text insets
+    // when the sidebar is closed.
+    static let standardListWidth: CGFloat = 320 - 2 * margin
 
     // Start numbering below the top strip of the results area. A clipped
     // previous row should not take the first shortcut from the next one.
@@ -593,7 +596,8 @@ private final class ClipCardView: NSView {
         let grid = style == .grid
         // Grow the margins and the icon together. Moving the entire title
         // past the icon at one breakpoint used to cost 76 pt on a 1 pt resize.
-        let expansion = grid ? 1 : min(1, max(0, (bounds.width - 247) / 83))
+        let deficit = max(0, HistoryCardLayout.standardListWidth - bounds.width)
+        let expansion = grid ? 1 : max(0, 1 - deficit / 83)
         let narrow = expansion < 1
         let inset = 12 + (8 * expansion).rounded()
         let iconSize = 22 + 2 * (5 * expansion).rounded()

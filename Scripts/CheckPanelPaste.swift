@@ -514,6 +514,8 @@ struct CheckPanelPaste {
         guard let picker = NSApp.keyWindow?.windowController as? HistoryWindow else {
             throw Failure(reason: "Missing drag source")
         }
+        try await checkNativeDrops(delegate, picker: picker, store: store, preferences: preferences,
+                                   listID: listID, board: board)
         try check(picker.onDrop?(drop, .list(listID), -1) == true, "The picker rejected a valid file batch")
         try await wait("Allowed files missing from the list or out of order") {
             (try? store.entries(listID: listID).map(\.title)) == [filenames[0], filenames[2]]
@@ -625,6 +627,78 @@ struct CheckPanelPaste {
         try await checkSearchDuringReorder(delegate, store: store, preferences: preferences, board: board, button: button)
         try await checkInspectorMenu(delegate, writer: writer)
         try await checkRecoveryReturn()
+    }
+
+    private static func checkNativeDrops(_ delegate: AppDelegate, picker: HistoryWindow, store: HistoryStore,
+                                         preferences: AppPreferences, listID: Int64, board: NSPasteboard) async throws {
+        let drop = NSPasteboard.withUniqueName()
+        defer { drop.releaseGlobally() }
+        let version = board.changeCount
+        let existing = try store.countEntries()
+        let destination = HistoryFilter.list(listID)
+        let jpegType = NSPasteboard.PasteboardType("public.jpeg")
+        guard let image = try ExampleClips.drafts().first(where: { $0.kind == .image }),
+              let png = image.payload.items.first?.representations.first?.data,
+              let jpeg = NSBitmapImageRep(data: png)?.representation(using: .jpeg, properties: [:]) else {
+            throw Failure(reason: "Missing JPEG drag sample")
+        }
+        func supply(_ type: NSPasteboard.PasteboardType, _ data: Data) throws {
+            drop.clearContents()
+            let item = NSPasteboardItem()
+            try check(item.setData(data, forType: type) && drop.writeObjects([item]),
+                      "Could not create a single-format drag: \(type.rawValue)")
+        }
+        try supply(jpegType, jpeg)
+        let rules = preferences.contentExclusionRules
+        try preferences.setContentExclusionRules([.init(field: .pasteboardType, operation: .isExactly, pattern: "public.image")])
+        try check(picker.onDrop?(drop, destination, -1) == false, "Image exclusions must reject a JPEG-only drag")
+        try preferences.setContentExclusionRules(rules)
+        await delegate.waitForPanelWritesForTesting()
+        let texts = (1...7).map { "Queued single-format drop \($0)" }
+        try await withLockedStore(store) {
+            try check(picker.onDrop?(drop, destination, -1) == true, "Missing JPEG-only drop")
+            for text in texts {
+                try supply(.string, Data(text.utf8))
+                try check(picker.onDrop?(drop, destination, -1) == true, "Missing queued text drop")
+            }
+            try supply(.string, Data("Do not save a ninth batch".utf8))
+            try check(picker.onDrop?(drop, destination, -1) == false, "Reject a ninth pending drop")
+            drop.clearContents()
+        }
+        await delegate.waitForPanelWritesForTesting()
+        let queued = try store.entries(listID: listID)
+        try check(queued.count == 8 && Set(queued.compactMap(\.text)) == Set(texts),
+                  "Each queued drop must use the original pasteboard snapshot")
+
+        let page = NSView(frame: NSRect(x: 0, y: 0, width: 48, height: 36))
+        let pdf = page.dataWithPDF(inside: page.bounds)
+        let red = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+        let color = try NSKeyedArchiver.archivedData(withRootObject: red, requiringSecureCoding: true)
+        let text = NSAttributedString(string: "Formatted drop", attributes: [.foregroundColor: red])
+        let rtfd = try text.data(from: NSRange(location: 0, length: text.length),
+                                 documentAttributes: [.documentType: NSAttributedString.DocumentType.rtfd])
+        let formats: [(NSPasteboard.PasteboardType, Data, ClipKind)] = [
+            (jpegType, jpeg, .image), (.pdf, pdf, .image), (.color, color, .color), (.rtfd, rtfd, .richText)
+        ]
+        for (type, bytes, _) in formats.dropFirst() {
+            try supply(type, bytes)
+            try check(picker.onDrop?(drop, destination, -1) == true, "Drop queue did not recover for \(type.rawValue)")
+        }
+        drop.clearContents()
+        await delegate.waitForPanelWritesForTesting()
+        let saved = try store.entries(listID: listID)
+        try check(saved.count == 11 && saved.contains { $0.kind == .color && $0.text == "#FF0000" },
+                  "Keep the native color and every accepted item in the chosen list")
+        for (type, data, kind) in formats {
+            let payloads = try saved.filter { $0.kind == kind }.compactMap { try store.payload(for: $0.id) }
+            try check(payloads.contains { payload in
+                payload.items.first?.representations.contains { $0.type == type.rawValue && $0.data == data } == true
+            }, "Missing original \(type.rawValue) bytes in the target list")
+        }
+        for entry in saved { try store.delete(entry.id) }
+        let restored = try store.countEntries()
+        try check(restored == existing && board.changeCount == version, "Native drop isolation")
+        print("PASS JPEG, PDF, native color and RTFD drops, image exclusions and bounded writes while storage is locked")
     }
 
     private static func checkRecoveryReturn() async throws {

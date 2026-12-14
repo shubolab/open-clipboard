@@ -2,7 +2,53 @@ import AppKit
 @testable import OpenClipboard
 
 extension HistoryNavigationChecks {
+    private static func checkHistoryDropTypes() throws {
+        let history = HistoryWindow()
+        defer { history.dismiss() }
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        guard let root = history.window?.contentView else { throw Failure(message: "Missing drop targets") }
+        let views = descendants(root)
+        guard let table = views.compactMap({ $0 as? HistoryTableView }).first,
+              let grid = views.compactMap({ $0 as? HistoryGridView }).first,
+              let sidebar = views.compactMap({ $0 as? NSTableView }).first(where: { $0 !== table }),
+              let tabs = views.compactMap({ $0 as? HistoryCollectionStrip }).first else {
+            throw Failure(message: "Missing list, grid, sidebar or tab strip")
+        }
+        typealias Format = NSPasteboard.PasteboardType
+        let required: Set<Format> = [
+            .fileURL, .URL, .string, .tiff, .png, .rtf, .html, .rtfd, .pdf, .color, .tabularText,
+            Format(ClipPresentation.legacyFileType), Format("public.jpeg"), Format("public.heic"),
+            Format("com.compuserve.gif"), Format("org.webmproject.webp"), Format(LinkTitles.webURLsWithTitles[0])
+        ]
+        let metadata: Set<Format> = [.multipleTextSelection, Format(LinkTitles.urlName), MacClipboard.concealedType]
+        let promises = NSFilePromiseReceiver.readableDraggedTypes.map { Format($0) }
+        let accepted = Set(MacClipboard.historyDropTypes)
+        try expect(accepted.count == MacClipboard.historyDropTypes.count && accepted.isDisjoint(with: metadata)
+                   && accepted.isDisjoint(with: promises), "Do not invite metadata-only or promised-file drops")
+        for view in [table, grid, sidebar, tabs] as [NSView] {
+            let registered = Set(view.registeredDraggedTypes)
+            try expect(required.isSubset(of: registered) && registered.contains(HistoryWindow.historyEntryDragType),
+                       "Missing clip formats for \(type(of: view)): \(required.subtracting(registered))")
+        }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let paths = ["/tmp/first.txt", "/tmp/文档.pdf"]
+        let legacy = Format(ClipPresentation.legacyFileType)
+        try expect(board.setPropertyList(paths, forType: legacy), "Write a legacy Finder drag")
+        let drop = ClipDrag(board: board, location: .zero)
+        var received: [String] = []
+        history.onDrop = { source, _, _ in
+            guard let draft = MacClipboard.draft(from: source, maximumBytes: 32_768) else { return false }
+            received = ClipPresentation.fileURLs(draft.payload).map(\.path)
+            return draft.kind == .file
+        }
+        try expect(history.tableView(table, acceptDrop: drop, row: 0, dropOperation: .above) && received == paths,
+                   "A file-list drop reaches the native list delegate in source order")
+        print("PASS drop formats across history targets, legacy file lists and exclusion of promise metadata")
+    }
+
     static func checkVisibleDropTargets() throws {
+        try checkHistoryDropTypes()
         let strip = HistoryCollectionStrip(frame: NSRect(x: 0, y: 0, width: 560, height: 26))
         let window = NSWindow(contentRect: strip.bounds, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView?.addSubview(strip)

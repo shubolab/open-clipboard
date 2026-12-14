@@ -59,16 +59,20 @@ extension HistoryNavigationChecks {
             try resize(width)
             return try (field("标题").frame.width, field("目标").frame.width)
         }
-        let before = try widths(at: 247), after = try widths(at: 248)
-        try expect(after.heading >= before.heading && after.body >= before.body,
-                   "Widening a rich list must not shrink its title or body from \(before) to \(after)")
+        var before = try widths(at: 206)
+        for width in 207...291 {
+            let after = try widths(at: CGFloat(width))
+            try expect(after.heading >= before.heading && after.body >= before.body,
+                       "Widening a rich list to \(width) pt must not shrink its title or body from \(before) to \(after)")
+            before = after
+        }
 
         func check(_ entry: ClipSummary, terms: [String], excerpt: NSAttributedString? = nil) throws {
             let original = excerpt.map { NSAttributedString(attributedString: $0) }
             let search = HistoryCardSearch(terms.joined(separator: " "))
             row.update(entry, rich: true, thumbnail: nil, excerpt: excerpt, search: search)
             // Resize the existing result, without reloading its clip or repeating the search.
-            for width: CGFloat in [520, 147, 520] {
+            for width: CGFloat in [520, 294, 290, 147, 520] {
                 try resize(width)
                 for term in terms {
                     let label = try field(term)

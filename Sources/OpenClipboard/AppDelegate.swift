@@ -84,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var excerptGeneration: UInt64 = 0
     private var titleRequests: [Int64: (task: Task<Void, Never>, destination: URL, capturedAt: Date)] = [:]
     private var pendingWrites = 0
+    private var pendingDrops = 0
     private var latestQueuedCaptureVersion: Int?
     private var manualCaptureVersion: Int?
     private var queuedPayloadBytes = 0
@@ -921,7 +922,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let frame = statusButtonFrame
         // A freshly inserted status item can still report its placeholder
         // position when the first launch or a shortcut opens the panel.
-        if statusItem != nil, ProcessInfo.processInfo.systemUptime - statusItemCreatedAt < 2 {
+        if statusItem?.isVisible == true, ProcessInfo.processInfo.systemUptime - statusItemCreatedAt < 2 {
             return .menuBar(frame, whileStarting: { [weak self] in self?.statusButtonFrame })
         }
         return .menuBar(frame)
@@ -930,7 +931,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusButtonFrame: NSRect? {
         guard statusItem?.isVisible == true, let button = statusItem?.button,
               let window = button.window, window.isVisible else { return nil }
-        return window.convertToScreen(button.convert(button.bounds, to: nil))
+        let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
+        // A placeholder just below the main display can overlap the menu
+        // bar of a lower display. Only trust the status window's own screen.
+        guard let screen = window.screen,
+              HistoryPanelPlacement.containsMenuBarButton(frame, screen: screen.frame,
+                                                          menuBarHeight: NSStatusBar.system.thickness) else { return nil }
+        return frame
     }
 
     private func observeCalendarChanges() {
@@ -2014,7 +2021,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let limits = preferences.clipSizeLimits
         let maximumBytes = limits.maximumBytes
         guard let store, limits.canQueue(bytes: bytes, clipCount: drafts.count,
-                                         pendingWrites: pendingWrites, queuedBytes: queuedPayloadBytes) else {
+                                         pendingWrites: pendingWrites + pendingDrops, queuedBytes: queuedPayloadBytes) else {
             finishManualCapture(clipboardVersion, uiText("Could not update clipboard history"), symbol: "exclamationmark.circle")
             return
         }
@@ -3987,41 +3994,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             listID = nil
         }
-        let save: @Sendable ([ClipDraft]) -> Result<Void, Error> = { clips in
-            Result {
-                _ = try store.recordDropped(clips, listID: listID, pinned: filter == .pinned,
-                                            before: next, after: previous)
-            }
-        }
-        if draft.kind == .file {
-            work.async { [weak self] in
-                // A drop can come from any application. Do not treat a file
-                // URL alone as proof that Finder supplied it for archival.
-                let annotated = allowed.map { clip in
+        // The dragging pasteboard is valid only during the drop. Queue the
+        // immutable representations with the same limits as captured clips,
+        // without counting a drag as a new system clipboard change.
+        let bytes = allowed.reduce(0) { $0 + $1.payload.byteCount }
+        guard preferences.clipSizeLimits.canQueue(bytes: bytes, clipCount: allowed.count,
+                                                  pendingWrites: pendingWrites + pendingDrops,
+                                                  queuedBytes: queuedPayloadBytes) else { return false }
+        pendingDrops += 1
+        queuedPayloadBytes += bytes
+        work.async { [weak self] in
+            let result = Result<Void, Error> {
+                // Annotate image files without archiving arbitrary dropped files.
+                let clips = allowed.map { clip in
                     Self.annotatedFileImage(clip) { type in
                         !contentExclusions.excludesPasteboardTypes(CollectionOfOne(type))
                     }
                 }
-                let result = save(annotated)
-                DispatchQueue.main.async { [weak self] in
-                    if let self { _ = self.finishDrop(result) }
+                _ = try store.recordDropped(clips, listID: listID, pinned: filter == .pinned,
+                                            before: next, after: previous)
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.pendingDrops -= 1
+                self.queuedPayloadBytes -= bytes
+                guard self.store === store else { return }
+                switch result {
+                case .success:
+                    self.refreshBrowser(collectionsChanged: true)
+                    self.schedulePrune()
+                case .failure(let error):
+                    self.errorAlert(uiText("Could not save dropped clip"), error)
                 }
             }
-            return true
         }
-        return finishDrop(save(allowed))
-    }
-
-    private func finishDrop(_ result: Result<Void, Error>) -> Bool {
-        do {
-            try result.get()
-            refreshBrowser(collectionsChanged: true)
-            schedulePrune()
-            return true
-        } catch {
-            errorAlert(uiText("Could not save dropped clip"), error)
-            return false
-        }
+        return true
     }
 
     private func seedDemo() {

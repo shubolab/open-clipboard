@@ -38,7 +38,7 @@ struct RecordDemo {
         guard let window = history.window, let view = window.contentView else { throw CocoaError(.featureUnsupported) }
         window.ignoresMouseEvents = true
         window.alphaValue = 0
-        window.setContentSize(NSSize(width: 360, height: 840))
+        window.setContentSize(HistoryPanelPlacement.panelDefaultSize(visibleHeight: 1_050))
         history.resolveStyle = { preferences.style(for: $0) }
         history.onStyleChange = { [weak history] style in
             if let history { preferences.setStyle(style, for: history.filter) }

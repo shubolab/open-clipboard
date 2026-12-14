@@ -51,6 +51,18 @@ extension HistoryNavigationChecks {
         let number = try label("⌘ 1", in: card)
         try expect(body.frame == bodyFrame && !body.frame.intersects(number.frame) && card.bounds.contains(number.frame),
                    "A quick paste number beneath a two-line clip should not rewrap the text")
+        // Resizing the panel with the sidebar closed keeps the text aligned
+        // with the other rows. Only the right-hand controls follow the edge.
+        for width: CGFloat in [324, 320, 360] {
+            cell.frame.size.width = width
+            cell.layoutSubtreeIfNeeded()
+            try expect(card.frame == NSRect(x: 15, y: 5, width: width - 30, height: 80)
+                       && icon?.frame == NSRect(x: 20, y: 24, width: 32, height: 32)
+                       && body.frame.minX == 67 && time.frame.maxX == card.bounds.maxX - 20
+                       && number.frame.minX == card.bounds.maxX - 40
+                       && !body.frame.intersects(number.frame) && !time.frame.intersects(body.frame),
+                       "Rich card geometry and quick paste hint at panel width \(width)")
+        }
         cell.setCandidateShortcut(nil)
 
         cell.update(named, rich: false, thumbnail: nil)
@@ -131,7 +143,8 @@ extension HistoryNavigationChecks {
             // The sidebar takes 143 pt, plus 30 pt for both card margins.
             // Exercise both sides of the source-icon size change and reuse
             // the same row after the sidebar is collapsed.
-            let widths: [CGFloat] = grid ? [110, 146, 160] : [147, 187, 209, 210, 247, 248, 330]
+            let widths: [CGFloat] = grid ? [110, 140, 142, 146, 160]
+                : [147, 151, 187, 207, 208, 209, 210, 247, 248, 289, 290, 294, 330]
             for width in widths {
                 if grid { card.frame.size = NSSize(width: width, height: width + 5) }
                 else { row.frame.size = NSSize(width: width + 30, height: 90) }
@@ -163,6 +176,11 @@ extension HistoryNavigationChecks {
                         let icons = images.filter { $0.image !== image }
                         try expect(icons.count == (style == .rich ? 2 : 1),
                                    "Keep the pin and only show a source icon in rich rows")
+                        if !grid, width >= 290 {
+                            let left: CGFloat = style == .rich ? 67 : 20
+                            try expect(title.frame.minX == left && time.frame.maxX == width - 20,
+                                       "Consistent title and date insets at \(width) pt in \(style)")
+                        }
                         if let thumbnail {
                             let frame = images.first(where: { $0.image === thumbnail })?.frame ?? .zero
                             try expect(frame.height >= (grid && clipped ? 4 : 8) && frame.maxY <= card.bounds.maxY - cut
