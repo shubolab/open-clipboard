@@ -374,6 +374,10 @@
 "Local Diagnostic Report" = "本机诊断报告";
 "Only the fields below will be saved. The report contains no clipboard contents, file paths, or app lists." = "只保存下列信息。报告不含剪贴内容、文件路径或应用列表。";
 "Export Report…" = "导出报告…";
+"Diagnostic report saved" = "诊断报告已保存";
+"Share Report…" = "分享报告…";
+"The exported report changed or is unavailable." = "导出的报告已更改或无法读取。";
+"Export a new report before sharing." = "请重新导出报告后再分享。";
 "App memory" = "应用内存占用";
 "Capture" = "剪贴板监视";
 "Clipboard access" = "剪贴板读取权限";

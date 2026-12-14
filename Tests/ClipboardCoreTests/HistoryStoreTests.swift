@@ -1460,6 +1460,16 @@ struct ClipboardCoreChecks {
         let start = try unwrap(source.images[0]), end = try unwrap(source.images[4])
         try expectEqual(try store.filePreviewImage(end), second)
         try expectEqual(try store.filePreviewImage(start), first)
+        let attachments = try unwrap(store.fileAttachmentSource(for: entry) { types, _ in
+            types.firstIndex(of: "public.png")
+        })
+        let standalone = try unwrap(attachments.images[2])
+        let selected = [standalone, end]
+        let bytes = standalone.size + end.size
+        try expectEqual(try store.filePreviewImages(selected, maximumBytes: bytes), [first, second])
+        try expectEqual(try store.filePreviewImages(selected, maximumBytes: bytes - 1), nil)
+        try expectEqual(try store.filePreviewImages([end, standalone], maximumBytes: bytes), nil)
+        try expectEqual(try store.filePreviewImages([end, end], maximumBytes: bytes), nil)
         try expectEqual(try store.payload(for: id), payload)
         try store.rename(id, title: "Renamed")
         try expect(try store.filePreviewSource(for: entry) { _, _ in true } == nil)
@@ -1472,6 +1482,7 @@ struct ClipboardCoreChecks {
         try expectEqual(sqlite3_wal_checkpoint_v2(raw, "main", SQLITE_CHECKPOINT_TRUNCATE, nil, nil), SQLITE_OK)
         try store.stageDeletion([id])
         try expectEqual(try store.filePreviewImage(start), nil)
+        try expectEqual(try store.filePreviewImages(selected, maximumBytes: bytes), nil)
         try expect(try store.undoDeletion())
         try expectEqual(try store.filePreviewImage(start), first)
         try expect(try store.editText("Replacement", id: id))

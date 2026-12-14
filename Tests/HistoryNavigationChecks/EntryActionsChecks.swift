@@ -195,13 +195,18 @@ extension HistoryNavigationChecks {
             history.onFilter = { _, _, _, _ in [link, file] }
             history.present(anchor: .centered, lists: [], startIn: .all)
             defer { history.dismiss() }
+            window.contentView?.layoutSubtreeIfNeeded()
             guard let open = Request(for: link, in: history) else {
                 throw Failure(message: "Open should work while search owns the keyboard")
             }
             try expect(open.currentHistory(in: history) === history && open.currentHistory(in: nil) == nil &&
                        Request(for: file, in: history) == nil, "Require the original window and selected entry")
+            try expect(open.shareAnchor(for: link, in: history)?.window === window,
+                       "A current share request has a visible card in the original window")
             history.navigate(.all, search: "fixture")
             try expect(open.currentHistory(in: history) == nil, "A different query invalidates the old URL")
+            try expect(history.selectedEntries() == [link] && open.shareAnchor(for: link, in: history) == nil,
+                       "An older share cannot open on a matching clip after a search")
             guard let menu = history.entryMenu(at: 1, option: false),
                   let reveal = menu.item(withTitle: uiText("Show in Finder")) else {
                 throw Failure(message: "Missing Finder action on a file")
@@ -217,7 +222,8 @@ extension HistoryNavigationChecks {
             try expect(captured?.currentHistory(in: history) === history, "Closing a context menu still allows Finder")
             _ = history.selectContextTarget(at: 0)
             _ = history.selectContextTarget(at: 1)
-            try expect(captured?.currentHistory(in: history) == nil, "Reselecting a file must not revive a delayed reveal")
+            try expect(captured?.currentHistory(in: history) == nil && captured?.shareAnchor(for: file, in: history) == nil,
+                       "Reselecting a file cannot revive a delayed reveal or share")
             guard let current = Request(for: file, in: history) else { throw Failure(message: "Missing file selection") }
             history.dismiss()
             try expect(current.currentHistory(in: history) == nil, "A dismissed picker cannot launch a file")

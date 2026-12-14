@@ -164,13 +164,61 @@ struct DiagnosticReport {
             panel.nameFieldStringValue = "Open Clipboard Diagnostics.txt"
             panel.beginSheetModal(for: window) { [weak window] response in
                 guard response == .OK, let url = panel.url, let window else { return }
-                do { try save(to: url) }
-                catch { NSAlert(error: error).beginSheetModal(for: window) }
+                do {
+                    try save(to: url)
+                    presentExportResult(url, in: window)
+                } catch { NSAlert(error: error).beginSheetModal(for: window) }
             }
         }
     }
 
     func save(to url: URL) throws {
         try text.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    func exportConfirmation(for url: URL) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = settingsText("Diagnostic report saved")
+        alert.informativeText = url.lastPathComponent
+        alert.addButton(withTitle: settingsText("Done"))
+        let share = alert.addButton(withTitle: settingsText("Share Report…"))
+        share.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)
+        share.imagePosition = .imageLeading
+        share.keyEquivalent = ""
+        return alert
+    }
+
+    private func presentExportResult(_ url: URL, in window: NSWindow) {
+        exportConfirmation(for: url).beginSheetModal(for: window) { [weak window] response in
+            guard response == .alertSecondButtonReturn else { return }
+            let expected = Data(text.utf8)
+            Task { @MainActor [weak window] in
+                let unchanged = await Task.detached(priority: .utility) {
+                    Self.matchesExport(url, expected: expected)
+                }.value
+                guard let window, window.isVisible, window.attachedSheet == nil,
+                      let view = window.contentView else { return }
+                guard unchanged else {
+                    let alert = NSAlert()
+                    alert.messageText = settingsText("The exported report changed or is unavailable.")
+                    alert.informativeText = settingsText("Export a new report before sharing.")
+                    _ = await alert.beginSheetModal(for: window)
+                    return
+                }
+                let anchor = NSRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+                NSSharingServicePicker(items: [url]).show(relativeTo: anchor, of: view, preferredEdge: .minY)
+            }
+        }
+    }
+
+    // The user can replace the file while the confirmation sheet is open.
+    // Read at most one byte past this small, bounded diagnostic snapshot.
+    nonisolated static func matchesExport(_ url: URL, expected: Data) -> Bool {
+        guard url.isFileURL,
+              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink == false,
+              let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: expected.count + 1)) == expected
     }
 }

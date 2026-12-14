@@ -344,6 +344,10 @@ private final class ClipCardView: NSView {
     override func prepareForReuse() {
         super.prepareForReuse()
         alphaValue = 1
+        discardPreview()
+    }
+
+    func discardPreview() {
         iconTask?.cancel()
         iconTask = nil
         thumbnailTask?.cancel()
@@ -364,6 +368,7 @@ private final class ClipCardView: NSView {
         timestamp = nil
         filePath = nil
         swatch = nil
+        title.stringValue = ""
         body.stringValue = ""
         setCandidateShortcut(nil, animated: false)
         updateColors()
@@ -779,6 +784,8 @@ final class HistoryCell: NSTableCellView {
         card.prepareForReuse()
     }
 
+    func discardPreview() { card.discardPreview() }
+
     func refreshTimestamp(now: Date) {
         card.refreshTimestamp(now: now)
         if toolTip != card.toolTip { toolTip = card.toolTip }
@@ -829,6 +836,8 @@ final class HistoryCard: NSCollectionViewItem {
         card.prepareForReuse()
         card.onMenu = nil
     }
+
+    func discardPreview() { card.discardPreview() }
 
     func refreshTimestamp(now: Date) {
         card.refreshTimestamp(now: now)

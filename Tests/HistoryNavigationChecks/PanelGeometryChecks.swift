@@ -156,6 +156,80 @@ extension HistoryNavigationChecks {
         print("PASS panel margins, preview anchors and grid spacing with legacy and overlay scrollers")
         try checkLiveResize(history, rows: rows, table: table, grid: grid)
         try checkSidebarReturnToPanel(rows: rows)
+        try checkSuspendedHistory(rows: rows)
+    }
+
+    private static func checkSuspendedHistory(rows: [ClipSummary]) throws {
+        for style in HistoryPanelStyle.allCases {
+            let history = HistoryWindow(mode: .standalone)
+            defer { history.dismiss() }
+            let window = history.window!
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            var suspensions = 0
+            var directReads = 0
+            history.onSuspendHistory = { suspensions += 1 }
+            history.resolveStyle = { _ in style }
+            history.onFilter = { _, _, _, _ in directReads += 1; return Array(rows[8..<48]) }
+            history.navigate(.all, search: "Fixture")
+            window.orderBack(nil)
+            window.contentView?.layoutSubtreeIfNeeded()
+            try expect(history.selectContextTarget(at: 2), "Select the third result before hiding")
+            let selected = history.selectedEntries()
+            // Hold a detached cell as AppKit's reuse pool does. Releasing
+            // only the application cache or visible views would miss it.
+            let table = NSTableView()
+            guard let recycled = history.tableView(table, viewFor: nil, row: 0) as? HistoryCell else {
+                throw Failure(message: "Missing detached history cell")
+            }
+            let sample = NSImage(size: NSSize(width: 100, height: 100))
+            recycled.update(rows[8], rich: true, thumbnail: sample)
+            guard let artwork = recycled.subviews.first?.subviews.compactMap({ $0 as? NSImageView })
+                .first(where: { $0.image === sample }) else { throw Failure(message: "Missing detached thumbnail") }
+            var reads = [(limit: Int, token: HistorySearchCancellation, reply: ([ClipSummary]?) -> Void)]()
+            history.onSearch = { _, _, limit, _, token, reply in reads.append((limit, token, reply)) }
+            try expect(history.hideStandaloneIfVisible() && history.isPresented && history.isHistorySuspended
+                       && history.visibleEntries.isEmpty && history.quickPasteQuery?.text == "Fixture"
+                       && history.panelSnapshot()?.selection == selected.map(\.id),
+                       "A hidden window keeps its query and selection without retaining the page")
+            try withExtendedLifetime(recycled) {
+                try expect(artwork.image == nil, "Suspending also releases offscreen recycled thumbnails")
+            }
+            for _ in 0..<3 { history.didCapture(1, hasPendingWrites: false) }
+            history.refresh()
+            try expect(reads.isEmpty && directReads == 1 && suspensions == 1,
+                       "Hidden captures and metadata changes must not read pages")
+            history.reveal()
+            guard let first = reads.first else { throw Failure(message: "No request after revealing history") }
+            try expect(reads.count == 1 && !history.isHistorySuspended, "Schedule one deferred read")
+            let mini = Notification(name: NSWindow.didMiniaturizeNotification, object: window)
+            history.windowDidMiniaturize(mini)
+            history.windowDidMiniaturize(mini)
+            first.reply(Array(rows[5..<48]))
+            history.didCapture(2, hasPendingWrites: false)
+            try expect(suspensions == 2 && first.token.isCancelled && reads.count == 1 && history.visibleEntries.isEmpty,
+                       "Minimizing cancels a pending reveal and drops late replies")
+            history.windowDidDeminiaturize(Notification(name: NSWindow.didDeminiaturizeNotification, object: window))
+            try expect(reads.count == 2 && reads.last?.limit == first.limit + 2,
+                       "A Dock restore includes copies made during both suspension intervals")
+            reads.last?.reply(Array(rows[3..<48]))
+            try expect(history.visibleEntries.first == rows[3] && history.selectedEntries() == selected,
+                       "Restore the selected clip by identity across hidden insertions")
+
+            try expect(history.hideStandaloneIfVisible(), "Hide again before a pending copy")
+            history.didCapture(2, hasPendingWrites: false)
+            guard let saved = history.panelSnapshot() else { throw Failure(message: "Missing hidden viewport") }
+            history.present(anchor: .centered, lists: [], resume: saved, waitsForOpeningCapture: true,
+                            loadsInitialPageAsynchronously: true)
+            try expect(reads.count == 2 && history.isWaitingForOpeningCapture, "Wait for the current copy")
+            history.finishOpeningCapture(newCaptures: 1, resetsHistory: false, canPaste: false)
+            try expect(reads.count == 3 && reads.last?.limit == saved.readRange(adding: 3).count + 1,
+                       "The pending copy must augment the two copies already made while hidden")
+            reads.last?.reply(Array(rows[..<48]))
+            try expect(history.selectedEntries() == selected && history.quickPasteQuery?.text == "Fixture",
+                       "The pending-copy path restores the same filtered selection")
+        }
+        print("PASS suspended standalone pages, deferred reads, late replies, capture offsets and quick paste query")
     }
 
     private static func checkLiveResize(_ history: HistoryWindow, rows: [ClipSummary],

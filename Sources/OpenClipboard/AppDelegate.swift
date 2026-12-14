@@ -580,14 +580,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         history.onThumbnail = { [weak self] entry in self?.thumbnails.object(forKey: NSNumber(value: entry.id)) }
-        history.onLoadThumbnail = { [weak self] id in await self?.loadThumbnail(id) }
+        history.onLoadThumbnail = { [weak self, weak history] id in
+            guard let self, let history, browser === history else { return nil }
+            return await loadThumbnail(id, in: history)
+        }
         history.onRichTextExcerpt = { [weak self] entry in self?.richTextExcerpts.object(forKey: NSNumber(value: entry.id)) }
         history.onLoadSearchContext = { [weak self, weak history] entry, term in
-            guard let self, let history, self.browser === history, let store = self.store,
+            guard let self, let history, self.browser === history, !history.isHistorySuspended, let store = self.store,
                   self.memoryPressure == .normal, !Task.isCancelled else { return nil }
             let generation = self.excerptGeneration
             let context = await self.excerptReader.context(entry, term: term, in: store)
-            guard !Task.isCancelled, self.browser === history, history.isPresented,
+            guard !Task.isCancelled, self.browser === history, history.isPresented, !history.isHistorySuspended,
                   self.memoryPressure == .normal, generation == self.excerptGeneration else { return nil }
             return context
         }
@@ -659,6 +662,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 errorAlert(uiText("Open Clipboard could not complete the action"), error)
                 return false
             }
+        }
+        history.onSuspendHistory = { [weak self, weak history] in
+            guard let self, let history, browser === history else { return }
+            preview?.close()
+            clearHistoryPreviews()
         }
         history.onDismiss = { [weak self, weak history] state in
             self?.returningToMenuBar = nil
@@ -1856,9 +1864,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.captureCount = 0
                     self.lastRecordedClipboard = nil
                     self.setPendingRemovalStatus(0)
-                    self.thumbnailGeneration &+= 1
-                    self.thumbnails.removeAllObjects()
-                    self.invalidateRichTextExcerpts()
+                    self.clearHistoryPreviews()
                     for preview in self.pinnedPreviews.values { preview.close() }
                     self.refreshUsageIfVisible()
                     self.showStatus(uiText("Database reset"), symbol: "checkmark.circle")
@@ -1942,9 +1948,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         memoryPressure = level
         diagnosticEvents.observe(.memory(level))
         if level != .normal {
-            thumbnailGeneration &+= 1
-            thumbnails.removeAllObjects()
-            invalidateRichTextExcerpts()
+            clearHistoryPreviews()
             if let store { work.async { store.releaseCachedPages() } }
             if preferences.showMemoryPressureWarnings {
                 let title = level == .critical ? uiText("System memory is critically low") : uiText("System memory is low")
@@ -2259,7 +2263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .shareLink:
                 if let first { browser?.shareLink(ClipLink.url(for: first.id)) }
             case .share:
-                if entries.count == 1, let first, let browser { shareClip(first.id, in: browser) }
+                if entries.count == 1, let first, let browser { shareClip(first, in: browser) }
             case .addExclusions:
                 if entries.count == 1, let first {
                     loadEditorInput(for: first, in: store) { _ in
@@ -2524,6 +2528,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let history, history === browser, let window = history.window,
                   window.isVisible, !window.isMiniaturized, history.pasteContext == context else { return nil }
             return history
+        }
+
+        func shareAnchor(for entry: ClipSummary, in browser: HistoryWindow?) -> NSView? {
+            guard let history = currentHistory(in: browser),
+                  let anchor = history.shareAnchor(for: entry.id),
+                  history.visibleEntries.contains(entry) else { return nil }
+            return anchor
         }
     }
 
@@ -3002,8 +3013,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }) { [weak preview] share, view in preview?.presentShare(share, from: view) }
     }
 
-    private func shareClip(_ id: Int64, in history: HistoryWindow) {
-        prepareShare(id, anchor: { [weak history] in history?.shareAnchor(for: id) }) { [weak history] share, view in
+    private func shareClip(_ entry: ClipSummary, in history: HistoryWindow) {
+        guard let request = DestinationRequest(for: entry, in: history) else { return }
+        prepareShare(entry.id, anchor: { [weak self] in
+            request.shareAnchor(for: entry, in: self?.browser)
+        }) { [weak history] share, view in
             history?.presentShare(share, from: view)
         }
     }
@@ -3014,15 +3028,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let activeDirectories = Set(previewShares.values.compactMap(\.stagingDirectory))
         originalDataExportQueue.async { [weak self] in
             do {
-                guard let entry = try store.entry(for: entryID) else { throw PreviewShareError.unavailable }
-                guard entry.byteCount <= PreviewShareItem.maximumBytes else { throw PreviewShareError.tooLarge }
-                let source = try entry.kind == .link
-                    ? ClipReference.readLinkForPreview(entry, in: store)
-                    : store.payload(for: entryID, maximumEncodedBytes: PreviewShareItem.maximumBytes)
-                guard let payload = source else { throw PreviewShareError.unavailable }
-                let item = try PreviewShareItem.prepare(entry: entry, payload: payload, keeping: activeDirectories)
+                let item = try PreviewShareItem.prepare(entryID: entryID, in: store, keeping: activeDirectories)
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, let view = anchor() else {
+                    guard let self, self.store === store, let view = anchor() else {
                         item.discardStagedFile()
                         return
                     }
@@ -3033,8 +3041,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             } catch {
                 DispatchQueue.main.async { [weak self] in
-                    guard anchor() != nil else { return }
-                    self?.errorAlert(uiText("Could not prepare this clip for sharing"), error)
+                    guard let self, self.store === store, anchor() != nil else { return }
+                    self.errorAlert(uiText("Could not prepare this clip for sharing"), error)
                 }
             }
         }
@@ -3890,13 +3898,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func loadThumbnail(_ id: Int64) async -> NSImage? {
-        guard memoryPressure == .normal, let store, browser?.isPresented == true else { return nil }
+    private func clearHistoryPreviews() {
+        thumbnailGeneration &+= 1
+        thumbnails.removeAllObjects()
+        invalidateRichTextExcerpts()
+    }
+
+    private func loadThumbnail(_ id: Int64, in history: HistoryWindow) async -> NSImage? {
+        guard !Task.isCancelled, memoryPressure == .normal, let store, history.isPresented,
+              !history.isHistorySuspended else { return nil }
         let key = NSNumber(value: id)
         if let cached = thumbnails.object(forKey: key) { return cached }
         let generation = thumbnailGeneration
         guard let image = await thumbnailDecoder.decode(id, in: store),
-              !Task.isCancelled, thumbnailGeneration == generation, browser?.isPresented == true else { return nil }
+              !Task.isCancelled, thumbnailGeneration == generation, browser === history,
+              history.isPresented, !history.isHistorySuspended else { return nil }
         thumbnails.setObject(image, forKey: key, cost: Int(image.size.width * image.size.height) * 4)
         return image
     }
@@ -3908,7 +3924,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         history.onLoadRichTextExcerpt = { [weak self, weak history] entry in
             guard let self, let history, self.browser === history else { return nil }
-            return await self.loadRichTextExcerpt(for: entry)
+            return await self.loadRichTextExcerpt(for: entry, in: history)
         }
     }
 
@@ -3918,15 +3934,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         else { richTextExcerpts.removeAllObjects() }
     }
 
-    private func loadRichTextExcerpt(for entry: ClipSummary) async -> NSAttributedString? {
-        guard !Task.isCancelled, memoryPressure == .normal, let store, browser?.isPresented == true,
+    private func loadRichTextExcerpt(for entry: ClipSummary, in history: HistoryWindow) async -> NSAttributedString? {
+        guard !Task.isCancelled, memoryPressure == .normal, let store, history.isPresented, !history.isHistorySuspended,
               entry.kind == .richText || entry.kind == .link else { return nil }
         let key = NSNumber(value: entry.id)
         if let cached = richTextExcerpts.object(forKey: key) { return cached.length > 0 ? cached : nil }
         let generation = excerptGeneration
         let payload = await excerptReader.read(entry, in: store)
         guard !Task.isCancelled, generation == excerptGeneration, memoryPressure == .normal,
-              browser?.isPresented == true else { return nil }
+              browser === history, history.isPresented, !history.isHistorySuspended else { return nil }
         let excerpt = autoreleasepool { payload.flatMap(RichTextPreview.excerpt) ?? NSAttributedString() }
         richTextExcerpts.setObject(excerpt, forKey: key, cost: excerpt.length * 24)
         return excerpt.length > 0 ? excerpt : nil

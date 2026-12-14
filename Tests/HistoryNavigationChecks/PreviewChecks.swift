@@ -674,8 +674,68 @@ extension HistoryNavigationChecks {
             oversized.discardStagedFile()
             throw Failure(message: "The 32 MB limit applies to the entire group")
         } catch PreviewShareError.tooLarge {}
+        try checkSelectiveSharing(store: store, root: root, staging: staging, legacy: legacy,
+                                  ambiguous: ambiguous, png: png, pdf: pdf)
         let leftovers = try manager.contentsOfDirectory(atPath: staging.path)
         try expect(leftovers.isEmpty, "Successful and failed sharing leave no staged directories after cleanup")
         print("PASS grouped files, image and PDF sharing, snapshot matching, completeness, size limits and cleanup")
+    }
+
+    private static func checkSelectiveSharing(store: HistoryStore, root: URL, staging: URL,
+                                              legacy: ClipboardItem, ambiguous: ClipboardItem,
+                                              png: ClipboardRepresentation, pdf: ClipboardRepresentation) throws {
+        func share(_ id: Int64) throws -> PreviewShareItem {
+            try PreviewShareItem.prepare(entryID: id, in: store, keeping: [], stagingRoot: staging)
+        }
+        func record(_ kind: ClipKind, _ items: [ClipboardItem]) throws -> Int64 {
+            try store.record(.init(kind: kind, title: "References", payload: .init(items: items)))
+        }
+        func file(_ url: URL, _ image: ClipboardRepresentation) -> ClipboardItem {
+            .init(representations: [.init(type: "public.file-url", data: Data(url.absoluteString.utf8)), image])
+        }
+
+        // Reuse one input buffer. The streamed SQLite fixture stores each copy
+        // separately, so the complete payload is larger than the sharing limit.
+        let copies = 32
+        let alternate = ClipboardRepresentation(type: "public.tiff",
+            data: Data(repeating: 9, count: PreviewShareItem.maximumBytes / copies + 1))
+        let addresses = (1...copies).map { "https://example.invalid/\($0)" }
+        let links: [ClipboardItem] = addresses.map { address in
+            .init(representations: [.init(type: "public.url", data: Data(address.utf8)), alternate])
+        }
+        let linkID = try record(.link, links)
+        let size = try store.entry(for: linkID)?.byteCount ?? 0
+        let bookmarks = try share(linkID)
+        try expect(size > PreviewShareItem.maximumBytes && bookmarks.urls.map(\.absoluteString) == addresses
+                   && bookmarks.sharingItems as? [String] == [addresses.joined(separator: "\n")]
+                   && bookmarks.stagingDirectory == nil,
+                   "A large browser icon must not prevent sharing a small group of URLs")
+
+        let original = root.appendingPathComponent("original.tiff")
+        try Data([1]).write(to: original)
+        let missing = root.appendingPathComponent("missing.png")
+        let files = Array(repeating: file(original, alternate), count: copies)
+            + [file(missing, png), legacy, ClipboardItem(representations: [pdf])]
+        let fileID = try record(.file, files)
+        let group = try share(fileID)
+        let groupData = try group.urls.suffix(4).map { try Data(contentsOf: $0) }
+        try expect(group.urls.count == copies + 4 && group.urls.prefix(copies).allSatisfy { $0 == original }
+                   && groupData == [png.data, Data("second".utf8), Data("first".utf8), pdf.data],
+                   "Only missing images and image-only items need bytes, in their original group positions")
+        group.discardStagedFile()
+
+        try FileManager.default.removeItem(at: original)
+        do {
+            let oversized = try share(fileID)
+            oversized.discardStagedFile()
+            throw Failure(message: "When the originals vanish their snapshots must fit the total byte budget")
+        } catch PreviewShareError.tooLarge {}
+        let broken = try record(.file, [file(missing, png), ambiguous])
+        do {
+            let partial = try share(broken)
+            partial.discardStagedFile()
+            throw Failure(message: "Never pair one legacy image with multiple paths")
+        } catch PreviewShareError.incomplete {}
+        print("PASS selective sharing skips large alternatives and counts only required file snapshots")
     }
 }

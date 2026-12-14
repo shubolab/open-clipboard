@@ -116,7 +116,7 @@
 "Share Clip…" = "共享条目…";
 "Could not prepare this clip for sharing" = "无法准备要共享的条目";
 "This clip has no content that can be shared." = "此条目中没有可共享的内容。";
-"Preview sharing is limited to 32 MB per clip." = "预览共享的每条记录大小上限为 32 MiB。";
+"The data needed to prepare this share exceeds 32 MiB." = "准备此次分享所需的数据超过了 32 MiB 上限。";
 "Too many temporary sharing files are open." = "当前有过多正在使用的临时共享文件。";
 "Paste as Plain Text" = "粘贴纯文本";
 "Paste as Original Text" = "粘贴原格式文本";
@@ -425,6 +425,11 @@
 "Batch paste stopped after %lld of %lld items" = "逐条粘贴已停止，已发送 %lld 项，共 %lld 项";
 "Release Notes…" = "更新记录…";
 "Release Notes" = "更新记录";
+"More Changes (%d)" = "其余更新（%d 项）";
+"Show Fewer Changes" = "收起更新";
+"All Versions" = "全部版本";
+"Back to Latest Version" = "返回最新版本";
+"Release notes are unavailable." = "暂时无法读取更新记录。";
 "View Releases on GitHub" = "在 GitHub 查看发布版本";
 "Could not open the browser." = "无法打开浏览器。";
 "Done" = "完成";

@@ -321,6 +321,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     var onPreviewFind: ((ClipPreview.MatchCommand) -> Bool)?
     var isPagingPreview: Bool { searchInput.previewAnchor != nil }
     var onDismiss: ((HistoryPanelSnapshot?) -> Void)?
+    var onSuspendHistory: (() -> Void)?
     var onSwitchMode: (() -> Void)?
     var onModeChange: ((Mode) -> Void)?
     var onFilterChanged: ((HistoryFilter) -> Void)?
@@ -409,6 +410,10 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private let sidebar = NSTableView()
     private let timeline = HistoryTableView()
     private let grid = HistoryGridView()
+    // AppKit can retain offscreen cells in either layout's reuse queue.
+    // Weak membership allows a hidden window to shed those images too.
+    private let listCells = NSHashTable<HistoryCell>.weakObjects()
+    private let gridCards = NSHashTable<HistoryCard>.weakObjects()
     private let search = HistorySearchField()
     private let empty = NSTextField(wrappingLabelWithString: "")
     private let exampleButton = NSButton()
@@ -522,6 +527,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private var staysVisible = false
     private var standaloneFloats = false
     private var standaloneHidden = false
+    private(set) var isHistorySuspended = false
     private var switchingWindow = false
     private var applyingDisplayFrame = false
     private struct ResizeAnchor {
@@ -638,10 +644,18 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
                  capturedWhileClosed: Int = 0, waitsForOpeningCapture: Bool = false,
                  loadsInitialPageAsynchronously: Bool = false) {
         guard let window else { return }
+        // An explicit opening replaces the deferred request. A copy that
+        // arrives as the user reopens the window must also include earlier
+        // copies made while hidden when locating an off-screen selection.
+        let restoring = isHistorySuspended && targetClipID == nil && requestedFilter == nil
+        let saved = candidate ?? (restoring ? openingPage?.resume : nil)
+        let added = restoring ? capturesSinceRender + (openingPage?.capturedWhileClosed ?? 0) : 0
+        let captureOffset = min(Self.maximumBatchSelection, capturedWhileClosed + added)
+        isHistorySuspended = false
         let preservesMarkedSearch = targetClipID == nil && requestedFilter == nil && searchHasMarkedText
         openingCapture = nil
         setLists(lists)
-        let resume = candidate.flatMap { state in sections.contains { $0.filter == state.filter } ? state : nil }
+        let resume = saved.flatMap { state in sections.contains { $0.filter == state.filter } ? state : nil }
         if let id = targetClipID {
             changeFilter(.all, query: ClipLink.idQuery(for: id), isClipLink: true)
         } else if let resume, !preservesMarkedSearch {
@@ -651,11 +665,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         }
         let loadInBackground = loadsInitialPageAsynchronously && onSearch != nil
         if waitsForOpeningCapture {
-            openingCapture = OpeningCapture(resume: resume, capturedWhileClosed: capturedWhileClosed)
+            openingCapture = OpeningCapture(resume: resume, capturedWhileClosed: captureOffset)
             cancelSearch()
             render([], for: currentQuery)
         } else if loadInBackground {
-            if isPresented, targetClipID == nil, requestedFilter == nil, resume == nil {
+            if !restoring, isPresented, targetClipID == nil, requestedFilter == nil, resume == nil {
                 if hasReadyResults { refreshAfterStorageChange() }
             } else {
                 // Resolve the layout before assigning keyboard focus. A picker
@@ -664,12 +678,12 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
                 render([], for: currentQuery)
                 renderedQuery = nil
                 openingPage = OpeningPage(resume: targetClipID == nil ? resume : nil,
-                                          capturedWhileClosed: capturedWhileClosed)
+                                          capturedWhileClosed: captureOffset)
                 startSearch()
                 updateFooter()
             }
         } else if let resume, targetClipID == nil {
-            let range = resume.readRange(adding: capturedWhileClosed)
+            let range = resume.readRange(adding: captureOffset)
             refresh(maximumVisible: range.count, fromEnd: resume.loadedFromEnd, offset: range.lowerBound)
         } else if requestedFilter != nil || targetClipID != nil {
             refresh(maximumVisible: pageSize, fromEnd: false)
@@ -702,6 +716,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             NSApp.activate(ignoringOtherApps: true)
         }
         window.makeKeyAndOrderFront(nil)
+        resumeStandaloneHistory()
         installKeyMonitor()
         scheduleCandidateShortcutsUpdate()
     }
@@ -711,11 +726,65 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
               window.attachedSheet == nil, sharingPicker == nil, !window.styleMask.contains(.fullScreen) else { return false }
         closePicker()
         savePanelLocation()
-        discardQueuedOpeningInput()
         standaloneHidden = true
+        suspendStandaloneHistory()
         window.orderOut(nil)
         removeKeyMonitor()
         return true
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        guard notification.object as? NSWindow === window else { return }
+        suspendStandaloneHistory()
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        guard notification.object as? NSWindow === window, !standaloneHidden else { return }
+        resumeStandaloneHistory()
+    }
+
+    // Keep the window and quick-paste query alive. A single bounded opening
+    // snapshot replaces resident pages and their previews until the next reveal.
+    private func suspendStandaloneHistory() {
+        guard mode == .standalone, !isHistorySuspended else { return }
+        isHistorySuspended = true
+        discardQueuedOpeningInput()
+        cancelDeletion()
+        let pending = openingPage
+        let viewport = panelSnapshot()
+        cancelSearch()
+        onSuspendHistory?()
+        for cell in listCells.allObjects { cell.discardPreview() }
+        for card in gridCards.allObjects { card.discardPreview() }
+        // An inline editor still needs its anchor and uncommitted draft.
+        if titleEdit != nil {
+            titleEditNeedsRefresh = true
+            return
+        }
+        if openingCapture == nil {
+            openingPage = pending ?? OpeningPage(resume: viewport, capturedWhileClosed: 0)
+        }
+        renderedQuery = nil
+        cardSearch = nil
+        pages = HistoryPageWindow()
+        entries.removeAll()
+        changingSelection = true
+        updateSelection([])
+        timeline.reloadData()
+        if style == .grid { grid.reloadData() }
+        changingSelection = false
+    }
+
+    private func resumeStandaloneHistory() {
+        guard isHistorySuspended else { return }
+        isHistorySuspended = false
+        if titleEdit != nil || renderedQuery == currentQuery {
+            reloadVisiblePreviews()
+            if titleEdit == nil { refreshAfterStorageChange() }
+        } else {
+            startSearch()
+            updateFooter()
+        }
     }
 
     func switchMode(to targetMode: Mode, anchor: HistoryPanelAnchor) -> Bool {
@@ -772,7 +841,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         else { placeStandalone(incoming) }
         reveal()
 
-        if let viewport {
+        if let viewport, openingPage == nil {
             restoreViewport(viewport)
         }
         // The standalone sidebar can own the keyboard even though it will
@@ -1053,6 +1122,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         cancelSearch()
         savePanelLocation()
         standaloneHidden = false
+        isHistorySuspended = false
         if window.isMiniaturized { window.close() }
         else { window.orderOut(nil) }
         removeKeyMonitor()
@@ -1216,6 +1286,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             offPageEntry = updatedEntry
         }
         pageNeedsRefresh = true
+        guard !isHistorySuspended else { return }
         cancelPageRead()
         guard onSearch != nil, hasReadyResults, titleEdit == nil else {
             guard waitingForReorder else { refresh(); return }
@@ -1269,7 +1340,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     private func refresh(maximumVisible: Int?, fromEnd requestedEnd: Bool? = nil, offset requestedOffset: Int? = nil,
                          preservingUnloadedSelection: Bool = false) {
-        guard openingCapture == nil else { return }
+        guard !isHistorySuspended, openingCapture == nil else { return }
         if maximumVisible == nil, onSearch != nil, renderedQuery != currentQuery,
            searchTask != nil || searchRequest != nil || searchFailed {
             // A capture or metadata refresh invalidates the old query snapshot.
@@ -1411,7 +1482,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     func reloadVisiblePreviews() {
-        guard window?.isVisible == true else { return }
+        guard !isHistorySuspended, window?.isVisible == true else { return }
         if style == .grid {
             grid.reloadItems(at: grid.indexPathsForVisibleItems())
         } else {
@@ -2098,7 +2169,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     @discardableResult
     private func loadMoreIfNeeded(towardEnd requested: Bool? = nil) -> Bool {
-        guard !switchingWindow, titleEdit == nil, pages.incomplete, !refreshing, !entries.isEmpty,
+        guard !isHistorySuspended, !switchingWindow, titleEdit == nil, pages.incomplete, !refreshing, !entries.isEmpty,
               hasReadyResults, !searchFailed else { return false }
         let towardEnd: Bool
         if let requested {
@@ -2594,6 +2665,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let identifier = NSUserInterfaceItemIdentifier("Clip")
         let cell = (tableView.makeView(withIdentifier: identifier, owner: self) as? HistoryCell) ?? HistoryCell()
         cell.identifier = identifier
+        listCells.add(cell)
         let entry = entries[row]
         let thumbnail = entry.kind == .image ? onThumbnail?(entry) : nil
         let excerpt = richTextExcerpt(for: entry, in: .rich)
@@ -2664,7 +2736,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private func startSearch() {
-        guard openingCapture == nil, searchRequest == nil, !hasReadyResults else { return }
+        guard !isHistorySuspended, openingCapture == nil, searchRequest == nil, !hasReadyResults else { return }
         searchTask?.cancel()
         searchTask = nil
         let query = currentQuery
@@ -2879,6 +2951,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
         guard style == .grid, entries.indices.contains(indexPath.item) else { return HistoryCard() }
         let card = collectionView.makeItem(withIdentifier: HistoryCard.identifier, for: indexPath) as! HistoryCard
+        gridCards.add(card)
         let entry = entries[indexPath.item]
         let image = entry.kind == .image ? onThumbnail?(entry) : nil
         let excerpt = richTextExcerpt(for: entry, in: .grid)

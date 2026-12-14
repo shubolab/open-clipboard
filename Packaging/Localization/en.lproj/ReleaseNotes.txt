@@ -1,3 +1,10 @@
+0.19.63
+• Hiding or minimizing the standalone window pauses list updates and frees preview caches. Capture continues, and the window refreshes when you return.
+• Sharing links and files reads addresses and paths first. Large fallback images no longer prevent sharing available originals.
+• Changing the collection, search or selection cancels a pending share from history.
+• Release notes open with a summary. Expand the latest changes or browse all versions offline.
+• After saving a diagnostic report, you can choose a system sharing service.
+
 0.19.62
 • When history opens during launch, it follows the menu bar icon as it settles. Clicking or moving the panel stops alignment.
 • The history search field now has a compact, translucent background in light and dark mode.

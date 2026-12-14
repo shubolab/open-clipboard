@@ -59,6 +59,22 @@ extension HistoryNavigationChecks {
         try report.save(to: file)
         let saved = try String(contentsOf: file, encoding: .utf8)
         try expect(saved == visible && !provider.wasRead, "Export preserves the displayed snapshot after a state change")
+        let result = report.exportConfirmation(for: file)
+        let expected = Data(saved.utf8)
+        try expect(result.informativeText == file.lastPathComponent && result.buttons.count == 2
+                   && result.buttons[0].title == settingsText("Done")
+                   && result.buttons[1].title == settingsText("Share Report…") && result.buttons[1].keyEquivalent.isEmpty
+                   && DiagnosticReport.matchesExport(file, expected: expected),
+                   "Export finishes locally with an optional share button for that exact file")
+        var replaced = expected
+        replaced[0] ^= 1
+        try replaced.write(to: file, options: .atomic)
+        try expect(!DiagnosticReport.matchesExport(file, expected: expected), "Reject an equally sized replacement")
+        try (expected + Data([10])).write(to: file, options: .atomic)
+        try expect(!DiagnosticReport.matchesExport(file, expected: expected), "Reject extra bytes after the snapshot")
+        try FileManager.default.removeItem(at: file)
+        try expect(!DiagnosticReport.matchesExport(file, expected: expected) && !provider.wasRead,
+                   "Do not present a sharing picker for a removed export")
         for (permission, mapping, status) in [(false, true, "Permission required"), (true, false, "No paste key mapping"),
                                               (true, true, "Enabled")] {
             let state = DiagnosticReport(monitoring: true, interval: .adaptive, access: .denied, shortcut: .fallback,

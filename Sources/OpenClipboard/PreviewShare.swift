@@ -9,7 +9,7 @@ enum PreviewShareError: LocalizedError {
         switch self {
         case .unavailable: return uiText("This clip has no content that can be shared.")
         case .incomplete: return uiText("One or more items are unavailable. Nothing was shared.")
-        case .tooLarge: return uiText("Preview sharing is limited to 32 MB per clip.")
+        case .tooLarge: return uiText("The data needed to prepare this share exceeds 32 MiB.")
         case .stagingFull: return uiText("Too many temporary sharing files are open.")
         }
     }
@@ -34,17 +34,53 @@ struct PreviewShareItem: Sendable {
         return urls
     }
 
+    private static var defaultStagingRoot: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("dev.openclipboard.app.preview-share", isDirectory: true)
+    }
+
+    static func prepare(
+        entryID: Int64, in store: HistoryStore, keeping activeDirectories: Set<URL>,
+        stagingRoot: URL = defaultStagingRoot
+    ) throws -> Self {
+        guard let entry = try store.entry(for: entryID) else { throw PreviewShareError.unavailable }
+        // Alternate representations can dwarf the reference being shared.
+        // Charge only the attachments that will actually leave the app.
+        if entry.kind == .link {
+            guard let links = try ClipReference.readLinkForPreview(entry, in: store) else {
+                throw PreviewShareError.unavailable
+            }
+            return try prepare(entry: entry, payload: links, keeping: activeDirectories, stagingRoot: stagingRoot)
+        }
+        if entry.kind == .file,
+           let source = try store.fileAttachmentSource(for: entry, selectingImage: attachmentIndex) {
+            let parts = try attachments(in: source.references, deferred: (store, source.images))
+            return try stage(parts, entry: entry, keeping: activeDirectories, stagingRoot: stagingRoot)
+        }
+        // Older, non-indexable payloads retain the bounded full-read path.
+        guard entry.byteCount <= maximumBytes else { throw PreviewShareError.tooLarge }
+        guard let payload = try store.payload(for: entryID, maximumEncodedBytes: maximumBytes) else {
+            throw PreviewShareError.unavailable
+        }
+        return try prepare(entry: entry, payload: payload, keeping: activeDirectories, stagingRoot: stagingRoot)
+    }
+
     static func prepare(
         entry: ClipSummary, payload: ClipboardPayload, keeping activeDirectories: Set<URL>,
-        stagingRoot: URL = FileManager.default.temporaryDirectory.appendingPathComponent("dev.openclipboard.app.preview-share", isDirectory: true)
+        stagingRoot: URL = defaultStagingRoot
     ) throws -> Self {
         if entry.kind == .link, let group = LinkTitles.linkGroup(in: payload) {
             guard let destinations = group.destinations, let text = group.text else { throw PreviewShareError.incomplete }
+            guard text.utf8.count <= maximumBytes else { throw PreviewShareError.tooLarge }
             // Share the labels and addresses as one ordered text. Keep the original
             // URLs available to consumers that work directly with URL objects.
             return Self(urls: destinations.map(\.url), stagingDirectory: nil, linkText: text)
         }
         let parts = try Self.parts(for: entry, payload: payload)
+        return try stage(parts, entry: entry, keeping: activeDirectories, stagingRoot: stagingRoot)
+    }
+
+    private static func stage(_ parts: [Part], entry: ClipSummary, keeping activeDirectories: Set<URL>,
+                              stagingRoot: URL) throws -> Self {
         var remaining = maximumBytes
         for case let .staged(data, _) in parts {
             guard data.count <= remaining else { throw PreviewShareError.tooLarge }
@@ -99,27 +135,68 @@ struct PreviewShareItem: Sendable {
         return [.staged(Data(text.utf8), "txt")]
     }
 
-    private static func attachments(in payload: ClipboardPayload) throws -> [Part] {
-        var parts: [Part] = []
-        for item in payload.items {
-            let single = ClipboardPayload(items: [item])
-            let files = ClipPresentation.fileURLs(single)
-            let missing: PreviewShareError = payload.items.count > 1 || files.count > 1 ? .incomplete : .unavailable
-            let references = item.representations.filter { $0.type == UTType.fileURL.identifier }
-            guard references.count <= files.count else { throw missing }
+    private static func attachmentIndex(_ types: [String], _ sizes: [Int]) -> Int? {
+        if types.contains(UTType.fileURL.identifier), let snapshot = types.indices.first(where: {
+            FinderImageSnapshot.acceptsImage(types[$0], sizes[$0])
+        }) { return snapshot }
+        return types.firstIndex(of: UTType.png.identifier) ?? types.firstIndex(where: ClipPresentation.isImageType)
+    }
+
+    private static func attachments(in payload: ClipboardPayload,
+                                    deferred: (HistoryStore, [FilePreviewImage?])? = nil) throws -> [Part] {
+        var originals = [URL?]()
+        var missingItems = [Int]()
+        var pathBudget = maximumBytes
+        let missing: PreviewShareError = payload.items.count > 1 ? .incomplete : .unavailable
+        for (index, item) in payload.items.enumerated() {
+            var files = [URL]()
+            if item.representations.contains(where: {
+                $0.type == UTType.fileURL.identifier || $0.type == ClipPresentation.legacyFileType
+            }) {
+                // A small legacy property list can repeat one path many times.
+                let complete = ClipPresentation.visitFileURLs(in: item.representations, requiringComplete: true) { url in
+                    pathBudget -= url.path.utf8.count
+                    guard pathBudget >= 0, originals.count + files.count < 10_000 else { return false }
+                    files.append(url)
+                    return true
+                }
+                let references = item.representations.filter { $0.type == UTType.fileURL.identifier }
+                guard complete, references.count <= files.count else { throw missing }
+            }
             if !files.isEmpty, files.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) {
-                parts.append(contentsOf: files.map(Part.original))
+                originals.append(contentsOf: files.map(Optional.some))
                 continue
             }
             // Only a single file reference can be paired with this item's snapshot.
             // A legacy list with a missing path must never collapse into one image.
-            guard files.count <= 1 else { throw missing }
-            let snapshot = files.count == 1 ? FinderImageSnapshot.image(in: item) : nil
-            guard let image = snapshot ?? ClipPresentation.imageRepresentation(single),
-                  !image.data.isEmpty else { throw missing }
-            parts.append(.staged(image.data, UTType(image.type)?.preferredFilenameExtension ?? "bin"))
+            guard files.count <= 1 else { throw PreviewShareError.incomplete }
+            originals.append(nil)
+            missingItems.append(index)
         }
-        return parts
+        let images: [ClipboardRepresentation]
+        if let (store, slots) = deferred {
+            var remaining = maximumBytes
+            let requests = try missingItems.map { index -> FilePreviewImage in
+                guard slots.indices.contains(index), let image = slots[index], image.size > 0 else { throw missing }
+                guard image.size <= remaining else { throw PreviewShareError.tooLarge }
+                remaining -= image.size
+                return image
+            }
+            guard let loaded = try store.filePreviewImages(requests, maximumBytes: maximumBytes) else { throw missing }
+            images = loaded
+        } else {
+            images = try missingItems.map { index in
+                let formats = payload.items[index].representations
+                guard let choice = attachmentIndex(formats.map(\.type), formats.map { $0.data.count }) else { throw missing }
+                return formats[choice]
+            }
+        }
+        var pending = images.makeIterator()
+        return try originals.map { url in
+            if let url { return .original(url) }
+            guard let image = pending.next(), !image.data.isEmpty else { throw missing }
+            return .staged(image.data, UTType(image.type)?.preferredFilenameExtension ?? "bin")
+        }
     }
 
     func discardStagedFile() {

@@ -1136,10 +1136,48 @@ struct CheckPanelPaste {
         try await wait("Status click hid standalone history while welcome was open") {
             !overStandalone.isVisible && history.mode == .standalone && history.window?.isKeyWindow == true
         }
+        try await checkSuspendedHistory(history, store: store, button: button, reopen: shortcut)
         history.dismiss()
         try check(board.changeCount == change, "Reading welcome changed the clipboard")
         print("PASS welcome via status, Help and gear menus, live shortcuts, Escape and Return to history")
         print("PASS shortcut and status clicks return from welcome to pinned and standalone history")
+    }
+
+    private static func checkSuspendedHistory(_ history: HistoryWindow, store: HistoryStore,
+                                              button: NSStatusBarButton, reopen: () -> Void) async throws {
+        let samples = try ExampleClips.drafts(now: Date().addingTimeInterval(-10))
+        let ids = try store.recordBatch(samples.filter { $0.kind == .image || $0.kind == .richText })
+        guard ids.count == 2, let image = try store.entry(for: ids[0]), let rich = try store.entry(for: ids[1]),
+              image.kind == .image, rich.kind == .richText else {
+            throw Failure(reason: "Missing preview fixtures for standalone history")
+        }
+        func previewsReady() -> Bool {
+            history.onThumbnail?(image) != nil && history.onRichTextExcerpt?(rich) != nil
+        }
+        history.navigate(.all)
+        try await wait("Standalone previews did not load") { previewsReady() }
+        try check(history.selectContextTarget(at: 1), "Could not select the styled clip")
+        button.performClick(nil)
+        try await wait("Status button did not suspend standalone history") {
+            history.isHistorySuspended && history.window?.isVisible == false
+        }
+        try check(history.onThumbnail?(image) == nil && history.onRichTextExcerpt?(rich) == nil,
+                  "Hidden standalone history kept the app's thumbnail or rich-text cache")
+        let newest = try store.record(samples[0])
+        history.didCapture(1, hasPendingWrites: false)
+        let hiddenImage = await history.onLoadThumbnail?(image.id)
+        let hiddenExcerpt = await history.onLoadRichTextExcerpt?(rich)
+        try check(hiddenImage == nil && hiddenExcerpt == nil && history.visibleEntries.isEmpty,
+                  "A hidden window decoded new previews or loaded a page")
+        reopen()
+        try await wait("Restoring standalone history lost a capture, selection or preview") {
+            history.window?.isKeyWindow == true && !history.isHistorySuspended
+                && history.visibleEntries.first?.id == newest && history.pasteContext?.ids == [rich.id] && previewsReady()
+        }
+        for id in ids + [newest] { try store.delete(id) }
+        history.navigate(.all)
+        try await wait("Could not clear standalone fixtures") { history.visibleEntries.isEmpty }
+        print("PASS standalone status hide releases both preview caches and shortcut reloads the latest page")
     }
 
     private static func checkLockedEditorSave(_ delegate: AppDelegate, store: HistoryStore, dialog: ClipboardDialog,
