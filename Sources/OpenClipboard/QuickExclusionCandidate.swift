@@ -11,11 +11,13 @@ struct QuickExclusionCandidate: Equatable, Sendable {
     let value: String
     let isSelected: Bool
 
-    static func candidates(for entry: ClipSummary, payload: ClipboardPayload,
-                           advertisedTypes: [String] = []) -> [Self] {
+    static func candidates(for entry: ClipSummary, in store: HistoryStore) throws -> [Self]? {
+        let advertisedTypes = try store.exclusionTypes(for: entry.id)
+        let limit = ClipboardExclusionMatcher.maximumPasteNowTextBytes
+        guard let sample = try store.exclusionSample(for: entry, maximumTextBytes: limit) else { return nil }
         var results: [Self] = []
         func add(_ kind: Kind, _ value: String) {
-            guard !value.isEmpty else { return }
+            guard !value.isEmpty, value.utf8.count <= ClipboardExclusionRule.maximumPatternBytes else { return }
             // Broad image rules and path fragments always need an explicit choice.
             let selected = kind != .images && kind != .pathContains && !results.contains(where: \.isSelected)
             results.append(Self(kind: kind, value: value, isSelected: selected))
@@ -23,9 +25,9 @@ struct QuickExclusionCandidate: Equatable, Sendable {
 
         // Use the same bounded UTF-8 sample as the matcher. Display titles and
         // database excerpts can differ from the data inspected on the next copy.
-        let text = ClipboardExclusionMatcher.pasteNowPlainText(in: payload)?
+        let text = sample.firstUTF8.flatMap(ClipboardExclusionMatcher.pasteNowPlainText(utf8:))?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let path = filePath(in: payload, text: text)
+        let path = filePath(in: sample.files, text: text)
         if let path {
             let file = URL(fileURLWithPath: path, isDirectory: false)
             let parent = PasteNowExclusionMatching.normalizedPattern(file.deletingLastPathComponent().path,
@@ -37,11 +39,9 @@ struct QuickExclusionCandidate: Equatable, Sendable {
             if normalized != parent { add(.pathContains, normalized) }
         }
 
-        let types = advertisedTypes.isEmpty ? payload.items.flatMap { $0.representations.map(\.type) } : advertisedTypes
+        let types = advertisedTypes.isEmpty ? sample.itemTypes.flatMap { $0 } : advertisedTypes
         for type in privateTypes(in: types) { add(.pasteboardType, type) }
-        if entry.kind == .image, payload.items.contains(where: { item in
-            item.representations.contains { UTType($0.type)?.conforms(to: .image) == true }
-        }) {
+        if entry.kind == .image, sample.itemTypes.joined().contains(where: { UTType($0)?.conforms(to: .image) == true }) {
             add(.images, UTType.image.identifier)
         }
         if let text, text != path {
@@ -55,8 +55,8 @@ struct QuickExclusionCandidate: Equatable, Sendable {
         return results
     }
 
-    private static func filePath(in payload: ClipboardPayload, text: String?) -> String? {
-        if let path = ClipPresentation.fileURLs(payload).first?.path, !path.isEmpty { return path }
+    private static func filePath(in files: ClipboardPayload?, text: String?) -> String? {
+        if let path = files.flatMap(ClipPresentation.firstFileURL)?.path, !path.isEmpty { return path }
         let paths = PasteNowExclusionMatching.pathCandidates([], plainText: text)
         return paths.count == 1 ? paths.first : nil
     }

@@ -1,5 +1,13 @@
 import Foundation
 
+/// Distinguish a rule suggestion from a complete payload. Only the first
+/// UTF-8 value is sampled, and file references are returned as a group.
+package struct ExclusionSample: Sendable {
+    package let itemTypes: [[String]]
+    package let firstUTF8: Data?
+    package let files: ClipboardPayload?
+}
+
 /// A page holds only its displayed text and enough information to reopen the
 /// same revision. No read transaction stays open while a preview is pinned.
 public struct TextPreviewPage: Sendable {
@@ -85,6 +93,50 @@ extension HistoryStore {
             let bytes = try blob.data(0..<blob.size)
             guard let payload = try? Self.decodePayload(bytes) else { return nil }
             return try project(payload.items.map(\.representations), type: \.type, size: \.data.count, data: { $0.data })
+        }
+    }
+
+    package func exclusionSample(for entry: ClipSummary, maximumTextBytes: Int) throws -> ExclusionSample? {
+        guard maximumTextBytes >= 0 else { return nil }
+        let limit = 1_048_576
+        return try readPreview(for: entry) { blob, _ in
+            func sample<Format>(_ items: [[Format]], type: (Format) -> String, size: (Format) -> Int,
+                                read: (Format, Int) throws -> Data) throws -> ExclusionSample {
+                let types = items.map { $0.map(type) }
+                let text = try items.joined().first(where: { type($0) == "public.utf8-plain-text" }).map { value in
+                    // The matcher checks the next byte to avoid splitting a UTF-8 scalar.
+                    let count = size(value)
+                    return try read(value, count > maximumTextBytes ? maximumTextBytes + 1 : count)
+                }
+                let references = items.map { item in
+                    item.filter { type($0) == "public.file-url" || type($0) == "NSFilenamesPboardType" }
+                }
+                func files() throws -> ClipboardPayload? {
+                    guard references.contains(where: { !$0.isEmpty }) else { return nil }
+                    // Charge repeated references individually before reading any path.
+                    var remaining = limit
+                    for format in references.joined() {
+                        guard size(format) <= remaining else { return nil }
+                        remaining -= size(format)
+                    }
+                    return try ClipboardPayload(items: references.map { formats in
+                        try Task.checkCancellation()
+                        return try ClipboardItem(representations: formats.map { format in
+                            ClipboardRepresentation(type: type(format), data: try read(format, size(format)))
+                        })
+                    })
+                }
+                return try ExclusionSample(itemTypes: types, firstUTF8: text, files: files())
+            }
+            if let formats = try blob.formats() {
+                return try sample(formats, type: \.type, size: \.range.count,
+                                  read: { try blob.data($0.range.prefix($1)) })
+            }
+            guard blob.size <= limit else { return nil }
+            let bytes = try blob.data(0..<blob.size)
+            guard let payload = try? Self.decodePayload(bytes) else { return nil }
+            return try sample(payload.items.map(\.representations), type: \.type, size: \.data.count,
+                              read: { Data($0.data.prefix($1)) })
         }
     }
 

@@ -441,11 +441,11 @@ struct CheckPanelPaste {
                 let target = picker.visibleEntries[1].id
                 try await withLockedStore(store) {
                     try key(kVK_ANSI_E, "e", .command, in: panel)
-                    try await wait("Command-E did not start a background read") { delegate.isLoadingTextEditorForTesting }
+                    try await wait("Command-E did not start a background read") { delegate.isLoadingEditorForTesting }
                     try key(kVK_DownArrow, "\u{f701}", in: panel)
                     try await wait("A pending editor blocked changing the selection") { picker.pasteContext?.ids == [target] }
                 }
-                try await wait("The superseded editor request did not finish") { !delegate.isLoadingTextEditorForTesting }
+                try await wait("The superseded editor request did not finish") { !delegate.isLoadingEditorForTesting }
                 try check(panel.isKeyWindow && picker.pasteContext?.ids == [target],
                           "The old row opened an editor after selecting a different clip")
             }
@@ -619,9 +619,82 @@ struct CheckPanelPaste {
         try await checkLongSearch(delegate, store: store, writer: writer, button: button)
         try await checkGroupedImageEditing(delegate, store: store, writer: writer, button: button)
         try await checkMixedGridPreview(delegate, store: store, board: board, button: button)
+        try await checkExclusionMenus(delegate, store: store, preferences: preferences, board: board, button: button)
         try await checkDelayedReorder(delegate, store: store, preferences: preferences, board: board, button: button)
         try await checkQuickPasteScan(delegate, store: store, preferences: preferences, board: board, button: button)
         try await checkSearchDuringReorder(delegate, store: store, preferences: preferences, board: board, button: button)
+    }
+
+    private static func showsStatus(_ title: String) -> Bool {
+        func containsLabel(_ view: NSView) -> Bool {
+            (view as? NSTextField)?.stringValue == title || view.subviews.contains(where: containsLabel)
+        }
+        return NSApp.windows.contains { $0.isVisible && $0.ignoresMouseEvents
+            && $0.contentView.map(containsLabel) == true }
+    }
+
+    private static func checkExclusionMenus(_ delegate: AppDelegate, store: HistoryStore, preferences: AppPreferences,
+                                            board: NSPasteboard, button: NSStatusBarButton) async throws {
+        let tag = "exclusionRequestFixture"
+        let keyword = "Exclude this keyword"
+        let text = keyword + "\n" + String(repeating: "剪", count: 25_000)
+        let first = try store.record(AppDelegate.textDraft(tag + " earlier"))
+        let second = try store.record(.init(kind: .richText, title: tag, text: text, payload: .init(items: [
+            .init(representations: [.init(type: "public.utf8-plain-text", data: Data(text.utf8)),
+                                    .init(type: "public.tiff", data: Data(repeating: 7, count: 128 * 1024))])
+        ])))
+        let owner = board.changeCount, saved = preferences.contentExclusionRules
+        button.performClick(nil)
+        try await wait("Missing exclusion picker") { NSApp.keyWindow?.windowController is HistoryWindow }
+        guard let window = NSApp.keyWindow, let history = window.windowController as? HistoryWindow else {
+            throw Failure(reason: "Missing exclusion history")
+        }
+        defer { history.dismiss() }
+        history.navigate(.all, search: tag)
+        try await wait("Expected two rows for exclusion actions") { history.visibleEntries.map(\.id) == [second, first] }
+        func menuAction(exact: Bool) throws -> (NSMenu, Int) {
+            guard let menu = history.entryMenu(at: 0, option: exact) else { throw Failure(reason: "Missing menu") }
+            let target = exact ? menu.item(withTitle: uiText("Exclusions"))?.submenu : menu
+            let title = exact ? uiText("Exclude Matching Content…") : uiText("Add Exclusion Rule…")
+            guard let target, target.indexOfItem(withTitle: title) >= 0 else { throw Failure(reason: "Missing \(title)") }
+            history.menuDidClose(menu)
+            return (target, target.indexOfItem(withTitle: title))
+        }
+        for exact in [false, true] {
+            let (menu, index) = try menuAction(exact: exact)
+            try await withLockedStore(store) {
+                menu.performActionForItem(at: index)
+                try await wait("The exclusion action must yield before reading the store") {
+                    delegate.isLoadingEditorForTesting
+                }
+                try check(history.selectContextTarget(at: 1) && history.selectContextTarget(at: 0),
+                          "Selection should stay responsive during a pending rule request")
+            }
+            try await wait("Obsolete rule request remained active") { !delegate.isLoadingEditorForTesting }
+            try check(window.isKeyWindow, "Revisiting an entry must not revive a stale rule dialog")
+        }
+        let (exact, match) = try menuAction(exact: true)
+        exact.performActionForItem(at: match)
+        try await wait("An oversized exact rule needs a visible explanation") {
+            showsStatus(uiText("Exact match needs the full value within %lld bytes. Try a keyword rule.",
+                               Int64(ClipboardExclusionRule.maximumPatternBytes)))
+        }
+        try check(window.isKeyWindow && preferences.contentExclusionRules == saved,
+                  "An oversized exact rule should leave the picker active")
+        let (ordinary, index) = try menuAction(exact: false)
+        ordinary.performActionForItem(at: index)
+        try await wait("The add-rule window did not appear") { NSApp.keyWindow?.windowController is ClipboardDialog }
+        guard let dialog = NSApp.keyWindow?.windowController as? ClipboardDialog, let root = dialog.window?.contentView
+        else { throw Failure(reason: "Missing rule form") }
+        func containsKeyword(_ view: NSView) -> Bool {
+            if let field = view as? NSTextField, field.isEditable, field.isEnabled, field.stringValue == keyword { return true }
+            return view.subviews.contains(where: containsKeyword)
+        }
+        try check(containsKeyword(root) && dialog.primaryButton.isEnabled, "Expected an editable first line")
+        dialog.finish()
+        try check(board.changeCount == owner && preferences.contentExclusionRules == saved,
+                  "Cancelling a suggestion must preserve the clipboard and preferences")
+        print("PASS right-click and Option exclusion menus, responsive reselection, bounded keyword and cancellation")
     }
 
     private static func checkQuickPasteScan(_ delegate: AppDelegate, store: HistoryStore, preferences: AppPreferences,
@@ -1548,13 +1621,6 @@ struct CheckPanelPaste {
             try check(index >= 0, "Missing manual capture command")
             menu.performActionForItem(at: index)
         }
-        func shows(_ title: String) -> Bool {
-            func containsLabel(_ view: NSView) -> Bool {
-                (view as? NSTextField)?.stringValue == title || view.subviews.contains(where: containsLabel)
-            }
-            return NSApp.windows.contains { $0.isVisible && $0.ignoresMouseEvents
-                && $0.contentView.map(containsLabel) == true }
-        }
         let before = try store.usageStatistics()
         let title = "Manual capture fixture"
         try prepare(title)
@@ -1562,17 +1628,17 @@ struct CheckPanelPaste {
         try await withLockedStore(store) {
             try save(from: delegate.makeActionsMenu())
             try await Task.sleep(for: .milliseconds(90))
-            try check(!shows(uiText("Saved to clipboard history")), "Reported success before the write completed")
+            try check(!showsStatus(uiText("Saved to clipboard history")), "Reported success before the write completed")
             try save(from: delegate.makeActionsMenu(historyTools: NSMenu(title: "History")))
         }
-        try await wait("Manual save was not confirmed") { shows(uiText("Saved to clipboard history")) }
+        try await wait("Manual save was not confirmed") { showsStatus(uiText("Saved to clipboard history")) }
         let entry = try store.entries(search: title).first
         try check(entry?.title == title && entry?.sourceBundleID == nil && board.changeCount == version,
                   "Explicit save must preserve the board and leave the old source unattributed")
         // The reset check left an active text exclusion for this fixture.
         try prepare("blocked")
         try save(from: delegate.makeActionsMenu(historyTools: NSMenu(title: "History")))
-        try await wait("A filtered write was reported as saved") { shows(uiText("No new clipboard content to save")) }
+        try await wait("A filtered write was reported as saved") { showsStatus(uiText("No new clipboard content to save")) }
         let after = try store.usageStatistics()
         let excluded = try store.entries(search: "blocked")
         try check(after.newClips == before.newClips + 1 && excluded.isEmpty,
@@ -1590,7 +1656,7 @@ struct CheckPanelPaste {
         let largeVersion = board.changeCount
         try save(from: delegate.makeActionsMenu())
         try await wait("Manual capture claimed success for a clip with no room in history") {
-            shows(uiText("Clip exceeds available history space"))
+            showsStatus(uiText("Clip exceeds available history space"))
         }
         let prior = try store.entries(search: title).first
         let oversized = try store.entries(search: "Oversized fixture")

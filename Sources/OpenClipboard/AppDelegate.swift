@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var database: DatabaseWindowController?
     private lazy var previewLoader = ClipPreviewLoader.shared
     private var preview: ClipPreview?
-    private var textEditRead: HistorySearchCancellation?
+    private var editorRead: HistorySearchCancellation?
     private var imageEditSession: ImageEditSession?
     private var pinnedPreviews: [Int64: ClipPreview] = [:]
     private var previewShares: [UUID: PreviewShare] = [:]
@@ -89,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var documentPaste: (id: UUID, task: Task<Void, Never>)?
 
     #if DEBUG
-    var isLoadingTextEditorForTesting: Bool { testing && textEditRead != nil }
+    var isLoadingEditorForTesting: Bool { testing && editorRead != nil }
     var isEditingImageForTesting: Bool { testing && imageEditSession != nil }
     var onTestImageMarkup: ((ImageMarkupInput, @escaping ImageEditSession.Completion) throws -> Void)?
     var panelTestPreview: ClipPreview? { testing ? preview : nil }
@@ -327,7 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browser?.savePanelLocation()
         quickPasteTask?.cancel()
         cancelOpeningCapture()
-        cancelTextEditRead()
+        cancelEditorRead()
         imageEditSession?.cancel()
         imageEditSession = nil
         cancelPasteDelivery()
@@ -459,7 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         history.onInvalidatePaste = { [weak self] history in
             if self?.browser === history {
                 self?.quickPasteTask?.cancel()
-                self?.cancelTextEditRead()
+                self?.cancelEditorRead()
             }
             self?.pasteLoader.cancel(in: history)
         }
@@ -618,7 +618,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.cancelOpeningCapture()
             if self?.browser === history {
                 self?.quickPasteTask?.cancel()
-                self?.cancelTextEditRead()
+                self?.cancelEditorRead()
             }
             if let history { self?.pasteLoader.cancel(in: history) }
             self?.rememberHistoryPanel(state)
@@ -1628,7 +1628,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings?.setDatabaseResetInProgress(true)
         quickPasteTask?.cancel()
         cancelOpeningCapture()
-        cancelTextEditRead()
+        cancelEditorRead()
         imageEditSession?.cancel()
         imageEditSession = nil
         cancelPasteDelivery()
@@ -1977,7 +1977,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func perform(_ action: ClipAction, entries: [ClipSummary]) {
         guard let store else { return }
-        cancelTextEditRead()
+        cancelEditorRead()
         pasteLoader.cancel()
         let first = entries.first
         do {
@@ -2061,15 +2061,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .share:
                 if entries.count == 1, let first, let browser { shareClip(first.id, in: browser) }
             case .addExclusions:
-                if entries.count == 1, let first { addExclusions(for: first, in: store) }
-            case .suggestExclusion(let suggestion):
-                if let first, let payload = try store.payload(for: first.id) {
-                    let rule = ClipboardExclusionRule.suggestion(suggestion, for: first, payload: payload)
-                    if rule == nil, case .fileExtension = suggestion {
-                        showStatus(uiText("This file has no extension to exclude"), symbol: "info.circle")
-                        return
+                if entries.count == 1, let first {
+                    loadEditorInput(for: first, in: store) { _ in
+                        try QuickExclusionCandidate.candidates(for: first, in: store)
+                    } present: { app, suggestions in
+                        guard let suggestions else { throw ClipEditError.changedClip }
+                        app.presentExclusions(suggestions, for: first)
                     }
-                    settingsController().presentContentRules(suggesting: rule)
+                }
+            case .suggestExclusion(let suggestion):
+                if entries.count == 1, let first {
+                    loadEditorInput(for: first, in: store) { _ in
+                        try ClipboardExclusionRule.suggestion(suggestion, for: first, in: store)
+                    } present: { app, rule in
+                        guard let rule else {
+                            let message: String
+                            switch suggestion {
+                            case .fileExtension:
+                                message = uiText("This file has no extension to exclude")
+                            case .exactMatch where [.text, .richText, .link, .color].contains(first.kind):
+                                message = uiText("Exact match needs the full value within %lld bytes. Try a keyword rule.",
+                                                 Int64(ClipboardExclusionRule.maximumPatternBytes))
+                            default:
+                                message = uiText("No suggestions for this clip. You can add a rule in Settings.")
+                            }
+                            app.showStatus(message, symbol: "info.circle")
+                            return
+                        }
+                        app.settingsController().presentContentRules(suggesting: rule)
+                    }
                 }
             case .excludeSourceApp:
                 if let first, let bundleID = first.sourceBundleID, !bundleID.isEmpty {
@@ -2178,35 +2198,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         database?.setUndoCount(count, includesHiddenClips: includesHiddenClips)
     }
 
-    private func addExclusions(for entry: ClipSummary, in store: HistoryStore) {
-        guard let history = browser else { return }
-        originalDataExportQueue.async { [weak self, weak history] in
-            do {
-                guard let payload = try store.payload(for: entry.id) else { return }
-                let types = try store.exclusionTypes(for: entry.id)
-                let suggestions = QuickExclusionCandidate.candidates(for: entry, payload: payload, advertisedTypes: types)
-                DispatchQueue.main.async { [weak self, weak history] in
-                    guard let self, let history, history === self.browser, history.isPresented,
-                          history.pasteContext?.ids.first == entry.id else { return }
-                    let dialog = QuickExclusionForm().makeDialog(
-                        candidates: self.preferences.availableExclusions(suggestions), appName: entry.sourceApp,
-                        manage: { [weak self] in self?.settingsController().presentContentRules() }
-                    ) { [weak self] selected in
-                        guard let self else { return }
-                        let result = try self.preferences.addExclusions(selected)
-                        if let id = result.blockedApp { self.settings?.reflectExcludedApp(id) }
-                        self.settings?.refreshVisibleContentRules()
-                        let message = result.duplicates > 0
-                            ? uiText("Added %lld rules, skipped %lld duplicates", Int64(result.added), Int64(result.duplicates))
-                            : uiText("Exclusions saved")
-                        self.showStatus(message, symbol: "checkmark.circle")
-                    }
-                    dialog.present(parent: nil)
-                }
-            } catch {
-                DispatchQueue.main.async { [weak self] in self?.errorAlert(uiText("Could not retrieve the selected clips"), error) }
-            }
+    private func presentExclusions(_ suggestions: [QuickExclusionCandidate], for entry: ClipSummary) {
+        let dialog = QuickExclusionForm().makeDialog(
+            candidates: self.preferences.availableExclusions(suggestions), appName: entry.sourceApp,
+            manage: { [weak self] in self?.settingsController().presentContentRules() }
+        ) { [weak self] selected in
+            guard let self else { return }
+            let result = try self.preferences.addExclusions(selected)
+            if let id = result.blockedApp { self.settings?.reflectExcludedApp(id) }
+            self.settings?.refreshVisibleContentRules()
+            let message = result.duplicates > 0
+                ? uiText("Added %lld rules, skipped %lld duplicates", Int64(result.added), Int64(result.duplicates))
+                : uiText("Exclusions saved")
+            self.showStatus(message, symbol: "checkmark.circle")
         }
+        dialog.present(parent: nil)
     }
 
     private nonisolated static func openApplicationName(for entry: ClipSummary, in store: HistoryStore?) -> String? {
@@ -2342,34 +2348,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func cancelTextEditRead() {
-        textEditRead?.cancel()
-        textEditRead = nil
+    private func cancelEditorRead() {
+        editorRead?.cancel()
+        editorRead = nil
     }
 
-    private func prepareTextEditor(for entry: ClipSummary, in store: HistoryStore) {
+    // Text editing and both exclusion menus share a single pending read.
+    // Moving the selection, dismissing the picker or starting another action
+    // invalidates the request even if the same clip is selected again.
+    private func loadEditorInput<Value>(for entry: ClipSummary, in store: HistoryStore,
+                                        read: @escaping @Sendable (HistorySearchCancellation) throws -> Value,
+                                        present: @escaping @MainActor (AppDelegate, Value) throws -> Void) {
         guard !resettingDatabase, let history = browser, let context = history.pasteContext,
               context.ids.first == entry.id else { return }
         let request = HistorySearchCancellation()
-        textEditRead = request
-        let limit = preferences.clipSizeLimits.maximumBytes
+        editorRead = request
         originalDataExportQueue.async { [weak self, weak history] in
-            let result = autoreleasepool {
-                Result { try TextEditInput(entry: entry, in: store, maximumBytes: limit, cancellation: request) }
-            }
+            guard !request.isCancelled else { return }
+            let result = autoreleasepool { Result { try read(request) } }
             DispatchQueue.main.async { [weak self, weak history] in
-                guard let self, textEditRead === request else { return }
-                textEditRead = nil
+                guard let self, editorRead === request else { return }
+                editorRead = nil
                 guard !resettingDatabase, self.store === store, let history, browser === history,
+                      let window = history.window, window.isVisible, !window.isMiniaturized,
                       history.pasteContext == context, NSApp.modalWindow == nil else { return }
                 do {
-                    let input = try result.get()
-                    let (initial, source) = try input.editorContents()
-                    presentTextEditor(input.target, initial: initial, source: source, maximumBytes: limit, in: store)
+                    try present(self, result.get())
                 } catch {
                     errorAlert(uiText("Open Clipboard could not complete the action"), error)
                 }
             }
+        }
+    }
+
+    private func prepareTextEditor(for entry: ClipSummary, in store: HistoryStore) {
+        let limit = preferences.clipSizeLimits.maximumBytes
+        loadEditorInput(for: entry, in: store) { request in
+            try TextEditInput(entry: entry, in: store, maximumBytes: limit, cancellation: request)
+        } present: { app, input in
+            let (initial, source) = try input.editorContents()
+            app.presentTextEditor(input.target, initial: initial, source: source, maximumBytes: limit, in: store)
         }
     }
 

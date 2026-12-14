@@ -106,9 +106,10 @@ extension AppPreferences {
 }
 
 @MainActor
-final class QuickExclusionForm: NSObject {
+final class QuickExclusionForm: NSObject, NSTextFieldDelegate {
     private struct Row {
         let candidate: QuickExclusionCandidate
+        let view: NSStackView
         let button: NSButton
         let editor: NSTextField?
     }
@@ -175,16 +176,24 @@ final class QuickExclusionForm: NSObject {
         }
         add = dialog.primaryButton
         refresh()
-        dialog.setContent(content, firstResponder: rows.first(where: { $0.candidate.isSelected })?.editor,
-                          accessoryButton: manageButton, resizable: true)
+        let selected = rows.first(where: { $0.candidate.isSelected })
+        let focus: NSView
+        if let editor = selected?.editor {
+            focus = editor
+        } else {
+            focus = selected?.button ?? rows.first?.button ?? manageButton
+        }
+        dialog.setContent(content, firstResponder: focus, accessoryButton: manageButton, resizable: true)
         return dialog
     }
 
     private func makeRow(_ candidate: QuickExclusionCandidate, appName: String?) -> NSView {
         let title = candidate.title(appName: appName)
-        let button = NSButton(checkboxWithTitle: title, target: self, action: #selector(refresh))
+        let button = NSButton(checkboxWithTitle: title, target: self, action: #selector(toggle(_:)))
         button.state = candidate.isSelected ? .on : .off
         button.font = .systemFont(ofSize: 13, weight: .medium)
+        button.setAccessibilityHelp(candidate.hint)
+        if candidate.kind == .sourceApp { button.toolTip = title }
         button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         button.cell?.lineBreakMode = .byTruncatingTail
         let stack = NSStackView(views: [button])
@@ -195,22 +204,46 @@ final class QuickExclusionForm: NSObject {
         if candidate.kind != .sourceApp {
             let editor = NSTextField(string: candidate.value)
             editor.maximumNumberOfLines = 1
-            editor.lineBreakMode = .byTruncatingTail
+            editor.usesSingleLineMode = true
+            editor.lineBreakMode = candidate.kind == .text ? .byTruncatingTail : .byTruncatingMiddle
+            editor.allowsExpansionToolTips = candidate.kind != .text
+            editor.delegate = self
             editor.setAccessibilityLabel(title)
+            editor.setAccessibilityHelp(candidate.hint)
             editor.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             stack.addArrangedSubview(editor)
             editor.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -22).isActive = true
             field = editor
         }
         let hint = HistoryDialogs.note(candidate.hint)
+        if candidate.kind == .sourceApp {
+            hint.maximumNumberOfLines = 1
+            hint.lineBreakMode = .byTruncatingMiddle
+            hint.allowsExpansionToolTips = true
+            hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
         stack.addArrangedSubview(hint)
         hint.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -22).isActive = true
         button.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        rows.append(Row(candidate: candidate, button: button, editor: field))
+        rows.append(Row(candidate: candidate, view: stack, button: button, editor: field))
         return stack
     }
 
-    @objc private func refresh() {
+    func controlTextDidBeginEditing(_ notification: Notification) {
+        if let field = notification.object as? NSTextField { revealRow(for: field) }
+    }
+
+    @objc private func toggle(_ sender: NSButton) {
+        refresh()
+        if sender.state == .on { revealRow(for: sender) }
+    }
+
+    private func revealRow(for control: NSControl) {
+        guard let row = rows.first(where: { $0.button === control || $0.editor === control }) else { return }
+        row.view.scrollToVisible(row.view.bounds)
+    }
+
+    private func refresh() {
         var count = 0
         for row in rows {
             let active = row.button.state == .on

@@ -173,13 +173,14 @@
 "Database reset" = "数据库已重置";
 "Could not reset the database" = "无法重置数据库";
 "Clipboard Image %lld.%@" = "剪贴板图片 %lld.%@";
-"Exclude Matching Content…" = "排除类似内容…";
+"Exclude Matching Content…" = "排除匹配内容…";
 "Exclusions" = "排除规则";
 "Exclude This File Extension…" = "排除此文件扩展名…";
 "Exclude Files in This Folder…" = "排除此文件夹内的文件…";
 "Exclude All Images…" = "排除所有图片…";
 "Exclude Source App (%@)" = "排除来源应用（%@）";
 "Copies from %@ will be ignored" = "将忽略来自 %@ 的新复制";
+"Exact match needs the full value within %lld bytes. Try a keyword rule." = "精确匹配需要完整内容，限 %lld 字节。可改用关键词排除。";
 "This file has no extension to exclude" = "此文件没有可排除的扩展名";
 "Show in Finder" = "在访达中显示";
 "The original files could not be found" = "找不到原始文件";

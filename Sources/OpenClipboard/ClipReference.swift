@@ -28,7 +28,7 @@ enum ClipReference: Sendable {
 
     private static let referenceLimit = 1_048_576
 
-    static func linkIndices(_ types: [String], _ sizes: [Int], single: Bool) -> [Int]? {
+    static func linkIndices(_ types: [String], _ sizes: [Int], single: Bool, requireCompleteText: Bool = false) -> [Int]? {
         let url = NSPasteboard.PasteboardType.URL.rawValue
         let string = NSPasteboard.PasteboardType.string.rawValue
         let native = types.contains(url) || types.contains(where: LinkTitles.webURLsWithTitles.contains)
@@ -45,10 +45,15 @@ enum ClipReference: Sendable {
                 // A rejected list must never reveal just its compatibility URL.
                 guard bytes > 0, bytes <= LinkTitles.maximumWebKitBytes else { return nil }
             } else if type == LinkTitles.urlName || (native && index == plain) {
-                guard bytes <= LinkTitles.maximumURLNameBytes else { continue }
+                if bytes > LinkTitles.maximumURLNameBytes {
+                    // A menu may omit a long description. An exact rule for the
+                    // entire group must account for every item's description.
+                    if requireCompleteText && !single { return nil }
+                    continue
+                }
             } else if index == plain {
                 // With no native URL the text itself is the destination.
-                guard bytes > 0, single || bytes <= 8_192 else { return nil }
+                guard bytes > 0, (single && !requireCompleteText) || bytes <= 8_192 else { return nil }
             } else if index == rich {
                 guard bytes <= referenceLimit else { return nil }
             } else if !isPrivacyMarker(type) {
@@ -90,14 +95,17 @@ enum ClipReference: Sendable {
         return try store.payload(for: entry.id, maximumEncodedBytes: forMenu ? referenceLimit : nil)
     }
 
-    static func readLinkForPreview(_ entry: ClipSummary, in store: HistoryStore) throws -> ClipboardPayload? {
-        try readLink(entry, in: store, preview: true)
+    static func readLinkForPreview(_ entry: ClipSummary, in store: HistoryStore,
+                                   requireCompleteText: Bool = false) throws -> ClipboardPayload? {
+        try readLink(entry, in: store, preview: true, requireCompleteText: requireCompleteText)
     }
 
-    private static func readLink(_ entry: ClipSummary, in store: HistoryStore, preview: Bool) throws -> ClipboardPayload? {
+    private static func readLink(_ entry: ClipSummary, in store: HistoryStore, preview: Bool,
+                                 requireCompleteText: Bool = false) throws -> ClipboardPayload? {
         guard entry.kind == .link else { return nil }
-        return try store.previewFormats(for: entry, selecting: linkIndices, maximumBytes: referenceLimit,
-                                        singleItemLimit: preview ? 7 * referenceLimit : nil,
-                                        maximumLegacyBytes: referenceLimit)
+        return try store.previewFormats(for: entry, selecting: { types, sizes, single in
+            linkIndices(types, sizes, single: single, requireCompleteText: requireCompleteText)
+        }, maximumBytes: referenceLimit, singleItemLimit: preview && !requireCompleteText ? 7 * referenceLimit : nil,
+           maximumLegacyBytes: referenceLimit)
     }
 }

@@ -1,3 +1,8 @@
+0.19.52
+• Add exclusions from the context menu without loading large alternate images. Keep browsing while a suggestion loads. Changing the selection or closing the panel cancels it.
+• Hold Option while right-clicking a clip and choose Exclusions → Exclude Matching Content for an exact match. For longer text, use a keyword rule.
+• See the ends of long paths and keep the active rule in view as you select or edit it.
+
 0.19.51
 • Press Space to preview a group of links, or ⌘O to choose one to open. Search highlights the best match in the menu. Plain text copies and sharing keep labels and addresses together.
 • Find later addresses even when a browser includes icons. Older groups are indexed in small batches, skipping large alternate images.

@@ -18,11 +18,11 @@ extension HistoryNavigationChecks {
                                   payload: .init(items: [.init(representations: representations)]))
             let types = QuickExclusionCandidate.privateTypes(in: advertised)
             guard let id = try store.recordCaptured([draft], exclusionTypes: types).first,
-                  let entry = try store.entry(for: id), let payload = try store.payload(for: id) else {
+                  let entry = try store.entry(for: id),
+                  let candidates = try QuickExclusionCandidate.candidates(for: entry, in: store) else {
                 throw CocoaError(.fileReadUnknown)
             }
-            let storedTypes = try store.exclusionTypes(for: id)
-            return QuickExclusionCandidate.candidates(for: entry, payload: payload, advertisedTypes: storedTypes)
+            return candidates
         }
 
         let ignored = ["public.utf8-plain-text", "public.file-url", "public.png", "com.apple.flat-rtfd",

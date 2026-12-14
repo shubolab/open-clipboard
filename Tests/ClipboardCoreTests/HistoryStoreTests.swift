@@ -41,6 +41,7 @@ struct ClipboardCoreChecks {
             ("selective paste reads preserve item boundaries, snapshots and encoded limits", suite.testProjectedPaste),
             ("captured clips and manual list membership commit together", suite.testCapturedListMembership),
             ("capture exclusion types stay private, bounded and current", suite.testCapturedExclusionTypes),
+            ("rule samples bound UTF-8 and complete file groups while preserving type order and revisions", suite.testExclusionSample),
             ("exclusion types follow archive recency and optional table migration", suite.testExclusionTypeArchives),
             ("usage statistics count committed capture and reuse across reopen and archive import", suite.testHistoryUsageStatistics),
             ("concurrent usage updates preserve counts and clip deduplication", suite.testConcurrentHistoryUsageStatistics),
@@ -1366,6 +1367,59 @@ struct ClipboardCoreChecks {
         defer { sqlite3_finalize(query) }
         try expectEqual(sqlite3_prepare_v2(sql, "SELECT 1 FROM clip_exclusion_types", -1, &query, nil), SQLITE_OK)
         try expectEqual(sqlite3_step(query), SQLITE_DONE)
+    }
+
+    private func testExclusionSample(_ directory: URL) throws {
+        let url = directory.appendingPathComponent("history.sqlite")
+        let store = try HistoryStore(url: url)
+        let utf8 = "public.utf8-plain-text"
+        let image = ClipboardRepresentation(type: "public.tiff", data: Data(repeating: 7, count: 1_100_000))
+        let path = ClipboardRepresentation(type: "public.file-url", data: Data("file:///tmp/report.pdf".utf8))
+        let names = ClipboardRepresentation(type: "NSFilenamesPboardType", data: try PropertyListSerialization.data(
+            fromPropertyList: ["/tmp/photo.png"], format: .binary, options: 0))
+        let first = Data(("ab字" + String(repeating: "x", count: 75_000)).utf8)
+        let payload = ClipboardPayload(items: [
+            .init(representations: [image, path]),
+            .init(representations: [.init(type: utf8, data: first), names]),
+            .init(representations: [.init(type: utf8, data: Data("last".utf8))])
+        ])
+        let id = try store.record(.init(kind: .file, title: "Group", payload: payload))
+        let entry = try unwrap(store.entry(for: id))
+        let sample = try unwrap(store.exclusionSample(for: entry, maximumTextBytes: 3))
+        try expectEqual(sample.itemTypes, [[image.type, path.type], [utf8, names.type], [utf8]])
+        try expectEqual(sample.firstUTF8, Data(first.prefix(4)))
+        try expectEqual(sample.files?.items.map(\.representations), [[path], [names], []])
+        try expectEqual(try store.payload(for: id), payload)
+        try store.rename(id, title: "Changed")
+        try expect(try store.exclusionSample(for: entry, maximumTextBytes: 3) == nil)
+
+        let repeated = ClipboardItem(representations: [
+            .init(type: names.type, data: Data(repeating: 0, count: 524_288))
+        ])
+        for extra in [false, true] {
+            var items = [repeated, repeated]
+            if extra { items.append(.init(representations: [path])) }
+            let group = try store.record(.init(kind: .file, title: "Boundary", payload: .init(items: items)))
+            let row = try unwrap(store.entry(for: group))
+            let result = try unwrap(store.exclusionSample(for: row, maximumTextBytes: 8))
+            try expectEqual(result.firstUTF8, nil)
+            try expectEqual(result.files?.byteCount, extra ? nil : 1_048_576)
+        }
+
+        let draft = plain("legacy")
+        let old = try store.record(draft)
+        let row = try unwrap(store.entry(for: old))
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .xml
+        let hex = try encoder.encode(draft.payload).map { String(format: "%02x", $0) }.joined()
+        let raw = try openFixtureConnection(url)
+        defer { sqlite3_close(raw) }
+        try fixtureSQL(raw, "UPDATE clip_payloads SET data = X'\(hex)' WHERE clip_id = \(old)")
+        let result = try unwrap(store.exclusionSample(for: row, maximumTextBytes: 2))
+        try expectEqual(result.firstUTF8, Data("leg".utf8))
+        try expectEqual(result.files, nil)
+        try store.stageDeletion([old])
+        try expect(try store.exclusionSample(for: row, maximumTextBytes: 2) == nil)
     }
 
     private func testExclusionTypeArchives(_ directory: URL) throws {

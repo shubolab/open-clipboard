@@ -487,12 +487,16 @@ extension HistoryNavigationChecks {
             try expect(false, "Limit must be enforced")
         } catch ClipboardExclusionRuleError.tooManyRules {}
         try expect(prefs.contentExclusionRules == many && prefs.blockedBundleIDs.isEmpty, "Capacity failures do not partially save")
-        try checkQuickDialog([keyword, unchecked, pattern, source, keyword, pattern, keyword])
+        try checkQuickDialog([keyword, unchecked, pattern, source, keyword, pattern])
     }
 
-    private static func checkQuickDialog(_ candidates: [QuickExclusionCandidate]) throws {
+    private static func checkQuickDialog(_ choices: [QuickExclusionCandidate]) throws {
+        let appName = String(repeating: "Example ", count: 20) + "Editor"
+        let path = QuickExclusionCandidate(kind: .pathContains,
+            value: String(repeating: "/sample/folder", count: 12) + "/name.txt", isSelected: false)
+        let candidates = choices + [path]
         var submitted: [QuickExclusionCandidate] = []
-        let dialog = QuickExclusionForm().makeDialog(candidates: candidates, appName: "Example", manage: {}) { submitted = $0 }
+        let dialog = QuickExclusionForm().makeDialog(candidates: candidates, appName: appName, manage: {}) { submitted = $0 }
         let window = dialog.window!
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let root = window.contentView!
@@ -507,10 +511,25 @@ extension HistoryNavigationChecks {
         try expect(scroll.documentView!.bounds.height > scroll.contentSize.height && scroll.contentSize.height > 90,
                    "Long lists scroll within the minimum window")
         try expect(boxes.count == candidates.count && dialog.primaryButton.isEnabled, "One checkbox per suggestion")
+        guard let pathField = children.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue == path.value }),
+              let pathBox = boxes.first(where: { $0.title == path.title(appName: appName) }) else {
+            throw Failure(message: "Missing long path suggestion")
+        }
+        try expect(!pathField.isEnabled && pathField.lineBreakMode == .byTruncatingMiddle &&
+                   pathField.allowsExpansionToolTips && boxes.contains { $0.toolTip?.contains(appName) == true },
+                   "Long paths and app names can be inspected without selecting a rule")
+        pathBox.performClick(nil)
+        let pathRect = pathField.convert(pathField.bounds, to: scroll.documentView)
+        try expect(pathField.isEnabled && scroll.documentVisibleRect.contains(pathRect),
+                   "Checking the last option brings its editor into view")
         for box in boxes where box.state == .on { box.performClick(nil) }
         try expect(!dialog.primaryButton.isEnabled && submitted.isEmpty, "No selection disables Add")
         boxes[1].performClick(nil)
         dialog.primaryButton.performClick(nil)
         try expect(submitted.count == 1 && submitted.first?.kind == .images, "Only checked values are submitted")
+        let single = QuickExclusionForm().makeDialog(candidates: [path], appName: nil, manage: {}) { _ in }
+        let focus = single.window?.initialFirstResponder as? NSButton
+        try expect(focus?.title == pathBox.title && !single.primaryButton.isEnabled,
+                   "An unchecked suggestion starts on its checkbox without enabling Add")
     }
 }

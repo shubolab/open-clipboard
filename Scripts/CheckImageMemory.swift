@@ -110,6 +110,22 @@ struct CheckImageMemory {
             let peak = peakMiB()
             print(String(format: "Image links, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
                          Double(row.byteCount) / 1_048_576, peak, peak - base))
+        } else if mode == "exclusion" {
+            let rows = try store.entries()
+            let group = rows.first { $0.title == "two items" }!
+            let image = rows.first { $0.title == "both" }!
+            let caption = rows.first { $0.title == "caption" }!
+            let base = peakMiB()
+            guard try QuickExclusionCandidate.candidates(for: group, in: store)?.first?.value == "CAFE42",
+                  try ClipboardExclusionRule.suggestion(.exactMatch, for: group, in: store) == nil,
+                  try QuickExclusionCandidate.candidates(for: image, in: store)?.first?.kind == .images,
+                  try ClipboardExclusionRule.suggestion(.exactMatch, for: image, in: store)?.pattern == "public.png",
+                  try ClipboardExclusionRule.suggestion(.exactMatch, for: caption, in: store)?.pattern == "Caption"
+            else { throw CocoaError(.fileReadCorruptFile) }
+            let peak = peakMiB()
+            guard peak - base < 12 else { throw CocoaError(.fileReadTooLarge) }
+            print(String(format: "Image exclusion, %.2f MiB encoded, %.2f MiB peak, %.2f MiB added to peak",
+                         Double(group.byteCount + image.byteCount + caption.byteCount) / 1_048_576, peak, peak - base))
         } else if mode == "textmatches" {
             let row = try store.entries().first { $0.title == "two items" }!
             let loader = ClipPreviewLoader.shared

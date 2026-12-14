@@ -81,6 +81,7 @@ struct HistoryNavigationChecks {
         try checkItemCommands()
         try checkOpenDestinations()
         try checkQuickCandidates()
+        try checkExactExclusions()
         try checkDefaultSections()
         try checkDatabaseFilters()
         try checkEditableCollections()

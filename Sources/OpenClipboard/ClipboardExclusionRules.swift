@@ -1,5 +1,5 @@
+import AppKit
 import ClipboardCore
-import Foundation
 import UniformTypeIdentifiers
 
 struct ClipboardExclusionRule: Identifiable, Codable, Equatable, Sendable {
@@ -11,7 +11,7 @@ struct ClipboardExclusionRule: Identifiable, Codable, Equatable, Sendable {
         case contains, isExactly, startsWith, endsWith, regularExpression, filenameGlob
     }
 
-    enum Suggestion {
+    enum Suggestion: Sendable {
         case exactMatch, fileExtension, parentFolder, allImages
     }
 
@@ -165,42 +165,118 @@ struct ClipboardExclusionRule: Identifiable, Codable, Equatable, Sendable {
                                       duplicateCount: duplicateCount, skippedCount: skippedCount, capacityCount: capacityCount)
     }
 
+    static func suggestion(_ suggestion: Suggestion, for entry: ClipSummary, in store: HistoryStore) throws -> Self? {
+        if suggestion == .allImages {
+            guard try store.entry(for: entry.id) == entry else { return nil }
+            return allImagesRule
+        }
+        let payload: ClipboardPayload?
+        switch entry.kind {
+        case .image, .other, .file:
+            guard let sample = try store.exclusionSample(for: entry, maximumTextBytes: 0) else { return nil }
+            if entry.kind != .file {
+                guard suggestion == .exactMatch else { return nil }
+                // Match the PNG preference in ClipPresentation.imageRepresentation without reading pixels.
+                let types = sample.itemTypes.joined()
+                let type = types.first { $0 == UTType.png.identifier } ?? types.first(where: ClipPresentation.isImageType)
+                return exact(.pasteboardType, type ?? sample.itemTypes.first?.first)
+            }
+            payload = sample.files
+        case .link:
+            payload = try ClipReference.readLinkForPreview(entry, in: store, requireCompleteText: true)
+        case .text, .richText, .color:
+            payload = try store.previewFormats(for: entry, selecting: { types, sizes, single in
+                if entry.kind == .color, let color = types.firstIndex(of: NSPasteboard.PasteboardType.color.rawValue) {
+                    return single && sizes[color] <= 65_536 ? [color] : nil
+                }
+                return exactTextIndices(types, sizes)
+            }, maximumBytes: 1_048_576, maximumLegacyBytes: 1_048_576)
+        }
+        guard let payload else { return nil }
+        return Self.suggestion(suggestion, for: entry, payload: payload)
+    }
+
+    // Pick the same representation used at capture. A large primary string
+    // must reject the whole suggestion, even if there is a shorter alternative.
+    private static func exactTextIndices(_ types: [String], _ sizes: [Int]) -> [Int]? {
+        // decodeString accepts UTF-8 and UTF-16 (including the byte order mark).
+        let maximumStringBytes = 2 * (maximumPatternBytes + 1)
+        if let index = types.firstIndex(of: "public.utf8-plain-text") ?? types.firstIndex(of: "public.url") {
+            return sizes[index] <= maximumStringBytes ? [index] : nil
+        }
+        if let index = types.firstIndex(of: "public.rtf") { return [index] }
+        if let index = types.firstIndex(where: { UTType($0)?.conforms(to: .plainText) == true }) {
+            return sizes[index] <= maximumStringBytes ? [index] : nil
+        }
+        if let index = types.firstIndex(of: "public.html"), sizes[index] <= 256 * 1_024 { return [index] }
+        return nil
+    }
+
+    private static var allImagesRule: Self {
+        Self(field: .pasteboardType, operation: .isExactly, pattern: UTType.image.identifier)
+    }
+
     static func suggestion(_ suggestion: Suggestion, for entry: ClipSummary, payload: ClipboardPayload) -> Self? {
         switch suggestion {
         case .exactMatch:
             return exactSuggestion(for: entry, payload: payload)
         case .fileExtension:
-            guard let suffix = ClipPresentation.fileURLs(payload).first?.pathExtension, !suffix.isEmpty,
+            guard let suffix = ClipPresentation.firstFileURL(payload)?.pathExtension, !suffix.isEmpty,
                   suffix.utf8.count < maximumPatternBytes else { return nil }
             return Self(field: .filename, operation: .endsWith, pattern: "." + suffix)
         case .parentFolder:
-            guard let file = ClipPresentation.fileURLs(payload).first else { return nil }
+            guard let file = ClipPresentation.firstFileURL(payload) else { return nil }
             let path = file.deletingLastPathComponent().path
             let prefix = path.hasSuffix("/") ? path : path + "/"
             guard !path.isEmpty, prefix.utf8.count <= maximumPatternBytes else { return nil }
             return Self(field: .path, operation: .startsWith, pattern: prefix, caseSensitive: true)
         case .allImages:
-            return Self(field: .pasteboardType, operation: .isExactly, pattern: UTType.image.identifier)
+            return allImagesRule
         }
     }
 
     private static func exactSuggestion(for entry: ClipSummary, payload: ClipboardPayload) -> Self? {
-        let field: Field
-        let pattern: String?
         switch entry.kind {
         case .file:
-            field = .filename
-            pattern = ClipPresentation.fileURLs(payload).first?.lastPathComponent
+            return exact(.filename, ClipPresentation.firstFileURL(payload)?.lastPathComponent)
         case .text, .richText, .color:
-            field = .text
-            pattern = ClipPresentation.plainText(payload) ?? payload.items.lazy.compactMap(ClipboardHTMLText.inItem).first
+            if entry.kind == .color, let color = ColorClipPresentation.nativeColor(in: payload) {
+                return exact(.text, color.hexString)
+            }
+            return exact(.text, exactText(payload))
         case .link:
-            field = .text
-            pattern = ClipPresentation.linkText(payload)
+            if payload.items.count > 1 { return exact(.text, LinkTitles.indexedGroupText(in: payload)) }
+            return exact(.text, ClipPresentation.linkText(payload))
         case .image, .other:
-            field = .pasteboardType
-            pattern = ClipPresentation.imageRepresentation(payload)?.type ?? payload.items.first?.representations.first?.type
+            return exact(.pasteboardType, ClipPresentation.imageRepresentation(payload)?.type
+                         ?? payload.items.first?.representations.first?.type)
         }
+    }
+
+    private static func exactText(_ payload: ClipboardPayload) -> String? {
+        // Match the HTML fallback budget in MacClipboard.richTextForSearch.
+        // An exact condition must include every part, even an empty last field.
+        var htmlAttempts = 16
+        var htmlBytes = 256 * 1_024
+        var text = ""
+        for (index, item) in payload.items.enumerated() {
+            let part = autoreleasepool { () -> String? in
+                if let plain = ClipPresentation.plainText(.init(items: [item])) { return plain }
+                guard htmlAttempts > 0,
+                      let html = item.representations.first(where: { $0.type == "public.html" }),
+                      html.data.count <= htmlBytes else { return nil }
+                htmlAttempts -= 1
+                htmlBytes -= html.data.count
+                return ClipboardHTMLText.inItem(item)
+            }
+            guard let part, part.utf8.count + (index == 0 ? 0 : 1) <= maximumPatternBytes - text.utf8.count else { return nil }
+            if index > 0 { text.append("\n") }
+            text.append(part)
+        }
+        return text
+    }
+
+    private static func exact(_ field: Field, _ pattern: String?) -> Self? {
         guard let pattern, !pattern.isEmpty, pattern.utf8.count <= maximumPatternBytes else { return nil }
         return Self(field: field, operation: .isExactly, pattern: pattern, caseSensitive: true)
     }
@@ -410,7 +486,7 @@ struct ClipboardExclusionMatcher: Sendable {
     }
 
     private static let legacyPasteboardTag = UTTagClass(rawValue: "com.apple.nspboard-type")
-    private static let maximumPasteNowTextBytes = 64 * 1024
+    static let maximumPasteNowTextBytes = 64 * 1024
 
     private let conditions: [ClipboardExclusionRule.Field: [Condition]]
     private let typeConditions: [TypeCondition]
@@ -524,6 +600,10 @@ struct ClipboardExclusionMatcher: Sendable {
     static func pasteNowPlainText(in payload: ClipboardPayload) -> String? {
         let formats = payload.items.lazy.flatMap(\.representations)
         guard let data = formats.first(where: { $0.type == "public.utf8-plain-text" })?.data else { return nil }
+        return pasteNowPlainText(utf8: data)
+    }
+
+    static func pasteNowPlainText(utf8 data: Data) -> String? {
         guard data.count > maximumPasteNowTextBytes else { return String(data: data, encoding: .utf8) }
         var end = data.index(data.startIndex, offsetBy: maximumPasteNowTextBytes)
         // A continuation byte at the boundary belongs to the scalar outside the text budget.

@@ -131,6 +131,20 @@ enum ClipPresentation {
         payload.items.flatMap { fileURLs(in: $0.representations) }
     }
 
+    static func firstFileURL(_ payload: ClipboardPayload) -> URL? {
+        // Finder's legacy list may refer to the same long path many times.
+        // Stop the visitor before it expands the remaining references.
+        for item in payload.items {
+            var first: URL?
+            _ = visitFileURLs(in: item.representations, requiringComplete: false) { url in
+                first = url
+                return false
+            }
+            if let first { return first }
+        }
+        return nil
+    }
+
     /// A preview may show a subset. Copy and paste must account for every item.
     static func completeFilePaths(_ payload: ClipboardPayload, maximumBytes: Int = 32 * 1_024 * 1_024) -> String? {
         guard maximumBytes > 0 else { return nil }
@@ -188,7 +202,7 @@ enum ClipPresentation {
     static func openDestination(for kind: ClipKind, in payload: ClipboardPayload) -> URL? {
         switch kind {
         case .file:
-            return fileURLs(payload).first
+            return firstFileURL(payload)
         case .link:
             guard payload.items.count == 1, LinkTitles.webKitGroup(in: payload) == nil,
                   let value = linkText(payload)?.trimmingCharacters(in: .whitespacesAndNewlines),
