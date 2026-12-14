@@ -464,8 +464,6 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private var isChoosing: Bool { activePickerMenu != nil || collectionPopover != nil }
     private let contentArea = NSView()
     private let listScroll = ResultsScrollView()
-    private var listTopInset: NSLayoutConstraint?
-    private var listBottomInset: NSLayoutConstraint?
     private let gridScroll = ResultsScrollView()
     private var lists: [ClipList] = []
     private var sidebarOrder: [String] = []
@@ -484,6 +482,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     private var showsSearchProgress = false
     private var searchGeneration = 0
     private var committedSearchText = ""
+    private var checkingMarkedSearch = false
     private var renderedQuery: Query?
     private struct CandidateRow: Equatable {
         let row: Int
@@ -589,14 +588,16 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         }
     }
 
-    init(mode: Mode = .panel) {
+    init(mode: Mode = .panel, lists: [ClipList] = [], layout: HistoryCollectionLayout = .init(),
+         order: [String] = [], showsExtraFilters: Bool = false) {
         self.mode = mode
+        self.showsExtraFilters = showsExtraFilters
         let window = Self.makeWindow(for: mode)
         super.init(window: window)
         window.delegate = self
         buildUI()
         updateModeControls()
-        rebuildSections()
+        setLists(lists, layout: layout, order: order)
     }
 
     private static func makeWindow(for mode: Mode) -> NSWindow {
@@ -669,7 +670,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         if waitsForOpeningCapture {
             openingCapture = OpeningCapture(resume: resume, capturedWhileClosed: captureOffset)
             cancelSearch()
-            render([], for: currentQuery)
+            prepareFirstPage()
+            updateFooter()
         } else if loadInBackground {
             if !restoring, isPresented, targetClipID == nil, requestedFilter == nil, resume == nil {
                 if hasReadyResults { refreshAfterStorageChange() }
@@ -677,8 +679,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
                 // Resolve the layout before assigning keyboard focus. A picker
                 // reopened in the same run-loop turn can still hold old rows.
                 cancelSearch()
-                render([], for: currentQuery)
-                renderedQuery = nil
+                prepareFirstPage()
                 openingPage = OpeningPage(resume: targetClipID == nil ? resume : nil,
                                           capturedWhileClosed: captureOffset)
                 startSearch()
@@ -759,8 +760,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let viewport = panelSnapshot()
         cancelSearch()
         onSuspendHistory?()
-        for cell in listCells.allObjects { cell.discardPreview() }
-        for card in gridCards.allObjects { card.discardPreview() }
+        discardCellPreviews()
         // An inline editor still needs its anchor and uncommitted draft.
         if titleEdit != nil {
             titleEditNeedsRefresh = true
@@ -769,15 +769,67 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         if openingCapture == nil {
             openingPage = pending ?? OpeningPage(resume: viewport, capturedWhileClosed: 0)
         }
+        discardLoadedPage()
+    }
+
+    private func discardCellPreviews() {
+        for cell in listCells.allObjects { cell.discardPreview() }
+        for card in gridCards.allObjects { card.discardPreview() }
+    }
+
+    // A closed panel must not act as a paste destination or keep the page,
+    // its field editor, or clip descriptions in AppKit's cell reuse queues.
+    func prepareForRapidReopen() -> Bool {
+        guard mode == .panel, !isPresented, !staysVisible, !showsFloatingSidebar,
+              !switchingWindow, !isChoosing, !searchHasMarkedText, titleEdit == nil,
+              sharingPicker == nil, let window, window.attachedSheet == nil,
+              !window.inLiveResize, window.makeFirstResponder(nil) else { return false }
+        keyboardFocusVersion &+= 1
+        invocationTarget = nil
+        invocationEditor = nil
+        onPreviewSelectionChange = nil
+        onPreviewKey = nil
+        onPreviewFind = nil
+        trackedOpenItem = nil
+        sidebar.menu?.removeAllItems()
+        transientLinkQuery = nil
+        candidateClick = nil
+        dragAnchorRow = nil
+        searchText = ""
+        cancelSearch()
+        discardCellPreviews()
+        discardLoadedPage()
+        return true
+    }
+
+    private func discardLoadedPage() {
         renderedQuery = nil
         cardSearch = nil
         pages = HistoryPageWindow()
+        totalMatches = nil
+        keyboardSelectionRange = nil
+        requiresReselection = false
+        updateSelection([])
+        guard !entries.isEmpty else { return }
         entries.removeAll()
         changingSelection = true
-        updateSelection([])
         timeline.reloadData()
         if style == .grid { grid.reloadData() }
         changingSelection = false
+    }
+
+    // A pending read has no result count or empty state yet. Only configure
+    // the destination view and remove any rows left from an earlier request.
+    private func prepareFirstPage() {
+        guard titleEdit == nil else { titleEditNeedsRefresh = true; return }
+        refreshing = true
+        discardLoadedPage()
+        capturesSinceRender = 0
+        pageNeedsRefresh = false
+        let next = resolveStyle?(filter) ?? style
+        if style != next { applyStyle(next) }
+        finishRefreshing()
+        schedulePreviewSelectionUpdate()
     }
 
     private func resumeStandaloneHistory() {
@@ -1008,8 +1060,9 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     private func settleInitialPlacement(of window: NSWindow, readFrame: @escaping @MainActor () -> NSRect?) {
-        // An on-screen placeholder can survive multiple samples. Keep watching
-        // for the rest of the startup interval even after the first alignment.
+        // A just-created status window can keep its placeholder while AppKit
+        // lays out the panel. Start the fallback clock once the main actor can
+        // sample the menu bar, not before the first order-front operation.
         let original = window.frame
         let waitingForSlot = initialPanelAlpha != nil
         initialPlacement = Task { [weak self, weak window] in
@@ -1022,24 +1075,28 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             var expected = original
             var previous: NSRect?
             var applied: NSRect?
-            let earlySamples = waitingForSlot ? 8 : 0
-            for index in 0..<(waitingForSlot ? 18 : 12) {
-                try? await Task.sleep(for: .milliseconds(index < earlySamples ? 20 : 80))
+            let deadline = ContinuousClock.now + .milliseconds(400)
+            for index in 0..<(waitingForSlot ? 20 : 12) {
+                try? await Task.sleep(for: .milliseconds(waitingForSlot ? 20 : 80))
                 guard !Task.isCancelled, let self, let window, self.window === window,
                       mode == .panel, window.isVisible, !window.inLiveResize,
                       window.frame == expected, window.attachedSheet == nil, !isChoosing else { return }
-                let sample = readFrame()
-                // Give transient positions up to four frames to settle. Release
-                // the fallback after 160 ms even if the icon never becomes visible.
-                if let frame = sample, frame == previous, frame != applied,
-                   (!waitingForSlot || index >= 3), Self.menuBarScreen(for: frame) != nil {
+                let sample = readFrame().flatMap { Self.menuBarScreen(for: $0) == nil ? nil : $0 }
+                // Confirm a real slot across distinct samples. A panel which
+                // started hidden must never move again after its first paint,
+                // even if a late icon appears after we chose the fallback.
+                if let frame = sample, frame == previous, frame != applied, !waitingForSlot || index >= 3 {
                     applyPanelAnchor(.menuBar(frame), window: window)
+                    if waitingForSlot { return }
                     expected = window.frame
                     applied = frame
-                    exposeInitialPanel()
+                }
+                if waitingForSlot && ContinuousClock.now >= deadline {
+                    // A real slot can arrive on the last timer tick. Allow
+                    // that sample to settle before choosing the fallback.
+                    if sample == nil || (previous != nil && index >= 4) { return }
                 }
                 previous = sample
-                if index + 1 == earlySamples { exposeInitialPanel() }
             }
         }
     }
@@ -1096,7 +1153,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let state = panelSnapshot()
         openingCapture = OpeningCapture(resume: state, capturedWhileClosed: 0, pinnedRefresh: true)
         cancelSearch()
-        render([], for: currentQuery)
+        prepareFirstPage()
+        updateFooter()
     }
 
     func finishPasteConfirmation(manual: Bool) {
@@ -1257,7 +1315,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         changeFilter(target, query: query)
         if openingCapture != nil {
             // The new collection can have a different layout even before its entries arrive.
-            render([], for: currentQuery)
+            prepareFirstPage()
+            updateFooter()
             return
         }
         refresh(maximumVisible: pageSize, fromEnd: false)
@@ -1470,7 +1529,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let wasGrid = style == .grid
         refreshing = true
         if !sameQuery || !sameEdge { resetViewport() }
-        if renderedQuery == nil || nextStyle != style { applyStyle(nextStyle) }
+        if nextStyle != style { applyStyle(nextStyle) }
         renderedQuery = query
         cardSearch = query.text == transientLinkQuery ? nil : HistoryCardSearch(query.text, load: onLoadSearchContext)
         pages = HistoryPageWindow(offset: offset, count: nextEntries.count, fromEnd: fromEnd, more: hasMore)
@@ -1480,7 +1539,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             timeline.reloadData()
             if style == .grid || wasGrid { grid.reloadData() }
             changingSelection = false
-            restoreSelection(priorIDs, keepsUnloaded: keepsSelection)
+            if !priorIDs.isEmpty || keepsSelection {
+                restoreSelection(priorIDs, keepsUnloaded: keepsSelection)
+            } else if nextEntries.isEmpty || requiresReselection {
+                select([])
+            }
             if unloadedSelection != nil {
                 offPageOrder = priorOrder
                 offPageEntry = previousFirst
@@ -1638,8 +1701,6 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let useGrid = value == .grid
         listScroll.isHidden = useGrid
         gridScroll.isHidden = !useGrid
-        listTopInset?.constant = HistoryCardLayout.rowInset
-        listBottomInset?.constant = -HistoryCardLayout.rowInset
         // Resolve the sidebar and scroller widths before exposing the first
         // nonempty grid to flow layout. A new window can still have a zero frame.
         if useGrid { window?.contentView?.layoutSubtreeIfNeeded() }
@@ -1820,8 +1881,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             let top = scroll.topAnchor.constraint(equalTo: contentArea.topAnchor)
             let bottom = scroll.bottomAnchor.constraint(equalTo: contentArea.bottomAnchor)
             if scroll === listScroll {
-                listTopInset = top
-                listBottomInset = bottom
+                top.constant = HistoryCardLayout.rowInset
+                bottom.constant = -HistoryCardLayout.rowInset
             }
             NSLayoutConstraint.activate([
                 scroll.leadingAnchor.constraint(equalTo: contentArea.leadingAnchor),
@@ -1844,7 +1905,6 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             scrollObservers.append(observer)
         }
         gridScroll.isHidden = true
-        updateFooter()
     }
 
     private func configureButton(_ button: NSButton, symbol: String, label: String, action: Selector,
@@ -2642,7 +2702,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             empty.isHidden = false
             return
         }
-        empty.isHidden = searching || !entries.isEmpty
+        empty.isHidden = !hasReadyResults || !entries.isEmpty
         guard !empty.isHidden else { return }
         if !searchText.isEmpty {
             empty.stringValue = uiText("No matching clips")
@@ -2763,10 +2823,39 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     func controlTextDidBeginEditing(_ notification: Notification) {
         if !undoButton.isHidden { undoButton.title = uiText("Undo") }
+        guard notification.object as? NSSearchField === search,
+              let editor = search.currentEditor() as? NSTextView else { return }
+        // The field editor sends selection changes for marked input even when
+        // the control sends no text change until the final commit.
+        NotificationCenter.default.addObserver(self, selector: #selector(searchSelectionDidChange(_:)),
+                                               name: NSTextView.didChangeSelectionNotification, object: editor)
+    }
+
+    @objc private func searchSelectionDidChange(_ notification: Notification) {
+        guard let editor = notification.object as? NSTextView,
+              editor === search.currentEditor(), editor.hasMarkedText() else { return }
+        updateCandidateModifiers(candidateModifierFlags)
+        invalidatePendingPaste()
+        // Cancelling by replacing the marked range with an empty string can
+        // clear the mark *after* the last notification, even for a replacement
+        // that removed part of the old query. Read only the settled text.
+        guard !checkingMarkedSearch else { return }
+        checkingMarkedSearch = true
+        DispatchQueue.main.async { [weak self, weak editor] in
+            guard let self else { return }
+            checkingMarkedSearch = false
+            guard let editor, editor === search.currentEditor(), !editor.hasMarkedText(), isPresented else { return }
+            if search.stringValue != committedSearchText { searchTextDidChange() }
+            else { updateCandidateModifiers(candidateModifierFlags) }
+        }
     }
 
     func controlTextDidChange(_ notification: Notification) {
         guard notification.object as? NSSearchField === search else { return }
+        searchTextDidChange()
+    }
+
+    private func searchTextDidChange() {
         // Committing marked text need not generate another flagsChanged.
         // Hide the numbers while composing without forgetting held keys.
         updateCandidateModifiers(candidateModifierFlags)
@@ -2978,11 +3067,12 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
-        guard !switchingWindow else { return }
         if notification.object as? NSSearchField === search {
-            committedSearchText = searchText
+            NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification, object: nil)
+            if !switchingWindow { committedSearchText = searchText }
             return
         }
+        guard !switchingWindow else { return }
         guard let edit = titleEdit, notification.object as? NSTextField === edit.field else { return }
         finishTitleEditing(save: true, restoreFocus: false)
     }
@@ -4232,10 +4322,8 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         // focus to the new layout. A pending capture still owns the first read.
         cancelSearch()
         openingQueryDidChange()
-        renderedQuery = nil
-        render([], for: currentQuery)
-        guard openingCapture == nil else { return }
-        renderedQuery = nil
+        prepareFirstPage()
+        guard openingCapture == nil else { updateFooter(); return }
         openingPage = OpeningPage(resume: nil, capturedWhileClosed: 0)
         startSearch()
         updateFooter()

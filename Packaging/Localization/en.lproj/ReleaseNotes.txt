@@ -1,3 +1,9 @@
+0.19.66
+• Reopen the picker faster. Closing a regular panel clears results and previews, and keeps the empty window for three seconds. Memory pressure releases it immediately.
+• Composing text hides numbered shortcuts and cancels queued pastes. The numbers and search results follow the final input, even after cancellation.
+• Renaming a clip updates quick and pinned previews without losing your place in files, images or text.
+• The empty history message waits for actual results. A late menu bar icon no longer moves a panel after its initial placement.
+
 0.19.65
 • New displays start with a 324-point-wide picker. Resized windows keep their saved widths.
 • In narrow panels, cards keep source icons, text and dates aligned. They still adapt when you show the sidebar.

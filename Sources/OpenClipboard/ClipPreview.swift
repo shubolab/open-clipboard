@@ -273,6 +273,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     var entryID: Int64 { entry.id }
     var title: String { entry.title }
     private(set) var loadingEntry: ClipSummary?
+    private var renamedDuringLoad: ClipSummary?
     private(set) var query: String?
     private var loadTask: Task<Void, Never>? {
         didSet {
@@ -319,6 +320,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
     private weak var reference: NSWindow?
     private var previewContent: NSView?
     private var imageSize: NSSize?
+    private weak var singleImageView: NSImageView?
     private var keyMonitor: Any?
     private var adaptsRichTextInDarkMode: Bool
     private var loadsWebPagesAutomatically: Bool
@@ -348,6 +350,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         cancelScheduledWebPageLoad()
         contentVersion &+= 1
         loadingEntry = requested
+        renamedDuringLoad = nil
         self.query = query
         loadTask = Task { [weak self] in
             let result: Result<ClipPreviewLoader.Content?, Error>
@@ -364,6 +367,25 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         update(ClipPreviewLoader.Content(entry: entry, payload: payload))
     }
 
+    private static func sameContent(_ lhs: ClipSummary, _ rhs: ClipSummary) -> Bool {
+        lhs.id == rhs.id && lhs.kind == rhs.kind && lhs.text == rhs.text && lhs.byteCount == rhs.byteCount
+    }
+
+    func matches(_ requested: ClipSummary, query: String?) -> Bool {
+        // A refresh can briefly deliver the old row after a successful rename.
+        // Title changes are sent directly and don't invalidate a rendered page.
+        (isLoading || window != nil) && self.query == query && Self.sameContent(loadingEntry ?? entry, requested)
+    }
+
+    func applyRename(_ renamed: ClipSummary) {
+        guard !closed else { return }
+        if loadingEntry?.id == renamed.id { renamedDuringLoad = renamed }
+        guard Self.sameContent(entry, renamed) else { return }
+        entry = renamed
+        panel?.title = title
+        singleImageView?.setAccessibilityLabel(title)
+    }
+
     func update(_ loaded: ClipPreviewLoader.Content) {
         guard !closed, !isPinned || entryID == loaded.entry.id else { return }
         loadTask?.cancel()
@@ -371,7 +393,14 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         loadingEntry = nil
         contentVersion &+= 1
         let sameEntry = entryID == loaded.entry.id
-        entry = loaded.entry
+        // The reader may have captured the old title before loading a large
+        // preview. Keep the committed title for this request only.
+        if let renamedDuringLoad, Self.sameContent(loaded.entry, renamedDuringLoad) {
+            entry = renamedDuringLoad
+        } else {
+            entry = loaded.entry
+        }
+        renamedDuringLoad = nil
         query = loaded.query
         panel?.title = title
         guard let outgoing = previewContent else {
@@ -390,6 +419,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
         let imageIndex = sameEntry ? selectedImagePage?.index ?? 0 : 0
         closeEmbeddedContent(outgoing)
         imageSize = nil
+        singleImageView = nil
         let replacement = content(for: loaded, frame: NSRect(origin: .zero, size: outgoing.bounds.size), imageIndex: imageIndex)
         previewContent = replacement
         if let surface {
@@ -864,7 +894,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
 
     private func content(for loaded: ClipPreviewLoader.Content, frame: NSRect, imageIndex: Int = 0) -> NSView {
         if let page = loaded.textPage, let store = loaded.pageStore {
-            return PagedTextPreview(frame: frame, entry: loaded.entry, page: page, store: store, query: loaded.query)
+            return PagedTextPreview(frame: frame, entry: entry, page: page, store: store, query: loaded.query)
         }
         if let group = loaded.imageGroup {
             let view = ImageGroupPreview(frame: frame, group: group, initialIndex: imageIndex)
@@ -872,7 +902,6 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
             return view
         }
         if let text = loaded.combinedText { return textView(text, monospaced: false) }
-        let entry = loaded.entry
         let payload = loaded.payload
         switch entry.kind {
         case .image:
@@ -891,6 +920,7 @@ final class ClipPreview: NSObject, NSWindowDelegate, NSPopoverDelegate {
                 imageSize = image.size
                 imageView.image = image
                 imageView.setAccessibilityLabel(entry.title)
+                singleImageView = imageView
                 let container = NSView(frame: frame)
                 imageView.autoresizingMask = [.width, .height]
                 container.addSubview(imageView)

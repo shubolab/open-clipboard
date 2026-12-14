@@ -113,12 +113,67 @@ extension HistoryNavigationChecks {
         let pinned = ClipPreview(entry: loaded.entry, pinned: true)
         pinned.update(loaded)
         try expect(pinned.canUseContent && pinned.isPinned, "A pinned preview accepts the prepared image")
+        pinned.present(relativeTo: nil)
+        defer { pinned.close() }
+        guard let imageView = pinned.window?.contentView?.subviews.compactMap({ $0 as? NSImageView }).first,
+              let bitmap = imageView.image else {
+            throw Failure(message: "Missing single-image preview")
+        }
+        let renamed = try renamePreview(loaded.entry, to: "Wide panorama", in: store)
+        pinned.applyRename(renamed)
+        try expect(pinned.window?.title == renamed.title && imageView.accessibilityLabel() == renamed.title
+                   && imageView.image === bitmap && imageView.window === pinned.window,
+                   "Rename a pinned image and update its accessible name without replacing the bitmap")
         pinned.close()
         try store.delete(id)
         let removed = try await loader.load(id, in: store)
         try expect(removed == nil && !pinned.canUseContent, "A removed preview cannot be reloaded or copied")
         print("PASS background image preview sizing, payload release and removed item handling")
+        try await checkFilePreviewRename(loader, store: store, directory: directory)
         try await checkPagedPreview(loader, store: store)
+    }
+
+    private static func renamePreview(_ entry: ClipSummary, to title: String, in store: HistoryStore) throws -> ClipSummary {
+        try store.rename(entry.id, title: title)
+        guard let renamed = try store.entry(for: entry.id) else { throw Failure(message: "Missing renamed clip") }
+        return renamed
+    }
+
+    private static func checkFilePreviewRename(_ loader: ClipPreviewLoader, store: HistoryStore, directory: URL) async throws {
+        let items = (1...51).map { index -> ClipboardItem in
+            let url = directory.appendingPathComponent("fixture-\(index).txt", isDirectory: false)
+            return .init(representations: [.init(type: "public.file-url", data: Data(url.absoluteString.utf8))])
+        }
+        let id = try store.record(.init(kind: .file, title: "Group", payload: .init(items: items)))
+        let query = "fixture-50"
+        guard let snapshot = try await loader.load(id, in: store, query: query) else {
+            throw Failure(message: "Missing grouped preview snapshot")
+        }
+        let preview = ClipPreview(entry: snapshot.entry, pinned: true)
+        defer { preview.close() }
+        // Return a pre-rename snapshot deterministically, after both title writes.
+        preview.load(snapshot.entry, in: store, using: loader, query: query) { controller, _ in
+            controller.update(snapshot)
+        }
+        preview.applyRename(try renamePreview(snapshot.entry, to: "Early title", in: store))
+        let latest = try renamePreview(snapshot.entry, to: "Latest title", in: store)
+        preview.applyRename(latest)
+        for _ in 0..<150 where preview.isLoading { try await Task.sleep(for: .milliseconds(10)) }
+        preview.present(relativeTo: nil)
+        guard let panel = preview.window, let view = panel.contentView as? FileClipPreview else {
+            throw Failure(message: "Missing pinned group after renaming")
+        }
+        try expect(preview.entry == latest && panel.title == latest.title && preview.selectedFileIndex == 49,
+                   "A late file read keeps the latest title and the original search hit")
+        let version = preview.contentVersion
+        try expect(view.moveSelection(by: 1) && preview.selectedFileIndex == 50, "Move to the second file page")
+        let changed = try renamePreview(latest, to: "Last page", in: store)
+        preview.applyRename(changed)
+        try expect(panel.contentView === view && panel.title == changed.title && preview.selectedFileIndex == 50
+                   && preview.contentVersion == version && preview.matches(latest, query: query)
+                   && preview.matches(changed, query: query) && !preview.matches(changed, query: "fixture-1"),
+                   "Neither a title write nor a stale row resets the selected file. A new query still reloads")
+        print("PASS preview title updates, delayed snapshot, grouped file page and search changes")
     }
 
     private static func checkPagedPreview(_ loader: ClipPreviewLoader, store: HistoryStore) async throws {
@@ -168,7 +223,7 @@ extension HistoryNavigationChecks {
         }
         try store.touch(id)
         try store.setPinned(true, id: id)
-        try store.rename(id, title: "Renamed")
+        preview.applyRename(try renamePreview(content.entry, to: "Renamed", in: store))
         try matchKey(true)
         try await wait("Reverse wrap must reach a late hit beyond the highlight limit") {
             view.page.hasPrevious && current("three", last: true)
@@ -180,6 +235,9 @@ extension HistoryNavigationChecks {
         try matchKey(false)
         try await wait("Rapid find commands must return to the first hit of the last section") { current("two") }
         view.textView.setSelectedRange(NSRange(location: 0, length: 1))
+        preview.applyRename(try renamePreview(content.entry, to: "Renamed again", in: store))
+        try expect(panel.title == "Renamed again" && panel.contentView === view && current("two"),
+                   "Renaming preserves the current text page and active match")
         try matchKey(false)
         try await wait("Local next match") { current("three") }
         try expect(view.textView.selectedRange() == NSRange(location: 0, length: 1), "The user's selection changed")
@@ -559,6 +617,13 @@ extension HistoryNavigationChecks {
         try press(kVK_RightArrow, "\u{f703}")
         try expect(preview.selectedImagePage?.index == 1 && history.selectedEntries() == [first],
                    "Right moves one image, not one card")
+        let renamed = try renamePreview(first, to: "Edited gallery title", in: store)
+        let version = preview.contentVersion
+        preview.applyRename(renamed)
+        preview.applyRename(rows[0])
+        try expect(preview.entry == renamed && preview.contentVersion == version && preview.matches(first, query: nil)
+                   && preview.matches(renamed, query: nil) && !preview.matches(rows[0], query: nil)
+                   && preview.selectedImagePage?.index == 1, "Quick gallery keeps its page across a title change")
         preview.isCurrentSelection = { _ in false }
         try press(kVK_RightArrow, "\u{f703}")
         try expect(preview.selectedImagePage?.index == 1 && history.selectedEntries() == [first],

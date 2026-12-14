@@ -456,13 +456,32 @@ extension HistoryNavigationChecks {
         try confirm()
         let composing = try pending("composition")
         guard let editor = search.currentEditor() as? NSTextView else { throw Failure(message: "Missing field editor") }
+        editor.moveToEndOfDocument(nil)
         editor.setMarkedText("拼", selectedRange: NSRange(location: 1, length: 0),
                              replacementRange: NSRange(location: NSNotFound, length: 0))
-        history.controlTextDidChange(change)
         try key(kVK_Return, "\r", handled: false)
+        editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
         composing.reply(matches)
-        try expect(editor.hasMarkedText() && pastes.isEmpty, "Input method composition revokes a pending paste")
-        editor.unmarkText()
+        try expect(!editor.hasMarkedText() && !composing.token.isCancelled && history.visibleEntries == matches
+                   && pastes.isEmpty, "Cancelling composition keeps the query but never revives its pending paste")
+
+        // Some IMEs cancel by deleting the marked range without a control
+        // change. When it replaced an old selection, this also edits the query.
+        editor.setSelectedRange(NSRange(location: 0, length: 3))
+        editor.setMarkedText("pin", selectedRange: NSRange(location: 3, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        let compositionDeadline = Date().addingTimeInterval(1)
+        while requests.count < 2 && Date() < compositionDeadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        let remainingText = try pending("position", count: 2)
+        remainingText.reply(old)
+        try expect(pastes.isEmpty && history.visibleEntries == old && search.stringValue == "position",
+                   "Cancelling over a selection only searches the settled remaining text")
+        print("PASS native marked input, cancelled paste and committed search after replacement")
 
         try begin("refocus")
         try down()

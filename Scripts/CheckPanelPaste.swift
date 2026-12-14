@@ -424,6 +424,7 @@ struct CheckPanelPaste {
         print("PASS a locked short paste resumes after unlock unless Find or a selection round trip cancels it")
         print("PASS typing, Down and Return during a locked search, cancellation on retyping and correct paste destination")
         print("PASS history shortcut dispatch, competing Clear Clipboard action suspended and restored after modifier change")
+        try await checkRapidReopen(delegate, preferences: preferences, keys: keys, button: button, board: board)
 
         let title = "Editor fixture"
         func openEditor(creating: Bool) async throws -> (ClipboardDialog, NSTextView) {
@@ -627,6 +628,65 @@ struct CheckPanelPaste {
         try await checkSearchDuringReorder(delegate, store: store, preferences: preferences, board: board, button: button)
         try await checkInspectorMenu(delegate, writer: writer)
         try await checkRecoveryReturn()
+    }
+
+    private static func checkRapidReopen(_ delegate: AppDelegate, preferences: AppPreferences,
+                                         keys: PanelKeys, button: NSStatusBarButton, board: NSPasteboard) async throws {
+        guard let toggle = keys.handlers[.panelDefault] else { throw Failure(reason: "Missing history shortcut") }
+        let version = board.changeCount
+        let oldMode = preferences.historyReopenMode
+        let oldStyle = preferences.panelStyle
+        defer {
+            preferences.historyReopenMode = oldMode
+            preferences.panelStyle = oldStyle
+            delegate.handleMemoryPressure(.normal)
+        }
+        preferences.historyReopenMode = .restore
+        func open(_ show: () -> Void) async throws -> HistoryWindow {
+            show()
+            try await wait("Shortcut did not populate a panel") {
+                (NSApp.keyWindow?.windowController as? HistoryWindow)?.selectedEntries().isEmpty == false
+            }
+            guard let picker = NSApp.keyWindow?.windowController as? HistoryWindow else {
+                throw Failure(reason: "Expected a visible candidate panel")
+            }
+            return picker
+        }
+        let first = try await open(toggle)
+        let marker = "Paging sample 174"
+        first.navigate(.all, search: marker)
+        try await wait("No matching candidate") { first.selectedEntries().first?.title == marker }
+        guard let root = first.window?.contentView else { throw Failure(reason: "Missing history content") }
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let fields = descendants(root).compactMap { $0 as? NSTextField }
+        try check(fields.contains { $0.stringValue == marker }, "The picker must actually contain the search text")
+        toggle()
+        try await wait("Closed panel retained its loaded page") { !first.isPresented && first.visibleEntries.isEmpty }
+        try check(first.selectedEntries().isEmpty && first.pasteContext == nil && first.invocationTarget == nil &&
+                  first.invocationEditor == nil && fields.allSatisfy { !$0.stringValue.contains(marker) },
+                  "A reusable view must release the old target, search and card text")
+        preferences.panelStyle = .grid
+        let second = try await open { button.performClick(nil) }
+        try check(second === first && second.quickPasteQuery?.text == marker &&
+                  second.selectedEntries().first?.title == marker &&
+                  descendants(root).contains { $0 is NSCollectionView && !$0.isHiddenOrHasHiddenAncestor },
+                  "Menu-bar reopen should reuse the controls but resolve current preferences and selection")
+        second.dismiss()
+        try await wait("Closed grid retained its records") { second.visibleEntries.isEmpty }
+        delegate.handleMemoryPressure(.warning)
+        delegate.handleMemoryPressure(.normal)
+        preferences.historyReopenMode = .reset
+        let third = try await open(toggle)
+        try check(third !== second && third.quickPasteQuery?.text == "" &&
+                  third.selectedEntries().first?.title != marker && board.changeCount == version,
+                  "Pressure should release the previous hierarchy, and reset must not restore its query")
+        third.dismiss()
+        try await wait("Panel did not retire") { third.visibleEntries.isEmpty }
+        try await Task.sleep(for: .milliseconds(3250))
+        let fourth = try await open(toggle)
+        try check(fourth !== third && board.changeCount == version, "Reopening after expiry must build a new panel")
+        fourth.dismiss()
+        print("PASS rapid menu and shortcut reopening, old content cleared, new layout, pressure and expiry")
     }
 
     private static func checkNativeDrops(_ delegate: AppDelegate, picker: HistoryWindow, store: HistoryStore,

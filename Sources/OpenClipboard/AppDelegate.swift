@@ -47,6 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isRecordingShortcut = false
     private var shortcutRecoveryObservation: NSKeyValueObservation?
     private var browser: HistoryWindow?
+    private var recentPanel: HistoryWindow?
+    private var panelExpiry: Task<Void, Never>?
     private var appliedAllLayout: HistoryPanelStyle?
     private var returningToMenuBar: (window: Int, target: pid_t, until: ContinuousClock.Instant)?
     private var dockRemovalObserver: NSObjectProtocol?
@@ -476,8 +478,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         history.setLists(cachedLists, layout: preferences.collectionLayout, order: preferences.sidebarOrder)
     }
 
+    private func discardRecentPanel() {
+        panelExpiry?.cancel()
+        panelExpiry = nil
+        recentPanel = nil
+    }
+
+    private func retireBrowser(_ history: HistoryWindow) {
+        guard browser === history, !history.isPresented else { return }
+        browser = nil
+        thumbnailGeneration &+= 1
+        thumbnails.removeAllObjects()
+        discardRecentPanel()
+        guard memoryPressure == .normal, !resettingDatabase, history.prepareForRapidReopen() else { return }
+        // Keep the empty AppKit hierarchy separate from the active browser.
+        // Capture, quick paste and settings must all see a closed panel.
+        recentPanel = history
+        panelExpiry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.recentPanel = nil
+            self?.panelExpiry = nil
+        }
+    }
+
     private func makeBrowser(mode: HistoryWindow.Mode) -> HistoryWindow {
-        let history = HistoryWindow(mode: mode)
+        let reusable = mode == .panel ? recentPanel : nil
+        discardRecentPanel()
+        let history = reusable ?? HistoryWindow(mode: mode, lists: cachedLists, layout: preferences.collectionLayout,
+                                               order: preferences.sidebarOrder,
+                                               showsExtraFilters: preferences.showsExtraHistoryFilters)
         history.showsPinButton = preferences.showsPinButton
         history.exampleState = exampleState
         history.hidesStatusBar = preferences.hidesHistoryStatusBar
@@ -519,7 +549,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         history.onModeChange = { [weak self] mode in self?.setHistoryActivationPolicy(for: mode) }
         history.setExtraFiltersVisible(preferences.showsExtraHistoryFilters)
         history.onShowExtraFilters = { [weak self] visible in self?.preferences.showsExtraHistoryFilters = visible }
-        history.setSidebarOrder(preferences.sidebarOrder)
         history.onFilter = { [store] filter, text, offset, limit in
             Self.query(filter, search: text, offset: offset, limit: limit, store: store)
         }
@@ -683,11 +712,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if self?.browser === history { self?.invalidateRichTextExcerpts() }
             if history?.mode == .standalone { self?.scheduleDockRemoval() }
             DispatchQueue.main.async { [weak self, weak history] in
-                if self?.browser === history, history?.isPresented == false {
-                    self?.browser = nil
-                    self?.thumbnailGeneration &+= 1
-                    self?.thumbnails.removeAllObjects()
-                }
+                if let history { self?.retireBrowser(history) }
             }
         }
         return history
@@ -1836,6 +1861,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func resetDatabase() {
         guard !resettingDatabase, let store else { return }
         resettingDatabase = true
+        discardRecentPanel()
         settings?.setDatabaseResetInProgress(true)
         quickPasteTask?.cancel()
         cancelOpeningCapture()
@@ -1955,6 +1981,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         memoryPressure = level
         diagnosticEvents.observe(.memory(level))
         if level != .normal {
+            discardRecentPanel()
             clearHistoryPreviews()
             if let store { work.async { store.releaseCachedPages() } }
             if preferences.showMemoryPressureWarnings {
@@ -2156,8 +2183,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let request = self.titleRequests.removeValue(forKey: id), let title else { return }
             let createdAt = request.capturedAt
             self.work.async { [weak self] in
-                guard (try? store.updateLinkTitle(title, id: id, ifTitleIs: originalTitle, capturedAt: createdAt)) == true else { return }
-                DispatchQueue.main.async { self?.refreshBrowser() }
+                guard (try? store.updateLinkTitle(title, id: id, ifTitleIs: originalTitle, capturedAt: createdAt)) == true,
+                      let updated = try? store.entry(for: id) else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.store === store else { return }
+                    refreshClipTitle(updated)
+                }
             }
         }
         titleRequests[id] = (task, destination, draft.createdAt)
@@ -2658,6 +2689,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func refreshClipTitle(_ entry: ClipSummary?) {
+        if let entry {
+            preview?.applyRename(entry)
+            pinnedPreviews[entry.id]?.applyRename(entry)
+        }
+        browser?.refreshAfterStorageChange(updatedEntry: entry)
+        database?.refresh()
+    }
+
     private func saveClipTitle(_ title: String, for id: Int64, in store: HistoryStore) {
         work.async { [weak self] in
             let result = Result {
@@ -2668,8 +2708,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self, self.store === store else { return }
                 switch result {
                 case .success(let entry):
-                    browser?.refreshAfterStorageChange(updatedEntry: entry)
-                    database?.refresh()
+                    refreshClipTitle(entry)
                     if entry == nil { showStatus(uiText("History is ready. Choose a clip again."), symbol: "info.circle") }
                 case .failure(let error):
                     errorAlert(uiText("Could not update clipboard history"), error)
@@ -3075,10 +3114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return current.query == query && current.ids.first == id
         }
         if preview.entryID == entry.id { preview.reposition(at: history.previewRect(for: entry.id)) }
-        let requested = preview.loadingEntry ?? preview.entry
-        if preview.isLoading || preview.window != nil, requested.id == entry.id, requested.title == entry.title,
-           preview.query == history.previewQuery(for: entry),
-           requested.kind == entry.kind, requested.text == entry.text, requested.byteCount == entry.byteCount { return }
+        if preview.matches(entry, query: history.previewQuery(for: entry)) { return }
         loadPreview(entry, into: preview)
     }
 

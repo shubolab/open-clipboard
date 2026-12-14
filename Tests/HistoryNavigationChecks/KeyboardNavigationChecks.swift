@@ -156,10 +156,8 @@ extension HistoryNavigationChecks {
         }
         editor.setMarkedText("拼", selectedRange: NSRange(location: 1, length: 0),
                              replacementRange: NSRange(location: NSNotFound, length: 0))
-        let change = Notification(name: NSControl.textDidChangeNotification, object: search)
-        history.controlTextDidChange(change)
         try expect(number.isHidden && history.candidateShortcut(at: 0) == nil,
-                   "Beginning composition immediately hides a previously displayed number")
+                   "Native marked input hides a displayed number before any committed change")
         history.updateCandidateModifiers([])
         history.updateCandidateModifiers(.command)
         let digit = key(kVK_ANSI_1, "1", .command)
@@ -171,21 +169,30 @@ extension HistoryNavigationChecks {
                    && history.candidateShortcut(at: 0) == nil,
                    "The input method keeps navigation, Delete, digits and Return throughout composition")
         editor.unmarkText()
-        history.controlTextDidChange(change)
         history.refresh()
         try expect(history.candidateShortcut(at: 0) == "⌘ 1" && history.handleKey(digit) == nil
                    && confirmed == [[rows[0]]], "Holding Command through composition restores the number and quick paste")
         editor.setMarkedText("音", selectedRange: NSRange(location: 1, length: 0),
                              replacementRange: NSRange(location: NSNotFound, length: 0))
-        history.controlTextDidChange(change)
+        try expect(history.candidateShortcut(at: 0) == nil,
+                   "A second marked range in the same field editor also hides the number")
         history.updateCandidateModifiers([])
         editor.unmarkText()
-        history.controlTextDidChange(change)
         history.refresh()
         try expect(history.candidateShortcut(at: 0) == nil && confirmed == [[rows[0]]],
                    "Releasing Command while choosing characters keeps the numbers hidden after commit")
         history.updateCandidateModifiers(.command)
         try expect(history.candidateShortcut(at: 0) == "⌘ 1", "Pressing Command after composition shows fresh numbers")
+        editor.setMarkedText("pin", selectedRange: NSRange(location: 3, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        let deadline = Date().addingTimeInterval(0.5)
+        while history.candidateShortcut(at: 0) == nil && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+        }
+        try expect(!editor.hasMarkedText() && search.stringValue == "拼音" && history.candidateShortcut(at: 0) == "⌘ 1",
+                   "Cancelling composition restores held numbers without a flags or committed text change")
         history.updateCandidateModifiers([])
         history.navigate(.all, search: "拼音")
         try expect(window.makeFirstResponder(search) && search.currentEditor() != nil && search.stringValue == "拼音",

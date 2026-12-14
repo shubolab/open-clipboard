@@ -356,6 +356,7 @@ private final class ClipCardView: NSView {
         thumbnailTask?.cancel()
         thumbnailTask = nil
         icon?.image = nil
+        icon?.toolTip = nil
         artwork?.image = nil
         excerptTask?.cancel()
         excerptTask = nil
@@ -371,6 +372,9 @@ private final class ClipCardView: NSView {
         timestamp = nil
         filePath = nil
         swatch = nil
+        time.stringValue = ""
+        toolTip = nil
+        setAccessibilityLabel(nil)
         title.stringValue = ""
         body.stringValue = ""
         setCandidateShortcut(nil, animated: false)
@@ -788,7 +792,11 @@ final class HistoryCell: NSTableCellView {
         card.prepareForReuse()
     }
 
-    func discardPreview() { card.discardPreview() }
+    func discardPreview() {
+        card.discardPreview()
+        toolTip = nil
+        setAccessibilityLabel(nil)
+    }
 
     func refreshTimestamp(now: Date) {
         card.refreshTimestamp(now: now)
@@ -841,7 +849,10 @@ final class HistoryCard: NSCollectionViewItem {
         card.onMenu = nil
     }
 
-    func discardPreview() { card.discardPreview() }
+    func discardPreview() {
+        card.discardPreview()
+        card.onMenu = nil
+    }
 
     func refreshTimestamp(now: Date) {
         card.refreshTimestamp(now: now)

@@ -136,7 +136,25 @@ extension HistoryNavigationChecks {
                    abs(window.frame.minX - expected.minX) <= 1 && window.firstResponder === edit && edit.string == "输入",
                    "First exposed frame must use the stable icon and keep the same editor")
         history.dismiss()
-        let absent = HistoryPanelAnchor.menuBar(nil, whileStarting: { nil })
+        // Background scheduling may coalesce timers. Model a late status item
+        // by elapsed time, independently of the number of callbacks delivered.
+        var availableAt: ContinuousClock.Instant?
+        var confirmedReads = 0
+        var showedFallback = false
+        history.present(anchor: .menuBar(nil, whileStarting: { [weak window] in
+            if window?.alphaValue != 0 { showedFallback = true }
+            guard let availableAt, ContinuousClock.now >= availableAt else { return nil }
+            confirmedReads += 1
+            return icon
+        }), lists: [])
+        availableAt = .now + .milliseconds(210)
+        for _ in 0..<70 where window.alphaValue == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try expect(!showedFallback && confirmedReads >= 2 && window.alphaValue == originalOpacity &&
+                   abs(window.frame.minX - expected.minX) <= 1,
+                   "A delayed status window should not flash the top-right fallback first")
+        history.dismiss()
+        var lateSlot: NSRect?
+        let absent = HistoryPanelAnchor.menuBar(nil, whileStarting: { lateSlot })
         history.present(anchor: absent, lists: [])
         try expect(window.alphaValue == 0, "Wait for the status item even if it has no window yet")
         history.dismiss()
@@ -148,9 +166,13 @@ extension HistoryNavigationChecks {
         history.dismiss()
         history.present(anchor: absent, lists: [])
         let fallback = window.frame
-        for _ in 0..<50 where window.alphaValue == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<70 where window.alphaValue == 0 { try await Task.sleep(for: .milliseconds(10)) }
         try expect(window.frame == fallback && window.alphaValue == originalOpacity && window.isKeyWindow,
                    "A missing icon must not strand an invisible picker")
+        lateSlot = icon
+        try await Task.sleep(for: .milliseconds(210))
+        try expect(window.frame == fallback, "A late menu slot must not move an already-exposed fallback")
+        print("PASS delayed menu slot before first paint and stationary fallback after timeout")
         history.dismiss()
         history.present(anchor: .menuBar(icon), lists: [])
         try expect(window.alphaValue == originalOpacity && abs(window.frame.midX - expected.midX) <= 1,
