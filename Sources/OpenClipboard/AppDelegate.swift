@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var recovery: BackgroundRecovery?
     private var interruptedSession = false
     private var presentingRecoveryNotice = false
+    private var recoveryNoticeDeadline: ContinuousClock.Instant?
     private var startupFinished = false
     private var pendingReopen = false
     private var pendingClipLinkID: Int64?
@@ -319,6 +320,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recoverShortcuts()
         observeDiagnosticStatus()
         updateWelcome()
+        if let deadline = recoveryNoticeDeadline {
+            // Let AppKit finish handing off keyboard focus before entering
+            // a modal loop. Don't interrupt a later, unrelated activation.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.recoveryNoticeDeadline == deadline else { return }
+                self.recoveryNoticeDeadline = nil
+                if ContinuousClock.now < deadline { self.presentRecoveryNotice() }
+            }
+        }
     }
 
     func applicationDidResignActive(_ notification: Notification) {
@@ -748,6 +758,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showHistory(anchor: HistoryPanelAnchor? = nil, targetClipID: Int64? = nil,
                              newWindowMode: HistoryWindow.Mode = .panel) {
+        recoveryNoticeDeadline = nil
         guard !resettingDatabase else { return }
         welcome?.close()
         quickPasteTask?.cancel()
@@ -1487,6 +1498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() {
+        recoveryNoticeDeadline = nil
         dismissTransientPicker()
         recoverShortcuts()
         settingsController().present()
@@ -1500,13 +1512,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func reviewRecoveryNotice() {
-        guard !presentingRecoveryNotice, NSApp.modalWindow == nil, let recovery,
-              let notice = recoveryNotice else { return }
+        guard !presentingRecoveryNotice, NSApp.modalWindow == nil, recoveryNotice != nil else { return }
+        dismissTransientPicker()
+        guard NSApp.isActive else {
+            recoveryNoticeDeadline = ContinuousClock.now.advanced(by: .seconds(3))
+            // An accessory app can start with no key window. Explicitly
+            // request activation only for a foreground open or menu click.
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        recoveryNoticeDeadline = nil
+        presentRecoveryNotice()
+    }
+
+    private func presentRecoveryNotice() {
+        guard NSApp.isActive, !presentingRecoveryNotice, NSApp.modalWindow == nil,
+              NSApp.keyWindow?.attachedSheet == nil, let recovery, let notice = recoveryNotice else { return }
         presentingRecoveryNotice = true
         defer { presentingRecoveryNotice = false }
-        dismissTransientPicker()
         let alert = notice.alert()
-        NSApp.activate()
         let response = alert.runModal()
         guard recoveryNotice == notice else { return }
         interruptedSession = false
@@ -1545,6 +1569,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openWelcome() {
+        recoveryNoticeDeadline = nil
         dismissTransientPicker()
         recoverShortcuts()
         let controller = welcome ?? WelcomeWindowController()

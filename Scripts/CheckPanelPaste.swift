@@ -624,6 +624,32 @@ struct CheckPanelPaste {
         try await checkQuickPasteScan(delegate, store: store, preferences: preferences, board: board, button: button)
         try await checkSearchDuringReorder(delegate, store: store, preferences: preferences, board: board, button: button)
         try await checkInspectorMenu(delegate, writer: writer)
+        try await checkRecoveryReturn()
+    }
+
+    private static func checkRecoveryReturn() async throws {
+        NSApp.activate(ignoringOtherApps: true)
+        try await wait("Recovery prompt did not get keyboard focus") { NSApp.isActive }
+        let notice = RecoveryNotice.interrupted
+        let alert = notice.alert()
+        let key = Timer(timeInterval: 0.2, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                guard NSApp.modalWindow === alert.window, alert.window.isKeyWindow,
+                      let event = try? keyEvent(kVK_Return, "\r", in: alert.window) else { return }
+                NSApp.postEvent(event, atStart: true)
+            }
+        }
+        let timeout = Timer(timeInterval: 3, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                if NSApp.modalWindow === alert.window { NSApp.abortModal() }
+            }
+        }
+        for timer in [key, timeout] { RunLoop.main.add(timer, forMode: .modalPanel) }
+        defer { key.invalidate(); timeout.invalidate() }
+        let response = alert.runModal()
+        try check(response == .alertSecondButtonReturn && notice.action(for: response, suppress: false) == .dismiss,
+                  "Return must dismiss the recovery offer without registering a service")
+        print("PASS native Return dismissed the recovery suggestion without enabling a login item")
     }
 
     private static func checkInspectorMenu(_ delegate: AppDelegate, writer: MacClipboard) async throws {

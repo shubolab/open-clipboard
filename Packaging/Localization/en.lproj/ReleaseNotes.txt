@@ -1,3 +1,6 @@
+0.19.61
+• Recovery prompts wait for keyboard focus when you reopen the app. Opening history or Settings cancels a pending prompt.
+
 0.19.60
 • The pasteboard viewer shows the format count for each item, wraps long names and explains how to drop or inspect content.
 • After a possible unexpected quit, you can enable crash recovery when you reopen the app or dismiss future suggestions.
