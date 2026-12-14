@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isRecordingShortcut = false
     private var shortcutRecoveryObservation: NSKeyValueObservation?
     private var browser: HistoryWindow?
+    private var appliedAllLayout: HistoryPanelStyle?
     private var returningToMenuBar: (window: Int, target: pid_t, until: ContinuousClock.Instant)?
     // Keep just the collection metadata when dismissing the picker. Reading it
     // from SQLite while a new capture is being saved would delay the first frame.
@@ -553,7 +554,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         history.onStyleChange = { [weak self, weak history] style in
             guard let self, let history else { return }
             preferences.setStyle(style, for: history.filter)
-            if history.filter == .all { settings?.refreshLayoutControl() }
+            if history.filter == .all {
+                appliedAllLayout = style
+                settings?.refreshLayoutControl()
+            }
         }
         history.onDrag = { [weak self] entry in self?.dragItem(entry) }
         history.onDragSelection = { [weak self] ids in
@@ -952,7 +956,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard changed else { return }
             DispatchQueue.main.async {
                 self?.closeUnavailablePinnedPreviews(in: store)
-                self?.browser?.refreshAfterStorageChange()
+                if let browser = self?.browser, browser.isPresented {
+                    browser.refreshAfterStorageChange(waitingForReorder: true)
+                }
                 if self?.database?.window?.isVisible == true { self?.database?.refresh() }
             }
         }
@@ -986,7 +992,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         captureRules = preferences.blockedPatterns.compactMap { try? NSRegularExpression(pattern: $0) }
         contentExclusions = ClipboardExclusionMatcher(preferences.contentExclusionRules)
         board?.contentExclusions = contentExclusions
-        browser?.refresh()
+        // Settings only change the layout of All. Retention refreshes the
+        // results after a write, and other controls update the live view below.
+        let layout = preferences.panelStyle
+        let layoutChanged = layout != appliedAllLayout
+        appliedAllLayout = layout
+        if let browser, browser.isPresented {
+            if runMaintenance { browser.refreshVisibleTimestamps() }
+            if (layoutChanged && browser.filter == .all) || (runMaintenance && browser.hasDateDependentFilter) {
+                browser.refreshAfterStorageChange(waitingForReorder: true)
+            }
+        }
         browser?.vimNavigation = preferences.vimNavigation
         updateNavigationShortcuts()
         browser?.candidatePasteModifier = preferences.candidatePasteModifier

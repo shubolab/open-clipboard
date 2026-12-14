@@ -98,13 +98,13 @@ extension HistoryNavigationChecks {
         }
 
         history.onEndingPage = { _, text, _, _ in reads.append(text); return old }
-        func openPage(fromEnd: Bool) throws -> Request {
+        func openPage(fromEnd: Bool, selection: [Int64]? = nil) throws -> Request {
             history.dismiss()
             requests.removeAll()
             reads.removeAll()
             pastes.removeAll()
             let snapshot = HistoryPanelSnapshot(
-                filter: .all, query: "restored", selection: [matches[1].id],
+                filter: .all, query: "restored", selection: selection ?? [matches[1].id],
                 firstVisibleID: matches.first?.id, visibleOffset: 0, scrollY: 0,
                 requiredRows: 112, loadedFromEnd: fromEnd, keepsUnloadedSelection: false,
                 offPageOrder: [], style: .rich, focusesResults: true
@@ -140,11 +140,37 @@ extension HistoryNavigationChecks {
         try expect(replaced.token.isCancelled && !replacement.fromEnd && replacement.limit == 81
                    && history.selectedEntries() == [old[1]] && pastes.isEmpty && reads.isEmpty,
                    "Editing the query cancels the opening viewport, edge and queued Return")
-        let expired = try openPage(fromEnd: false)
+        for previous in [[matches[1].id], [old[1].id, matches[1].id]] {
+            for earlyReturn in [true, false] {
+                let expired = try openPage(fromEnd: false, selection: previous)
+                if earlyReturn { try confirm() }
+                expired.reply(old)
+                try confirm()
+                try expect(history.selectedEntries().isEmpty && pastes.isEmpty,
+                           "Return on either side of a refresh cannot paste a replacement or a partial batch")
+                try down()
+                try confirm()
+                try expect(pastes == [[old[0]]], "An explicit new selection restores normal confirmation")
+            }
+            let numbered = try openPage(fromEnd: false, selection: previous)
+            try key(kVK_ANSI_2, "2", .command)
+            numbered.reply(old)
+            try confirm()
+            try expect(pastes == [[old[1]]] && history.selectedEntries().isEmpty,
+                       "A digit addresses a fresh slot without reviving an expired selection")
+        }
+        let moved = try openPage(fromEnd: false)
+        try down()
         try confirm()
-        expired.reply(old)
-        try expect(history.selectedEntries().isEmpty && pastes.isEmpty,
-                   "Expiry of the saved selection cannot redirect a queued Return to the first clip")
+        moved.reply(old)
+        try expect(pastes.isEmpty, "Queued arrows cannot redirect a confirmation after losing their original anchor")
+
+        history.dismiss()
+        requests.removeAll()
+        history.present(anchor: .centered, lists: [], startIn: .all, loadsInitialPageAsynchronously: true)
+        try confirm()
+        try pending("").reply(old)
+        try expect(pastes == [[old[0]]], "Without a saved selection, Return still chooses the first new clip")
         let interrupted = try openPage(fromEnd: false)
         try confirm()
         history.dismiss()

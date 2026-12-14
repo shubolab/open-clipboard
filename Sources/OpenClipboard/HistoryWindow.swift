@@ -439,6 +439,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         let bottomInset: CGFloat
     }
     private var candidateRows: [CandidateRow] = []
+    private var candidateModifierFlags: NSEvent.ModifierFlags = []
     private var showsCandidateShortcuts = false
     private var candidateUpdatePending = false
     private var transientLinkQuery: String?
@@ -1915,12 +1916,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         refreshing = true
         defer { finishRefreshing() }
         if restoresSelection, let previous = state.selection, !pinnedRefresh || !previous.isEmpty {
-            restoreSelection(previous, keepsUnloaded: state.keepsUnloadedSelection, leavesCurrentIfMissing: !pinnedRefresh)
+            restoreSelection(previous, keepsUnloaded: state.keepsUnloadedSelection, requiringAll: true)
             if unloadedSelection != nil {
                 offPageOrder = state.offPageOrder
                 offPageEntry = state.offPageEntry
             }
-            if pinnedRefresh, selectedEntryIDs.count != previous.count { clearExpiredSelection() }
         }
         window?.contentView?.layoutSubtreeIfNeeded()
         let scroll = style == .grid ? gridScroll : listScroll
@@ -1959,17 +1959,6 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         }
         let rows = NSIntersectionRange(timeline.rows(in: listScroll.documentVisibleRect), NSRange(0..<entries.count))
         return rows.length > 0 ? rows.location..<NSMaxRange(rows) : nil
-    }
-
-    // A saved selection may have expired while opening. Never redirect a
-    // queued action to the fallback first row or to only part of a batch.
-    // Numbered shortcuts explicitly target a slot in the new viewport.
-    private func discardExpiredSelection(afterRestoring state: HistoryPanelSnapshot, for command: SearchCommand?) -> Bool {
-        guard let command, let ids = state.selection, !ids.isEmpty else { return false }
-        if case .paste(_, .candidate) = command { return false }
-        guard selectedEntryIDs != ids else { return false }
-        if !requiresReselection { clearExpiredSelection() }
-        return true
     }
 
     func finishOpeningCapture(newCaptures: Int, resetsHistory: Bool, canPaste: Bool,
@@ -2257,10 +2246,15 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
         select([])
     }
 
-    private func restoreSelection(_ ids: [Int64], keepsUnloaded: Bool, leavesCurrentIfMissing: Bool = false) {
+    private func restoreSelection(_ ids: [Int64], keepsUnloaded: Bool, requiringAll: Bool = false) {
         let indices = Dictionary(uniqueKeysWithValues: entries.enumerated().map { ($0.element.id, $0.offset) })
         let restored = ids.compactMap { indices[$0] }
-        if leavesCurrentIfMissing, !keepsUnloaded, !ids.isEmpty, restored.isEmpty { return }
+        // Enforce a complete saved selection even if Return arrives after
+        // this read. Off-page IDs are checked together by withSelection.
+        if requiringAll, !keepsUnloaded, restored.count != ids.count {
+            clearExpiredSelection()
+            return
+        }
         selectionOrder = restored
         let carriedIDs = keepsUnloaded && restored.count != ids.count ? ids : nil
         select(IndexSet(restored), unloadedIDs: carriedIDs)
@@ -2497,9 +2491,11 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
 
     func controlTextDidChange(_ notification: Notification) {
         guard notification.object as? NSSearchField === search else { return }
+        // Committing marked text need not generate another flagsChanged.
+        // Hide the numbers while composing without forgetting held keys.
+        updateCandidateModifiers(candidateModifierFlags)
         if searchHasMarkedText {
             invalidatePendingPaste()
-            updateCandidateModifiers([])
             return
         }
         let previouslyReady = openingCapture == nil && renderedQuery == Query(filter: filter, text: committedSearchText)
@@ -2565,9 +2561,15 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
             render(results, for: query, maximumVisible: rows, fromEnd: fromEnd)
             if let resume {
                 restoreViewport(resume, pinnedRefresh: pinnedRefresh)
-                if discardExpiredSelection(afterRestoring: resume, for: searchInput.command) {
-                    searchInput.command = nil
-                    searchInput.capture?.onSuppressedPaste?()
+                if requiresReselection, let command = searchInput.command {
+                    // A queued arrow no longer has its original anchor. Only
+                    // an explicit digit identifies a slot in the new viewport.
+                    switch command {
+                    case .paste(_, .candidate): break
+                    default:
+                        searchInput.command = nil
+                        searchInput.capture?.onSuppressedPaste?()
+                    }
                 }
             }
             replaySearchInput(for: query)
@@ -2743,6 +2745,7 @@ final class HistoryWindow: NSWindowController, NSWindowDelegate, NSTableViewData
     }
 
     func updateCandidateModifiers(_ flags: NSEvent.ModifierFlags, force: Bool = false) {
+        candidateModifierFlags = flags
         // Marked text owns digit keys even while the previous results remain visible.
         let composing = (window?.firstResponder as? NSTextView)?.hasMarkedText() == true
         let shouldShow = !composing && matchesCandidateModifiers(flags) && titleEdit == nil && pendingDeletion == nil

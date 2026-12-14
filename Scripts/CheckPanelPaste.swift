@@ -1797,6 +1797,46 @@ struct CheckPanelPaste {
         try check(panel.makeFirstResponder(list), "Could not return to the list after Find")
     }
 
+    private static func checkPreferenceRefresh(_ delegate: AppDelegate, history: HistoryWindow) async throws {
+        guard let (store, writer, preferences, _) = delegate.panelTestSession,
+              let read = history.onSearch, let context = history.pasteContext,
+              context.query.filter == .all, !context.ids.isEmpty else {
+            throw Failure(reason: "Missing a settled All page for preference changes")
+        }
+        let capturing = preferences.monitorEnabled
+        let vim = preferences.vimNavigation
+        let layout = preferences.panelStyle
+        let alternate: HistoryPanelStyle = layout == .compact ? .rich : .compact
+        var reads = 0
+        history.onSearch = { terms, offset, limit, fromEnd, cancellation, completion in
+            reads += 1
+            read(terms, offset, limit, fromEnd, cancellation, completion)
+        }
+        defer {
+            history.onSearch = read
+            preferences.monitorEnabled = capturing
+            preferences.vimNavigation = vim
+            preferences.panelStyle = layout
+        }
+        try await withLockedStore(store) {
+            delegate.setCaptureEnabled(!capturing)
+            preferences.vimNavigation = !vim
+            try check(writer.isPaused == capturing && history.vimNavigation != vim,
+                      "Monitoring and keyboard settings must take effect while the store is busy")
+            delegate.setCaptureEnabled(capturing)
+            preferences.vimNavigation = vim
+            try check(reads == 0 && history.pasteContext == context,
+                      "Unrelated settings must preserve the selection and skip history reads")
+            preferences.panelStyle = alternate
+            try check(reads == 1 && history.panelSnapshot()?.style == layout,
+                      "A layout change should request one background page and keep the old page usable")
+        }
+        try await wait("The changed layout was not applied") { history.panelSnapshot()?.style == alternate }
+        preferences.panelStyle = layout
+        try await wait("The original layout was not restored") { history.panelSnapshot()?.style == layout }
+        try check(history.pasteContext?.ids == context.ids, "Layout refresh changed the selected clip")
+    }
+
     private static func checkLockedPaging(_ delegate: AppDelegate, store: HistoryStore, history: HistoryWindow, panel: NSWindow,
                                           board: NSPasteboard) async throws {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
@@ -1804,6 +1844,7 @@ struct CheckPanelPaste {
         let version = board.changeCount
         history.navigate(.all)
         try await wait("First unfiltered page did not load") { history.visibleEntries.elementsEqual(rows.prefix(80)) }
+        try await checkPreferenceRefresh(delegate, history: history)
         guard rows.count > 160, let root = panel.contentView,
               let list = descendants(root).compactMap({ $0 as? NSTableView }).first(where: { $0.doubleAction != nil }),
               let scroll = list.enclosingScrollView, panel.makeFirstResponder(list),

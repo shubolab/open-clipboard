@@ -1,3 +1,8 @@
+0.19.55
+• Narrow cards keep search matches visible. Source icons and spacing adjust as you widen the window so titles and text keep their space.
+• Hold the quick selection modifier through text composition to see numbers again when results are ready. If a saved selection lost a clip, choose again before pasting.
+• Pausing capture or changing Vim navigation with the panel open no longer reloads the history list.
+
 0.19.54
 • In the history list, press ⌘O or choose Open from the context menu to pick a file from a group. Parent folders distinguish duplicate names. The menu highlights the file in the quick preview or the best search match.
 • Use arrow keys across pages in quick and pinned file previews. Groups with more than 50 files also have first, last and page controls.

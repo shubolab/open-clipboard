@@ -69,7 +69,7 @@ struct RecordDemo {
         window.orderBack(nil)
         defer { window.orderOut(nil) }
 
-        let delays = [1.10, 1.35, 1.10, 1.20, 0.65, 0.95, 0.65, 0.85, 1.10, 1.15, 0.55, 1.10, 0.65,
+        let delays = [1.10, 1.10, 1.45, 1.15, 1.10, 1.20, 0.65, 0.95, 0.65, 0.85, 1.10, 1.15, 0.55, 1.10, 0.65,
                       0.30, 0.25, 0.25, 0.25, 1.05, 0.70, 0.85, 1.35, 0.55]
         let url = directory.appendingPathComponent("history-panel.gif")
         guard let gif = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString,
@@ -137,8 +137,17 @@ struct RecordDemo {
         try sidebar(true)
         try capture(selection: 0)
         guard scroll.bounds.width < fullWidth - 100 else { throw CocoaError(.featureUnsupported) }
+        search.stringValue = "设计"
+        history.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: search))
+        history.updateCandidateModifiers(.command)
+        try capture(selection: 0)
+        guard history.visibleEntries.map(\.id) == [0, 2, 7, 18].map({ ids[$0] }),
+              history.candidateShortcut(at: 1) == "⌘ 2" else { throw CocoaError(.fileReadCorruptFile) }
+        history.updateCandidateModifiers([])
         try sidebar(false)
         guard scroll.bounds.width == fullWidth else { throw CocoaError(.featureUnsupported) }
+        try capture(selection: 0)
+        try key(kVK_ANSI_R, "r", .command)
         history.updateCandidateModifiers(.command)
         try capture(selection: 0)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 60))

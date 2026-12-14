@@ -168,10 +168,19 @@ extension HistoryNavigationChecks {
         editor.unmarkText()
         history.controlTextDidChange(change)
         history.refresh()
-        history.updateCandidateModifiers([])
-        history.updateCandidateModifiers(.command)
         try expect(history.candidateShortcut(at: 0) == "⌘ 1" && history.handleKey(digit) == nil
-                   && confirmed == [[rows[0]]], "A fresh Command press restores quick paste after composition")
+                   && confirmed == [[rows[0]]], "Holding Command through composition restores the number and quick paste")
+        editor.setMarkedText("音", selectedRange: NSRange(location: 1, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        history.controlTextDidChange(change)
+        history.updateCandidateModifiers([])
+        editor.unmarkText()
+        history.controlTextDidChange(change)
+        history.refresh()
+        try expect(history.candidateShortcut(at: 0) == nil && confirmed == [[rows[0]]],
+                   "Releasing Command while choosing characters keeps the numbers hidden after commit")
+        history.updateCandidateModifiers(.command)
+        try expect(history.candidateShortcut(at: 0) == "⌘ 1", "Pressing Command after composition shows fresh numbers")
         history.updateCandidateModifiers([])
         history.navigate(.all, search: "拼音")
         try expect(window.makeFirstResponder(search) && search.currentEditor() != nil && search.stringValue == "拼音",

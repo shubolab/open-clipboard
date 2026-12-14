@@ -223,6 +223,8 @@ private final class ClipCardView: NSView {
     private var search: HistoryCardSearch?
     private var fullHeading: HistoryCardSearch.Alternative?
     private var fullBody: HistoryCardSearch.Alternative?
+    private var headingMatch: HistoryCardSearch.Match?
+    private var bodyMatch: HistoryCardSearch.Match?
     private var excerpt: NSAttributedString?
     private var adaptsRichTextInDarkMode = true
     private var excerptBackground: NSColor?
@@ -274,25 +276,32 @@ private final class ClipCardView: NSView {
     private func refreshCardAppearance() {
         var contrast = swatch.map(Self.readableColor)
         excerptBackground = nil
+        headingMatch = nil
+        bodyMatch = nil
         if let excerpt {
             let appearance = effectiveAppearance
             appearance.performAsCurrentDrawingAppearance {
                 let dark = adaptsRichTextInDarkMode && appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
                 let presentation = RichTextCardAppearance(excerpt, adaptForDarkMode: dark)
-                body.attributedStringValue = search?.marked(presentation.text, reposition: true) ?? presentation.text
+                bodyMatch = search?.match(presentation.text)
+                body.attributedStringValue = bodyMatch?.compact ?? presentation.text
                 excerptBackground = presentation.background
                 contrast = presentation.foreground
             }
             needsLayout = true
         } else if let search {
-            body.attributedStringValue = search.label(body.stringValue, font: .systemFont(ofSize: NSFont.systemFontSize),
-                                                      ink: contrast ?? .labelColor)
+            let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            let ink = contrast ?? .labelColor
+            bodyMatch = fullBody.flatMap { search.match($0, font: font, ink: ink) }
+            body.attributedStringValue = bodyMatch?.compact ?? search.label(body.stringValue, font: font, ink: ink)
         } else {
             body.textColor = contrast ?? .labelColor
         }
         if let search, !title.isHidden {
-            title.attributedStringValue = search.label(title.stringValue, font: .boldSystemFont(ofSize: NSFont.systemFontSize),
-                                                       ink: contrast ?? .labelColor)
+            let font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
+            let ink = contrast ?? .labelColor
+            headingMatch = fullHeading.flatMap { search.match($0, font: font, ink: ink) }
+            title.attributedStringValue = headingMatch?.compact ?? search.label(title.stringValue, font: font, ink: ink)
         } else {
             title.textColor = contrast ?? .labelColor
         }
@@ -348,6 +357,8 @@ private final class ClipCardView: NSView {
         search = nil
         fullHeading = nil
         fullBody = nil
+        headingMatch = nil
+        bodyMatch = nil
         excerpt = nil
         excerptBackground = nil
         timestamp = nil
@@ -425,8 +436,8 @@ private final class ClipCardView: NSView {
             preview = hasTitle ? entry.kind.label : caption
         }
         filePath = singleFile && style == .rich && matchedFile == nil ? text : nil
-        if singleFile, style == .rich, matchedFile != nil {
-            fullBody = .init(text, compact: preview)
+        if matchedFile != nil {
+            fullBody = .init(singleFile && style == .rich ? text : nil, compact: preview, file: true)
         } else {
             fullBody = search != nil && !text.isEmpty && entry.kind != .file && colorSample == nil
                 ? .init(text, compact: preview) : nil
@@ -464,11 +475,13 @@ private final class ClipCardView: NSView {
                 self.fullBody = nil
                 if hasPaths {
                     self.body.stringValue = search.fileCaption(fragment, in: text, truncated: truncated)
+                    self.fullBody = .init(nil, compact: self.body.stringValue, file: true)
                     self.setAccessibilityLabel(caption + "\n" + fragment)
                     self.timestamp?.toolTipPrefix = fragment + "\n" + source + " · "
                     self.refreshTimestamp(now: .now)
                 } else {
                     self.body.stringValue = search.snippet(fragment)
+                    self.fullBody = .init(fragment, compact: self.body.stringValue)
                 }
                 self.refreshCardAppearance()
                 self.needsLayout = true
@@ -573,22 +586,25 @@ private final class ClipCardView: NSView {
     override func layout() {
         super.layout()
         let grid = style == .grid
-        // The sidebar leaves just 147 pt per row at minimum panel width.
-        // Put the small source icon below the heading so the entire first
-        // line is available for the title and date, even in the rich list.
-        let narrow = !grid && bounds.width < 248
-        let inset: CGFloat = narrow ? 12 : 20
-        let iconSize: CGFloat = narrow ? 22 : 32
+        // Grow the margins and the icon together. Moving the entire title
+        // past the icon at one breakpoint used to cost 76 pt on a 1 pt resize.
+        let expansion = grid ? 1 : min(1, max(0, (bounds.width - 247) / 83))
+        let narrow = expansion < 1
+        let inset = 12 + (8 * expansion).rounded()
+        let iconSize = 22 + 2 * (5 * expansion).rounded()
         let showIcon = style == .rich && bounds.width >= 140
         icon?.isHidden = !showIcon
         if showIcon {
             icon?.frame = NSRect(x: inset, y: floor(bounds.midY) - iconSize / 2, width: iconSize, height: iconSize)
         }
-        let left: CGFloat = showIcon ? inset + iconSize + (narrow ? 8 : 15) : (grid ? 15 : inset)
+        // Round the combined horizontal cost once so each extra point
+        // buys at least as much space for text, including on 1× displays.
+        let margins = showIcon ? 54 + (33 * expansion).rounded() : 24 + (16 * expansion).rounded()
+        let left: CGFloat = grid ? 15 : margins - inset
         let right = bounds.maxX - inset
         let width = max(0, right - left)
-        let headingLeft = narrow ? inset : left
-        let headingY: CGFloat = narrow ? 8 : 10
+        let headingLeft = showIcon ? 12 + (55 * expansion).rounded() : left
+        let headingY: CGFloat = 8 + (2 * expansion).rounded()
         // NSTextField's intrinsic width excludes the cell's horizontal padding.
         let timeWidth = min(max(0, right - headingLeft), ceil(time.cell?.cellSize.width ?? time.fittingSize.width))
         time.frame = NSRect(x: right - timeWidth, y: headingY, width: timeWidth, height: 15)
@@ -601,7 +617,8 @@ private final class ClipCardView: NSView {
 
         // Only the heading shares a line with the timestamp. Keep body text
         // below it full width even for a long local date or an active shortcut.
-        let headingWidth = time.frame.minX - (narrow ? 6 : 20) - headingLeft
+        let headingMargins: CGFloat = grid ? 55 : 30 + ((showIcon ? 77 : 30) * expansion).rounded()
+        let headingWidth = bounds.width - headingMargins - timeWidth
         let stacked = (grid || narrow) && headingWidth < 44 && !title.isHidden
         let titleY: CGFloat = stacked ? (grid ? 28 : 24) : headingY
         let footer = !pin.isHidden || !shortcut.isHidden
@@ -610,13 +627,9 @@ private final class ClipCardView: NSView {
         let titleWidth = footer && badgeY < titleY + 17 ? besideBadge : width
         title.frame = NSRect(x: stacked ? left : headingLeft, y: titleY,
                              width: stacked ? titleWidth : max(0, headingWidth), height: 17)
-        if let search, let fullHeading {
-            let font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
-            let value = fullHeading.fitting(width: title.frame.width, height: 17, lines: 1, font: font)
-            if title.stringValue != value {
-                let color = swatch.map(Self.readableColor) ?? (excerptBackground == nil ? .labelColor : pin.contentTintColor ?? .labelColor)
-                title.attributedStringValue = search.label(value, font: font, ink: color)
-            }
+        if let headingMatch {
+            let value = headingMatch.fitting(width: title.frame.width, height: 17, lines: 1)
+            if title.stringValue != value.string { title.attributedStringValue = value }
         }
         editorFrame = title.frame
         if title.isHidden || headingWidth < 44 {
@@ -689,13 +702,10 @@ private final class ClipCardView: NSView {
             return NSRect(x: left, y: grid || !title.isHidden ? top : centered, width: width, height: height)
         }
         var textWidth = width
-        if let search, let fullBody, excerpt == nil {
-            let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-            let value = fullBody.fitting(width: footer && !reserveBottom ? besideBadge : width,
-                                         height: available, lines: lines, font: font)
-            if body.stringValue != value {
-                body.attributedStringValue = search.label(value, font: font, ink: .labelColor)
-            }
+        if let bodyMatch {
+            let value = bodyMatch.fitting(width: footer && !reserveBottom ? besideBadge : width,
+                                          height: available, lines: lines)
+            if body.stringValue != value.string { body.attributedStringValue = value }
         }
         if let filePath {
             if footer && badgeY < top + 34 { textWidth = besideBadge }

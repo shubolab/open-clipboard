@@ -5,31 +5,144 @@ typealias HistoryContextRequest = @MainActor (ClipSummary, String) async -> Stri
 
 /// Presentation only. Actions, drag writers and editors always use the original clip.
 struct HistoryCardSearch {
-    /// Keep short URLs and titles intact when they fit. No measurement
-    /// of very long or unrelated text is needed while scrolling.
+    /// Retain only the card-sized text. Prefer the original wording when a
+    /// short URL, path or title fits, even after shrinking and growing a cell.
     struct Alternative {
-        let original: String
+        let original: String?
         let compact: String
+        let file: Bool
 
-        init?(_ original: String, compact: String) {
-            guard original != compact, original.utf16.count <= 512 else { return nil }
+        init(_ original: String?, compact: String, file: Bool = false) {
+            self.original = original.flatMap { $0 != compact && $0.utf16.count <= 512 ? $0 : nil }
+            self.compact = compact
+            self.file = file
+        }
+    }
+
+    /// A prepared match belongs to a visible cell, not to the history store.
+    /// Keep only the last measurement as the user scrolls or resizes the panel.
+    final class Match {
+        private let original: NSAttributedString?
+        let compact: NSAttributedString
+        private let hit: NSRange
+        private let split: Int?
+        private let nameHit: NSRange?
+        private var last: (size: NSSize, lines: Int, value: NSAttributedString)?
+
+        fileprivate init?(search: HistoryCardSearch, original: NSAttributedString?,
+                          compact: NSAttributedString, file: Bool = false) {
+            let text = compact.string as NSString
+            guard let hit = search.firstMatch(in: text) else { return nil }
             self.original = original
             self.compact = compact
+            self.hit = hit
+            let divider = file ? text.range(of: "/\n").location : NSNotFound
+            if divider != NSNotFound, divider >= NSMaxRange(hit), divider + 2 < text.length {
+                split = divider
+                nameHit = search.firstMatch(in: text.substring(from: divider + 2) as NSString)
+            } else {
+                split = nil
+                nameHit = nil
+            }
         }
 
-        func fitting(width: CGFloat, height: CGFloat, lines: Int, font: NSFont) -> String {
-            let available = width - 5
-            guard available > 0 else { return compact }
-            let attributes: [NSAttributedString.Key: Any] = [.font: font]
-            let value = original as NSString
-            if value.size(withAttributes: attributes).width <= available,
-               !original.contains(where: \.isNewline) { return original }
-            guard lines > 1 else { return compact }
-            let bounds = value.boundingRect(with: NSSize(width: available, height: .greatestFiniteMagnitude),
-                                            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes)
-            let lineHeight = ceil(font.ascender - font.descender + font.leading)
-            return ceil(bounds.height) <= min(height, CGFloat(lines) * lineHeight) ? original : compact
+        func fitting(width: CGFloat, height: CGFloat, lines: Int) -> NSAttributedString {
+            let size = NSSize(width: floor(width) - 5, height: floor(height))
+            if let last, last.size == size && last.lines == lines { return last.value }
+            let value = measure(size, lines: lines)
+            last = (size, lines, value)
+            return value
         }
+
+        private func measure(_ size: NSSize, lines: Int) -> NSAttributedString {
+            guard size.width > 0, size.height > 0 else { return compact }
+            if let original, fits(original, in: size, lines: lines) { return original }
+            if fits(compact, in: size, lines: lines) { return compact }
+            if let split {
+                // A long matched directory must not consume the filename's line.
+                let name = compact.attributedSubstring(from: NSRange(location: split + 2, length: compact.length - split - 2))
+                let folder = compact.attributedSubstring(from: NSRange(location: 0, length: split))
+                let filename = nameHit.map { focused(name, around: $0, width: size.width) } ?? name
+                if lines == 1 || size.height < 2 * lineHeight(compact) {
+                    return nameHit == nil ? focused(folder, around: hit, width: size.width) : filename
+                }
+                let divider = NSAttributedString(string: "/\n", attributes: compact.attributes(at: split, effectiveRange: nil))
+                let heading = focused(folder, around: hit, width: size.width - ceil(divider.size().width), singleLine: true)
+                let result = NSMutableAttributedString(attributedString: heading)
+                result.append(divider)
+                result.append(filename)
+                return result
+            }
+            return focused(compact, around: hit, width: size.width)
+        }
+
+        private func lineHeight(_ value: NSAttributedString) -> CGFloat {
+            let font = value.attribute(.font, at: 0, effectiveRange: nil) as? NSFont ?? .systemFont(ofSize: NSFont.systemFontSize)
+            return ceil(font.ascender - font.descender + font.leading)
+        }
+
+        private func fits(_ value: NSAttributedString, in size: NSSize, lines: Int) -> Bool {
+            if !value.string.contains(where: \.isNewline), ceil(value.size().width) <= size.width { return true }
+            guard lines > 1 else { return false }
+            let bounds = value.boundingRect(with: NSSize(width: size.width, height: .greatestFiniteMagnitude),
+                                            options: [.usesLineFragmentOrigin, .usesFontLeading])
+            return ceil(bounds.height) <= min(size.height, CGFloat(lines) * lineHeight(value))
+        }
+
+        // The ordinary excerpt has already bounded the prefix to a few
+        // characters. Measure those glyphs in their actual fonts, avoiding
+        // truncation in the middle of emoji and combining sequences.
+        private func focused(_ value: NSAttributedString, around range: NSRange, width: CGFloat,
+                             singleLine: Bool = false) -> NSAttributedString {
+            if singleLine && ceil(value.size().width) <= width { return value }
+            let text = value.string as NSString
+            let match = value.attributedSubstring(from: range)
+            let end = NSMaxRange(range)
+            let font = value.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont
+            let dots = NSAttributedString(string: "…", attributes: [.font: font ?? .systemFont(ofSize: NSFont.systemFontSize)])
+            let reserve = ceil(dots.size().width)
+            let trailing = end < value.length ? reserve : 0
+            let prefixWidth = width - ceil(match.size().width) - trailing
+            guard prefixWidth >= 0 else { return match }
+            var start = range.location
+            if start > 0 {
+                let prefix = value.attributedSubstring(from: NSRange(location: 0, length: start))
+                if ceil(prefix.size().width) <= prefixWidth, !prefix.string.contains(where: \.isNewline) {
+                    start = 0
+                } else {
+                    var space = prefixWidth - reserve
+                    while space > 0 && start > 0 {
+                        let prior = text.rangeOfComposedCharacterSequence(at: start - 1)
+                        let glyph = value.attributedSubstring(from: prior)
+                        space -= ceil(glyph.size().width)
+                        guard space >= 0, !glyph.string.contains(where: \.isNewline) else { break }
+                        start = prior.location
+                    }
+                }
+            }
+            if start == 0 && !singleLine { return value }
+            let result = NSMutableAttributedString()
+            if start > 0 && prefixWidth >= reserve { result.append(dots) }
+            let limit = singleLine ? end : value.length
+            result.append(value.attributedSubstring(from: NSRange(location: start, length: limit - start)))
+            if singleLine && end < value.length { result.append(dots) }
+            return result
+        }
+    }
+
+    private func firstMatch(in text: NSString) -> NSRange? {
+        terms.compactMap { first($0, in: text) }.min { $0.location < $1.location }
+    }
+
+    func match(_ source: Alternative, font: NSFont, ink: NSColor) -> Match? {
+        Match(search: self, original: source.original.map { label($0, font: font, ink: ink) },
+              compact: label(source.compact, font: font, ink: ink), file: source.file)
+    }
+
+    func match(_ styled: NSAttributedString) -> Match? {
+        let compact = marked(styled, reposition: true)
+        let original = compact.string != styled.string && styled.length <= 512 ? marked(styled) : nil
+        return Match(search: self, original: original, compact: compact)
     }
 
     private let terms: [String]
@@ -105,12 +218,21 @@ struct HistoryCardSearch {
     // The header is one line. In a two-line card, several short lines
     // before a hit can hide it even when it is close to the beginning.
     private func start(in source: NSString, heading: Bool) -> Int {
-        guard let hit = terms.compactMap({ first($0, in: source)?.location }).min(), hit > 0 else { return 0 }
+        guard let hit = firstMatch(in: source)?.location, hit > 0 else { return 0 }
         let text = source.substring(to: hit)
         if text.count <= (heading ? 5 : 15), !text.contains(where: \.isNewline) { return 0 }
         let tail = text.suffix(heading ? 3 : 6)
         let prefix = tail.lastIndex(where: \.isNewline).map { tail[tail.index(after: $0)...] } ?? tail
-        return prefix.allSatisfy(\.isWhitespace) ? hit : hit - prefix.utf16.count
+        guard !prefix.allSatisfy(\.isWhitespace) else { return hit }
+        // Avoid starting with "…lack" when the short word "Slack" fits.
+        // Do not walk back through an entire identifier or a long URL.
+        func isWord(_ c: Character) -> Bool { c.isASCII && (c.isLetter || c.isNumber || c == "_") }
+        var length = prefix.utf16.count
+        if let first = prefix.first, isWord(first) {
+            let previous = text[..<prefix.startIndex].suffix(10).reversed().prefix(while: isWord)
+            if previous.count < 10 { length += previous.count }
+        }
+        return hit - length
     }
 
     func snippet(_ value: String, heading: Bool = false) -> String {

@@ -67,6 +67,7 @@ extension HistoryNavigationChecks {
                    "Pin, candidate key and two-line content fit together")
         try expect(cell.bounds.contains(cell.titleEditorFrame(in: cell)), "Inline title editor stays inside its row")
         try checkNarrowCards(named: named)
+        try checkCandidateWidths(in: store)
 
         let item = HistoryCard()
         item.view.frame = NSRect(x: 0, y: 0, width: 160, height: 165)
