@@ -4,12 +4,11 @@ import ClipboardCore
 @MainActor
 final class AboutWindowController: NSWindowController, NSWindowDelegate {
     var onClose: (() -> Void)?
-    var onDiagnosticReport: (() -> DiagnosticReport?)?
-
-    private let statisticsHeading = NSTextField(labelWithString: uiText("Loading statistics…"))
-    private let copies = NSTextField(labelWithString: "—")
-    private let pastes = NSTextField(labelWithString: "—")
-    private let newClips = NSTextField(labelWithString: "—")
+    private let content = AboutContentView()
+    var onDiagnosticReport: (() -> DiagnosticReport?)? {
+        get { content.onDiagnosticReport }
+        set { content.onDiagnosticReport = newValue }
+    }
 
     init() {
         let window = NSWindow(
@@ -20,7 +19,7 @@ final class AboutWindowController: NSWindowController, NSWindowDelegate {
         window.title = uiText("About Open Clipboard")
         window.isReleasedWhenClosed = false
         window.delegate = self
-        buildContent(in: window)
+        window.contentView = content
         window.center()
     }
 
@@ -32,18 +31,25 @@ final class AboutWindowController: NSWindowController, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
     }
 
-    func updateStatistics(_ statistics: HistoryUsageStatistics?) {
-        statisticsHeading.stringValue = statistics == nil ? uiText("Statistics unavailable") : uiText("Clipboard Usage")
-        copies.stringValue = statistics?.copies.formatted() ?? "—"
-        pastes.stringValue = statistics?.pastes.formatted() ?? "—"
-        newClips.stringValue = statistics?.newClips.formatted() ?? "—"
-    }
+    func updateStatistics(_ statistics: HistoryUsageStatistics?) { content.updateStatistics(statistics) }
 
     func windowWillClose(_ notification: Notification) {
         onClose?()
     }
+}
 
-    private func buildContent(in window: NSWindow) {
+@MainActor
+final class AboutContentView: NSView {
+    var onDiagnosticReport: (() -> DiagnosticReport?)?
+
+    private let statisticsHeading = NSTextField(labelWithString: uiText("Loading statistics…"))
+    private let copies = NSTextField(labelWithString: "—")
+    private let pastes = NSTextField(labelWithString: "—")
+    private let newClips = NSTextField(labelWithString: "—")
+
+    init() {
+        super.init(frame: .zero)
+
         let icon = NSImageView(image: NSApp.applicationIconImage)
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.setAccessibilityElement(false)
@@ -75,8 +81,8 @@ final class AboutWindowController: NSWindowController, NSWindowDelegate {
         statistics.orientation = .vertical
         statistics.alignment = .leading
         statistics.spacing = 10
-        let notes = DialogActionButton(uiText("Release Notes…")) { [weak window] in
-            guard let window, window.attachedSheet == nil else { return }
+        let notes = DialogActionButton(uiText("Release Notes…")) { [weak self] in
+            guard let window = self?.window, window.attachedSheet == nil else { return }
             ReleaseNotes.present(relativeTo: window)
         }
         let diagnostics = DialogActionButton(settingsText("Diagnostic Report…")) { [weak self] in
@@ -91,18 +97,31 @@ final class AboutWindowController: NSWindowController, NSWindowDelegate {
         body.spacing = 18
         body.translatesAutoresizingMaskIntoConstraints = false
 
-        guard let content = window.contentView else { return }
-        content.addSubview(body)
+        addSubview(body)
+        // Keep the labels and their counts close together in the wider settings tab.
+        let availableWidth = body.widthAnchor.constraint(equalToConstant: 396)
+        availableWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
             icon.widthAnchor.constraint(equalToConstant: 64),
             icon.heightAnchor.constraint(equalToConstant: 64),
-            body.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 26),
-            body.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -26),
-            body.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            availableWidth,
+            body.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -52),
+            body.centerXAnchor.constraint(equalTo: centerXAnchor),
+            body.centerYAnchor.constraint(equalTo: centerYAnchor),
             separator.widthAnchor.constraint(equalTo: body.widthAnchor),
             statistics.widthAnchor.constraint(equalTo: body.widthAnchor),
             actions.widthAnchor.constraint(equalTo: body.widthAnchor),
         ] + rows.map { $0.widthAnchor.constraint(equalTo: statistics.widthAnchor) })
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func updateStatistics(_ statistics: HistoryUsageStatistics?) {
+        statisticsHeading.stringValue = statistics == nil ? uiText("Statistics unavailable") : uiText("Clipboard Usage")
+        copies.stringValue = statistics?.copies.formatted() ?? "—"
+        pastes.stringValue = statistics?.pastes.formatted() ?? "—"
+        newClips.stringValue = statistics?.newClips.formatted() ?? "—"
     }
 
     private func statisticRow(_ title: String, value: NSTextField) -> NSStackView {

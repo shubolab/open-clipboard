@@ -58,6 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var about: AboutWindowController?
     private var welcome: WelcomeWindowController?
     private var settings: PreferencesWindowController?
+    private var lastSettingsPage: (PreferencesPage, ExclusionPreferencesView.Page) = (.general, .apps)
+    private var contentRulesWindow: ContentExclusionRulesWindowController?
     private var pasteAccessGuide: PasteAccessGuide?
     private var offeringPasteAccess = false
     private var database: DatabaseWindowController?
@@ -1034,6 +1036,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             pinned.setRichTextAdaptationEnabled(preferences.adaptRichTextInDarkMode)
             pinned.setWebPageLoadingAutomatically(preferences.loadWebPagesInPreview)
         }
+        settings?.refreshMonitoringControls()
         let pausesCapture = !preferences.monitorEnabled
         if let board, board.isPaused != pausesCapture {
             browser?.discardQueuedOpeningInput()
@@ -1501,24 +1504,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                        candidateKey: preferences.candidatePasteModifier.symbol, automaticPaste: automatic)
     }
 
+    private var showsUsage: Bool { about?.window?.isVisible == true || settings?.showsStatistics == true }
+
     private func refreshUsageIfVisible() {
-        guard let about, about.window?.isVisible == true, let store else { return }
-        work.async { [weak about, logger] in
+        guard showsUsage else { return }
+        guard let store else {
+            settings?.updateStatistics(nil)
+            about?.updateStatistics(nil)
+            return
+        }
+        work.async { [weak self, logger] in
             let statistics: HistoryUsageStatistics?
             do { statistics = try store.usageStatistics() }
             catch {
                 logger.error("Unable to read clipboard usage statistics")
                 statistics = nil
             }
-            DispatchQueue.main.async { [weak about] in
-                guard let about, about.window?.isVisible == true else { return }
-                about.updateStatistics(statistics)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.store === store else { return }
+                if let about = self.about, about.window?.isVisible == true { about.updateStatistics(statistics) }
+                self.settings?.updateStatistics(statistics)
             }
         }
     }
 
     private func recordHistoryReuse(_ action: HistoryReuseAction, in store: HistoryStore) {
-        let refreshesStatistics = about?.window?.isVisible == true
+        let refreshesStatistics = showsUsage
         work.async { [weak self, logger] in
             do { try store.recordReuse(action) }
             catch {
@@ -1586,8 +1597,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                 recoveryPaused: recovery?.canRetryRecovery == true, events: diagnosticEvents)
     }
 
+    private func presentContentRules(suggesting rule: ClipboardExclusionRule? = nil) {
+        let controller = contentRulesWindow ?? ContentExclusionRulesWindowController(preferences: preferences)
+        contentRulesWindow = controller
+        controller.onTestClipboard = { [weak self] in self?.board?.testContentExclusions() ?? .init(.unavailable) }
+        controller.onClose = { [weak self] in self?.contentRulesWindow = nil }
+        controller.present(suggesting: rule)
+    }
+
+    private func refreshVisibleContentRules() {
+        if contentRulesWindow?.window?.isVisible == true { contentRulesWindow?.refreshRules() }
+        settings?.refreshVisibleContentRules()
+    }
+
+    private func refreshVisibleContentRuleStatistics(for ids: Set<UUID>) {
+        if contentRulesWindow?.window?.isVisible == true { contentRulesWindow?.refreshStatistics(for: ids) }
+        settings?.refreshVisibleContentRuleStatistics(for: ids)
+    }
+
     private func settingsController() -> PreferencesWindowController {
-        let settings = self.settings ?? PreferencesWindowController(preferences: preferences, recovery: recovery)
+        if let settings { return settings }
+        let settings = PreferencesWindowController(preferences: preferences, recovery: recovery)
         self.settings = settings
         settings.historyDatabaseURL = store?.url
         settings.onResetDatabase = { [weak self] in self?.confirmDatabaseReset() }
@@ -1597,6 +1627,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.onPasteAccess = { [weak self] in self?.openAccessibilitySettings() }
         settings.onDiagnosticReport = { [weak self] in self?.makeDiagnosticReport() }
         settings.onTestClipboard = { [weak self] in self?.board?.testContentExclusions() ?? .init(.unavailable) }
+        settings.onShowStatistics = { [weak self] in self?.refreshUsageIfVisible() }
+        settings.onClose = { [weak self] page, rules in
+            self?.lastSettingsPage = (page, rules)
+            self?.settings = nil
+        }
+        settings.restoreSelection(lastSettingsPage.0, rules: lastSettingsPage.1)
+        if resettingDatabase { settings.setDatabaseResetInProgress(true) }
         return settings
     }
 
@@ -1877,7 +1914,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         work.async { [weak self] in
             guard hits.record(ruleID: ruleID, clipboardVersion: clipboardVersion, at: time, lifetime: lifetime)
             else { return }
-            DispatchQueue.main.async { [weak self] in self?.settings?.refreshVisibleContentRuleStatistics(for: [ruleID]) }
+            DispatchQueue.main.async { [weak self] in self?.refreshVisibleContentRuleStatistics(for: [ruleID]) }
         }
     }
 
@@ -1916,7 +1953,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if self.pendingWrites == 0 { self.latestQueuedCaptureVersion = nil }
                     self.queuedPayloadBytes -= bytes
                     self.captureCount &+= UInt64(savedCount)
-                    if let recordedHit { self.settings?.refreshVisibleContentRuleStatistics(for: [recordedHit]) }
+                    if let recordedHit { self.refreshVisibleContentRuleStatistics(for: [recordedHit]) }
                     if let firstRecordedID { self.lastRecordedClipboard = (clipboardVersion, firstRecordedID) }
                     if self.manualCaptureVersion == clipboardVersion {
                         if firstRecordedID != nil {
@@ -2166,13 +2203,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             return
                         }
                         app.dismissTransientPicker()
-                        app.settingsController().presentContentRules(suggesting: rule)
+                        app.presentContentRules(suggesting: rule)
                     }
                 }
             case .excludeSourceApp:
                 if let first, let bundleID = first.sourceBundleID, !bundleID.isEmpty {
                     preferences.blockedBundleIDs.insert(bundleID)
-                    settings?.reflectExcludedApp(bundleID)
+                    settings?.refreshVisibleContentRules()
                     showStatus(uiText("Copies from %@ will be ignored", first.sourceApp ?? bundleID), symbol: "checkmark.circle")
                 }
             case .open:
@@ -2352,12 +2389,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func presentExclusions(_ suggestions: [QuickExclusionCandidate], for entry: ClipSummary) {
         let dialog = QuickExclusionForm().makeDialog(
             candidates: self.preferences.availableExclusions(suggestions), appName: entry.sourceApp,
-            manage: { [weak self] in self?.settingsController().presentContentRules() }
+            manage: { [weak self] in self?.presentContentRules() }
         ) { [weak self] selected in
             guard let self else { return }
             let result = try self.preferences.addExclusions(selected)
-            if let id = result.blockedApp { self.settings?.reflectExcludedApp(id) }
-            self.settings?.refreshVisibleContentRules()
+            self.refreshVisibleContentRules()
             let message = result.duplicates > 0
                 ? uiText("Added %lld rules, skipped %lld duplicates", Int64(result.added), Int64(result.duplicates))
                 : uiText("Exclusions saved")
@@ -3573,7 +3609,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             errorAlert(uiText("Could not import the PasteNow exclusion rules"), error)
             return
         }
-        if merge.addedCount > 0 { settings?.refreshVisibleContentRules() }
+        if merge.addedCount > 0 { refreshVisibleContentRules() }
         parts.append(uiText("Added %lld exclusion rules", Int64(merge.addedCount)))
         parts.append(uiText("Skipped %lld duplicate exclusion rules", Int64(merge.duplicateCount)))
         parts.append(uiText("Skipped %lld unsupported exclusion rules", Int64(merge.skippedCount)))

@@ -214,7 +214,9 @@ extension HistoryNavigationChecks {
               let pane = tabs.tabViewItems.first(where: { $0.label == settingsText("Shortcuts") })?.viewController?.view
         else { throw Failure(message: "Missing shortcuts pane") }
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
-        let controls = descendants(pane)
+        guard let advanced = tabs.tabViewItems.first(where: { $0.label == settingsText("Advanced") })?.viewController?.view
+        else { throw Failure(message: "Missing Advanced settings") }
+        let controls = descendants(pane) + descendants(advanced)
         guard let general = tabs.tabViewItems.first(where: { $0.label == settingsText("General") })?.viewController?.view,
               let quit = descendants(general).compactMap({ $0 as? NSButton }).first(where: { $0.title == uiText("Quit Open Clipboard") })
         else { throw Failure(message: "Missing Quit button in General") }

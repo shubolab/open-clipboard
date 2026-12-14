@@ -1542,9 +1542,20 @@ struct CheckPanelPaste {
                   && board.changeCount == version, "Paging changed focus, selection or clipboard")
         try key(kVK_ANSI_C, "c", .command, in: panel)
         try await wait("Copying a search result returned an excerpt") {
-            board.changeCount != version && board.string(forType: .string) == body
+            board.changeCount != version && board.string(forType: .string)?.utf8.elementsEqual(body.utf8) == true
         }
-        print("PASS layout switching, long search, cross-section match keys, manual paging and full copy")
+        let copied = board.changeCount
+        try await wait("Copy lost the long search result") {
+            panel.isKeyWindow && history.selectedEntries().first?.id == id && showsMatch()
+        }
+        try key(kVK_Space, " ", in: panel)
+        try await wait("Reopening the long preview lost the search match", until: showsOriginalHit)
+        try key(kVK_Return, "\r", in: panel)
+        try await wait("Return from a later preview page did not deliver the complete original text") {
+            !panel.isVisible && board.changeCount != copied
+                && board.string(forType: .string)?.utf8.elementsEqual(body.utf8) == true
+        }
+        print("PASS layout switching, long search, cross-section match keys, manual paging, full copy and Return")
     }
 
     private static func checkQuickPasteSource(_ delegate: AppDelegate, store: HistoryStore, board: NSPasteboard,
@@ -2295,6 +2306,70 @@ struct CheckPanelPaste {
         print("PASS Space, arrows and Option-K from the list, cancellation and stale preview protection")
     }
 
+    private static func checkSettingsPanes(_ delegate: AppDelegate, settings: NSWindow, tabs: NSTabViewController,
+                                           preferences: AppPreferences, board: NSPasteboard) async throws {
+        guard board.name != .general else { throw Failure(reason: "A private pasteboard is required") }
+        let version = board.changeCount
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func button(_ view: NSView, _ title: String) throws -> NSButton {
+            guard let control = descendants(view).compactMap({ $0 as? NSButton }).first(where: {
+                $0.title == settingsText(title)
+            }) else { throw Failure(reason: "Missing button \(title)") }
+            return control
+        }
+        let top = settings.frame.maxY
+        tabs.tabView.selectTabViewItem(withIdentifier: PreferencesPage.general.rawValue)
+        guard let general = tabs.tabView.selectedTabViewItem?.view else { throw Failure(reason: "Missing general pane") }
+        let capture = try button(general, "Record clipboard changes")
+        let previous = preferences.monitorEnabled
+        delegate.setCaptureEnabled(!previous)
+        try check(capture.state == (previous ? .off : .on), "Capture change not reflected in the open settings window")
+        delegate.setCaptureEnabled(previous)
+        tabs.tabView.selectTabViewItem(withIdentifier: PreferencesPage.exclusions.rawValue)
+        guard let pane = tabs.tabView.selectedTabViewItem?.view as? ExclusionPreferencesView else {
+            throw Failure(reason: "Missing exclusions pane")
+        }
+        pane.page = .apps
+        let old = preferences.blockedBundleIDs
+        try button(pane, "Add Identifiers…").performClick(nil)
+        try await wait("Manual bundle entry must attach to Settings") { settings.attachedSheet?.isKeyWindow == true }
+        guard let form = settings.attachedSheet?.contentView,
+              let editor = descendants(form).compactMap({ $0 as? NSTextView }).first(where: { !$0.isFieldEditor }),
+              let appList = descendants(pane).compactMap({ $0 as? ExcludedApplicationsView }).first else {
+            throw Failure(reason: "Missing bundle ID editor or app list")
+        }
+        editor.string = "dev.example.excluded\n  dev.example.excluded \ndev.example.second"
+        try button(form, "Exclude").performClick(nil)
+        try await wait("Missing immediate app exclusions") {
+            settings.attachedSheet == nil && preferences.blockedBundleIDs == old.union(["dev.example.excluded", "dev.example.second"])
+        }
+        try check(appList.table.numberOfSelectedRows == 2, "Select the additions")
+        settings.makeFirstResponder(appList.table)
+        try key(kVK_Delete, "\u{7f}", in: settings)
+        try await wait("Delete must remove selected apps") { preferences.blockedBundleIDs == old }
+        try button(pane, "Undo").performClick(nil)
+        try check(preferences.blockedBundleIDs.count == old.count + 2, "Undo app removal with the native button")
+        appList.removeSelected()
+        try check(preferences.blockedBundleIDs == old, "Restore the test exclusions")
+        pane.page = .content
+        let before = preferences.contentExclusionRules
+        try button(pane, "Add Rule…").performClick(nil)
+        try await wait("Embedded content rule editor not attached to Settings") { settings.attachedSheet != nil }
+        guard let sheet = settings.attachedSheet else { throw Failure(reason: "Missing rule sheet") }
+        settings.endSheet(sheet, returnCode: .cancel)
+        try await wait("Embedded rule sheet did not close") { settings.attachedSheet == nil }
+        try check(before == preferences.contentExclusionRules, "Cancel must leave content rules unchanged")
+        print("PASS monitor synchronization, app exclusion sheet, Delete, Undo and embedded rule editor cancellation")
+        tabs.tabView.selectTabViewItem(withIdentifier: PreferencesPage.about.rawValue)
+        try await wait("Embedded About must load statistics only while visible") {
+            guard let about = tabs.tabView.selectedTabViewItem?.view else { return false }
+            return descendants(about).compactMap { $0 as? NSTextField }.contains { $0.stringValue == uiText("Clipboard Usage") }
+        }
+        try check(settings.contentLayoutRect.width == 770 && abs(settings.frame.maxY - top) < 1
+                  && board.changeCount == version, "Page switches preserve the toolbar position and clipboard")
+        print("PASS Settings statistics, native toolbar top edge and pasteboard isolation")
+    }
+
     private static func checkDatabaseReset(_ delegate: AppDelegate, store: HistoryStore, writer: MacClipboard,
                                            preferences: AppPreferences, keys: PanelKeys, button: NSStatusBarButton, listID: Int64) async throws {
         let board = writer.inspectionPasteboard
@@ -2317,12 +2392,13 @@ struct CheckPanelPaste {
         try await wait("Settings did not open") { NSApp.keyWindow?.windowController is PreferencesWindowController }
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         guard let settings = NSApp.keyWindow, let tabs = settings.contentViewController as? NSTabViewController,
-              let history = tabs.tabViewItems.first(where: { $0.label == settingsText("History") }),
+              let history = tabs.tabViewItems.first(where: { $0.label == settingsText("Advanced") }),
               let pane = history.viewController?.view,
               let reset = descendants(pane).compactMap({ $0 as? NSButton }).first(where: {
                   $0.title == settingsText("Reset Database…")
               }) else { throw Failure(reason: "Missing database reset control") }
         tabs.transitionOptions = []
+        try await checkSettingsPanes(delegate, settings: settings, tabs: tabs, preferences: preferences, board: board)
         guard let shortcuts = tabs.tabViewItems.first(where: { $0.label == settingsText("Shortcuts") }),
               let shortcutPane = shortcuts.viewController?.view, let digit = preferences.clearClipboardShortcut else {
             throw Failure(reason: "Missing Shortcuts preferences")
@@ -2343,6 +2419,17 @@ struct CheckPanelPaste {
         print("PASS paused shortcut row and warning in Settings update as bindings change")
 
         let version = board.changeCount
+        shortcut.performClick(nil)
+        try check(keys.handlers.isEmpty, "Capture must temporarily suspend registered shortcuts")
+        tabs.tabView.selectTabViewItem(history)
+        try await wait("Changing Settings panes must release the recorder") {
+            shortcut.title == paused && keys.handlers[.panelDefault] != nil
+        }
+        tabs.tabView.selectTabViewItem(shortcuts)
+        try check(!warning.isHidden && preferences.clearClipboardShortcut == digit
+                  && keys.handlers[digit] == nil && board.changeCount == version,
+                  "Switching panes leaves conflicts intact, without triggering a clipboard action")
+        print("PASS changing panes stops recording and restores non-conflicting global shortcuts")
         let duplicate = settingsText("Already assigned to “%@”.", settingsText("Show clipboard history"))
         shortcut.performClick(nil)
         try check(shortcut.title == settingsText("Press keys…") && keys.handlers.isEmpty,
@@ -2518,7 +2605,18 @@ struct CheckPanelPaste {
                   && preferences.sidebarOrder.isEmpty && preferences.contentExclusionRules == [rule]
                   && !preferences.splitCopiedFiles && !preferences.pasteImmediately && board.changeCount == pending
                   && !writer.needsCapture(pending), "Reset did not preserve the clipboard or user preferences")
+        let wasReleased = { [weak controller = settings.windowController] in controller == nil }
         settings.close()
+        try await wait("Closing Settings retained the controller", until: wasReleased)
+        let newMenu = delegate.makeActionsMenu()
+        let openSettings = newMenu.indexOfItem(withTitle: uiText("Settings…"))
+        try check(openSettings >= 0, "Missing Settings on reopen")
+        newMenu.performActionForItem(at: openSettings)
+        try await wait("Settings did not return to the previous pane") {
+            (NSApp.keyWindow?.windowController as? PreferencesWindowController)?.selectedPage == .advanced
+        }
+        NSApp.keyWindow?.close()
+        print("PASS closed settings controller released, returning to the previous pane")
         board.clearContents()
         board.setString("after reset", forType: .string)
         writer.refreshIfChanged()

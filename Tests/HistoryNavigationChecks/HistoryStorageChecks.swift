@@ -29,12 +29,19 @@ extension HistoryNavigationChecks {
         settings.onRevealHistoryDatabase = { revealed.append($0) }
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         guard let tabs = settings.window?.contentViewController as? NSTabViewController,
-              let history = tabs.tabViewItems.first(where: { $0.label == settingsText("History") }),
+              let history = tabs.tabViewItems.first(where: { $0.label == settingsText("Advanced") }),
               let pane = history.viewController?.view as? NSScrollView else {
-            throw Failure(message: "History settings must scroll to reach the storage controls")
+            throw Failure(message: "Advanced settings must scroll to reach the storage controls")
         }
         let controls = descendants(pane)
-        try checkClipSizeLimits(preferences, defaults: defaults, controls: controls, directory: directory)
+        guard let section = tabs.tabViewItems.first(where: { $0.label == settingsText("Exclusion Rules") }),
+              let rules = section.viewController?.view as? ExclusionPreferencesView else {
+            throw Failure(message: "Missing exclusions in Settings")
+        }
+        tabs.transitionOptions = []
+        tabs.tabView.selectTabViewItem(section)
+        rules.page = .other
+        try checkClipSizeLimits(preferences, defaults: defaults, controls: descendants(rules), directory: directory)
         let buttons = controls.compactMap { $0 as? NSButton }
         guard let reveal = buttons.first(where: { $0.title == uiText("Show in Finder") }),
               let refresh = buttons.first(where: { $0.title == settingsText("Refresh") }),
@@ -45,7 +52,7 @@ extension HistoryNavigationChecks {
         tabs.transitionOptions = []
         tabs.tabView.selectTabViewItem(history)
         let initial = ByteCountFormatter.string(fromByteCount: 7000, countStyle: .file)
-        try expect(size.stringValue == initial && reveal.isEnabled, "Entering History measures the active files")
+        try expect(size.stringValue == initial && reveal.isEnabled, "Entering Advanced measures the active files")
         reveal.performClick(nil)
         try expect(revealed == [database], "Reveal the active database, including a recovered history")
         try Data(count: 5000).write(to: wal)
@@ -75,7 +82,7 @@ extension HistoryNavigationChecks {
         func enter(_ value: Int) throws {
             field.stringValue = String(value)
             try expect(NSApp.sendAction(commit, to: field.target, from: field) && preferences.maxClipMB == value
-                       && field.integerValue == value, "Commit a \(value) MiB clip limit in History settings")
+                       && field.integerValue == value, "Commit a \(value) MiB clip limit in Other Rules")
         }
         let initial = preferences.clipSizeLimits
         try expect(field.integerValue == 16 && initial.maximumBytes == 16 * unit && initial.pasteBytes(for: 1) == 32 * unit,

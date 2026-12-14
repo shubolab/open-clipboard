@@ -25,9 +25,54 @@ extension ContentRulesTable: NSViewContentSelectionInfo {
 
 @MainActor
 final class ContentExclusionRulesWindowController: NSWindowController, NSWindowDelegate {
+    private let content: ContentRulesViewController
+    var onClose: (() -> Void)?
+    var onTestClipboard: (() -> ClipboardExclusionTestReport)? {
+        get { content.onTestClipboard }
+        set { content.onTestClipboard = newValue }
+    }
+
+    init(preferences: AppPreferences) {
+        let controller = ContentRulesViewController(preferences: preferences)
+        content = controller
+        let window = NSWindow(
+            contentRect: controller.view.frame,
+            styleMask: [.titled, .closable], backing: .buffered, defer: false
+        )
+        super.init(window: window)
+        window.title = settingsText("Content Rules")
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.contentViewController = content
+        window.center()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func present(suggesting rule: ClipboardExclusionRule? = nil) {
+        refreshRules()
+        NSApp.activate()
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        if let rule { content.presentEditor(rule, isNew: true) }
+    }
+
+    func refreshRules() { content.refreshRules() }
+
+    func refreshStatistics(for ids: Set<UUID>) { content.refreshStatistics(for: ids) }
+
+    func windowWillClose(_ notification: Notification) { onClose?() }
+}
+
+/// The settings tab and the editor opened from a clip each own a table.
+/// Sheets always attach to the window that currently hosts this view.
+@MainActor
+final class ContentRulesViewController: NSViewController {
+    private static let didSave = Notification.Name("dev.openclipboard.contentRulesDidSave")
     private static let statisticsColumn = NSUserInterfaceItemIdentifier("statistics")
     private enum RuleAction: Int { case toggle, edit, remove }
 
+    private var window: NSWindow? { viewIfLoaded?.window }
     private let preferences: AppPreferences
     private let table = ContentRulesTable()
     private weak var activeRuleMenu: NSMenu?
@@ -46,7 +91,6 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
         return formatter
     }()
 
-    var onClose: (() -> Void)?
     var onTestClipboard: (() -> ClipboardExclusionTestReport)? {
         didSet {
             testButton.isEnabled = onTestClipboard != nil
@@ -56,29 +100,42 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
 
     init(preferences: AppPreferences) {
         self.preferences = preferences
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 674, height: 386),
-            styleMask: [.titled, .closable], backing: .buffered, defer: false
-        )
-        super.init(window: window)
-        window.title = settingsText("Content Rules")
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.contentView = makeContent()
-        window.center()
+        super.init(nibName: nil, bundle: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(otherEditorSaved(_:)),
+                                               name: Self.didSave, object: nil)
     }
 
     required init?(coder: NSCoder) { return nil }
 
-    func present(suggesting rule: ClipboardExclusionRule? = nil) {
+    override func loadView() {
+        view = makeContent()
+        reload()
+    }
+
+    override func viewWillAppear() {
+        super.viewWillAppear()
         refreshRules()
-        NSApp.activate()
-        showWindow(nil)
-        window?.makeKeyAndOrderFront(nil)
-        if let rule { presentEditor(rule, isNew: true) }
+        if let window {
+            NotificationCenter.default.addObserver(self, selector: #selector(windowDidBecomeKey(_:)),
+                                                   name: NSWindow.didBecomeKeyNotification, object: window)
+        }
+    }
+
+    override func viewWillDisappear() {
+        activeRuleMenu = nil
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
+        super.viewWillDisappear()
+    }
+
+    @objc private func otherEditorSaved(_ notification: Notification) {
+        guard let source = notification.object as? ContentRulesViewController,
+              source !== self, source.preferences === preferences, window?.isVisible == true,
+              !view.isHiddenOrHasHiddenAncestor else { return }
+        refreshRules()
     }
 
     func refreshRules() {
+        guard isViewLoaded else { loadViewIfNeeded(); return }
         reload(selecting: selectedRule?.id)
     }
 
@@ -87,17 +144,12 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
         reloadStatistics(at: IndexSet(rules.indices.filter { ids.contains(rules[$0].id) }))
     }
 
-    func windowDidBecomeKey(_ notification: Notification) {
+    @objc private func windowDidBecomeKey(_ notification: Notification) {
         reloadStatistics(at: IndexSet(integersIn: rules.indices))
     }
 
-    func windowWillClose(_ notification: Notification) {
-        activeRuleMenu = nil
-        onClose?()
-    }
-
     private func makeContent() -> NSView {
-        let root = NSView()
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 674, height: 386))
         let description = NSTextField(wrappingLabelWithString: settingsText("Skip new copies that match any enabled rule."))
         description.textColor = .secondaryLabelColor
 
@@ -124,6 +176,7 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
         let scroll = NSScrollView()
         scroll.borderType = .bezelBorder
         scroll.hasVerticalScroller = true
+        scroll.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         scroll.documentView = table
 
         let add = NSButton(title: settingsText("Add Rule…"), target: self, action: #selector(addRule))
@@ -163,6 +216,7 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
         formatCaption.textColor = .secondaryLabelColor
         formatCaption.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         formatCaption.lineBreakMode = .byTruncatingTail
+        formatCaption.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         formatCaption.isHidden = true
         let fileControls = NSStackView(views: [status, NSView(), testButton, importButton, exportButton])
         fileControls.alignment = .centerY
@@ -172,16 +226,17 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 11
+        stack.spacing = 9
         stack.setCustomSpacing(3, after: fileControls)
         root.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -18),
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 16),
-            stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
+            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
+            stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12),
+            description.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 220),
+            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 88),
             editControls.widthAnchor.constraint(equalTo: stack.widthAnchor),
             fileControls.widthAnchor.constraint(equalTo: stack.widthAnchor),
             formatCaption.widthAnchor.constraint(equalTo: stack.widthAnchor)
@@ -231,6 +286,14 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
     private func save(_ rules: [ClipboardExclusionRule], selecting id: UUID? = nil) throws {
         try preferences.setContentExclusionRules(rules)
         reload(selecting: id)
+        if table.selectedRow >= 0 { table.scrollRowToVisible(table.selectedRow) }
+        NotificationCenter.default.post(name: Self.didSave, object: self)
+    }
+
+    private func showRuleConflict() {
+        refreshRules()
+        status.stringValue = settingsText("This rule changed or was removed. Reopen the rule to edit it.")
+        status.toolTip = status.stringValue
     }
 
     @objc private func testClipboard() {
@@ -284,7 +347,7 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
 
     private func ruleMenu(at row: Int) -> NSMenu? {
         activeRuleMenu = nil
-        guard rules.indices.contains(row), window?.attachedSheet == nil else { return nil }
+        guard rules.indices.contains(row), let window, window.attachedSheet == nil else { return nil }
         table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         let rule = rules[row]
         let menu = NSMenu()
@@ -305,7 +368,7 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
     @objc private func performRuleAction(_ sender: NSMenuItem) {
         guard let menu = sender.menu, menu === activeRuleMenu else { return }
         activeRuleMenu = nil
-        guard window?.attachedSheet == nil, let rule = sender.representedObject as? ClipboardExclusionRule,
+        guard let window, window.attachedSheet == nil, let rule = sender.representedObject as? ClipboardExclusionRule,
               selectedRule == rule, let action = RuleAction(rawValue: sender.tag) else { return }
         // An import can replace the rules while AppKit is tracking this menu.
         guard rules == preferences.contentExclusionRules else { return refreshRules() }
@@ -322,6 +385,7 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
 
     private func setEnabled(_ enabled: Bool, at row: Int) {
         guard rules.indices.contains(row) else { return }
+        guard rules == preferences.contentExclusionRules else { return refreshRules() }
         var updated = rules
         updated[row].isEnabled = enabled
         do {
@@ -357,6 +421,7 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
 
     @objc private func removeRule() {
         guard let rule = selectedRule else { return }
+        guard rules == preferences.contentExclusionRules else { return refreshRules() }
         let row = table.selectedRow
         let remaining = rules.filter { $0.id != rule.id }
         let adjacentRule = remaining.isEmpty ? nil : remaining[min(row, remaining.count - 1)].id
@@ -367,9 +432,10 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
         }
     }
 
-    private func presentEditor(_ rule: ClipboardExclusionRule, isNew: Bool, message: String? = nil) {
+    fileprivate func presentEditor(_ rule: ClipboardExclusionRule, isNew: Bool,
+                                   draft: ClipboardExclusionRule? = nil, message: String? = nil) {
         guard let window, window.attachedSheet == nil else { return }
-        let form = ContentRuleForm(rule: rule, message: message)
+        let form = ContentRuleForm(rule: draft ?? rule, message: message)
         let alert = NSAlert()
         alert.messageText = settingsText(isNew ? "New Content Rule" : "Edit Content Rule")
         alert.addButton(withTitle: settingsText("Save"))
@@ -378,29 +444,40 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
         alert.window.initialFirstResponder = form.pattern
         alert.beginSheetModal(for: window) { [weak self] answer in
             guard let self, answer == .alertFirstButtonReturn else { return }
-            let updated = form.submitted(rule)
+            let updated = form.submitted(draft ?? rule)
             do {
                 try updated.validateEditorInput()
-                let existingIndex = self.rules.firstIndex(where: { $0.id == updated.id })
-                let sameCondition = existingIndex.map { self.rules[$0].hasSameEditorCondition(as: updated) } == true
+                // A sheet in the other window can edit this rule or add unrelated
+                // ones. Keep both the latest list and the original edit baseline.
+                var saved = self.preferences.contentExclusionRules
+                let existingIndex = saved.firstIndex(where: { $0.id == updated.id })
+                guard isNew || existingIndex.map({ saved[$0] }) == rule else {
+                    return self.showRuleConflict()
+                }
+                let sameCondition = existingIndex.map { saved[$0].hasSameEditorCondition(as: updated) } == true
                 if isNew || !sameCondition,
-                   self.rules.contains(where: { $0.id != updated.id && $0.hasSameEditorCondition(as: updated) }) {
-                    self.reopenEditor(updated, isNew: isNew, message: settingsText("A rule with these conditions already exists."))
+                   saved.contains(where: { (isNew || $0.id != updated.id) && $0.hasSameEditorCondition(as: updated) }) {
+                    self.reopenEditor(rule, isNew: isNew, draft: updated,
+                                      message: settingsText("A rule with these conditions already exists."))
                     return
                 }
-                var saved = self.rules
-                if let existingIndex { saved[existingIndex] = updated }
-                else { saved.append(updated) }
-                try self.save(saved, selecting: updated.id)
+                if !isNew, let existingIndex {
+                    saved[existingIndex] = updated
+                    try self.save(saved, selecting: updated.id)
+                } else {
+                    let addition = existingIndex == nil ? updated : updated.replacingID(UUID())
+                    saved.append(addition)
+                    try self.save(saved, selecting: addition.id)
+                }
             } catch {
-                self.reopenEditor(updated, isNew: isNew, message: error.localizedDescription)
+                self.reopenEditor(rule, isNew: isNew, draft: updated, message: error.localizedDescription)
             }
         }
     }
 
-    private func reopenEditor(_ rule: ClipboardExclusionRule, isNew: Bool, message: String) {
+    private func reopenEditor(_ rule: ClipboardExclusionRule, isNew: Bool, draft: ClipboardExclusionRule, message: String) {
         DispatchQueue.main.async { [weak self] in
-            self?.presentEditor(rule, isNew: isNew, message: message)
+            self?.presentEditor(rule, isNew: isNew, draft: draft, message: message)
         }
     }
 
@@ -417,7 +494,8 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
                 defer { try? handle.close() }
                 let data = try handle.read(upToCount: ClipboardExclusionArchive.maximumBytes + 1) ?? Data()
                 let imported = try ClipboardExclusionArchive.decode(data)
-                var combined = self.rules
+                var combined = self.preferences.contentExclusionRules
+                let previousCount = combined.count
                 var firstAdded: UUID?
                 for rule in imported where !combined.contains(where: { $0.hasSameCondition(as: rule) }) {
                     let needsFreshID = combined.contains { $0.id == rule.id }
@@ -429,7 +507,7 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
                     self.status.stringValue = settingsText("No new rules to import.")
                     return
                 }
-                let added = combined.count - self.rules.count
+                let added = combined.count - previousCount
                 try self.save(combined, selecting: firstAdded)
                 self.status.stringValue = settingsText("Added %lld rules.", Int64(added))
             } catch {
@@ -454,11 +532,12 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
     }
 
     @objc private func editLegacyPatterns() {
-        presentLegacyEditor(preferences.blockedPatterns.joined(separator: "\n"))
+        let original = preferences.blockedPatterns
+        presentLegacyEditor(original.joined(separator: "\n"), original: original)
     }
 
-    private func presentLegacyEditor(_ text: String, message: String = "") {
-        guard let window else { return }
+    private func presentLegacyEditor(_ text: String, original: [String], message: String = "") {
+        guard let window, window.attachedSheet == nil else { return }
         let alert = NSAlert()
         alert.messageText = settingsText("Excluded text patterns")
         alert.informativeText = message
@@ -469,18 +548,20 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
         alert.window.initialFirstResponder = editor
         alert.beginSheetModal(for: window) { [weak self] answer in
             guard let self, answer == .alertFirstButtonReturn else { return }
+            guard self.preferences.blockedPatterns == original else { return self.showRuleConflict() }
             let text = editor.string
             let patterns = text.components(separatedBy: .newlines)
                 .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             if let invalid = patterns.first(where: { (try? NSRegularExpression(pattern: $0)) == nil }) {
                 DispatchQueue.main.async { [weak self] in
-                    self?.presentLegacyEditor(text, message: settingsText("Invalid regular expression: %@", invalid))
+                    self?.presentLegacyEditor(text, original: original, message: settingsText("Invalid regular expression: %@", invalid))
                 }
                 return
             }
             self.preferences.blockedPatterns = patterns
             self.updateControls()
             self.status.stringValue = settingsText("Exclusions saved.")
+            NotificationCenter.default.post(name: Self.didSave, object: self)
         }
     }
 
@@ -495,7 +576,7 @@ final class ContentExclusionRulesWindowController: NSWindowController, NSWindowD
     }
 }
 
-extension ContentExclusionRulesWindowController: NSTableViewDataSource, NSTableViewDelegate {
+extension ContentRulesViewController: NSTableViewDataSource, NSTableViewDelegate {
     func numberOfRows(in tableView: NSTableView) -> Int { rules.count }
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {

@@ -1,3 +1,9 @@
+0.19.59
+• Settings adjusts its height to fit the selected pane. Change the clipboard monitoring interval in General and view usage statistics and diagnostics in About.
+• Manage exclusions by app, content or other rules. App changes take effect immediately and can be undone. You can enter multiple app identifiers together.
+• Panel placement, paste format and history retention are now in Advanced. Labs includes file grouping. Existing preferences are preserved.
+• Switching panes stops shortcut recording. Closing Settings releases the window and remembers the last pane until you quit.
+
 0.19.58
 • Double-click an image or PDF format in the Pasteboard Viewer to see its preview. Use the arrow keys in the format list to browse PDF pages or switch to raw bytes with #.
 • The viewer reads the selected format in the background. Use Quick Look on file URLs or open web URLs in your browser.

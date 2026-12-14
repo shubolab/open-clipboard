@@ -32,8 +32,10 @@ extension HistoryNavigationChecks {
             return view.subviews.lazy.compactMap(button).first
         }
         guard let tabs = settings.window?.contentViewController as? NSTabViewController,
-              let pane = tabs.tabViewItems.first(where: { $0.label == settingsText("Privacy") })?.viewController?.view,
+              let tab = tabs.tabViewItems.first(where: { $0.label == settingsText("About") }),
+              let pane = tab.viewController?.view,
               let reportButton = button(in: pane) else { throw Failure(message: "Missing diagnostic report button") }
+        tabs.tabView.selectTabViewItem(tab)
         try expect(snapshots.isEmpty, "Building preferences does not collect diagnostics")
         reportButton.performClick(nil)
         guard let report = snapshots.first else { throw Failure(message: "No diagnostic report") }

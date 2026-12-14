@@ -60,6 +60,7 @@ struct HistoryNavigationChecks {
         try checkEditorFont()
         try checkTextEditInput()
         try checkHistoryStorage()
+        try checkPreferencePages()
         try checkHistoryAgeLimit()
         try checkEditingMenus()
         try checkSmartDates()

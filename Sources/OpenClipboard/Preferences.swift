@@ -1,7 +1,6 @@
 import AppKit
 import Carbon
 import ClipboardCore
-import UniformTypeIdentifiers
 
 func settingsText(_ english: String, _ arguments: CVarArg...) -> String {
     let localized = NSLocalizedString(english, tableName: "Settings", value: english, comment: "")
@@ -970,7 +969,7 @@ private final class NumberSetting: NSTextField, NSTextFieldDelegate {
         delegate = self
         target = self
         action = #selector(commit)
-        integerValue = read()
+        stringValue = String(read())
     }
 
     required init?(coder: NSCoder) { return nil }
@@ -983,16 +982,26 @@ private final class NumberSetting: NSTextField, NSTextFieldDelegate {
         } else {
             NSSound.beep()
         }
-        integerValue = readValue()
+        stringValue = String(readValue())
     }
 }
 
-private final class ScrollingPreferencesPane: NSView {
-    override var isFlipped: Bool { true }
+private final class PreferencePaneController: NSViewController {
+    var makeView: (() -> NSView?)?
+
+    override func loadView() {
+        view = makeView?() ?? NSView()
+        makeView = nil
+    }
 }
 
 private final class PreferencesTabs: NSTabViewController {
     var onSelect: ((NSTabViewItem?) -> Void)?
+
+    override func tabView(_ tabView: NSTabView, willSelect tabViewItem: NSTabViewItem?) {
+        if tabView.selectedTabViewItem !== tabViewItem { view.window?.makeFirstResponder(nil) }
+        super.tabView(tabView, willSelect: tabViewItem)
+    }
 
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, didSelect: tabViewItem)
@@ -1034,90 +1043,136 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let databaseSize = NSTextField(labelWithString: settingsText("Unavailable"))
     private weak var revealDatabaseButton: NSButton?
     private var controlActions: [ObjectIdentifier: (NSControl) -> Void] = [:]
-    private var refreshActions: [() -> Void] = []
     private var shortcutButtons: [ShortcutAction: NSButton] = [:]
     private var recordedAction: ShortcutAction?
     private var keyMonitor: Any?
     private var shortcutStatus = NSTextField(labelWithString: "")
     private var shortcutStatusFooter: NSView?
-    private var shortcutIssue = NSTextField(labelWithString: "")
+    private lazy var shortcutIssue = help("")
     private var shortcutFallback = NSTextField(labelWithString: "")
     private lazy var textPasteHint = help("")
     private var effectivePanelShortcut: ClipboardShortcut?
     private weak var loginToggle: NSButton?
     private weak var layoutControl: NSPopUpButton?
     private let loginStatus = NSTextField(wrappingLabelWithString: "")
-    private var exclusionStatus = NSTextField(labelWithString: "")
-    private var bundleEditor = NSTextView()
-    private var contentRulesWindow: ContentExclusionRulesWindowController?
+    private weak var monitoringToggle: NSButton?
+    private weak var intervalControl: NSPopUpButton?
+    private weak var about: AboutContentView?
+    private weak var exclusions: ExclusionPreferencesView?
+    private var lastRulesPage: ExclusionPreferencesView.Page = .apps
+    private var resetPending = false
 
+    var onShowStatistics: (() -> Void)?
+    var onClose: ((PreferencesPage, ExclusionPreferencesView.Page) -> Void)?
     var onReleaseNotes: (() -> Void)?
     var onQuit: (() -> Void)?
     var onPasteAccess: (() -> Void)?
-    var onDiagnosticReport: (() -> DiagnosticReport?)?
+    var onDiagnosticReport: (() -> DiagnosticReport?)? {
+        didSet { about?.onDiagnosticReport = onDiagnosticReport }
+    }
     var historyDatabaseURL: URL?
     var onResetDatabase: (() -> Void)?
     private weak var resetDatabaseButton: NSButton?
     var onRevealHistoryDatabase: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
     private weak var pasteAccessButton: NSButton?
     var onTestClipboard: (() -> ClipboardExclusionTestReport)? {
-        didSet { contentRulesWindow?.onTestClipboard = onTestClipboard }
+        didSet { exclusions?.onTestClipboard = onTestClipboard }
     }
 
     init(preferences: AppPreferences, recovery: BackgroundRecovery? = nil) {
         self.preferences = preferences
         self.recovery = recovery
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 570, height: 500),
+            contentRect: NSRect(x: 0, y: 0, width: 770, height: PreferencesPage.general.height),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         super.init(window: window)
         window.title = settingsText("Open Clipboard Settings")
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentViewController = tabs
+        window.contentMinSize = NSSize(width: 770, height: 280)
+        window.toolbarStyle = .preference
         tabs.tabStyle = .toolbar
-        tabs.addTabViewItem(tab(settingsText("General"), symbol: "gearshape", content: generalPane()))
-        tabs.addTabViewItem(tab(settingsText("Shortcuts"), symbol: "keyboard", content: shortcutsPane()))
-        let history = tab(settingsText("History"), symbol: "clock", content: historyPane())
-        tabs.addTabViewItem(history)
-        tabs.addTabViewItem(tab(settingsText("Privacy"), symbol: "lock.shield", content: privacyPane()))
-        tabs.onSelect = { [weak self, weak history] selected in
-            if selected === history { self?.refreshDatabaseSize() }
+        tabs.transitionOptions = []
+        for page in PreferencesPage.allCases {
+            let container = PreferencePaneController()
+            container.makeView = { [weak self] in self?.makePane(page) }
+            let item = NSTabViewItem(viewController: container)
+            item.label = page.title
+            item.image = NSImage(systemSymbolName: page.symbol, accessibilityDescription: page.title)
+            item.identifier = page.rawValue
+            tabs.addTabViewItem(item)
         }
-        refreshActions.append { [weak self, weak history] in
-            guard let self, tabs.tabView.selectedTabViewItem === history else { return }
-            refreshDatabaseSize()
+        window.contentViewController = tabs
+        window.toolbar?.displayMode = .iconAndLabel
+        window.toolbar?.allowsUserCustomization = false
+        tabs.onSelect = { [weak self] selected in
+            guard let self, let raw = selected?.identifier as? String, let page = PreferencesPage(rawValue: raw) else { return }
+            self.endShortcutRecording()
+            self.resize(for: page)
+            self.refresh(page)
         }
+        resize(for: .general)
         window.center()
     }
 
     required init?(coder: NSCoder) { return nil }
 
+    var selectedPage: PreferencesPage {
+        guard let name = tabs.tabView.selectedTabViewItem?.identifier as? String else { return .general }
+        return PreferencesPage(rawValue: name) ?? .general
+    }
+
+    var showsStatistics: Bool { window?.isVisible == true && selectedPage == .about }
+
+    func updateStatistics(_ statistics: HistoryUsageStatistics?) {
+        if showsStatistics { about?.updateStatistics(statistics) }
+    }
+
+    func restoreSelection(_ page: PreferencesPage, rules: ExclusionPreferencesView.Page) {
+        lastRulesPage = rules
+        exclusions?.page = rules
+        if page != selectedPage { tabs.tabView.selectTabViewItem(withIdentifier: page.rawValue) }
+    }
+
+    private func resize(for page: PreferencesPage) {
+        guard let window else { return }
+        let chrome = window.frame.height - window.contentLayoutRect.height
+        let height = min(page.height, (window.screen?.visibleFrame.height ?? 900) - chrome)
+        let top = window.frame.maxY
+        window.setContentSize(NSSize(width: 770, height: height))
+        if let screen = window.screen, window.isVisible {
+            let frame = screen.visibleFrame
+            let y = min(frame.maxY, max(top, frame.minY + window.frame.height))
+            window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX, y: y))
+        }
+    }
+
+    private func refresh(_ page: PreferencesPage) {
+        switch page {
+        case .general: refreshMonitoringControls()
+        case .exclusions: exclusions?.refresh()
+        case .advanced: refreshDatabaseSize()
+        case .about: if showsStatistics { onShowStatistics?() }
+        case .shortcuts, .labs: break
+        }
+    }
+
     func present() {
-        refreshActions.forEach { $0() }
         refreshRecoveryControl()
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
+        refresh(selectedPage)
     }
 
-    func presentContentRules(suggesting rule: ClipboardExclusionRule? = nil) {
-        let controller = contentRulesWindow ?? ContentExclusionRulesWindowController(preferences: preferences)
-        contentRulesWindow = controller
-        controller.onTestClipboard = onTestClipboard
-        controller.onClose = { [weak self] in self?.contentRulesWindow = nil }
-        controller.present(suggesting: rule)
-    }
+    func refreshVisibleContentRules() { exclusions?.refreshIfVisible() }
 
-    func refreshVisibleContentRules() {
-        guard let controller = contentRulesWindow, controller.window?.isVisible == true else { return }
-        controller.refreshRules()
-    }
+    func refreshVisibleContentRuleStatistics(for ids: Set<UUID>) { exclusions?.refreshStatistics(for: ids) }
 
-    func refreshVisibleContentRuleStatistics(for ids: Set<UUID>) {
-        guard let controller = contentRulesWindow, controller.window?.isVisible == true else { return }
-        controller.refreshStatistics(for: ids)
+    func refreshMonitoringControls() {
+        monitoringToggle?.state = preferences.monitorEnabled ? .on : .off
+        intervalControl?.selectItem(at: ClipboardPollingInterval.allCases.firstIndex(of: preferences.clipboardPollingInterval) ?? 0)
     }
 
     func setShortcutIssue(_ text: String?, effectivePanelShortcut: ClipboardShortcut?) {
@@ -1133,50 +1188,31 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         endShortcutRecording()
+        onClose?(selectedPage, exclusions?.page ?? lastRulesPage)
     }
 
-    private func tab(_ label: String, symbol: String, content: NSView) -> NSTabViewItem {
-        let container = NSViewController()
-        container.view = content
-        let item = NSTabViewItem(viewController: container)
-        item.label = label
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-        return item
-    }
-
-    private func makePane(_ views: [NSView], spacing: CGFloat = 13, scrollable: Bool = false) -> NSView {
-        let container = scrollable ? ScrollingPreferencesPane() : NSView()
-        let stack = NSStackView(views: views)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = spacing
-        container.addSubview(stack)
-        let inset: CGFloat = scrollable ? 20 : 24
-        let bottom = scrollable ? stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -22)
-            : stack.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -22)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: inset),
-            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -inset),
-            stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 22),
-            bottom
-        ])
-        return container
-    }
-
-    private func makeScrollablePane(_ views: [NSView], spacing: CGFloat = 13) -> NSScrollView {
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        let document = makePane(views, spacing: spacing, scrollable: true)
-        document.translatesAutoresizingMaskIntoConstraints = false
-        scroll.documentView = document
-        NSLayoutConstraint.activate([
-            document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
-            document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
-            document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
-        ])
-        return scroll
+    // AppKit loads each pane only when selected. In particular, opening
+    // General should not create shortcut rows, rule editors or app icons.
+    private func makePane(_ page: PreferencesPage) -> NSView {
+        let view: NSView
+        switch page {
+        case .general: view = generalPane()
+        case .shortcuts: view = shortcutsPane()
+        case .exclusions:
+            let section = ExclusionPreferencesView(preferences: preferences, other: otherRulesPane())
+            section.onTestClipboard = onTestClipboard
+            section.page = lastRulesPage
+            exclusions = section
+            view = section
+        case .advanced: view = advancedPane()
+        case .labs: view = labsPane()
+        case .about:
+            let content = AboutContentView()
+            content.onDiagnosticReport = onDiagnosticReport
+            about = content
+            view = content
+        }
+        return view
     }
 
     private func generalPane() -> NSView {
@@ -1190,33 +1226,6 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         loginStatus.textColor = .secondaryLabelColor
         loginStatus.preferredMaxLayoutWidth = 508
         refreshLoginControl()
-        let style = NSPopUpButton(frame: .zero, pullsDown: false)
-        style.addItems(withTitles: HistoryPanelStyle.allCases.map(\.title))
-        bind(style) { sender in
-            guard let index = (sender as? NSPopUpButton)?.indexOfSelectedItem,
-                  HistoryPanelStyle.allCases.indices.contains(index) else { return }
-            prefs.panelStyle = HistoryPanelStyle.allCases[index]
-        }
-        layoutControl = style
-        refreshActions.append { [weak self] in self?.refreshLayoutControl() }
-        let position = NSPopUpButton(frame: .zero, pullsDown: false)
-        let refreshPosition = { [weak position] in
-            guard let position else { return }
-            let choices = prefs.historyPanelPositionChoices
-            let titles = choices.map(\.title)
-            if position.itemTitles != titles {
-                position.removeAllItems()
-                position.addItems(withTitles: titles)
-            }
-            position.selectItem(at: choices.firstIndex(of: prefs.historyPanelPosition) ?? 0)
-        }
-        bind(position) { sender in
-            let choices = prefs.historyPanelPositionChoices
-            guard let index = (sender as? NSPopUpButton)?.indexOfSelectedItem, choices.indices.contains(index) else { return }
-            prefs.historyPanelPosition = choices[index]
-            refreshPosition()
-        }
-        refreshActions.append(refreshPosition)
         let tones = CaptureTone.allCases
         let tonePopup = NSPopUpButton(frame: .zero, pullsDown: false)
         tonePopup.addItems(withTitles: tones.map(\.rawValue))
@@ -1226,50 +1235,59 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             prefs.captureTone = tones[index]
             PasteFeedback.playCaptureSound(prefs.captureTone)
         }
-        refreshActions.append { [weak tonePopup] in
-            tonePopup?.selectItem(withTitle: prefs.captureTone.rawValue)
-        }
+        tonePopup.selectItem(withTitle: prefs.captureTone.rawValue)
         let soundCheckbox = checkBox(settingsText("Play a sound after saving a clip"), key: \.playCaptureSound)
-        let soundSpacer = NSView()
-        soundSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let soundControls = NSStackView(views: [soundCheckbox, soundSpacer, tonePopup])
-        soundControls.alignment = .centerY
-        soundControls.spacing = 10
-        soundControls.widthAnchor.constraint(equalToConstant: 508).isActive = true
-        let accessibility = button(PasteAccessGuide.settingsTitle) { [weak self] _ in self?.onPasteAccess?() }
-        pasteAccessButton = accessibility
-        refreshPasteAccess()
-        let releaseNotes = button(settingsText("Release Notes…")) { [weak self] _ in
-            self?.onReleaseNotes?()
-        }
-        let links = NSStackView(views: [accessibility, releaseNotes])
-        links.spacing = 12
+        let releaseNotes = button(settingsText("Release Notes…")) { [weak self] _ in self?.onReleaseNotes?() }
         let quit = button(uiText("Quit Open Clipboard")) { [weak self] _ in self?.onQuit?() }
-        let loadWebPages = checkBox(settingsText("Load web pages in link previews"), key: \.loadWebPagesInPreview)
-        loadWebPages.toolTip = settingsText("Opening a link preview connects to the website.")
-        var behavior: [NSView] = [login, loginStatus]
-        if recovery != nil { behavior.append(contentsOf: recoveryControls()) }
-        return makeScrollablePane([
-            heading(settingsText("Appearance")),
-            checkBox(settingsText("Show in the menu bar"), key: \.showMenuBarIcon, didChange: refreshPosition),
-            row(settingsText("When activated by shortcut"), position),
-            historyReopenModeRow(),
-            row(settingsText("Layout for All"), style),
+        let capture = checkBox(settingsText("Record clipboard changes"), key: \.monitorEnabled)
+        monitoringToggle = capture
+        let intervals = ClipboardPollingInterval.allCases
+        let interval = NSPopUpButton()
+        interval.addItems(withTitles: intervals.map(\.title))
+        interval.setAccessibilityLabel(settingsText("Clipboard Monitoring Interval"))
+        bind(interval) { sender in
+            guard let index = (sender as? NSPopUpButton)?.indexOfSelectedItem, intervals.indices.contains(index) else { return }
+            prefs.clipboardPollingInterval = intervals[index]
+        }
+        intervalControl = interval
+        refreshMonitoringControls()
+        let monitoring = PreferencesLayout.line(capture)
+        if #available(macOS 15.4, *) {
+            let permission = button(settingsText("Clipboard Permission…")) { _ in Self.openClipboardPrivacySettings() }
+            permission.toolTip = settingsText("System Settings → Privacy & Security → Paste from Other Apps")
+            monitoring.addArrangedSubview(permission)
+        }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        var startup: [NSView] = [login, loginStatus]
+        if recovery != nil { startup.append(contentsOf: recoveryControls()) }
+        let grid = PreferencesLayout.form([
+            (settingsText("Launch"), PreferencesLayout.column(startup, spacing: 7)),
+            (settingsText("Clipboard"), monitoring),
+            (settingsText("Clipboard Monitoring Interval"), interval),
+            (settingsText("Sound"), PreferencesLayout.line(soundCheckbox, tonePopup)),
+            (settingsText("Current Version"), PreferencesLayout.line(NSTextField(labelWithString: version), releaseNotes)),
+            ("", quit)
+        ], gaps: [1, 4], spacing: 11)
+        return PreferencesLayout.scroll(grid)
+    }
+
+    private func labsPane() -> NSView {
+        let webpage = checkBox(settingsText("Load web pages in link previews"), key: \.loadWebPagesInPreview)
+        webpage.toolTip = settingsText("Opening a link preview connects to the website.")
+        let titles = checkBox(settingsText("Look up missing link titles online"), key: \.fetchLinkTitles)
+        titles.toolTip = settingsText("When enabled, the linked website receives an HTTPS request.")
+        let combined = checkBox(settingsText("Save multiple copied files as one clip"), key: \.splitCopiedFiles, inverted: true)
+        let toggles = PreferencesLayout.column([
             checkBox(settingsText("Show the pin button instead of the window button"), key: \.showsPinButton),
-            checkBox(settingsText("Adapt rich previews to Dark Mode"), key: \.adaptRichTextInDarkMode),
-            loadWebPages,
+            titles,
             checkBox(settingsText("Recognize HEX colors automatically"), key: \.recognizesHexColors),
-            separator(),
-            heading(settingsText("Behavior")),
-        ] + behavior + [
-            checkBox(settingsText("Paste into the previous app when selecting a clip"), key: \.pasteImmediately),
-            checkBox(settingsText("Move reused clips to the top of history"), key: \.movePastedToTop),
-            soundControls,
-            help(settingsText("Direct paste requires “%@” permission. You can still copy and press ⌘V.", PasteAccessGuide.paneName)),
-            links,
-            separator(),
-            quit
-        ])
+            combined,
+            checkBox(settingsText("Adapt rich previews to Dark Mode"), key: \.adaptRichTextInDarkMode),
+            webpage,
+            help(settingsText("Link titles and web previews can contact the linked website."))
+        ], spacing: 12)
+        return PreferencesLayout.section(PreferencesLayout.scroll(toggles),
+                                         note: help(settingsText("Experimental features may change in future versions.")))
     }
 
     private func recoveryControls() -> [NSView] {
@@ -1360,31 +1378,23 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
     private func shortcutsPane() -> NSView {
         shortcutStatus = help("")
-        shortcutIssue = help("")
         shortcutFallback = help("")
         shortcutFallback.isHidden = true
         shortcutIssue.textColor = .systemRed
-        shortcutIssue.isHidden = true
+        shortcutIssue.isHidden = shortcutIssue.stringValue.isEmpty
         var views: [NSView] = [heading(settingsText("Global shortcuts"))]
         for action in ShortcutAction.globalCases {
             views.append(shortcutRow(action))
             if action == .quickPaste { views.append(quickPasteSourceRow()) }
         }
-        views.append(help(settingsText("Click a shortcut to replace it. Press Escape to cancel recording.")))
         views.append(shortcutFallback)
         views.append(shortcutIssue)
         views.append(separator())
         views.append(heading(settingsText("History panel shortcuts")))
         views.append(contentsOf: ShortcutAction.localCases.map(shortcutRow))
         views.append(candidatePasteModifierRow())
-        views.append(defaultTextPasteFormatRow())
-        views.append(textPasteFormatModifierRow())
-        refreshTextPasteHint()
-        views.append(textPasteHint)
-        views.append(checkBox(settingsText("Use H, J, K, and L for navigation outside search"), key: \.vimNavigation))
-        views.append(dvorakCheckBox())
-        refreshActions.append { [weak self] in self?.refreshShortcuts() }
-        let scroll = makeScrollablePane(views, spacing: 9)
+        refreshShortcuts()
+        let scroll = PreferencesLayout.scroll(PreferencesLayout.column(views, spacing: 6), inset: 10)
         let footer = NSView()
         shortcutStatus.translatesAutoresizingMaskIntoConstraints = false
         footer.addSubview(shortcutStatus)
@@ -1392,7 +1402,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             shortcutStatus.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 20),
             shortcutStatus.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -20),
             shortcutStatus.topAnchor.constraint(equalTo: footer.topAnchor, constant: 8),
-            shortcutStatus.bottomAnchor.constraint(equalTo: footer.bottomAnchor)
+            shortcutStatus.bottomAnchor.constraint(equalTo: footer.bottomAnchor, constant: -8)
         ])
         shortcutStatusFooter = footer
         footer.isHidden = true
@@ -1400,10 +1410,11 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         container.orientation = .vertical
         container.alignment = .leading
         container.setCustomSpacing(0, after: scroll)
-        container.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 8, right: 0)
         scroll.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
         footer.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
-        return container
+        return PreferencesLayout.section(container, note: help(
+            settingsText("Click a shortcut to replace it. Press Escape to cancel recording.")
+        ))
     }
 
     private func shortcutRow(_ action: ShortcutAction) -> NSView {
@@ -1451,10 +1462,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             guard let index = (sender as? NSPopUpButton)?.indexOfSelectedItem, choices.indices.contains(index) else { return }
             self?.preferences.quickPasteSource = choices[index]
         }
-        refreshActions.append { [weak self, weak popup] in
-            guard let self, let index = choices.firstIndex(of: preferences.quickPasteSource) else { return }
-            popup?.selectItem(at: index)
-        }
+        popup.selectItem(at: choices.firstIndex(of: preferences.quickPasteSource) ?? 0)
         return row(settingsText("Quick paste source"), popup)
     }
 
@@ -1467,14 +1475,11 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             self?.preferences.candidatePasteModifier = choices[index]
             self?.refreshTextPasteHint()
         }
-        refreshActions.append { [weak self, weak popup] in
-            guard let self, let index = choices.firstIndex(of: preferences.candidatePasteModifier) else { return }
-            popup?.selectItem(at: index)
-        }
+        popup.selectItem(at: choices.firstIndex(of: preferences.candidatePasteModifier) ?? 0)
         return row(settingsText("Paste a candidate with modifier + digit"), popup)
     }
 
-    private func defaultTextPasteFormatRow() -> NSView {
+    private func defaultTextPasteFormatControl() -> NSView {
         let popup = NSPopUpButton()
         let choices = TextPasteFormat.allCases
         popup.addItems(withTitles: choices.map(\.title))
@@ -1483,14 +1488,12 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             self?.preferences.defaultTextPasteFormat = choices[index]
             self?.refreshTextPasteHint()
         }
-        refreshActions.append { [weak self, weak popup] in
-            guard let self, let index = choices.firstIndex(of: preferences.defaultTextPasteFormat) else { return }
-            popup?.selectItem(at: index)
-        }
-        return row(settingsText("Default text format"), popup)
+        popup.selectItem(at: choices.firstIndex(of: preferences.defaultTextPasteFormat) ?? 0)
+        popup.setAccessibilityLabel(settingsText("Default text format"))
+        return popup
     }
 
-    private func textPasteFormatModifierRow() -> NSView {
+    private func textPasteFormatModifierControl() -> NSView {
         let popup = NSPopUpButton()
         let choices = TemporaryPlainTextModifier.allCases
         popup.addItems(withTitles: choices.map(\.title))
@@ -1499,11 +1502,9 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             self?.preferences.temporaryPlainTextModifier = choices[index]
             self?.refreshTextPasteHint()
         }
-        refreshActions.append { [weak self, weak popup] in
-            guard let self, let index = choices.firstIndex(of: preferences.temporaryPlainTextModifier) else { return }
-            popup?.selectItem(at: index)
-        }
-        return row(settingsText("Hold to switch text format"), popup)
+        popup.selectItem(at: choices.firstIndex(of: preferences.temporaryPlainTextModifier) ?? 0)
+        popup.setAccessibilityLabel(settingsText("Hold to switch text format"))
+        return popup
     }
 
     private func dvorakCheckBox() -> NSButton {
@@ -1517,7 +1518,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
                 $0.runModal()
             }
         }
-        refreshActions.append { [weak checkbox] in checkbox?.state = prefs.useDvorakKeyboardLayout ? .on : .off }
+        checkbox.state = prefs.useDvorakKeyboardLayout ? .on : .off
         return checkbox
     }
 
@@ -1537,8 +1538,40 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         preferences.useDvorakKeyboardLayout = button.state == .on
     }
 
-    private func historyPane() -> NSView {
+    private func advancedPane() -> NSView {
         let prefs = preferences
+        let style = NSPopUpButton(frame: .zero, pullsDown: false)
+        style.addItems(withTitles: HistoryPanelStyle.allCases.map(\.title))
+        bind(style) { sender in
+            guard let index = (sender as? NSPopUpButton)?.indexOfSelectedItem,
+                  HistoryPanelStyle.allCases.indices.contains(index) else { return }
+            prefs.panelStyle = HistoryPanelStyle.allCases[index]
+        }
+        layoutControl = style
+        refreshLayoutControl()
+        let position = NSPopUpButton(frame: .zero, pullsDown: false)
+        let refreshPosition = { [weak position] in
+            guard let position else { return }
+            let choices = prefs.historyPanelPositionChoices
+            let titles = choices.map(\.title)
+            if position.itemTitles != titles {
+                position.removeAllItems()
+                position.addItems(withTitles: titles)
+            }
+            position.selectItem(at: choices.firstIndex(of: prefs.historyPanelPosition) ?? 0)
+        }
+        bind(position) { sender in
+            let choices = prefs.historyPanelPositionChoices
+            guard let index = (sender as? NSPopUpButton)?.indexOfSelectedItem, choices.indices.contains(index) else { return }
+            prefs.historyPanelPosition = choices[index]
+            refreshPosition()
+        }
+        refreshPosition()
+        let accessibility = button(PasteAccessGuide.settingsTitle) { [weak self] _ in self?.onPasteAccess?() }
+        pasteAccessButton = accessibility
+        refreshPasteAccess()
+        position.setAccessibilityLabel(settingsText("When activated by shortcut"))
+        style.setAccessibilityLabel(settingsText("Layout for All"))
         let refresh = button(settingsText("Refresh")) { [weak self] _ in self?.refreshDatabaseSize() }
         let reveal = button(uiText("Show in Finder")) { [weak self] _ in
             guard let self else { return }
@@ -1553,41 +1586,44 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         }
         reveal.isEnabled = false
         revealDatabaseButton = reveal
-        let storage = NSStackView(views: [heading(settingsText("Database size")), databaseSize, NSView(), refresh, reveal])
-        storage.alignment = .centerY
-        storage.spacing = 10
-        storage.widthAnchor.constraint(equalToConstant: 508).isActive = true
         let reset = button(settingsText("Reset Database…")) { [weak self] _ in self?.onResetDatabase?() }
         resetDatabaseButton = reset
-        return makeScrollablePane([
-            heading(settingsText("Retention limits")),
-            row(settingsText("Maximum history clips"), NumberSetting(
-                range: 0...1_000_000, read: { prefs.historyLimit }, write: { prefs.historyLimit = $0 }
-            )),
-            historyAgeRow(),
-            row(settingsText("Maximum history payload (MiB)"), NumberSetting(
-                range: 0...32_768, read: { prefs.historyStorageMB }, write: { prefs.historyStorageMB = $0 }
-            )),
-            help(settingsText("Months and years use the local calendar. Enter 0 for no limit. Count and size limits still apply when time-based cleanup is off.")),
-            separator(),
-            heading(settingsText("Capture limit")),
-            row(settingsText("Maximum new clip (MiB)"), NumberSetting(
-                range: 0...ClipSizeLimits.maximumMiB, read: { prefs.maxClipMB }, write: { prefs.maxClipMB = $0 }
-            )),
-            help(settingsText("Enter 0 to disable your limit. The 512 MiB safety cap still applies.")),
-            checkBox(settingsText("Record copied files as separate clips"), key: \.splitCopiedFiles),
-            separator(),
-            checkBox(settingsText("Show reminders when system memory is low"), key: \.showMemoryPressureWarnings),
-            checkBox(settingsText("Look up missing link titles online"), key: \.fetchLinkTitles),
-            help(settingsText("When enabled, the linked website receives an HTTPS request.")),
-            separator(),
-            storage,
-            help(settingsText("Includes the database and its SQLite WAL and shared memory files.")),
-            reset
-        ])
+        if resetPending { setDatabaseResetInProgress(true) }
+        let storage = PreferencesLayout.line(databaseSize, refresh, reveal, reset)
+        databaseSize.toolTip = settingsText("Includes the database and its SQLite WAL and shared memory files.")
+        let count = NumberSetting(range: 0...1_000_000, read: { prefs.historyLimit }, write: { prefs.historyLimit = $0 })
+        let size = NumberSetting(range: 0...32_768, read: { prefs.historyStorageMB }, write: { prefs.historyStorageMB = $0 })
+        count.setAccessibilityLabel(settingsText("Maximum history clips"))
+        size.setAccessibilityLabel(settingsText("Maximum history payload (MiB)"))
+        let limits = PreferencesLayout.line(count, NSTextField(labelWithString: settingsText("clips")),
+                                            size, NSTextField(labelWithString: "MiB"), help(settingsText("0 for no limit")))
+        let automatic = checkBox(settingsText("Paste into the previous app when selecting a clip"), key: \.pasteImmediately)
+        automatic.toolTip = settingsText("Direct paste requires “%@” permission. You can still copy and press ⌘V.", PasteAccessGuide.paneName)
+        let format = PreferencesLayout.line(defaultTextPasteFormatControl(),
+                                           NSTextField(labelWithString: settingsText("Hold to switch text format")),
+                                           textPasteFormatModifierControl())
+        refreshTextPasteHint()
+        textPasteHint.preferredMaxLayoutWidth = 480
+        let grid = PreferencesLayout.form([
+            (settingsText("Vim navigation"), checkBox(settingsText("Use H, J, K, and L for navigation outside search"), key: \.vimNavigation)),
+            (settingsText("Keyboard layout"), dvorakCheckBox()),
+            (settingsText("Menu bar"), checkBox(settingsText("Show in the menu bar"), key: \.showMenuBarIcon, didChange: refreshPosition)),
+            (settingsText("When activated by shortcut"), position),
+            (settingsText("When the panel opens"), historyReopenModeControl()),
+            (settingsText("Layout for All"), style),
+            (settingsText("Paste options"), PreferencesLayout.line(automatic, accessibility)),
+            ("", checkBox(settingsText("Move reused clips to the top of history"), key: \.movePastedToTop)),
+            (settingsText("Default text format"), PreferencesLayout.column([format, textPasteHint])),
+            (settingsText("Keep history for"), historyAgeControl()),
+            (settingsText("Retention limits"), limits),
+            (settingsText("Database size"), storage),
+            ("", checkBox(settingsText("Show reminders when system memory is low"), key: \.showMemoryPressureWarnings))
+        ], gaps: [2, 6, 9], spacing: 7)
+        return PreferencesLayout.scroll(grid)
     }
 
     func setDatabaseResetInProgress(_ pending: Bool) {
+        resetPending = pending
         resetDatabaseButton?.isEnabled = !pending
         resetDatabaseButton?.title = settingsText(pending ? "Resetting…" : "Reset Database…")
         if !pending { refreshDatabaseSize() }
@@ -1622,13 +1658,13 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         return total
     }
 
-    private func historyAgeRow() -> NSView {
+    private func historyAgeControl() -> NSView {
         let control = HistoryAgeControl(preferences: preferences)
-        refreshActions.append { [weak control] in control?.refresh() }
-        return row(settingsText("Keep history for"), control)
+        control.toolTip = settingsText("Months and years use the local calendar. Enter 0 for no limit. Count and size limits still apply when time-based cleanup is off.")
+        return control
     }
 
-    private func historyReopenModeRow() -> NSView {
+    private func historyReopenModeControl() -> NSView {
         let popup = NSPopUpButton()
         let choices = HistoryReopenMode.allCases
         let explanation = help(preferences.historyReopenMode.explanation)
@@ -1638,65 +1674,25 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             self?.preferences.historyReopenMode = choices[index]
             explanation?.stringValue = choices[index].explanation
         }
-        refreshActions.append { [weak self, weak popup, weak explanation] in
-            guard let self, let index = choices.firstIndex(of: preferences.historyReopenMode) else { return }
-            popup?.selectItem(at: index)
-            explanation?.stringValue = choices[index].explanation
-        }
-        let stack = NSStackView(views: [row(settingsText("When the panel opens"), popup), explanation])
-        stack.orientation = .vertical
-        stack.alignment = .trailing
-        stack.spacing = 4
-        return stack
+        popup.selectItem(at: choices.firstIndex(of: preferences.historyReopenMode) ?? 0)
+        popup.setAccessibilityLabel(settingsText("When the panel opens"))
+        return PreferencesLayout.column([popup, explanation])
     }
 
-    private func privacyPane() -> NSView {
-        let bundles = multilineEditor(height: 60)
-        bundleEditor = bundles.editor
-        exclusionStatus = help("")
-        refreshActions.append { [weak self] in
-            guard let self else { return }
-            self.bundleEditor.string = self.preferences.blockedBundleIDs.sorted().joined(separator: "\n")
-            self.exclusionStatus.stringValue = ""
-        }
-        let pickApp = button(settingsText("Choose Apps…")) { [weak self] _ in self?.pickBlockedApps() }
-        let apply = button(settingsText("Apply Exclusions")) { [weak self] _ in self?.applyExclusions() }
-        let rules = button(settingsText("Content Rules…")) { [weak self] _ in self?.presentContentRules() }
-        let report = button(settingsText("Diagnostic Report…")) { [weak self] _ in
-            guard let self, let window = self.window else { return }
-            onDiagnosticReport?()?.present(in: window)
-        }
-        let tools = NSStackView(views: [rules, NSView(), report])
-        tools.widthAnchor.constraint(equalToConstant: 508).isActive = true
-        let capture = checkBox(settingsText("Record clipboard changes"), key: \.monitorEnabled)
-        var views: [NSView] = [capture]
-        if #available(macOS 15.4, *) {
-            let permission = button(settingsText("Clipboard Permission…")) { _ in
-                Self.openClipboardPrivacySettings()
-            }
-            permission.toolTip = settingsText("System Settings → Privacy & Security → Paste from Other Apps")
-            let controls = NSStackView(views: [capture, NSView(), permission])
-            controls.alignment = .centerY
-            controls.widthAnchor.constraint(equalToConstant: 508).isActive = true
-            views = [
-                controls,
-                help(settingsText("If macOS asks to allow pasting from other apps, allow access so clipboard history can record copies."))
-            ]
-        }
-        views += [
-            checkBox(settingsText("Ignore clipboard entries marked as sensitive"), key: \.skipConcealed),
-            checkBox(settingsText("Ignore blank text"), key: \.skipBlank),
+    private func otherRulesPane() -> NSView {
+        let prefs = preferences
+        let limit = NumberSetting(range: 0...ClipSizeLimits.maximumMiB, read: { prefs.maxClipMB }, write: { prefs.maxClipMB = $0 })
+        limit.setAccessibilityLabel(settingsText("Maximum new clip (MiB)"))
+        let stack = PreferencesLayout.column([
             checkBox(settingsText("Ignore copies from Universal Clipboard"), key: \.skipUniversalClipboard),
+            checkBox(settingsText("Ignore clipboard entries marked as sensitive"), key: \.skipConcealed),
             checkBox(settingsText("Ignore copies marked as automatically generated"), key: \.skipAutomaticallyGenerated),
+            checkBox(settingsText("Ignore blank text"), key: \.skipBlank),
             checkBox(settingsText("Save only plain text for Excel HTML over 100 KB"), key: \.savePlainTextForExcelContentOver100K),
-            separator(),
-            row(settingsText("Excluded app bundle IDs"), pickApp), bundles.scroll,
-            help(settingsText("Enter one app bundle ID per line.")),
-            row("", apply), exclusionStatus,
-            separator(),
-            tools
-        ]
-        return makeScrollablePane(views)
+            PreferencesLayout.line(NSTextField(labelWithString: settingsText("Maximum new clip (MiB)")), limit),
+            help(settingsText("Enter 0 to disable your limit. The 512 MiB safety cap still applies."))
+        ], spacing: 11)
+        return PreferencesLayout.scroll(stack)
     }
 
     static func openClipboardPrivacySettings() {
@@ -1714,14 +1710,14 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func checkBox(_ title: String, key: ReferenceWritableKeyPath<AppPreferences, Bool>,
-                          didChange: (() -> Void)? = nil) -> NSButton {
+                          inverted: Bool = false, didChange: (() -> Void)? = nil) -> NSButton {
         let prefs = preferences
         let checkbox = NSButton(checkboxWithTitle: title, target: nil, action: nil)
         bind(checkbox) { control in
-            prefs[keyPath: key] = (control as? NSButton)?.state == .on
+            prefs[keyPath: key] = ((control as? NSButton)?.state == .on) != inverted
             didChange?()
         }
-        refreshActions.append { [weak checkbox] in checkbox?.state = prefs[keyPath: key] ? .on : .off }
+        checkbox.state = prefs[keyPath: key] != inverted ? .on : .off
         return checkbox
     }
 
@@ -1742,7 +1738,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private func separator() -> NSBox {
         let separator = NSBox()
         separator.boxType = .separator
-        separator.widthAnchor.constraint(equalToConstant: 508).isActive = true
+        separator.widthAnchor.constraint(equalToConstant: 650).isActive = true
         return separator
     }
 
@@ -1754,28 +1750,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         let line = NSStackView(views: [label, space, control])
         line.alignment = .centerY
         line.spacing = 10
-        line.widthAnchor.constraint(equalToConstant: 508).isActive = true
+        line.widthAnchor.constraint(equalToConstant: 650).isActive = true
         return line
-    }
-
-    private func multilineEditor(height: CGFloat) -> (editor: NSTextView, scroll: NSScrollView) {
-        let scroll = NSScrollView()
-        scroll.borderType = .bezelBorder
-        scroll.hasVerticalScroller = true
-        scroll.widthAnchor.constraint(equalToConstant: 508).isActive = true
-        scroll.heightAnchor.constraint(equalToConstant: height).isActive = true
-        let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 508, height: height))
-        editor.isRichText = false
-        editor.isVerticallyResizable = true
-        editor.autoresizingMask = .width
-        editor.textContainer?.widthTracksTextView = true
-        editor.isAutomaticQuoteSubstitutionEnabled = false
-        editor.isAutomaticDashSubstitutionEnabled = false
-        editor.isAutomaticTextReplacementEnabled = false
-        editor.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
-        editor.textContainerInset = NSSize(width: 4, height: 4)
-        scroll.documentView = editor
-        return (editor, scroll)
     }
 
     private func bind(_ control: NSControl, action: @escaping (NSControl) -> Void) {
@@ -1803,41 +1779,6 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             loginStatus.stringValue = error.localizedDescription
             loginStatus.isHidden = false
         }
-    }
-
-    private func pickBlockedApps() {
-        guard let window else { return }
-        let panel = NSOpenPanel()
-        panel.prompt = settingsText("Exclude")
-        panel.allowsMultipleSelection = true
-        panel.treatsFilePackagesAsDirectories = false
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.directoryURL = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first
-        panel.beginSheetModal(for: window) { [weak self] response in
-            guard let self, response == .OK else { return }
-            let identifiers = panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
-            let merged = Set(self.lines(self.bundleEditor.string)).union(identifiers)
-            self.bundleEditor.string = merged.sorted().joined(separator: "\n")
-        }
-    }
-
-    private func lines(_ text: String) -> [String] {
-        text.components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-    }
-
-    func reflectExcludedApp(_ bundleID: String) {
-        guard window?.isVisible == true, !lines(bundleEditor.string).contains(bundleID) else { return }
-        if !bundleEditor.string.isEmpty && !bundleEditor.string.hasSuffix("\n") {
-            bundleEditor.string += "\n"
-        }
-        bundleEditor.string += bundleID
-    }
-
-    private func applyExclusions() {
-        preferences.blockedBundleIDs = Set(lines(bundleEditor.string))
-        exclusionStatus.stringValue = settingsText("Exclusions saved.")
     }
 
     private func shortcut(_ action: ShortcutAction) -> ClipboardShortcut? {
