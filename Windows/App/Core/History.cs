@@ -109,7 +109,9 @@ internal sealed class History : IDisposable
     public Entry Get(long id)
     {
         var clip = Find(items, id);
-        if (clip.Kind != Kind.Image) return new Entry(clip);
+        // The v1 image column is a lazy, encrypted attachment. For formatted
+        // text it holds the native representations instead of a PNG.
+        if (clip.Kind != Kind.Image && !clip.HasFormatting) return new Entry(clip);
         using var row = db.Prepare("SELECT image FROM history WHERE id=?", id);
         if (!row.Read()) throw new InvalidOperationException("这条记录已移除。");
         return new Entry(clip, Unprotect(row.Bytes(0)));
@@ -152,6 +154,7 @@ internal sealed class History : IDisposable
         Change(list =>
         {
             Replace(list, old, edited);
+            if (old.HasFormatting) db.Execute("UPDATE history SET image=NULL WHERE id=?", id);
             Trim(list, Settings.Limit, id);
         });
         return edited;
@@ -169,6 +172,7 @@ internal sealed class History : IDisposable
     private Clip Upsert(List<Clip> list, Entry entry)
     {
         var clip = entry.Item;
+        if ((clip.Kind == Kind.Image || clip.HasFormatting) != (entry.Attachment != null)) throw new InvalidDataException();
         var existing = list.Find(i => i.Digest == clip.Digest);
         if (existing != null)
         {
@@ -177,10 +181,9 @@ internal sealed class History : IDisposable
             return clip;
         }
 
-        if ((clip.Kind == Kind.Image) != (entry.Image != null)) throw new InvalidDataException();
         db.Execute("INSERT INTO history (copied, pinned, info, image) VALUES (?, ?, ?, ?)",
             clip.CopiedUtc.Ticks, clip.Pinned ? 1 : 0, Protect(clip.Serialize()),
-            entry.Image == null ? null! : Protect(entry.Image));
+            entry.Attachment == null ? null! : Protect(entry.Attachment));
         clip = clip.With(id: db.LastId);
         list.Add(clip);
         return clip;

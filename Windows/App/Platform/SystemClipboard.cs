@@ -16,6 +16,8 @@ internal static class SystemClipboard
 {
     private const uint UnicodeText = 13, DropFiles = 15, Dib = 8;
     private static readonly uint Png = RegisterClipboardFormat("PNG");
+    private static readonly uint Html = RegisterClipboardFormat("HTML Format");
+    private static readonly uint Rtf = RegisterClipboardFormat("Rich Text Format");
     private static readonly uint Private = RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
     private static readonly uint HistoryFlag = RegisterClipboardFormat("CanIncludeInClipboardHistory");
     private static readonly uint Ignore = RegisterClipboardFormat("Clipboard Viewer Ignore");
@@ -26,7 +28,8 @@ internal static class SystemClipboard
     public static Entry? Read(uint sequence, Preferences preferences, IntPtr ownWindow)
     {
         if (preferences.Paused) return null;
-        byte[]? bitmap = null;
+        byte[]? bitmap = null, html = null, rtf = null;
+        string? plain = null;
         bool packed = false;
         string process;
         Open(IntPtr.Zero);
@@ -55,23 +58,38 @@ internal static class SystemClipboard
                 string text = Encoding.Unicode.GetString(bytes);
                 int end = text.IndexOf('\0');
                 if (end >= 0) text = text.Substring(0, end);
-                if (!string.IsNullOrWhiteSpace(text)) return new Entry(Clip.FromText(text, process));
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    plain = text;
+                    html = OptionalTextFormat(Html);
+                    rtf = OptionalTextFormat(Rtf);
+                }
             }
-            if (!preferences.Images) return null;
-            if (IsClipboardFormatAvailable(Png))
-                bitmap = ReadBytes(Png, Clip.MaxImage);
-            if (bitmap == null && IsClipboardFormatAvailable(Dib))
+            if (plain == null && preferences.Images)
             {
-                bitmap = ReadBytes(Dib, 96 * 1024 * 1024);
-                packed = true;
+                if (IsClipboardFormatAvailable(Png))
+                    bitmap = ReadBytes(Png, Clip.MaxImage);
+                if (bitmap == null && IsClipboardFormatAvailable(Dib))
+                {
+                    bitmap = ReadBytes(Dib, 96 * 1024 * 1024);
+                    packed = true;
+                }
             }
         }
         finally { CloseClipboard(); }
 
-        // Image conversion can take time. Release the system clipboard first.
+        // Release the system clipboard before hashing or converting images.
+        if (plain != null) return Entry.FromText(plain, process, html, rtf);
         if (bitmap == null) return null;
         var png = packed ? Pictures.DibToPng(bitmap) : bitmap;
         return new Entry(Clip.FromImage(png, process), png);
+    }
+
+    private static byte[]? OptionalTextFormat(uint format)
+    {
+        if (format == 0 || !IsClipboardFormatAvailable(format)) return null;
+        try { return ReadBytes(format, TextFormats.Limit + 16); }
+        catch (Exception error) when (error is InvalidDataException or Win32Exception) { return null; }
     }
 
     public static string ProcessName(IntPtr window)
@@ -144,7 +162,16 @@ internal static class SystemClipboard
             names.CopyTo(drop, 20);
             formats[DropFiles] = drop;
         }
-        else formats[UnicodeText] = Encoding.Unicode.GetBytes(item.Text + "\0");
+        else
+        {
+            if (item.HasFormatting && !asText && entry.Attachment != null)
+            {
+                var (html, rtf) = TextFormats.Unpack(entry.Attachment);
+                if (html != null && Html != 0) formats[Html] = html;
+                if (rtf != null && Rtf != 0) formats[Rtf] = rtf;
+            }
+            formats[UnicodeText] = Encoding.Unicode.GetBytes(item.Text + "\0");
+        }
         return WriteFormats(window, formats, sequence, cancelled);
     }
 

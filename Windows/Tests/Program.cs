@@ -25,6 +25,7 @@ internal static partial class Program
                 return 0;
             }
             CheckHistory(temp);
+            CheckRichHistory(Path.Combine(temp, "formatted"));
             RunIsolated();
             CheckUi(Path.Combine(temp, "panel"), args.Contains("--screenshots"));
             Console.WriteLine($"PASS ({checks} assertions)");

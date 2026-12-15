@@ -27,17 +27,20 @@ internal sealed class Clip
     public byte[]? Thumbnail { get; private set; }
     public int Cost { get; private set; }
 
+    // The prefix is part of the encrypted v1 digest. Older builds can still
+    // read the plain fallback without loading or interpreting the attachment.
+    public bool HasFormatting => Editable && Digest.StartsWith("Rich1:", StringComparison.Ordinal);
     public bool Editable => Kind is Kind.Text or Kind.Link or Kind.Color;
     public string[] Paths => Kind == Kind.Files ? Text.Split(new[] { "\r\n" }, StringSplitOptions.None) : [];
     public string KindName => Kind switch
     {
-        Kind.Link => "链接", Kind.Files => "文件", Kind.Image => "图片", Kind.Color => "颜色", _ => "文本"
+        Kind.Link => "链接", Kind.Files => "文件", Kind.Image => "图片", Kind.Color => "颜色", _ => HasFormatting ? "富文本" : "文本"
     };
 
     private static readonly Regex Hex = new(@"\A#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{6})\z");
     private static readonly char[] Spaces = [' ', '\r', '\n', '\t'];
 
-    public static Clip FromText(string text, string source)
+    public static Clip FromText(string text, string source, byte[]? formatting = null)
     {
         ValidateText(text);
         string value = text.Trim();
@@ -47,7 +50,14 @@ internal sealed class Clip
             Uri.TryCreate(value, UriKind.Absolute, out var url) &&
             (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp) && url.Host.Length > 0)
             kind = Kind.Link;
-        return Create(kind, text, source, Encoding.Unicode.GetBytes(text));
+        var clip = Create(kind, text, source, Encoding.Unicode.GetBytes(text));
+        if (formatting != null)
+        {
+            using var sha = SHA256.Create();
+            clip.Digest = "Rich1:" + clip.Digest + ":" + Convert.ToBase64String(sha.ComputeHash(formatting));
+            clip.Cost += formatting.Length;
+        }
+        return clip;
     }
 
     public static Clip FromFiles(string[] paths, string source)
@@ -138,8 +148,15 @@ internal sealed class Clip
     }
 }
 
-internal sealed class Entry(Clip item, byte[]? image = null)
+internal sealed class Entry(Clip item, byte[]? attachment = null)
 {
     public Clip Item { get; } = item;
-    public byte[]? Image { get; } = image;
+    public byte[]? Attachment { get; } = attachment;
+    public byte[]? Image => Item.Kind == Kind.Image ? Attachment : null;
+
+    public static Entry FromText(string text, string source, byte[]? html, byte[]? rtf)
+    {
+        var formatting = TextFormats.Pack(html, rtf);
+        return new Entry(Clip.FromText(text, source, formatting), formatting);
+    }
 }

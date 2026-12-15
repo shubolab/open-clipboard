@@ -105,6 +105,7 @@ internal static partial class Program
         prefs.Images = true;
         SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [8] = Pictures.AsDib(png) }, SystemClipboard.Sequence);
         Check(Read()?.Item.Width == 2, "native DIB");
+        CheckRichClipboard(owner, Read, Write);
 
         foreach (string flag in new[] { "ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "Clipboard Viewer Ignore" })
         {
