@@ -2,7 +2,8 @@
 param([switch]$Test, [switch]$Package, [switch]$Screenshots)
 
 $ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath $PSScriptRoot
+Push-Location -LiteralPath $PSScriptRoot
+try {
 $dotnet = Join-Path $PSScriptRoot '.build\dotnet\dotnet.exe'
 if (-not (Test-Path -LiteralPath $dotnet)) {
     $dotnet = (Get-Command dotnet -CommandType Application -ErrorAction Stop).Source
@@ -24,8 +25,8 @@ if ($Test -or $Screenshots) {
 }
 
 if ($Package) {
-    $destination = New-Item -ItemType Directory -Force -Path 'dist'
-    $binary = 'App\bin\Release\net48\OpenClipboard.exe'
-    Copy-Item -LiteralPath $binary -Destination $destination -Force
-    Get-Item 'dist\OpenClipboard.exe' | Select-Object FullName, Length
+    & .\Packaging\Package.ps1 -DotNet $dotnet
+}
+} finally {
+    Pop-Location
 }
