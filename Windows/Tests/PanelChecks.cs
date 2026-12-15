@@ -41,7 +41,7 @@ internal static partial class Program
         var panel = new MainWindow(history, worker)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
-            Left = -24000, Top = -24000, ShowActivated = false
+            Left = -24000, Top = -24000, ShowActivated = false, ShowInTaskbar = false
         };
         panel.Show();
 

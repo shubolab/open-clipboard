@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="clr-namespace:OpenClipboard.UI"
         Title="Open Clipboard" Width="436" Height="736" MinWidth="366" MinHeight="418"
-        WindowStyle="None" ShowInTaskbar="False" ResizeMode="CanResize"
+        WindowStyle="None" ShowInTaskbar="True" ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
         TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="Auto"
         UseLayoutRounding="True" FontFamily="{StaticResource Interface}" FontSize="13"

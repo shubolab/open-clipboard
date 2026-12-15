@@ -34,7 +34,7 @@ public partial class MainWindow : Window
     private Desktop? desktop;
     private IntPtr handle, target;
     private uint targetProcess;
-    private bool exiting, writing, loading, menuOpen;
+    private bool exiting, writing, loading, menuOpen, transient;
     private bool inEditor => Page.Content is DetailPage { Editing: true };
     private CancellationTokenSource? pending;
     private Entry? removed;
@@ -77,7 +77,7 @@ public partial class MainWindow : Window
         Deactivated += (_, _) =>
         {
             List.Tag = null;
-            if (!Topmost && !inEditor && !menuOpen && Page.Content == null && !writing && !exiting && IsVisible)
+            if (transient && !Topmost && !menuOpen && Page.Content == null && !writing && !exiting && IsVisible)
                 Dismiss();
         };
         Closing += OnClosing;
@@ -99,7 +99,7 @@ public partial class MainWindow : Window
         {
             if (preferences.Theme == "System") Theme.Apply(preferences.Theme);
         };
-        tray = new Tray(Dispatcher, () => Open(), () => Toggle(false),
+        tray = new Tray(Dispatcher, () => Open(fromTray: true), () => Toggle(false),
             () => { Open(); if (!inEditor) Settings(); }, TogglePause,
             () => Capture(SystemClipboard.Sequence, true), Exit);
         UpdateStatus();
@@ -125,13 +125,14 @@ public partial class MainWindow : Window
             return;
         }
         if (!fromKeyboard && (DateTime.UtcNow - lastHide).TotalMilliseconds < 250) return;
-        Open(fromKeyboard);
+        Open(fromKeyboard, !fromKeyboard);
     }
 
-    internal void Open(bool rememberTarget = false)
+    internal void Open(bool rememberTarget = false, bool fromTray = false)
     {
         if (exiting) return;
         pending?.Cancel();
+        transient = rememberTarget || fromTray;
         var previous = Desktop.Foreground;
         target = rememberTarget && Desktop.IsTarget(previous, handle) ? previous : IntPtr.Zero;
         SystemClipboard.GetWindowThreadProcessId(target, out targetProcess);
@@ -158,7 +159,7 @@ public partial class MainWindow : Window
 
     private void Dismiss()
     {
-        if (inEditor) { Back(); return; }
+        if (!MayDiscard()) return;
         pending?.Cancel();
         target = IntPtr.Zero;
         if (Page.Content != null) ShowHistory();
@@ -181,7 +182,7 @@ public partial class MainWindow : Window
 
     internal void Exit()
     {
-        if (inEditor && !MayDiscard()) return;
+        if (!MayDiscard()) return;
         exiting = true;
         Application.Current.Shutdown();
     }
