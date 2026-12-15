@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -69,7 +70,7 @@ public partial class MainWindow
                 return;
             }
             items = snapshot;
-            if (IsVisible) Refresh(List.SelectedIndex <= 0 ? null : SelectedId);
+            if (IsVisible) Refresh(!Multiple && List.SelectedIndex <= 0 ? null : SelectedId);
             if (manual) Notice("已保存到历史记录");
         }
         catch (Exception error)
@@ -83,9 +84,10 @@ public partial class MainWindow
         }
     }
 
-    private async void Confirm(Row row, bool copyOnly = false, bool? asText = null, bool filePaths = false)
+    private async void Confirm(Row row, bool copyOnly = false, bool? asText = null, bool filePaths = false, long[]? ids = null)
     {
         if (writing || loading || exiting) return;
+        ids ??= SelectionFor(row);
         pending?.Cancel();
         var cancellation = pending = new CancellationTokenSource();
         var token = cancellation.Token;
@@ -98,9 +100,9 @@ public partial class MainWindow
         {
             var result = await worker.Run(() =>
             {
-                var item = history.Get(row.Clip.Id);
+                var item = history.GetSelection(ids);
                 var written = SystemClipboard.Write(handle, item, sequence, plain, () => token.IsCancellationRequested);
-                history.Used(item.Item.Id);
+                history.Used(ids);
                 return (written, history.Items);
             });
             if (exiting) return;
@@ -135,7 +137,7 @@ public partial class MainWindow
             {
                 writing = false;
                 Refresh(row.Clip.Id);
-                Notice(filePaths ? "已复制文件路径" : plain ? "已复制纯文本" : "已复制");
+                Notice(filePaths ? "已复制文件路径" : ids.Length > 1 ? $"已复制 {ids.Length} 条" : plain ? "已复制纯文本" : "已复制");
             }
         }
         catch (Exception error) { ShowFailure(error); }
@@ -202,6 +204,11 @@ public partial class MainWindow
     {
         if (loading || writing) return;
         long id = row.Clip.Id;
+        if (Multiple && List.SelectedItems.Contains(row) && action is "Pin" or "Delete" or "Edit")
+        {
+            Notice("请先单独选中要操作的记录。");
+            return;
+        }
         switch (action)
         {
             case "Confirm": Confirm(row); break;
@@ -251,36 +258,54 @@ public partial class MainWindow
             menuItem.Click += (_, _) => HandleAction(command, row);
             menu.Items.Add(menuItem);
         }
-        if (CanPaste)
+        bool group = Multiple && List.SelectedItems.Contains(row);
+        if (group)
         {
-            Add("粘贴至 " + TargetName, "Confirm", "Enter");
+            var rows = OrderedSelection();
+            var suffix = $" {rows.Length} 条";
+            if (CanPaste) Add("粘贴至 " + TargetName + suffix, "Confirm", "Enter");
+            Add("复制" + suffix, "Copy", "Ctrl+C");
+            if (rows.All(r => r.Clip.Kind == Kind.Files)) Add("复制完整路径", "Path");
+        }
+        else
+        {
+            if (CanPaste)
+            {
+                Add("粘贴至 " + TargetName, "Confirm", "Enter");
+                if (row.Clip.HasFormatting)
+                {
+                    if (preferences.PlainText) Add("粘贴原格式", "Original");
+                    else Add("粘贴纯文本", "Plain", "Shift+Enter");
+                }
+            }
+            Add("复制", "Copy", "Ctrl+C");
             if (row.Clip.HasFormatting)
             {
-                if (preferences.PlainText) Add("粘贴原格式", "Original");
-                else Add("粘贴纯文本", "Plain", "Shift+Enter");
+                if (preferences.PlainText) Add("复制原格式", "CopyOriginal");
+                else Add("复制纯文本", "CopyPlain", "Ctrl+Shift+C");
             }
+            if (row.Clip.Kind == Kind.Files) Add("复制完整路径", "Path");
+            menu.Items.Add(new Separator());
+            Add("查看详情", "Preview", "Space");
+            Add(row.Clip.Pinned ? "取消置顶" : "置顶", "Pin", "Ctrl+P");
+            if (row.Clip.Editable) Add("编辑文本", "Edit", "Ctrl+E");
+            Add("删除", "Delete", "Del");
         }
-        Add("复制", "Copy", "Ctrl+C");
-        if (row.Clip.HasFormatting)
-        {
-            if (preferences.PlainText) Add("复制原格式", "CopyOriginal");
-            else Add("复制纯文本", "CopyPlain", "Ctrl+Shift+C");
-        }
-        if (row.Clip.Kind == Kind.Files) Add("复制完整路径", "Path");
-        menu.Items.Add(new Separator());
-        Add("查看详情", "Preview", "Space");
-        Add(row.Clip.Pinned ? "取消置顶" : "置顶", "Pin", "Ctrl+P");
-        if (row.Clip.Editable) Add("编辑文本", "Edit", "Ctrl+E");
-        Add("删除", "Delete", "Del");
         menuOpen = true;
         menu.Closed += (_, _) => menuOpen = false;
         menu.IsOpen = true;
     }
 
+    private void BeforeListMenu(object sender, MouseButtonEventArgs e)
+    {
+        if (Multiple && Ancestor<ListBoxItem>(e.OriginalSource) != null) e.Handled = true;
+    }
+
     private void ListMenu(object sender, MouseButtonEventArgs e)
     {
         if (Ancestor<ListBoxItem>(e.OriginalSource)?.DataContext is not Row row) return;
-        List.SelectedItem = row;
+        if (Multiple && Selected != null) row = Selected;
+        else List.SelectedItem = row;
         ShowMenu(row, null);
         e.Handled = true;
     }
@@ -290,7 +315,12 @@ public partial class MainWindow
         if (e.ChangedButton != MouseButton.Left || Ancestor<Button>(e.OriginalSource) != null ||
             Ancestor<ListBoxItem>(e.OriginalSource)?.DataContext is not Row row || row.Clip.Id != mouseDownId) return;
         e.Handled = true;
-        Confirm(row, asText: Keyboard.Modifiers == ModifierKeys.Shift ? true : null);
+        if (doubleSelection != null && !doubleSelection.All(id => List.Items.Cast<Row>().Any(r => r.Clip.Id == id)))
+        {
+            Notice("选区已变化，请重新选择。");
+            return;
+        }
+        Confirm(row, asText: Keyboard.Modifiers == ModifierKeys.Shift ? true : null, ids: doubleSelection);
     }
 
     private void OnKeyUp(object sender, KeyEventArgs e)
@@ -351,20 +381,21 @@ public partial class MainWindow
         else if (ctrl && key == Key.Z && undo != null && (!Search.IsFocused || Search.Text == "")) undo.Invoke();
         else if (key == Key.Tab && (ctrl || mods == (ModifierKeys.Control | ModifierKeys.Shift)))
             ChangeFilter((Filter)(((int)filter + (ctrl ? 1 : 5)) % 6));
-        else if (bare && key is Key.Up or Key.Down)
+        else if ((bare || shift && (!Search.IsFocused || Search.Text.Length == 0 || deferredMoves.Count > 0))
+                 && key is Key.Up or Key.Down)
         {
-            MoveOrDefer(key == Key.Down ? 1 : -1);
+            MoveOrDefer(key == Key.Down ? 1 : -1, shift);
         }
         else if (bare && key == Key.Enter && Keyboard.FocusedElement is Button) return;
         else if ((bare || shift) && key == Key.Enter)
         {
             if (!e.IsRepeat) SelectOrDefer(shift ? Pick.Plain : Pick.Take);
         }
-        else if ((ctrl || ctrlShift) && key == Key.V && (List.IsKeyboardFocusWithin || deferredSteps != 0))
+        else if ((ctrl || ctrlShift) && key == Key.V && (List.IsKeyboardFocusWithin || deferredMoves.Count > 0))
         {
             if (!e.IsRepeat) SelectOrDefer(ctrlShift ? Pick.Plain : Pick.Take);
         }
-        else if (bare && key == Key.Space && (!Search.IsFocused || Search.Text == "" || deferredSteps != 0)
+        else if (bare && key == Key.Space && (!Search.IsFocused || Search.Text == "" || deferredMoves.Count > 0)
                  && Keyboard.FocusedElement is not Button)
             SelectOrDefer(Pick.Preview);
         else if ((ctrl || ctrlShift) && key == Key.C && (!Search.IsFocused || Search.SelectionLength == 0))

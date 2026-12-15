@@ -187,6 +187,7 @@ internal static partial class Program
             Check(Clipboard.GetText() == "while hidden", "editing history preserves clipboard");
             CheckFormatActions(panel, history, io);
             CheckTrayModes(panel, history, io);
+            CheckPanelBatch(panel, history, io);
             Check(Desktop.Destination.Capture(IntPtr.Zero, IntPtr.Zero) == null, "never paste without a valid target");
             panel.RecordButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             WaitFor(() => history.Settings.Paused, "pause saved");
@@ -199,6 +200,26 @@ internal static partial class Program
             panel.Close();
         }
         finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
+    }
+
+    private static void CheckPanelBatch(MainWindow panel, History history, SerialWorker io)
+    {
+        panel.Refresh();
+        var expected = string.Join("\r\n", panel.List.Items.Cast<UI.Row>().Take(3).Select(r => r.Clip.Text));
+        var before = SystemClipboard.Sequence;
+        panel.MoveSelection(2, false);
+        panel.MoveSelection(-1, true);
+        panel.MoveSelection(-1, true);
+        Check(panel.List.SelectedItems.Count == 3, "three clipboard rows selected in reverse");
+        panel.HandleAction("Copy", (UI.Row)panel.List.SelectedItem);
+        io.Run(() => true).Wait();
+        Pump();
+        Check(SystemClipboard.Sequence != before && Clipboard.GetText() == expected, "one ordered clipboard batch");
+        Check(history.Items.Length == 4 && panel.List.SelectedItems.Count == 3, "keep selection on copy without self-capture");
+        before = SystemClipboard.Sequence;
+        panel.HandleAction("Delete", (UI.Row)panel.List.SelectedItem);
+        Pump();
+        Check(history.Items.Length == 4 && SystemClipboard.Sequence == before, "never delete arbitrary member of a batch");
     }
 
     private static void CheckTrayModes(MainWindow panel, History history, SerialWorker io)

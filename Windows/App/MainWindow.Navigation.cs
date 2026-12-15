@@ -12,7 +12,7 @@ namespace OpenClipboard;
 public partial class MainWindow
 {
     private enum Pick { None, Take, Copy, Preview, Plain, CopyPlain }
-    private int deferredSteps;
+    private readonly List<(int Delta, bool Extend)> deferredMoves = [];
     private Pick deferredAction;
     private int deferredIndex = -1;
     private uint deferredSequence;
@@ -23,24 +23,20 @@ public partial class MainWindow
         List.Tag = null;
         foreach (var row in numbered) row.Position = "";
         numbered.Clear();
-        deferredSteps = 0;
+        deferredMoves.Clear();
         deferredAction = Pick.None;
         deferredIndex = -1;
     }
 
-    private void MoveOrDefer(int amount)
+    internal void MoveOrDefer(int amount, bool extend = false)
     {
         if (Busy)
         {
-            deferredSteps += amount;
+            if (deferredMoves.Count < 1000) deferredMoves.Add((amount, extend));
             deferredAction = Pick.None;
             return;
         }
-        if (List.Items.Count == 0) return;
-        int next = Math.Max(0, Math.Min(List.Items.Count - 1, List.SelectedIndex + amount));
-        List.Focus();
-        List.SelectedIndex = next;
-        List.ScrollIntoView(List.SelectedItem);
+        MoveSelection(amount, extend);
     }
 
     private void SelectOrDefer(Pick action, int index = -1)
@@ -61,23 +57,24 @@ public partial class MainWindow
         if (row == null) return;
         if (action == Pick.Preview) Detail(row, false);
         else Confirm(row, action is Pick.Copy or Pick.CopyPlain,
-            action is Pick.Plain or Pick.CopyPlain ? true : null);
+            action is Pick.Plain or Pick.CopyPlain ? true : null, ids: index >= 0 ? [row.Clip.Id] : null);
     }
 
     private void ResumeSelection()
     {
         if (Busy || exiting || !IsVisible || Page.Content != null) return;
-        var steps = deferredSteps;
+        var steps = deferredMoves.ToArray();
         var action = deferredAction;
         int index = deferredIndex;
-        if (steps == 0 && action == Pick.None) return;
+        if (steps.Length == 0 && action == Pick.None) return;
         CancelSelection();
-        if (steps != 0) MoveOrDefer(steps);
+        foreach (var (delta, extend) in steps) MoveSelection(delta, extend);
         if (action == Pick.None || deferredSequence != SystemClipboard.Sequence) return;
         // Deferred numeric picks start at the first row of the new results.
         if (index >= 0)
         {
             if (index >= List.Items.Count) return;
+            if (Multiple) List.UnselectAll();
             List.SelectedIndex = index;
         }
         SelectOrDefer(action);

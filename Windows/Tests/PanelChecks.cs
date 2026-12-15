@@ -73,6 +73,22 @@ internal static partial class Program
         Check(panel.List.Items.Count == 8, "sample count");
         var first = (Row)panel.List.Items[0];
         Check(first.Clip.Pinned, "pinned sample");
+        panel.MoveSelection(1, true);
+        Render("multiple");
+        Check(panel.Count.Text == "已选 2" && panel.List.SelectedItems.Count == 2, "keyboard range and selection status");
+        var pair = panel.SelectionFor(first);
+        Check(pair.Length == 2 && pair[0] == first.Clip.Id, "obtain visible order");
+        panel.MoveSelection(-1, true);
+        Check(panel.List.SelectedItems.Count == 1 && panel.List.SelectedIndex == 0, "contract range");
+        panel.MoveSelection(1, false);
+        panel.MoveSelection(-1, true);
+        Check(panel.SelectionFor(first).SequenceEqual(pair), "bottom-up selection retains display order");
+        Check(panel.SelectionFor((Row)panel.List.Items[2]).Length == 1, "unselected quick action targets one item");
+        panel.Refresh(first.Clip.Id);
+        Check(panel.SelectionFor((Row)panel.List.Items[0]).SequenceEqual(pair), "restore group on refresh");
+        panel.MoveSelection(-1, false);
+        Check(panel.List.SelectedIndex == 0 && panel.List.SelectedItems.Count == 1, "bare arrow collapses range");
+        first = (Row)panel.List.Items[0];
         Check(panel.List.ItemContainerGenerator.ContainerFromIndex(0) is ListBoxItem, "visible row");
         panel.NumberVisibleRows();
         Render("quick");
@@ -164,6 +180,14 @@ internal static partial class Program
         };
         panel.Show();
         WaitFor(() => panel.List.Items.Count == 298, "load history asynchronously");
+        panel.Search.Text = "设计稿第";
+        panel.MoveOrDefer(1);
+        panel.MoveOrDefer(1, true);
+        panel.MoveOrDefer(1, true);
+        WaitFor(() => panel.List.SelectedItems.Count == 3, "shift selection while query is pending");
+        var second = (Row)panel.List.Items[1];
+        Check(panel.SelectionFor(second).SequenceEqual(panel.List.Items.Cast<Row>().Skip(1).Take(3).Select(r => r.Clip.Id)),
+            "pending move and range anchor applied to fresh query");
         panel.Search.Text = "no match";
         panel.Search.Text = "设计稿第";
         KeyDown(panel, Key.Down);

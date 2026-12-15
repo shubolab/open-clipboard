@@ -63,8 +63,12 @@ public partial class MainWindow : Window
         {
             if (e.ChangedButton != MouseButton.Left) return;
             if (e.ClickCount == 1)
-                mouseDownId = Ancestor<Button>(e.OriginalSource) == null &&
-                    Ancestor<ListBoxItem>(e.OriginalSource)?.DataContext is Row row ? row.Clip.Id : null;
+            {
+                var row = Ancestor<Button>(e.OriginalSource) == null
+                    ? Ancestor<ListBoxItem>(e.OriginalSource)?.DataContext as Row : null;
+                mouseDownId = row?.Clip.Id;
+                doubleSelection = row != null && Multiple && List.SelectedItems.Contains(row) ? SelectionFor(row) : null;
+            }
             CancelSelection();
         };
         Search.PreviewMouseLeftButtonDown += (_, _) => CancelSelection();
@@ -227,6 +231,7 @@ public partial class MainWindow : Window
         target = null;
         followTarget = false;
         mouseDownId = null;
+        doubleSelection = null;
         if (Page.Content != null) ShowHistory();
         lastHide = DateTime.UtcNow;
         Hide();
@@ -280,6 +285,7 @@ public partial class MainWindow : Window
         var now = DateTime.Now;
         var entries = items;
         var category = filter;
+        var group = select != null && Multiple ? OrderedSelection().Select(r => r.Clip.Id).ToArray() : null;
         string query = Search.Text.Trim();
         foreach (Button tab in Tabs.Children)
         {
@@ -313,12 +319,8 @@ public partial class MainWindow : Window
         loading = false;
         List.IsHitTestVisible = true;
         List.ItemsSource = rows;
-        if (rows.Length > 0)
-        {
-            List.SelectedIndex = Math.Max(0, Array.FindIndex(rows, r => r.Clip.Id == select));
-            List.ScrollIntoView(List.SelectedItem);
-        }
-        Count.Text = rows.Length.ToString("N0") + " 条";
+        RestoreRows(rows, select, group);
+        UpdateCount();
         Empty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (rows.Length == 0) UpdateEmpty(query);
         ResumeSelection();
@@ -367,11 +369,6 @@ public partial class MainWindow : Window
 
     private void SearchFocus(object sender, KeyboardFocusChangedEventArgs e) =>
         SearchFrame.SetResourceReference(BorderBrushProperty, Search.IsKeyboardFocused ? "Focus" : "Edge");
-
-    private void SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (writing) pending?.Cancel();
-    }
 
     private void ClearClicked(object sender, RoutedEventArgs e) { Search.Clear(); Search.Focus(); }
     private void CloseClicked(object sender, RoutedEventArgs e) => Dismiss();
