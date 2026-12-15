@@ -55,6 +55,7 @@ public partial class SettingsPage : UserControl
             ? "复制和粘贴时忽略文本格式。右键可选原格式。"
             : "保留原格式。按 Shift + Enter 可临时使用纯文本。";
         NearPointer.IsChecked = prefs.NearPointer;
+        FloatInTaskbar.IsChecked = prefs.FloatInTaskbar;
         Record.IsChecked = !prefs.Paused;
         Images.IsChecked = prefs.Images;
         Files.IsChecked = prefs.Files;
@@ -85,6 +86,7 @@ public partial class SettingsPage : UserControl
         p.AutoPaste = Paste.IsChecked == true;
         p.PlainText = Plain.IsChecked == true;
         p.NearPointer = NearPointer.IsChecked == true;
+        p.FloatInTaskbar = FloatInTaskbar.IsChecked == true;
         p.Images = Images.IsChecked == true;
         p.Files = Files.IsChecked == true;
     });

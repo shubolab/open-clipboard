@@ -186,6 +186,7 @@ internal static partial class Program
             WaitFor(() => panel.Page.Content == null && panel.List.Items.Count == 4, "save a note");
             Check(Clipboard.GetText() == "while hidden", "editing history preserves clipboard");
             CheckFormatActions(panel, history, io);
+            CheckTrayModes(panel, history, io);
             Check(Desktop.Destination.Capture(IntPtr.Zero, IntPtr.Zero) == null, "never paste without a valid target");
             panel.RecordButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             WaitFor(() => history.Settings.Paused, "pause saved");
@@ -198,6 +199,29 @@ internal static partial class Program
             panel.Close();
         }
         finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
+    }
+
+    private static void CheckTrayModes(MainWindow panel, History history, SerialWorker io)
+    {
+        for (int run = 0; run < 2; run++)
+        {
+            bool show = run != 0;
+            KeyDown(panel, System.Windows.Input.Key.Escape);
+            Check(!panel.IsVisible, "panel is hidden before invocation");
+            panel.Open(rememberTarget: true);
+            Pump();
+            Check(panel.IsVisible && panel.ShowInTaskbar == show && panel.List.Items.Count == 4,
+                "reopen hidden history with taskbar option " + show);
+            Check(panel.ConfirmVerb.Text == "复制", "no stale paste target on isolated desktop");
+            panel.Settings();
+            var settings = (UI.SettingsPage)panel.Page.Content;
+            settings.FloatInTaskbar.IsChecked = !show;
+            settings.FloatInTaskbar.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            io.Run(() => true).Wait();
+            Pump();
+            Check(history.Settings.FloatInTaskbar == !show, "save taskbar option");
+            panel.ShowHistory();
+        }
     }
 
     private static void CheckFormatActions(MainWindow panel, History history, SerialWorker io)

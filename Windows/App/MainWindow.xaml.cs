@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private readonly SerialWorker worker;
     private readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMinutes(1) };
+    private readonly DispatcherTimer follow = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private Preferences preferences;
     private Clip[] items;
     private Filter filter;
@@ -89,13 +90,28 @@ public partial class MainWindow : Window
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible) clock.Start();
-            else clock.Stop();
+            else { clock.Stop(); follow.Stop(); }
         };
+        // Keep the footer accurate as the user moves between applications.
+        // Poll only while a pinned shortcut panel is visible in the background.
+        follow.Tick += (_, _) =>
+        {
+            if (!Topmost || !followTarget || !IsVisible || IsActive || exiting) { follow.Stop(); return; }
+            if (writing || menuOpen) return;
+            IntPtr previous = Desktop.Foreground;
+            if (previous == handle || previous == IntPtr.Zero || previous == target?.Handle && target.Available) return;
+            var next = Desktop.Destination.Capture(previous, handle);
+            if (next == null && target == null) return;
+            target = next;
+            UpdateStatus();
+        };
+        Activated += (_, _) => follow.Stop();
         SizeChanged += (_, _) => AdjustEmpty();
         Deactivated += (_, _) =>
         {
             CancelSelection();
             List.Tag = null;
+            if (Topmost && followTarget && IsVisible && !exiting) follow.Start();
             if (handingOff) return;
             pending?.Cancel();
             if (transient && !Topmost && !menuOpen && Page.Content == null && !exiting && IsVisible)
@@ -153,6 +169,7 @@ public partial class MainWindow : Window
         tray?.Dispose();
         tray = null;
         clock.Stop();
+        follow.Stop();
         toastTimer.Stop();
     }
 
@@ -182,7 +199,7 @@ public partial class MainWindow : Window
             if (handle != IntPtr.Zero)
             {
                 bool nearPointer = transient && preferences.NearPointer;
-                ShowInTaskbar = !transient;
+                ShowInTaskbar = !transient || preferences.FloatInTaskbar;
                 PanelPlacement.Apply(handle, target?.Handle ?? IntPtr.Zero, Width, Height, nearPointer, IsLoaded && !nearPointer);
             }
             Show();
