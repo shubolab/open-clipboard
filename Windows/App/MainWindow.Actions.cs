@@ -285,6 +285,7 @@ public partial class MainWindow
             {
                 if (detail.Editing && ctrl && key is Key.S or Key.Enter) { detail.Submit(); e.Handled = true; }
                 if (!detail.Editing && key == Key.Enter) { detail.Copy(); e.Handled = true; }
+                if (!detail.Editing && key == Key.F3) { detail.Jump(mods == ModifierKeys.Shift); e.Handled = true; }
             }
             return;
         }

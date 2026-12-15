@@ -9,7 +9,7 @@
       <TextBlock x:Name="Info" Foreground="{DynamicResource Secondary}" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
     <Grid Grid.Row="1">
-      <TextBox x:Name="Body" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap"
+      <TextBox x:Name="Body" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap" IsInactiveSelectionHighlightEnabled="True"
                ScrollViewer.VerticalScrollBarVisibility="Auto" FontSize="15" Padding="14"
                AutomationProperties.Name="文本内容" TextChanged="Changed" SpellCheck.IsEnabled="False"/>
       <TextBlock x:Name="Hint" Text="在这里输入内容…" Margin="15,15" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
@@ -21,7 +21,15 @@
     <DockPanel Grid.Row="2" Margin="0,14,0,0">
       <Button x:Name="Commit" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="SubmitClicked" MinWidth="84"/>
       <Button x:Name="Edit" DockPanel.Dock="Right" Content="编辑" Click="EditClicked" Margin="0,0,8,0"/>
-      <TextBlock x:Name="Length" Style="{StaticResource Small}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      <StackPanel x:Name="Matches" DockPanel.Dock="Left" Orientation="Horizontal" Margin="0,0,8,0" Visibility="Collapsed">
+        <Button Style="{StaticResource Icon}" ToolTip="上一处  Shift+F3" Background="{DynamicResource Card}" Click="Previous">
+          <ui:Symbol Kind="Up" Width="16" Height="16"/>
+        </Button>
+        <Button Style="{StaticResource Icon}" ToolTip="下一处  F3" Background="{DynamicResource Card}" Margin="4,0,0,0" Click="Next">
+          <ui:Symbol Kind="Down" Width="16" Height="16"/>
+        </Button>
+      </StackPanel>
+      <TextBlock x:Name="Length" Style="{StaticResource Small}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
     </DockPanel>
   </Grid>
 </UserControl>

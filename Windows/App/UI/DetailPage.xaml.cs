@@ -8,6 +8,7 @@ namespace OpenClipboard.UI;
 public partial class DetailPage : UserControl
 {
     private readonly string initial;
+    private readonly string[] terms;
     internal bool Editing { get; }
     internal bool Dirty => Editing && Body.Text != initial;
     internal event Action<string>? Save;
@@ -24,6 +25,7 @@ public partial class DetailPage : UserControl
         Body.IsReadOnly = !editing;
         Body.Text = row?.Clip.Text ?? "";
         initial = Body.Text;
+        terms = !editing && row != null ? row.Terms : [];
         Commit.Content = editing ? "保存" : "复制";
         Commit.ToolTip = editing ? "Ctrl + Enter" : "Enter";
         Edit.Visibility = !editing && row?.Clip.Editable == true ? Visibility.Visible : Visibility.Collapsed;
@@ -39,10 +41,27 @@ public partial class DetailPage : UserControl
         {
             if (Body.IsVisible) Body.Focus();
             if (Editing) Body.CaretIndex = Body.Text.Length;
+            else Jump(false);
         };
     }
 
     internal void ShowImage(ImageSource image) => Picture.Source = image;
+
+    private void Previous(object sender, RoutedEventArgs e) => Jump(true);
+    private void Next(object sender, RoutedEventArgs e) => Jump(false);
+
+    internal void Jump(bool previous)
+    {
+        if (terms.Length == 0 || !Body.IsVisible) return;
+        int start = previous ? Body.SelectionStart - 1 : Body.SelectionStart + Body.SelectionLength;
+        var match = Results.Match(Body.Text, terms, start, previous);
+        if (match.Start < 0) return;
+        Matches.Visibility = Visibility.Visible;
+        Body.Focus();
+        Body.Select(match.Start, match.Length);
+        int line = Body.GetLineIndexFromCharacterIndex(match.Start);
+        if (line >= 0) Body.ScrollToLine(Math.Max(0, line - 2));
+    }
 
     private void Changed(object sender, TextChangedEventArgs e)
     {

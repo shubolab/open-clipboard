@@ -22,7 +22,34 @@ internal static class Results
     private static readonly CompareInfo Compare = CultureInfo.GetCultureInfo("zh-CN").CompareInfo;
     private const CompareOptions Flags = CompareOptions.IgnoreCase | CompareOptions.IgnoreWidth | CompareOptions.IgnoreNonSpace;
 
-    internal static int Index(string text, string term) => Compare.IndexOf(text, term, Flags);
+    internal static int Index(string text, string term, int start = 0) => Compare.IndexOf(text, term, start, Flags);
+
+    // Return the closest occurrence across all query terms, wrapping once.
+    internal static (int Start, int Length) Match(string text, string[] terms, int origin, bool previous)
+    {
+        if (text.Length == 0 || terms.Length == 0) return (-1, 0);
+        int best = -1, length = 0;
+        for (int pass = 0; pass < 2 && best < 0; ++pass)
+        {
+            if (origin >= 0 && origin < text.Length)
+            {
+                foreach (string term in terms)
+                {
+                    if (term.Length == 0) continue;
+                    int match = previous
+                        ? Compare.LastIndexOf(text, term, origin, Flags)
+                        : Index(text, term, origin);
+                    if (match < 0 || match >= text.Length || (best >= 0 && (previous ? match < best : match > best)))
+                        continue;
+                    if (match == best && length >= term.Length) continue;
+                    best = match;
+                    length = Math.Min(term.Length, text.Length - match);
+                }
+            }
+            origin = previous ? text.Length - 1 : 0;
+        }
+        return (best, length);
+    }
 
     public static Row[] Find(IEnumerable<Clip> items, Filter filter, string query, DateTime now, CancellationToken token = default)
     {
@@ -106,7 +133,7 @@ internal sealed class Row : INotifyPropertyChanged
     private static string Snippet(string value, string[] terms)
     {
         int first = terms.Select(term => Results.Index(value, term)).Where(i => i >= 0).DefaultIfEmpty(0).Min();
-        int start = first > 18 ? first - 10 : 0;
+        int start = first > 24 ? first - 10 : 0;
         if (start > 0 && char.IsLowSurrogate(value[start])) start--;
         int length = Math.Min(value.Length - start, 250);
         if (length > 0 && char.IsHighSurrogate(value[start + length - 1])) length--;
