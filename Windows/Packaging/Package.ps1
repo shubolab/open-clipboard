@@ -9,6 +9,7 @@ if (-not (Test-Path -LiteralPath $wix)) {
 }
 $destination = New-Item -ItemType Directory -Force -Path 'dist'
 $version = ([xml](Get-Content -Raw 'App/OpenClipboard.csproj')).Project.PropertyGroup.Version
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Windows versions must use three numeric fields.' }
 $prefix = "Open-Clipboard-$version-Windows-x64"
 $installer = Join-Path $destination "$prefix.msi"
 & $wix build 'Packaging/Installer.wxs' -arch x64 -d "Version=$version" -o $installer -pdbtype none -intermediateFolder .build/wix

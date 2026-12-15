@@ -3,7 +3,8 @@
            Codepage="936" Scope="perUser" InstallerVersion="500"
            UpgradeCode="{2B5A52AD-6AA0-4EE6-8869-78B9542A8312}">
     <SummaryInformation Description="Open Clipboard for Windows" Codepage="936"/>
-    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="本机已安装更新版本的 Open Clipboard。"/>
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="本机已安装更新版本的 Open Clipboard。"/>
     <MediaTemplate EmbedCab="yes"/>
     <Icon Id="OpenClipboard.ico" SourceFile="App/Art/OpenClipboard.ico"/>
     <Property Id="ARPPRODUCTICON" Value="OpenClipboard.ico"/>
