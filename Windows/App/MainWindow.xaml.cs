@@ -95,6 +95,7 @@ public partial class MainWindow : Window
 
     internal void Connect()
     {
+        WindowStartupLocation = WindowStartupLocation.Manual;
         handle = new WindowInteropHelper(this).EnsureHandle();
         desktop = new Desktop(handle);
         if (!desktop.Register(preferences.HotKey))
@@ -148,9 +149,12 @@ public partial class MainWindow : Window
         bool resuming = !IsVisible;
         if (resuming)
         {
-            var work = SystemParameters.WorkArea;
-            Width = Math.Min(Width, work.Width);
-            Height = Math.Min(Height, work.Height - 12);
+            if (handle != IntPtr.Zero)
+            {
+                bool nearPointer = transient && preferences.NearPointer;
+                ShowInTaskbar = !transient;
+                PanelPlacement.Apply(handle, target, Width, Height, nearPointer, IsLoaded && !nearPointer);
+            }
             Show();
         }
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
@@ -163,6 +167,7 @@ public partial class MainWindow : Window
             Search.Focus();
             Search.SelectAll();
         }
+        if (desktop != null && Shortcut != preferences.HotKey) desktop.Register(preferences.HotKey);
         UpdateStatus();
         if (Shortcut != preferences.HotKey)
             Notice(Shortcut == "" ? "快捷键已被占用，请从托盘打开" : "当前使用 " + Shortcut);
@@ -208,6 +213,7 @@ public partial class MainWindow : Window
         RecordStatus.Text = preferences.Paused ? "已暂停" : "记录中";
         RecordButton.ToolTip = preferences.Paused ? "继续记录剪贴板" : "暂停记录剪贴板";
         tray?.Update(Shortcut, preferences.Paused);
+        if (Page.Content is SettingsPage settings) settings.Sync(preferences);
         ConfirmVerb.Text = CanPaste ? "粘贴" : "复制";
         ConfirmVerb.ToolTip = CanPaste ? "粘贴至 " + Row.DisplaySource(SystemClipboard.ProcessName(target)) : "复制到剪贴板";
         if (Topmost) StayButton.SetResourceReference(BackgroundProperty, "AccentSoft"); else StayButton.ClearValue(BackgroundProperty);

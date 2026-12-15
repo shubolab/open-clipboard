@@ -9,6 +9,7 @@ internal sealed class Preferences
 {
     [DataMember] public bool Paused { get; set; }
     [DataMember] public bool AutoPaste { get; set; } = true;
+    [DataMember] public bool NearPointer { get; set; }
     [DataMember] public bool Images { get; set; } = true;
     [DataMember] public bool Files { get; set; } = true;
     [DataMember] public string Theme { get; set; } = "System";

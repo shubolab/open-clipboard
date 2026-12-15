@@ -12,5 +12,6 @@
   <ItemGroup>
     <ProjectReference Include="../App/OpenClipboard.csproj" />
     <Reference Include="System.Security"/>
+    <Reference Include="System.Drawing"/>
   </ItemGroup>
 </Project>

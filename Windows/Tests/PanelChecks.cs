@@ -25,6 +25,16 @@ internal static partial class Program
 
     private static void CheckUi(string path, bool screenshots)
     {
+        var screen = new System.Drawing.Rectangle(-1920, -50, 1920, 1040);
+        var size = new System.Drawing.Size(545, 920);
+        var topLeft = new System.Drawing.Point(-1910, -40);
+        var bottomRight = new System.Drawing.Point(-10, 980);
+        var a = PanelPlacement.Calculate(screen, size, topLeft, true);
+        var b = PanelPlacement.Calculate(screen, size, bottomRight, true);
+        Check(screen.Contains(a) && a.Left > topLeft.X && a.Top > topLeft.Y, "mouse at left monitor origin");
+        Check(screen.Contains(b) && b.Right < bottomRight.X && b.Bottom < bottomRight.Y, "flip near bottom right");
+        Check(screen.Contains(PanelPlacement.Calculate(screen, new System.Drawing.Size(2500, 1500), topLeft, false)),
+            "fit a smaller work area");
         System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources.MergedDictionaries.Add(new ResourceDictionary

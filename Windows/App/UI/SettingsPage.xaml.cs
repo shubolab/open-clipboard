@@ -45,12 +45,23 @@ public partial class SettingsPage : UserControl
             else button.ClearValue(BackgroundProperty);
         }
         KeyLabel.Text = panel.ActiveKey == "" ? "选择快捷键" : panel.ActiveKey;
+        ShortcutNote.Visibility = panel.ActiveKey == prefs.HotKey ? Visibility.Collapsed : Visibility.Visible;
+        ShortcutNote.Text = panel.ActiveKey == "" ? "快捷键均不可用，请从托盘打开历史。"
+            : prefs.HotKey + " 已被占用，正使用备用组合。下次打开时会重试。";
         LimitLabel.Text = prefs.Limit + " 条";
         Paste.IsChecked = prefs.AutoPaste;
+        NearPointer.IsChecked = prefs.NearPointer;
         Record.IsChecked = !prefs.Paused;
         Images.IsChecked = prefs.Images;
         Files.IsChecked = prefs.Files;
         ApplyIgnore.IsEnabled = Dirty;
+    }
+
+    internal void Sync(Preferences current)
+    {
+        if (entered) return;
+        prefs = current.Clone();
+        Render();
     }
 
     private async void Change(Action<Preferences> mutation)
@@ -68,6 +79,7 @@ public partial class SettingsPage : UserControl
     {
         p.Paused = Record.IsChecked != true;
         p.AutoPaste = Paste.IsChecked == true;
+        p.NearPointer = NearPointer.IsChecked == true;
         p.Images = Images.IsChecked == true;
         p.Files = Files.IsChecked == true;
     });
