@@ -125,7 +125,7 @@ public partial class MainWindow
                 if (Topmost)
                 {
                     writing = false;
-                    Refresh(row.Clip.Id);
+                    Refresh(ids[0], ids);
                     UpdateStatus();
                     if (!automatic) Notice("已复制");
                 }
@@ -136,7 +136,7 @@ public partial class MainWindow
             else
             {
                 writing = false;
-                Refresh(row.Clip.Id);
+                Refresh(ids[0], ids);
                 Notice(filePaths ? "已复制文件路径" : ids.Length > 1 ? $"已复制 {ids.Length} 条" : plain ? "已复制纯文本" : "已复制");
             }
         }

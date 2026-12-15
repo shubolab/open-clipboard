@@ -88,6 +88,12 @@ internal static partial class Program
         Check(panel.SelectionFor((Row)panel.List.Items[0]).SequenceEqual(pair), "restore group on refresh");
         panel.MoveSelection(-1, false);
         Check(panel.List.SelectedIndex == 0 && panel.List.SelectedItems.Count == 1, "bare arrow collapses range");
+        panel.Refresh(pair[0], pair);
+        Check(panel.List.SelectedItems.Count == 2 && panel.SelectionFor((Row)panel.List.Items[1]).SequenceEqual(pair),
+            "restore the delivered range even if a double click collapsed the live selection");
+        panel.Refresh(pair[0], [pair[0]]);
+        Check(panel.List.SelectedItems.Count == 1, "numeric pick restores just the single delivered item");
+        panel.UpdateLayout();
         first = (Row)panel.List.Items[0];
         Check(panel.List.ItemContainerGenerator.ContainerFromIndex(0) is ListBoxItem, "visible row");
         panel.NumberVisibleRows();

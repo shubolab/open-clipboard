@@ -277,7 +277,7 @@ public partial class MainWindow : Window
 
     private static readonly DependencyProperty ShapeFill = System.Windows.Shapes.Shape.FillProperty;
 
-    internal async void Refresh(long? select = null)
+    internal async void Refresh(long? select = null, long[]? confirmed = null)
     {
         searchToken?.Cancel();
         int version = ++request;
@@ -285,7 +285,9 @@ public partial class MainWindow : Window
         var now = DateTime.Now;
         var entries = items;
         var category = filter;
-        var group = select != null && Multiple ? OrderedSelection().Select(r => r.Clip.Id).ToArray() : null;
+        // WPF collapses an extended selection on the first click of a double
+        // click. Restore what was actually delivered, including after reordering.
+        var group = confirmed ?? (select != null && Multiple ? OrderedSelection().Select(r => r.Clip.Id).ToArray() : null);
         string query = Search.Text.Trim();
         foreach (Button tab in Tabs.Children)
         {
