@@ -185,6 +185,7 @@ internal static partial class Program
             editor.Submit();
             WaitFor(() => panel.Page.Content == null && panel.List.Items.Count == 4, "save a note");
             Check(Clipboard.GetText() == "while hidden", "editing history preserves clipboard");
+            CheckFormatActions(panel, history, io);
             Check(!Desktop.Paste(IntPtr.Zero, 0, SystemClipboard.Sequence, default).Result, "never paste without a valid target");
             panel.RecordButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             WaitFor(() => history.Settings.Paused, "pause saved");
@@ -197,6 +198,52 @@ internal static partial class Program
             panel.Close();
         }
         finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
+    }
+
+    private static void CheckFormatActions(MainWindow panel, History history, SerialWorker io)
+    {
+        var formatted = Entry.FromText("text from Chrome", "chrome", FormattedHtml("<b>text from Chrome</b>"), null);
+        var source = CreateWindowEx(0, "STATIC", "Source", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        try
+        {
+            SystemClipboard.Write(source, formatted, SystemClipboard.Sequence);
+            WaitFor(() => panel.List.Items.Count == 5, "capture format while panel is open");
+            var row = (UI.Row)panel.List.Items[0];
+            Check(row.Clip.HasFormatting, "show format in search results");
+            void Pick(string command, bool rich)
+            {
+                uint before = SystemClipboard.Sequence;
+                panel.HandleAction(command, row);
+                io.Run(() => true).Wait();
+                Pump();
+                Check(before != SystemClipboard.Sequence && Clipboard.GetText() == formatted.Item.Text &&
+                    Clipboard.ContainsData(DataFormats.Html) == rich, "selected " + command + ", formatted=" + rich);
+            }
+            Pick("CopyPlain", false);
+            Pick("Copy", true);
+            panel.Settings();
+            var settings = (UI.SettingsPage)panel.Page.Content;
+            Check(settings.Plain.IsChecked == false, "original formatting is default");
+            void Switch(bool plain)
+            {
+                settings.Plain.IsChecked = plain;
+                settings.Plain.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                io.Run(() => true).Wait();
+                Pump();
+                Check(history.Settings.PlainText == plain, "persist format preference");
+            }
+            Switch(true);
+            Pick("Copy", false);
+            Pick("CopyOriginal", true);
+            Switch(false);
+            panel.ShowHistory();
+            panel.Detail(row, true);
+            ((UI.DetailPage)panel.Page.Content).Submit();
+            Check(panel.Page.Content == null && history.Get(row.Clip.Id).Item.HasFormatting, "unchanged edit retains formatting");
+            panel.HandleAction("Delete", row);
+            WaitFor(() => panel.List.Items.Count == 4, "clean up test record");
+        }
+        finally { DestroyWindow(source); }
     }
 
     [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateWindowStation(string name, uint flags, uint access, IntPtr security);

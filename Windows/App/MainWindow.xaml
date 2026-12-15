@@ -121,7 +121,8 @@
               <Border Style="{StaticResource Key}" Padding="2,0" Margin="3,0,0,0"><ui:Symbol Kind="Down" Width="14" Height="14"/></Border>
               <TextBlock Text="选择" VerticalAlignment="Center" Margin="6,0,14,0"/>
               <Border Style="{StaticResource Key}" Padding="4,0"><ui:Symbol Kind="Return" Width="15" Height="15"/></Border>
-              <TextBlock x:Name="ConfirmVerb" Text="复制" VerticalAlignment="Center" Margin="6,0,0,0"/>
+              <TextBlock x:Name="ConfirmVerb" Text="复制" VerticalAlignment="Center" Margin="6,0,0,0"
+                         MaxWidth="110" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal">
               <Border Background="{DynamicResource Edge}" Width="1" Height="12" Margin="6,0,11,0"/>

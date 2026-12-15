@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private long? SelectedId => Selected?.Clip.Id;
     private string Shortcut => desktop?.Shortcut ?? preferences.HotKey;
     private bool CanPaste => target != IntPtr.Zero && preferences.AutoPaste && !Topmost;
+    private string TargetName => Row.DisplaySource(SystemClipboard.ProcessName(target)) is { Length: > 0 } name ? name : "上一个应用";
     private Tray? tray;
     private Desktop? desktop;
     private IntPtr handle, target;
@@ -56,6 +57,7 @@ public partial class MainWindow : Window
             if (List.Tag != null) NumberVisibleRows();
         }));
         List.PreviewMouseLeftButtonDown += (_, _) => CancelSelection();
+        Search.PreviewMouseLeftButtonDown += (_, _) => CancelSelection();
         TextCompositionManager.AddPreviewTextInputStartHandler(Search, (_, _) => CancelSelection());
         Brand.Source = Examples.Art("Brand");
         Illustration.Source = Examples.Art("Welcome");
@@ -220,8 +222,8 @@ public partial class MainWindow : Window
         RecordButton.ToolTip = preferences.Paused ? "继续记录剪贴板" : "暂停记录剪贴板";
         tray?.Update(Shortcut, preferences.Paused);
         if (Page.Content is SettingsPage settings) settings.Sync(preferences);
-        ConfirmVerb.Text = CanPaste ? "粘贴" : "复制";
-        ConfirmVerb.ToolTip = CanPaste ? "粘贴至 " + Row.DisplaySource(SystemClipboard.ProcessName(target)) : "复制到剪贴板";
+        ConfirmVerb.Text = CanPaste ? "粘贴至 " + TargetName : "复制";
+        ConfirmVerb.ToolTip = CanPaste ? ConfirmVerb.Text : "复制到剪贴板";
         if (Topmost) StayButton.SetResourceReference(BackgroundProperty, "AccentSoft"); else StayButton.ClearValue(BackgroundProperty);
         StayButton.SetResourceReference(ForegroundProperty, Topmost ? "Accent" : "Secondary");
         StayButton.ToolTip = Topmost ? "取消固定窗口" : "固定窗口";

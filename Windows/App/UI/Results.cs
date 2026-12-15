@@ -119,6 +119,7 @@ internal sealed class Row : INotifyPropertyChanged
             _ => Snippet(clip.Text, terms)
         };
         string kind = clip.Kind == Kind.Files && clip.Paths.Length > 1 ? $"{clip.Paths.Length} 个文件" : clip.KindName;
+        if (clip.HasFormatting && clip.Kind != Kind.Text) kind += " · 富文本";
         Meta = string.IsNullOrEmpty(source) ? kind : $"{source}  ·  {kind}";
     }
 

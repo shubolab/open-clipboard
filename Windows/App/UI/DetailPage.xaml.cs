@@ -13,7 +13,7 @@ public partial class DetailPage : UserControl
     internal bool Dirty => Editing && Body.Text != initial;
     internal event Action<string>? Save;
     internal event Action? EditRequested;
-    internal event Action? CopyRequested;
+    internal event Action<bool, bool>? TakeRequested;
 
     internal DetailPage(Row? row, bool editing)
     {
@@ -27,7 +27,8 @@ public partial class DetailPage : UserControl
         initial = Body.Text;
         terms = !editing && row != null ? row.Terms : [];
         Commit.Content = editing ? "保存" : "复制";
-        Commit.ToolTip = editing ? "Ctrl + Enter" : "Enter";
+        Commit.ToolTip = editing ? "Ctrl + Enter" : "Ctrl + C";
+        if (editing && row?.Clip.HasFormatting == true) Info.Text = "修改后将保存为纯文本";
         Edit.Visibility = !editing && row?.Clip.Editable == true ? Visibility.Visible : Visibility.Collapsed;
         UpdateLength();
         if (row?.Thumbnail != null)
@@ -79,8 +80,8 @@ public partial class DetailPage : UserControl
     private void SubmitClicked(object sender, RoutedEventArgs e)
     {
         if (Editing) Submit();
-        else Copy();
+        else Take(false, copy: true);
     }
     internal void Submit() { if (Commit.IsEnabled) Save?.Invoke(Body.Text); }
-    internal void Copy() => CopyRequested?.Invoke();
+    internal void Take(bool plain, bool copy = false) => TakeRequested?.Invoke(plain, copy);
 }

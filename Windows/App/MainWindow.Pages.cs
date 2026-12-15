@@ -55,10 +55,14 @@ public partial class MainWindow
         if (edit && row != null && !row.Clip.Editable) return;
         var detail = new DetailPage(row, edit);
         detail.EditRequested += () => Detail(row, true);
-        detail.CopyRequested += () => { if (row != null) Confirm(row, true); };
+        detail.TakeRequested += (plain, copy) =>
+        {
+            if (row != null) Confirm(row, copy, plain ? true : null);
+        };
         detail.Save += async text =>
         {
             if (!detail.IsEnabled) return;
+            if (row != null && !detail.Dirty) { ShowHistory(); return; }
             detail.IsEnabled = false;
             bool ok = await Update(() =>
             {

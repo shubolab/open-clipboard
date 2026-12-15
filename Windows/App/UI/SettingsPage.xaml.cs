@@ -50,6 +50,10 @@ public partial class SettingsPage : UserControl
             : prefs.HotKey + " 已被占用，正使用备用组合。下次打开时会重试。";
         LimitLabel.Text = prefs.Limit + " 条";
         Paste.IsChecked = prefs.AutoPaste;
+        Plain.IsChecked = prefs.PlainText;
+        FormatNote.Text = prefs.PlainText
+            ? "复制和粘贴时忽略文本格式。右键可选原格式。"
+            : "保留原格式。按 Shift + Enter 可临时使用纯文本。";
         NearPointer.IsChecked = prefs.NearPointer;
         Record.IsChecked = !prefs.Paused;
         Images.IsChecked = prefs.Images;
@@ -79,6 +83,7 @@ public partial class SettingsPage : UserControl
     {
         p.Paused = Record.IsChecked != true;
         p.AutoPaste = Paste.IsChecked == true;
+        p.PlainText = Plain.IsChecked == true;
         p.NearPointer = NearPointer.IsChecked == true;
         p.Images = Images.IsChecked == true;
         p.Files = Files.IsChecked == true;

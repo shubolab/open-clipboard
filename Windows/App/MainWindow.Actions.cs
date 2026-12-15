@@ -83,7 +83,7 @@ public partial class MainWindow
         }
     }
 
-    private async void Confirm(Row row, bool copyOnly = false, bool asText = false)
+    private async void Confirm(Row row, bool copyOnly = false, bool? asText = null, bool filePaths = false)
     {
         if (writing || loading || exiting) return;
         pending?.Cancel();
@@ -92,13 +92,14 @@ public partial class MainWindow
         uint sequence = SystemClipboard.Sequence;
         IntPtr destination = CanPaste && !copyOnly ? target : IntPtr.Zero;
         uint pid = targetProcess;
+        bool plain = filePaths || row.Clip.HasFormatting && (asText ?? preferences.PlainText);
         writing = true;
         try
         {
             var result = await worker.Run(() =>
             {
                 var item = history.Get(row.Clip.Id);
-                var written = SystemClipboard.Write(handle, item, sequence, asText, () => token.IsCancellationRequested);
+                var written = SystemClipboard.Write(handle, item, sequence, plain, () => token.IsCancellationRequested);
                 history.Used(item.Item.Id);
                 return (written, history.Items);
             });
@@ -121,7 +122,7 @@ public partial class MainWindow
             {
                 writing = false;
                 Refresh(row.Clip.Id);
-                Notice(asText ? "已复制文件路径" : "已复制");
+                Notice(filePaths ? "已复制文件路径" : plain ? "已复制纯文本" : "已复制");
             }
         }
         catch (Exception error) { ShowFailure(error); }
@@ -191,7 +192,11 @@ public partial class MainWindow
         {
             case "Confirm": Confirm(row); break;
             case "Copy": Confirm(row, true); break;
-            case "Path": Confirm(row, true, true); break;
+            case "Path": Confirm(row, true, filePaths: true); break;
+            case "Plain": Confirm(row, asText: true); break;
+            case "Original": Confirm(row, asText: false); break;
+            case "CopyPlain": Confirm(row, true, true); break;
+            case "CopyOriginal": Confirm(row, true, false); break;
             case "Preview": Detail(row, false); break;
             case "Edit": if (row.Clip.Editable) Detail(row, true); break;
             case "More": ShowMenu(row, anchor); break;
@@ -232,9 +237,23 @@ public partial class MainWindow
             menuItem.Click += (_, _) => HandleAction(command, row);
             menu.Items.Add(menuItem);
         }
-        if (CanPaste) Add("粘贴到上个应用", "Confirm", "Enter");
+        if (CanPaste)
+        {
+            Add("粘贴至 " + TargetName, "Confirm", "Enter");
+            if (row.Clip.HasFormatting)
+            {
+                if (preferences.PlainText) Add("粘贴原格式", "Original");
+                else Add("粘贴纯文本", "Plain", "Shift+Enter");
+            }
+        }
         Add("复制", "Copy", "Ctrl+C");
+        if (row.Clip.HasFormatting)
+        {
+            if (preferences.PlainText) Add("复制原格式", "CopyOriginal");
+            else Add("复制纯文本", "CopyPlain", "Ctrl+Shift+C");
+        }
         if (row.Clip.Kind == Kind.Files) Add("复制完整路径", "Path");
+        menu.Items.Add(new Separator());
         Add("查看详情", "Preview", "Space");
         Add(row.Clip.Pinned ? "取消置顶" : "置顶", "Pin", "Ctrl+P");
         if (row.Clip.Editable) Add("编辑文本", "Edit", "Ctrl+E");
@@ -257,7 +276,7 @@ public partial class MainWindow
         if (e.ChangedButton != MouseButton.Left || Ancestor<Button>(e.OriginalSource) != null ||
             Ancestor<ListBoxItem>(e.OriginalSource)?.DataContext is not Row row) return;
         e.Handled = true;
-        Confirm(row);
+        Confirm(row, asText: Keyboard.Modifiers == ModifierKeys.Shift ? true : null);
     }
 
     private void OnKeyUp(object sender, KeyEventArgs e)
@@ -271,6 +290,8 @@ public partial class MainWindow
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var mods = Keyboard.Modifiers;
         bool ctrl = mods == ModifierKeys.Control;
+        bool shift = mods == ModifierKeys.Shift;
+        bool ctrlShift = mods == (ModifierKeys.Control | ModifierKeys.Shift);
         if (key == Key.Escape)
         {
             if (Page.Content != null) Back();
@@ -284,7 +305,17 @@ public partial class MainWindow
             if (Page.Content is DetailPage detail)
             {
                 if (detail.Editing && ctrl && key is Key.S or Key.Enter) { detail.Submit(); e.Handled = true; }
-                if (!detail.Editing && key == Key.Enter) { detail.Copy(); e.Handled = true; }
+                if (!detail.Editing && key == Key.Enter && (mods == ModifierKeys.None || shift) &&
+                    Keyboard.FocusedElement is not Button)
+                {
+                    if (!e.IsRepeat) detail.Take(shift);
+                    e.Handled = true;
+                }
+                if (!detail.Editing && key == Key.C && (ctrl || ctrlShift) && detail.Body.SelectionLength == 0)
+                {
+                    if (!e.IsRepeat) detail.Take(ctrlShift, copy: true);
+                    e.Handled = true;
+                }
                 if (!detail.Editing && key == Key.F3) { detail.Jump(mods == ModifierKeys.Shift); e.Handled = true; }
             }
             return;
@@ -295,9 +326,9 @@ public partial class MainWindow
             if (!e.IsRepeat && !Busy) NumberVisibleRows();
             return;
         }
-        if (mods == ModifierKeys.Alt && key is >= Key.D1 and <= Key.D9)
+        if (mods == ModifierKeys.Alt && key is >= Key.D1 and <= Key.D9 or >= Key.NumPad1 and <= Key.NumPad9)
         {
-            int index = key - Key.D1;
+            int index = key >= Key.NumPad1 ? key - Key.NumPad1 : key - Key.D1;
             if (!e.IsRepeat) SelectOrDefer(Pick.Take, index);
         }
         else if (ctrl && key == Key.F) { CancelSelection(); Search.Focus(); Search.SelectAll(); }
@@ -311,11 +342,21 @@ public partial class MainWindow
             MoveOrDefer(key == Key.Down ? 1 : -1);
         }
         else if (bare && key == Key.Enter && Keyboard.FocusedElement is Button) return;
-        else if (bare && key == Key.Enter && !e.IsRepeat) SelectOrDefer(Pick.Take);
+        else if ((bare || shift) && key == Key.Enter)
+        {
+            if (!e.IsRepeat) SelectOrDefer(shift ? Pick.Plain : Pick.Take);
+        }
+        else if ((ctrl || ctrlShift) && key == Key.V && (List.IsKeyboardFocusWithin || deferredSteps != 0))
+        {
+            if (!e.IsRepeat) SelectOrDefer(ctrlShift ? Pick.Plain : Pick.Take);
+        }
         else if (bare && key == Key.Space && (!Search.IsFocused || Search.Text == "" || deferredSteps != 0)
                  && Keyboard.FocusedElement is not Button)
             SelectOrDefer(Pick.Preview);
-        else if (ctrl && key == Key.C && (!Search.IsFocused || Search.SelectionLength == 0)) SelectOrDefer(Pick.Copy);
+        else if ((ctrl || ctrlShift) && key == Key.C && (!Search.IsFocused || Search.SelectionLength == 0))
+        {
+            if (!e.IsRepeat) SelectOrDefer(ctrlShift ? Pick.CopyPlain : Pick.Copy);
+        }
         else if (ctrl && key == Key.P && Selected != null && !e.IsRepeat) HandleAction("Pin", Selected);
         else if (ctrl && key == Key.E && Selected != null) HandleAction("Edit", Selected);
         else if (bare && key == Key.Delete && !e.IsRepeat && Selected != null && (!Search.IsFocused || Search.Text.Length == 0))

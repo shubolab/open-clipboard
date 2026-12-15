@@ -46,8 +46,11 @@
             <TextBlock x:Name="ShortcutNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6" Visibility="Collapsed"/>
             <Border Style="{StaticResource SeparatorLine}"/>
             <CheckBox x:Name="NearPointer" Style="{StaticResource Switch}" Click="SwitchChanged" Content="在鼠标旁呼出浮窗"/>
-            <CheckBox x:Name="Paste" Style="{StaticResource Switch}" Click="SwitchChanged" Content="回车粘贴到上一个应用"/>
-            <TextBlock Style="{StaticResource Small}" Text="从快捷键呼出时生效。固定窗口或从托盘打开时仅复制。" Margin="0,0,0,6"/>
+            <CheckBox x:Name="Paste" Style="{StaticResource Switch}" Click="SwitchChanged" Content="选取后自动粘贴"/>
+            <TextBlock Style="{StaticResource Small}" Text="在目标应用按呼出快捷键。只想复制时按 Ctrl + C。" Margin="0,0,0,6"/>
+            <Border Style="{StaticResource SeparatorLine}"/>
+            <CheckBox x:Name="Plain" Style="{StaticResource Switch}" Click="SwitchChanged" Content="默认使用纯文本"/>
+            <TextBlock x:Name="FormatNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,6"/>
           </StackPanel>
         </Border>
 

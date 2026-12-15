@@ -11,7 +11,7 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
-    private enum Pick { None, Take, Copy, Preview }
+    private enum Pick { None, Take, Copy, Preview, Plain, CopyPlain }
     private int deferredSteps;
     private Pick deferredAction;
     private int deferredIndex = -1;
@@ -60,7 +60,8 @@ public partial class MainWindow
         }
         if (row == null) return;
         if (action == Pick.Preview) Detail(row, false);
-        else Confirm(row, action == Pick.Copy);
+        else Confirm(row, action is Pick.Copy or Pick.CopyPlain,
+            action is Pick.Plain or Pick.CopyPlain ? true : null);
     }
 
     private void ResumeSelection()
