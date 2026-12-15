@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<title>OC-WIN-Paste · 本地测试</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:32px auto;padding:0 20px;max-width:780px;font:15px/1.55 'Segoe UI','Microsoft YaHei UI',sans-serif;color:#22263c;background:#f4f5fc}
+  h1{font-size:23px} p{margin:7px 0} section{margin:14px 0;padding:18px 22px;border-radius:14px;background:white;border:1px solid #e4e6f0}
+  label{display:block;font-weight:600;margin-bottom:9px}
+  textarea,input,[contenteditable]{width:100%;border:1px solid #d1d4e4;border-radius:8px;background:#f7f8ff;padding:10px;font:inherit;overflow-wrap:anywhere}
+  :focus{outline:2px solid #6256e3;outline-offset:1px}
+  button{font:inherit;color:white;background:#5047d3;border:0;border-radius:7px;padding:6px 13px;margin:5px 6px 0 0;cursor:pointer}
+  output{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:#505772}
+  #status{font-weight:600;color:#117566}
+  .sample{font-family:Georgia,'Microsoft YaHei UI',serif;font-size:18px;color:#5a3bcc}
+  img{max-height:100px}
+</style>
+<h1>Open Clipboard · 本地粘贴测试</h1>
+<p>点下方按钮选中括号内的文字。呼出历史并确认，检查内容、格式和事件数。页面不会访问网络或自动读取剪贴板。</p>
+<section>
+  <label for="single">单行输入区</label>
+  <input id="single" value="before[replace]after" autocomplete="off" spellcheck="false">
+  <button data-target="single">选中单行占位符</button>
+</section>
+<section>
+  <label for="multi">多行输入区</label>
+  <textarea id="multi" rows="3" spellcheck="false">before[replace]after</textarea>
+  <button data-target="multi">选中多行占位符</button>
+</section>
+<section>
+  <label for="rich">富文本输入区</label>
+  <div id="rich" role="textbox" aria-label="富文本输入区" contenteditable="true" spellcheck="false">before[replace]after</div>
+  <button data-target="rich">选中富文本占位符</button>
+</section>
+<section>
+  <output id="status" aria-live="polite">粘贴次数 0</output>
+  <output id="trace"></output>
+</section>
+<section>
+  <p id="sample" class="sample"><b>OC-WIN-FMT</b> · <i>彩色样式</i> 🌿</p>
+  <button id="selectSample">选中带格式的示例</button>
+  <p id="lines">OC-WIN-ML 中文 🌱<br>Second line</p>
+  <button id="selectLines">选中两行示例</button>
+</section>
+<script>
+  const $ = id => document.getElementById(id);
+  const fields = ['single', 'multi', 'rich'];
+  let count = 0;
+  const initial = 'before[replace]after';
+  function choose(id) {
+    const target = $(id);
+    if (target.isContentEditable) target.textContent = initial;
+    else target.value = initial;
+    target.focus();
+    if (target.isContentEditable) {
+      const range = new Range();
+      range.setStart(target.firstChild, 7);
+      range.setEnd(target.firstChild, 14);
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    } else target.setSelectionRange(7,14);
+  }
+  for (const button of document.querySelectorAll('[data-target]')) {
+    button.onclick = () => choose(button.dataset.target);
+  }
+  $('selectSample').onclick = () => getSelection().selectAllChildren($('sample'));
+  $('selectLines').onclick = () => getSelection().selectAllChildren($('lines'));
+  for (const id of fields) {
+    $(id).addEventListener('paste', event => {
+      count++;
+      const trusted = event.isTrusted;
+      const formats = Array.from(event.clipboardData.types).join(', ');
+      requestAnimationFrame(() => {
+        const value = id === 'rich' ? $('rich').innerText : $(id).value;
+        const match = value.startsWith('before[OC-WIN-') && value.endsWith(']after');
+        $('status').textContent = '粘贴次数 ' + count + ' · ' + id + ' · ' + (trusted ? '原生事件' : '模拟事件') + ' · ' + (match ? '两侧保留' : '请核对');
+        $('trace').textContent = '格式 ' + formats + ' · 焦点 ' + document.activeElement.id +
+          ' · 加粗 ' + !!$('rich').querySelector('b,strong,[style*="font-weight: 700"],[style*="font-weight: bold"]');
+      });
+    });
+  }
+</script>
+</html>
