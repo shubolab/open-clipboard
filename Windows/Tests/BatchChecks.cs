@@ -1,0 +1,48 @@
+using System;
+using System.Linq;
+using OpenClipboard.Core;
+
+namespace OpenClipboard.Tests;
+
+internal static partial class Program
+{
+    private static void CheckBatch(string path)
+    {
+        long first, second, third;
+        using (var history = new History(path))
+        {
+            third = history.Add(Text("https://example.test/path")).Id;
+            second = history.Add(Entry.FromText("二 🌿", "chrome", FormattedHtml("<i>二 🌿</i>"), null)).Id;
+            first = history.Add(Text("one\r\nnew line ")).Id;
+            history.Pin(first);
+            var batch = history.GetSelection([first, second, third]);
+            Check(batch.Item.Text == "one\r\nnew line \r\n二 🌿\r\nhttps://example.test/path" &&
+                !batch.Item.HasFormatting, "join selected text in supplied order without rewriting whitespace");
+            Check(history.GetSelection([second]).Item.HasFormatting, "single rich selection keeps formatting");
+            var a = history.Add(new Entry(Clip.FromFiles([@"C:\one.txt", @"C:\二.txt"], "explorer"))).Id;
+            var b = history.Add(new Entry(Clip.FromFiles([@"D:\three.txt"], "explorer"))).Id;
+            var files = history.GetSelection([a, b]);
+            Check(files.Item.Paths.SequenceEqual(new[] { @"C:\one.txt", @"C:\二.txt", @"D:\three.txt" }),
+                "flatten file lists in display order");
+            var png = Pixels();
+            var picture = history.Add(new Entry(Clip.FromImage(png, "paint"), png)).Id;
+            Fails<InvalidOperationException>(() => history.GetSelection([a, first]), "no partial file and text mix");
+            Fails<InvalidOperationException>(() => history.GetSelection([picture, second]), "no dropped images");
+            Fails<InvalidOperationException>(() => history.GetSelection([a, b, long.MaxValue]), "no stale selection");
+            Fails<InvalidOperationException>(() => history.GetSelection([a, a]), "unique selection");
+            var wide = history.Add(Text(new string('x', Clip.MaxText))).Id;
+            Fails<InvalidOperationException>(() => history.GetSelection([wide, third]), "bound batch before joining");
+            var many = history.Add(new Entry(Clip.FromFiles(Enumerable.Range(0, 512).Select(n => @"C:\" + n).ToArray(), "explorer"))).Id;
+            Fails<InvalidOperationException>(() => history.GetSelection([many, a]), "bound file count");
+            var order = history.Items.Select(c => c.Id).ToArray();
+            Fails<InvalidOperationException>(() => history.Used(first, long.MaxValue), "rollback stale batch");
+            Check(order.SequenceEqual(history.Items.Select(c => c.Id)), "stale batch leaves previous order intact");
+            history.Used(first, second, third);
+            Check(history.Items.Length == order.Length && history.Items[0].Pinned, "no merged history entry and no lost pins");
+        }
+        using var reloaded = new History(path);
+        Check(reloaded.Items.Take(3).Select(c => c.Id).SequenceEqual(new[] { first, second, third }),
+            "reload keeps batch order");
+        Check(reloaded.Get(second).Item.HasFormatting && reloaded.Get(second).Attachment != null, "batch retains originals");
+    }
+}

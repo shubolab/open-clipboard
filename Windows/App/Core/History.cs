@@ -117,6 +117,29 @@ internal sealed class History : IDisposable
         return new Entry(clip, Unprotect(row.Bytes(0)));
     }
 
+    // Callers supply display order, not click order. Prepare the entire batch
+    // before opening the clipboard. No merged record is added to history.
+    public Entry GetSelection(long[] ids)
+    {
+        if (ids.Length == 1) return Get(ids[0]);
+        if (ids.Length == 0 || ids.Distinct().Count() != ids.Length)
+            throw new InvalidOperationException("选区已变化，请重新选择。");
+        var selected = ids.Select(id => Find(items, id)).ToArray();
+        if (selected.All(c => c.Editable))
+        {
+            if (selected.Sum(c => (long)c.Text.Length) + 2L * (ids.Length - 1) > Clip.MaxText)
+                throw new InvalidOperationException("合并文字超过 524,288 个字符，请减少选中的条目。");
+            return new Entry(Clip.FromText(string.Join("\r\n", selected.Select(c => c.Text)), "Open Clipboard"));
+        }
+        if (selected.All(c => c.Kind == Kind.Files))
+        {
+            var files = selected.SelectMany(c => c.Paths).Take(513).ToArray();
+            if (files.Length > 512) throw new InvalidOperationException("一次最多粘贴 512 个文件。");
+            return new Entry(Clip.FromFiles(files, "Open Clipboard"));
+        }
+        throw new InvalidOperationException("请选择多条文字或多组文件。图片需要单独选取。");
+    }
+
     public Entry Delete(long id)
     {
         var item = Get(id);
@@ -160,12 +183,22 @@ internal sealed class History : IDisposable
         return edited;
     }
 
-    public void Used(long id)
+    public void Used(params long[] ids)
     {
         Change(list =>
         {
-            var clip = Find(list, id);
-            Replace(list, clip, clip.With(time: DateTime.UtcNow, sample: false));
+            var now = DateTime.UtcNow;
+            for (int i = 0; i < ids.Length; i++)
+            {
+                var clip = Find(list, ids[i]);
+                var next = clip.With(time: now.AddTicks(-i), sample: false);
+                if (clip.Sample) Replace(list, clip, next);
+                else
+                {
+                    db.Execute("UPDATE history SET copied=? WHERE id=?", next.CopiedUtc.Ticks, clip.Id);
+                    list[list.IndexOf(clip)] = next;
+                }
+            }
         });
     }
 
