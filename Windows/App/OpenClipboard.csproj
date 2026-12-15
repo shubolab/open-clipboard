@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>OpenClipboard</AssemblyName>
+    <Product>Open Clipboard</Product>
+    <Title>Open Clipboard</Title>
+    <Description>Open Clipboard for Windows</Description>
+    <Version>0.1.0</Version>
+    <Prefer32Bit>false</Prefer32Bit>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Drawing"/>
+    <Reference Include="System.Windows.Forms"/>
+    <Reference Include="System.Security"/>
+    <Reference Include="System.Runtime.Serialization"/>
+    <InternalsVisibleTo Include="OpenClipboard.Tests"/>
+  </ItemGroup>
+</Project>

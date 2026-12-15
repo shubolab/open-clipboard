@@ -1,0 +1,145 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows.Media.Imaging;
+
+namespace OpenClipboard.Core;
+
+internal enum Kind { Text, Link, Image, Files, Color }
+
+internal sealed class Clip
+{
+    public const int MaxText = 512 * 1024;
+    public const int MaxImage = 12 * 1024 * 1024;
+    public long Id { get; private set; }
+    public DateTime CopiedUtc { get; private set; }
+    public bool Pinned { get; private set; }
+    public bool Sample { get; private set; }
+    public string Source { get; private set; } = "";
+    public string Text { get; private set; } = "";
+    public string Digest { get; private set; } = "";
+    public Kind Kind { get; private set; }
+    public int Width { get; private set; }
+    public int Height { get; private set; }
+    public byte[]? Thumbnail { get; private set; }
+    public int Cost { get; private set; }
+
+    public bool Editable => Kind is Kind.Text or Kind.Link or Kind.Color;
+    public string[] Paths => Kind == Kind.Files ? Text.Split(new[] { "\r\n" }, StringSplitOptions.None) : [];
+    public string KindName => Kind switch
+    {
+        Kind.Link => "链接", Kind.Files => "文件", Kind.Image => "图片", Kind.Color => "颜色", _ => "文本"
+    };
+
+    private static readonly Regex Hex = new(@"\A#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{6})\z");
+    private static readonly char[] Spaces = [' ', '\r', '\n', '\t'];
+
+    public static Clip FromText(string text, string source)
+    {
+        ValidateText(text);
+        string value = text.Trim();
+        Kind kind = Kind.Text;
+        if (Hex.IsMatch(value)) kind = Kind.Color;
+        else if (value.Length <= 8192 && value.IndexOfAny(Spaces) == -1 &&
+            Uri.TryCreate(value, UriKind.Absolute, out var url) &&
+            (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp) && url.Host.Length > 0)
+            kind = Kind.Link;
+        return Create(kind, text, source, Encoding.Unicode.GetBytes(text));
+    }
+
+    public static Clip FromFiles(string[] paths, string source)
+    {
+        if (paths.Length is 0 or > 512 ||
+            paths.Any(p => string.IsNullOrWhiteSpace(p) || p.IndexOfAny(['\r', '\n']) >= 0))
+            throw new InvalidDataException("文件列表不受支持。");
+        string text = string.Join("\r\n", paths);
+        ValidateText(text);
+        return Create(Kind.Files, text, source, Encoding.Unicode.GetBytes(text));
+    }
+
+    public static Clip FromImage(byte[] png, string source)
+    {
+        if (png.Length > MaxImage) throw new InvalidDataException("图片超过 12 MB。");
+        var clip = Create(Kind.Image, "", source, png);
+        var (width, height) = Pictures.Dimensions(png);
+        clip.Width = width;
+        clip.Height = height;
+        clip.Thumbnail = Pictures.AsPng(Pictures.Decode(png, 240));
+        return clip;
+    }
+
+    private static void ValidateText(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("请输入内容。");
+        if (text.Length > MaxText) throw new InvalidDataException("文本超过 524,288 个字符。");
+        if (text.IndexOf('\0') >= 0) throw new InvalidDataException("不能保存包含空字符的文本。");
+    }
+
+    private static Clip Create(Kind kind, string text, string source, byte[] data)
+    {
+        using var sha = SHA256.Create();
+        return new Clip
+        {
+            Text = text, Kind = kind, Source = source, CopiedUtc = DateTime.UtcNow,
+            Digest = kind + ":" + Convert.ToBase64String(sha.ComputeHash(data)),
+            Cost = data.Length
+        };
+    }
+
+    public Clip With(long? id = null, DateTime? time = null, bool? pinned = null, bool? sample = null)
+    {
+        var item = (Clip)MemberwiseClone();
+        item.Id = id ?? Id;
+        item.CopiedUtc = time ?? CopiedUtc;
+        item.Pinned = pinned ?? Pinned;
+        item.Sample = sample ?? Sample;
+        return item;
+    }
+
+    public byte[] Serialize()
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream, Encoding.UTF8);
+        writer.Write((byte)1);
+        writer.Write((byte)Kind);
+        writer.Write(Sample);
+        writer.Write(Source);
+        writer.Write(Digest);
+        writer.Write(Text);
+        writer.Write(Cost);
+        writer.Write(Width);
+        writer.Write(Height);
+        writer.Write(Thumbnail?.Length ?? 0);
+        if (Thumbnail != null) writer.Write(Thumbnail);
+        return stream.ToArray();
+    }
+
+    public static Clip Deserialize(byte[] bytes, long id, long ticks, bool pinned)
+    {
+        using var stream = new MemoryStream(bytes);
+        using var reader = new BinaryReader(stream, Encoding.UTF8);
+        if (reader.ReadByte() != 1) throw new InvalidDataException();
+        var clip = new Clip
+        {
+            Id = id, CopiedUtc = new DateTime(ticks, DateTimeKind.Utc), Pinned = pinned,
+            Kind = (Kind)reader.ReadByte(), Sample = reader.ReadBoolean(), Source = reader.ReadString(),
+            Digest = reader.ReadString(), Text = reader.ReadString(), Cost = reader.ReadInt32(),
+            Width = reader.ReadInt32(), Height = reader.ReadInt32()
+        };
+        int length = reader.ReadInt32();
+        if (length != stream.Length - stream.Position || length < 0 || clip.Cost <= 0 ||
+            clip.Cost > MaxImage || !Enum.IsDefined(typeof(Kind), clip.Kind))
+            throw new InvalidDataException();
+        if (length > 0) clip.Thumbnail = reader.ReadBytes(length);
+        return clip;
+    }
+}
+
+internal sealed class Entry(Clip item, byte[]? image = null)
+{
+    public Clip Item { get; } = item;
+    public byte[]? Image { get; } = image;
+}

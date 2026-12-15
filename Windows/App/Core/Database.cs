@@ -1,0 +1,140 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace OpenClipboard.Core;
+
+// Windows supplies SQLite. All calls for a connection run on the same worker.
+internal sealed class Database : IDisposable
+{
+    private IntPtr handle;
+
+    public Database(string file)
+    {
+        int code = sqlite3_open16(file, out handle);
+        if (code != 0)
+        {
+            Dispose();
+            throw new IOException($"无法打开历史数据库 ({code})。");
+        }
+        sqlite3_busy_timeout(handle, 2500);
+    }
+
+    public Statement Prepare(string sql, params object[] values)
+    {
+        var command = new Statement(this, sql);
+        try
+        {
+            command.Bind(values);
+            return command;
+        }
+        catch
+        {
+            command.Dispose();
+            throw;
+        }
+    }
+
+    public void Execute(string sql, params object[] values)
+    {
+        using var command = Prepare(sql, values);
+        while (command.Read()) { }
+    }
+
+    public long LastId => sqlite3_last_insert_rowid(handle);
+
+    public void Transaction(Action body)
+    {
+        Execute("BEGIN IMMEDIATE");
+        try
+        {
+            body();
+            Execute("COMMIT");
+        }
+        catch
+        {
+            Execute("ROLLBACK");
+            throw;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (handle != IntPtr.Zero) sqlite3_close_v2(handle);
+        handle = IntPtr.Zero;
+    }
+
+    private static void Check(int code)
+    {
+        if (code != 0) throw new IOException($"历史数据库操作失败 ({code})。");
+    }
+
+    internal sealed class Statement : IDisposable
+    {
+        private IntPtr stmt;
+
+        public Statement(Database db, string sql)
+        {
+            var bytes = Encoding.UTF8.GetBytes(sql);
+            Check(sqlite3_prepare_v2(db.handle, bytes, bytes.Length, out stmt, IntPtr.Zero));
+        }
+
+        public void Bind(object[] values)
+        {
+            for (int i = 0; i < values.Length; ++i)
+            {
+                int index = i + 1;
+                Check(values[i] switch
+                {
+                    long n => sqlite3_bind_int64(stmt, index, n),
+                    int n => sqlite3_bind_int64(stmt, index, n),
+                    byte[] data => sqlite3_bind_blob(stmt, index, data, data.Length, new IntPtr(-1)),
+                    null => sqlite3_bind_null(stmt, index),
+                    _ => throw new ArgumentException(nameof(values))
+                });
+            }
+        }
+
+        public bool Read()
+        {
+            int code = sqlite3_step(stmt);
+            if (code == 100) return true;
+            if (code == 101) return false;
+            throw new IOException($"无法读写历史数据库 ({code})。");
+        }
+
+        public long Number(int column) => sqlite3_column_int64(stmt, column);
+
+        public byte[] Bytes(int column)
+        {
+            IntPtr data = sqlite3_column_blob(stmt, column);
+            int size = sqlite3_column_bytes(stmt, column);
+            if (size <= 0 || size > 32 * 1024 * 1024) throw new InvalidDataException();
+            var copy = new byte[size];
+            Marshal.Copy(data, copy, 0, size);
+            return copy;
+        }
+
+        public void Dispose()
+        {
+            if (stmt != IntPtr.Zero) sqlite3_finalize(stmt);
+            stmt = IntPtr.Zero;
+        }
+    }
+
+    private const string Library = "winsqlite3.dll";
+    [DllImport(Library, CharSet = CharSet.Unicode, ExactSpelling = true)] private static extern int sqlite3_open16(string file, out IntPtr db);
+    [DllImport(Library)] private static extern int sqlite3_close_v2(IntPtr db);
+    [DllImport(Library)] private static extern int sqlite3_busy_timeout(IntPtr db, int milliseconds);
+    [DllImport(Library)] private static extern int sqlite3_prepare_v2(IntPtr db, byte[] query, int len, out IntPtr stmt, IntPtr tail);
+    [DllImport(Library)] private static extern int sqlite3_step(IntPtr stmt);
+    [DllImport(Library)] private static extern int sqlite3_finalize(IntPtr stmt);
+    [DllImport(Library)] private static extern int sqlite3_bind_int64(IntPtr stmt, int index, long value);
+    [DllImport(Library)] private static extern int sqlite3_bind_blob(IntPtr stmt, int index, byte[] data, int len, IntPtr destructor);
+    [DllImport(Library)] private static extern int sqlite3_bind_null(IntPtr stmt, int index);
+    [DllImport(Library)] private static extern long sqlite3_column_int64(IntPtr stmt, int column);
+    [DllImport(Library)] private static extern IntPtr sqlite3_column_blob(IntPtr stmt, int column);
+    [DllImport(Library)] private static extern int sqlite3_column_bytes(IntPtr stmt, int column);
+    [DllImport(Library)] private static extern long sqlite3_last_insert_rowid(IntPtr db);
+}

@@ -1,0 +1,236 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization.Json;
+using System.Security.Cryptography;
+
+namespace OpenClipboard.Core;
+
+internal sealed class History : IDisposable
+{
+    private const long TextBudget = 24 * 1024 * 1024;
+    private const long ImageBudget = 128 * 1024 * 1024;
+    private readonly Database db;
+    private List<Clip> items = [];
+    public Preferences Settings { get; private set; } = new();
+    public Clip[] Items => items.ToArray();
+
+    // Only row IDs, timestamps and pin flags are stored as plain columns.
+    private static byte[] Protect(byte[] bytes) =>
+        ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser);
+    private static byte[] Unprotect(byte[] bytes) =>
+        ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser);
+
+    public History(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        db = new Database(Path.Combine(folder, "history.sqlite"));
+        try
+        {
+            db.Execute("PRAGMA secure_delete=ON");
+            db.Execute("CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY AUTOINCREMENT, copied INTEGER NOT NULL," +
+                " pinned INTEGER NOT NULL, info BLOB NOT NULL, image BLOB)");
+            db.Execute("CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY, data BLOB NOT NULL)");
+            using (var query = db.Prepare("SELECT data FROM preferences WHERE id=1"))
+            {
+                if (query.Read())
+                {
+                    using var stream = new MemoryStream(Unprotect(query.Bytes(0)));
+                    Settings = (Preferences)new DataContractJsonSerializer(typeof(Preferences)).ReadObject(stream);
+                    Settings.Validate();
+                }
+            }
+            using var rows = db.Prepare("SELECT id, copied, pinned, info FROM history ORDER BY copied DESC, id DESC");
+            while (rows.Read())
+                items.Add(Clip.Deserialize(Unprotect(rows.Bytes(3)), rows.Number(0), rows.Number(1), rows.Number(2) != 0));
+        }
+        catch
+        {
+            db.Dispose();
+            throw;
+        }
+    }
+
+    public void Save(Preferences settings)
+    {
+        var next = settings.Clone();
+        next.Validate();
+        using var stream = new MemoryStream();
+        new DataContractJsonSerializer(typeof(Preferences)).WriteObject(stream, next);
+        Change(list =>
+        {
+            db.Execute("INSERT OR REPLACE INTO preferences (id, data) VALUES (1, ?)", Protect(stream.ToArray()));
+            Trim(list, next.Limit);
+        });
+        Settings = next;
+    }
+
+    public Clip Add(Entry entry)
+    {
+        Clip added = entry.Item;
+        Change(list =>
+        {
+            added = Upsert(list, entry);
+            Trim(list, Settings.Limit, added.Id);
+        });
+        return added;
+    }
+
+    public int AddSamples(IEnumerable<Entry> examples)
+    {
+        int count = 0;
+        Change(list =>
+        {
+            foreach (var entry in examples)
+            {
+                if (list.Any(c => c.Digest == entry.Item.Digest)) continue;
+                Upsert(list, entry);
+                count++;
+            }
+            if (list.Count(c => !c.Pinned) > Settings.Limit || OverBudget(list))
+                throw new InvalidOperationException("历史空间不足，未添加示例。");
+        });
+        return count;
+    }
+
+    public void RemoveSamples() => RemoveWhere(c => c.Sample && !c.Pinned);
+    public void Clear() => RemoveWhere(c => !c.Pinned);
+
+    private void RemoveWhere(Predicate<Clip> predicate)
+    {
+        Change(list =>
+        {
+            foreach (var clip in list.FindAll(predicate)) DeleteRow(clip.Id);
+            list.RemoveAll(predicate);
+        });
+    }
+
+    public Entry Get(long id)
+    {
+        var clip = Find(items, id);
+        if (clip.Kind != Kind.Image) return new Entry(clip);
+        using var row = db.Prepare("SELECT image FROM history WHERE id=?", id);
+        if (!row.Read()) throw new InvalidOperationException("这条记录已移除。");
+        return new Entry(clip, Unprotect(row.Bytes(0)));
+    }
+
+    public Entry Delete(long id)
+    {
+        var item = Get(id);
+        Change(list =>
+        {
+            DeleteRow(id);
+            list.Remove(item.Item);
+        });
+        return item;
+    }
+
+    public void Restore(Entry deleted)
+    {
+        if (items.Any(c => c.Digest == deleted.Item.Digest)) return;
+        Add(deleted);
+    }
+
+    public void Pin(long id)
+    {
+        Change(list =>
+        {
+            var clip = Find(list, id);
+            Replace(list, clip, clip.With(pinned: !clip.Pinned, sample: false));
+            Trim(list, Settings.Limit, id);
+        });
+    }
+
+    public Clip Edit(long id, string text)
+    {
+        Clip old = Find(items, id);
+        if (!old.Editable) throw new InvalidOperationException("这条记录无法编辑。");
+        var edited = Clip.FromText(text, "Open Clipboard").With(id, pinned: old.Pinned);
+        if (items.Any(c => c.Id != id && c.Digest == edited.Digest))
+            throw new InvalidOperationException("历史中已有相同内容。");
+        Change(list =>
+        {
+            Replace(list, old, edited);
+            Trim(list, Settings.Limit, id);
+        });
+        return edited;
+    }
+
+    public void Used(long id)
+    {
+        Change(list =>
+        {
+            var clip = Find(list, id);
+            Replace(list, clip, clip.With(time: DateTime.UtcNow, sample: false));
+        });
+    }
+
+    private Clip Upsert(List<Clip> list, Entry entry)
+    {
+        var clip = entry.Item;
+        var existing = list.Find(i => i.Digest == clip.Digest);
+        if (existing != null)
+        {
+            clip = clip.With(id: existing.Id, pinned: existing.Pinned || clip.Pinned);
+            Replace(list, existing, clip);
+            return clip;
+        }
+
+        if ((clip.Kind == Kind.Image) != (entry.Image != null)) throw new InvalidDataException();
+        db.Execute("INSERT INTO history (copied, pinned, info, image) VALUES (?, ?, ?, ?)",
+            clip.CopiedUtc.Ticks, clip.Pinned ? 1 : 0, Protect(clip.Serialize()),
+            entry.Image == null ? null! : Protect(entry.Image));
+        clip = clip.With(id: db.LastId);
+        list.Add(clip);
+        return clip;
+    }
+
+    private void Replace(List<Clip> list, Clip old, Clip next)
+    {
+        db.Execute("UPDATE history SET copied=?, pinned=?, info=? WHERE id=?",
+            next.CopiedUtc.Ticks, next.Pinned ? 1 : 0, Protect(next.Serialize()), old.Id);
+        list[list.IndexOf(old)] = next;
+    }
+
+    private void DeleteRow(long id) => db.Execute("DELETE FROM history WHERE id=?", id);
+    private static Clip Find(List<Clip> list, long id) =>
+        list.Find(c => c.Id == id) ?? throw new InvalidOperationException("这条记录已移除。");
+
+    private static bool OverBudget(List<Clip> list) =>
+        list.Where(c => c.Kind == Kind.Image).Sum(c => (long)c.Cost) > ImageBudget ||
+        list.Where(c => c.Kind != Kind.Image).Sum(c => (long)c.Cost) > TextBudget;
+
+    private void Trim(List<Clip> list, int limit, long keep = 0)
+    {
+        foreach (var group in list.GroupBy(c => c.Kind == Kind.Image))
+        {
+            long excess = group.Sum(c => (long)c.Cost) - (group.Key ? ImageBudget : TextBudget);
+            if (excess <= 0) continue;
+            foreach (var item in group.Where(c => !c.Pinned && c.Id != keep).OrderBy(c => c.CopiedUtc))
+            {
+                list.Remove(item);
+                DeleteRow(item.Id);
+                excess -= item.Cost;
+                if (excess <= 0) break;
+            }
+            if (excess > 0) throw new InvalidOperationException("置顶内容已占满空间，请先释放部分记录。");
+        }
+        int remove = list.Count(c => !c.Pinned) - limit;
+        if (remove <= 0) return;
+        foreach (var clip in list.Where(c => !c.Pinned && c.Id != keep).OrderBy(c => c.CopiedUtc).Take(remove).ToList())
+        {
+            list.Remove(clip);
+            DeleteRow(clip.Id);
+        }
+    }
+
+    private void Change(Action<List<Clip>> body)
+    {
+        var next = new List<Clip>(items);
+        db.Transaction(() => body(next));
+        items = next.OrderByDescending(c => c.CopiedUtc).ThenByDescending(c => c.Id).ToList();
+    }
+
+    public void Dispose() => db.Dispose();
+}
