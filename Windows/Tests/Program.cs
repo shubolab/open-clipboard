@@ -19,7 +19,13 @@ internal static partial class Program
         Directory.CreateDirectory(temp);
         try
         {
+            if (args.Contains("--clipboard"))
+            {
+                CheckClipboard();
+                return 0;
+            }
             CheckHistory(temp);
+            RunIsolated();
             Console.WriteLine($"PASS ({checks} assertions)");
             return 0;
         }
