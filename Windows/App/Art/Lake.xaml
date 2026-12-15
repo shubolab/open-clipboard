@@ -1,0 +1,23 @@
+<DrawingImage xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+  <DrawingImage.Drawing>
+    <DrawingGroup>
+      <GeometryDrawing Geometry="M0 0 H640 V400 H0 Z">
+        <GeometryDrawing.Brush>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#7676D9" Offset="0"/><GradientStop Color="#FFA6B3" Offset=".38"/>
+            <GradientStop Color="#FFD5AA" Offset=".58"/><GradientStop Color="#C57CBD" Offset=".68"/>
+            <GradientStop Color="#5F54A7" Offset="1"/>
+          </LinearGradientBrush>
+        </GeometryDrawing.Brush>
+      </GeometryDrawing>
+      <GeometryDrawing Brush="#FFE6B8" Geometry="M357 97 A54 54 0 1 1 356.99 97 Z"/>
+      <GeometryDrawing Brush="#E995A4" Geometry="M0 196 L142 137 L170 153 L242 129 L276 159 L303 154 L381 197 L488 147 L548 192 L640 142 V242 H0 Z"/>
+      <GeometryDrawing Brush="#A973B9" Geometry="M0 123 L58 154 L122 99 L181 153 L222 161 L276 208 L353 214 L420 195 L471 157 L536 124 L602 179 L640 161 V246 H0 Z"/>
+      <GeometryDrawing Brush="#6455AA" Geometry="M0 112 L120 185 L199 196 L236 220 L325 242 L417 230 L544 189 L640 104 V251 H0 Z"/>
+      <GeometryDrawing Brush="#493F91" Geometry="M0 141 L59 173 L169 229 L279 260 H0 Z M640 135 L581 191 L488 223 L409 254 H640 Z"/>
+      <GeometryDrawing Brush="#ADFFD1AB" Geometry="M310 249 H412 L384 256 H337 Z M301 264 H375 L361 269 H340 Z M326 278 H390 L374 282 H326 Z M324 297 H372 L353 300 H324 Z"/>
+      <GeometryDrawing Brush="#2B2B61" Geometry="M0 177 L90 240 L153 250 L227 270 L0 288 Z M640 205 L590 240 L573 245 L490 263 L640 274 Z M0 308 L107 321 L208 357 L326 400 H0 Z M640 276 L566 313 L509 327 L397 383 L340 400 H640 Z"/>
+      <GeometryDrawing Brush="#171D4C" Geometry="M28 183 L1 274 H16 L0 313 H22 V354 H32 V313 H60 L42 274 H52 Z M80 223 L61 300 H70 L47 344 H117 L91 300 H100 Z M600 164 L569 259 H585 L553 325 H644 L616 259 H630 Z M501 254 L479 317 H491 L472 359 H534 L511 317 H525 Z M0 318 L84 340 L206 400 H0 Z M640 289 L568 333 L465 355 L409 400 H640 Z"/>
+    </DrawingGroup>
+  </DrawingImage.Drawing>
+</DrawingImage>

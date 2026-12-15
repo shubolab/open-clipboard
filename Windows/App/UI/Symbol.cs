@@ -1,0 +1,74 @@
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace OpenClipboard.UI;
+
+// Draw at 24 units so the toolbar and the clip cards share the same strokes
+// on Windows 10 and 11, without relying on optional symbol fonts.
+public sealed class Symbol : Control
+{
+    private static readonly Dictionary<string, Geometry> Icons = new()
+    {
+        ["Search"] = Icon("M17 10 A7 7 0 1 1 3 10 A7 7 0 1 1 17 10 M15 15 L21 21"),
+        ["Close"] = Icon("M5 5 L19 19 M19 5 L5 19"),
+        ["Add"] = Icon("M12 4 V20 M4 12 H20"),
+        ["Back"] = Icon("M11 5 L4 12 L11 19 M4 12 H21"),
+        ["Down"] = Icon("M5 9 L12 16 L19 9"),
+        ["Right"] = Icon("M9 5 L16 12 L9 19"),
+        ["Up"] = Icon("M5 15 L12 8 L19 15"),
+        ["Pin"] = Icon("M12 3 L21 12 M13.5 4.5 L8.5 10 L4 11 L13 20 L14 15.5 L19.5 10.5 M8.5 15.5 L3 21"),
+        ["WindowPin"] = Icon("M6 3 H18 M8 3 L7.5 11 L5 13 V15 H19 V13 L16.5 11 L16 3 M12 15 V21"),
+        ["Settings"] = Icon("M10 2 H14 L15 4.6 L17 5.7 L19.8 5.3 L21.8 8.7 L20 11 V13 L21.8 15.3 L19.8 18.7 L17 18.3 L15 19.4 L14 22 H10 L9 19.4 L7 18.3 L4.2 18.7 L2.2 15.3 L4 13 V11 L2.2 8.7 L4.2 5.3 L7 5.7 L9 4.6 Z M15.5 12 A3.5 3.5 0 1 0 8.5 12 A3.5 3.5 0 1 0 15.5 12 Z"),
+        ["Text"] = Icon("M4 5 V3.8 H20 V5 M12 4 V20 M8 20 H16"),
+        ["Link"] = Icon("M9.5 14.5 L14.5 9.5 M11.5 6.5 L14 4 A4.25 4.25 0 0 1 20 10 L16 14 A4.25 4.25 0 0 1 11.5 15 M12.5 17.5 L10 20 A4.25 4.25 0 0 1 4 14 L8 10 A4.25 4.25 0 0 1 12.5 9"),
+        ["Image"] = Icon("M6 3 H18 Q21 3 21 6 V18 Q21 21 18 21 H6 Q3 21 3 18 V6 Q3 3 6 3 Z M3 17 L8 12 L12 16 L16 12 L21 17 M16 8 A1.5 1.5 0 1 1 13 8 A1.5 1.5 0 1 1 16 8"),
+        ["Files"] = Icon("M5 7 V5 Q5 3 7 3 H11 L13 6 H19 Q21 6 21 8 V18 Q21 20 19 20 H5 Q3 20 3 18 V9 Q3 7 5 7 H11"),
+        ["Color"] = Icon("M12 2 Q4 11 4 14 A8 8 0 0 0 20 14 Q20 11 12 2 Z"),
+        ["Copy"] = Icon("M9 8 H18 Q21 8 21 11 V18 Q21 21 18 21 H11 Q8 21 8 18 V11 Q8 8 11 8 Z M15 5 Q15 3 13 3 H6 Q3 3 3 6 V13 Q3 15 5 15"),
+        ["Edit"] = Icon("M4 16 L16 4 Q17.5 2.5 19 4 L20 5 Q21.5 6.5 20 8 L8 20 L3 21 Z M14 6 L18 10"),
+        ["Trash"] = Icon("M3 6 H21 M9 6 V3 H15 V6 M5 6 L6 19 Q6 21 8 21 H16 Q18 21 18 19 L19 6 M10 10 V17 M14 10 V17"),
+        ["Return"] = Icon("M20 5 V14 H4 L9 9 M4 14 L9 19"),
+        ["Check"] = Icon("M4 12 L9.5 17.5 L20 6.5"),
+        ["More"] = Icon("M5 12 H5.1 M12 12 H12.1 M19 12 H19.1"),
+        ["Exit"] = Icon("M12 3 V12 M6 6 A9 9 0 1 0 18 6"),
+        ["Shield"] = Icon("M12 2 L20 5 V11 Q20 18 12 22 Q4 18 4 11 V5 Z M8 12 L11 15 L16 9"),
+        ["Preview"] = Icon("M2 12 Q12 -3 22 12 Q12 27 2 12 Z M15.5 12 A3.5 3.5 0 1 0 8.5 12 A3.5 3.5 0 1 0 15.5 12"),
+        ["Sun"] = Icon("M17 12 A5 5 0 1 1 7 12 A5 5 0 1 1 17 12 M12 2 V4 M12 20 V22 M2 12 H4 M20 12 H22 M5 5 L6.5 6.5 M17.5 17.5 L19 19 M5 19 L6.5 17.5 M17.5 6.5 L19 5"),
+        ["Help"] = Icon("M22 12 A10 10 0 1 0 2 12 A10 10 0 1 0 22 12 M9 9 A3 3 0 1 1 13 11.8 Q12 12 12 14 M12 17 V17.2"),
+        ["Pause"] = Icon("M8 5 V19 M16 5 V19"),
+        ["Play"] = Icon("M6 4 V20 L20 12 Z")
+    };
+
+    private static Geometry Icon(string path)
+    {
+        var geometry = Geometry.Parse(path);
+        geometry.Freeze();
+        return geometry;
+    }
+
+    public static readonly DependencyProperty KindProperty = DependencyProperty.Register(
+        nameof(Kind), typeof(string), typeof(Symbol), new FrameworkPropertyMetadata("", FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public string Kind { get => (string)GetValue(KindProperty); set => SetValue(KindProperty, value); }
+
+    public Symbol()
+    {
+        Width = Height = 18;
+        Focusable = false;
+        IsHitTestVisible = false;
+    }
+
+    protected override void OnRender(DrawingContext context)
+    {
+        if (Kind == null || !Icons.TryGetValue(Kind, out var shape)) return;
+        var pen = new Pen(Foreground, Kind == "More" ? 3.5 : 1.85)
+        {
+            StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round
+        };
+        context.PushTransform(new ScaleTransform(ActualWidth / 24, ActualHeight / 24));
+        context.DrawGeometry(null, pen, shape);
+        context.Pop();
+    }
+}

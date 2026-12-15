@@ -1,0 +1,53 @@
+using System;
+using System.Drawing;
+using System.Windows.Forms;
+using System.Windows.Threading;
+
+namespace OpenClipboard.Platform;
+
+internal sealed class Tray : IDisposable
+{
+    private readonly Icon icon;
+    private readonly NotifyIcon tray;
+    private readonly ContextMenuStrip menu = new();
+    private readonly ToolStripMenuItem show = new("打开历史");
+    private readonly ToolStripMenuItem pause = new("暂停记录");
+
+    public Tray(Dispatcher dispatcher, Action open, Action toggle, Action settings, Action record,
+        Action saveCurrent, Action exit)
+    {
+        icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        show.Click += (_, _) => dispatcher.BeginInvoke(open);
+        pause.Click += (_, _) => dispatcher.BeginInvoke(record);
+        menu.ShowImageMargin = false;
+        menu.Items.Add(show);
+        menu.Items.Add("保存当前剪贴板", null, (_, _) => dispatcher.BeginInvoke(saveCurrent));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(pause);
+        menu.Items.Add("设置", null, (_, _) => dispatcher.BeginInvoke(settings));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("退出 Open Clipboard", null, (_, _) => dispatcher.BeginInvoke(exit));
+        tray = new NotifyIcon { Icon = icon, Text = "Open Clipboard", ContextMenuStrip = menu, Visible = true };
+        tray.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) dispatcher.BeginInvoke(toggle);
+        };
+    }
+
+    public void Update(string shortcut, bool paused)
+    {
+        show.ShortcutKeyDisplayString = shortcut;
+        pause.Text = paused ? "继续记录" : "暂停记录";
+        tray.Text = "Open Clipboard" + (paused ? " · 已暂停" : " · " + shortcut);
+    }
+
+    public void Notice(string message) => tray.ShowBalloonTip(2200, "Open Clipboard", message, ToolTipIcon.Info);
+
+    public void Dispose()
+    {
+        tray.Visible = false;
+        tray.Dispose();
+        menu.Dispose();
+        icon.Dispose();
+    }
+}

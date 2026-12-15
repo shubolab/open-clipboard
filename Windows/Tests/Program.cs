@@ -26,12 +26,18 @@ internal static partial class Program
             }
             CheckHistory(temp);
             RunIsolated();
+            CheckUi(Path.Combine(temp, "panel"), args.Contains("--screenshots"));
             Console.WriteLine($"PASS ({checks} assertions)");
             return 0;
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e);
+            for (Exception? error = e; error != null; error = error.InnerException)
+            {
+                Console.Error.WriteLine(error.GetType().FullName);
+                Console.Error.WriteLine(error.Message);
+                Console.Error.WriteLine(error.StackTrace);
+            }
             return 1;
         }
         finally { Directory.Delete(temp, true); }

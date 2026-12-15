@@ -1,0 +1,319 @@
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using OpenClipboard.Core;
+using OpenClipboard.Platform;
+using OpenClipboard.UI;
+
+namespace OpenClipboard;
+
+public partial class MainWindow
+{
+    private async Task<bool> Update(Action action, long? select = null, bool first = false)
+    {
+        try
+        {
+            var snapshot = await worker.Run(() =>
+            {
+                action();
+                return history.Items;
+            });
+            if (exiting) return false;
+            items = snapshot;
+            Refresh(first ? null : select ?? SelectedId);
+            return true;
+        }
+        catch (Exception error)
+        {
+            ShowFailure(error);
+            return false;
+        }
+    }
+
+    private void ShowFailure(Exception error)
+    {
+        if (exiting || error is OperationCanceledException) return;
+        Notice(error is IOException or InvalidOperationException or InvalidDataException
+            ? error.Message : "操作失败，请重试或检查本地存储。");
+    }
+
+    private async void Capture(uint sequence, bool manual)
+    {
+        if (preferences.Paused)
+        {
+            if (manual) Notice("已暂停记录，请先继续记录。");
+            return;
+        }
+        var options = preferences.Clone();
+        try
+        {
+            var snapshot = await worker.Run(() =>
+            {
+                var entry = SystemClipboard.Read(sequence, options, handle);
+                if (entry == null || history.Settings.Paused) return null;
+                history.Add(entry);
+                return history.Items;
+            });
+            if (exiting) return;
+            if (snapshot == null)
+            {
+                if (manual) Notice("当前内容不可记录、已保存或被隐私规则排除。");
+                return;
+            }
+            items = snapshot;
+            if (IsVisible) Refresh(List.SelectedIndex <= 0 && !IsActive ? null : SelectedId);
+            if (manual) Notice("已保存到历史记录");
+        }
+        catch (Exception error)
+        {
+            if (manual || IsVisible) ShowFailure(error);
+        }
+    }
+
+    private async void Confirm(Row row, bool copyOnly = false, bool asText = false)
+    {
+        if (writing || loading || exiting) return;
+        pending?.Cancel();
+        var cancellation = pending = new CancellationTokenSource();
+        var token = cancellation.Token;
+        uint sequence = SystemClipboard.Sequence;
+        IntPtr destination = CanPaste && !copyOnly ? target : IntPtr.Zero;
+        uint pid = targetProcess;
+        writing = true;
+        try
+        {
+            var result = await worker.Run(() =>
+            {
+                var item = history.Get(row.Clip.Id);
+                var written = SystemClipboard.Write(handle, item, sequence, asText, () => token.IsCancellationRequested);
+                history.Used(item.Item.Id);
+                return (written, history.Items);
+            });
+            if (exiting) return;
+            items = result.Items;
+            if (token.IsCancellationRequested) return;
+            if (!copyOnly && !Topmost)
+            {
+                // Hiding cancels pending requests. Detach this completed write,
+                // then allow reopening the panel to cancel the paste separately.
+                pending = null;
+                bool focused = Desktop.Foreground == handle;
+                Dismiss();
+                pending = cancellation;
+                if (destination != IntPtr.Zero && (!focused || !await Desktop.Paste(destination, pid, result.written, token))
+                    && !token.IsCancellationRequested)
+                    Notice(SystemClipboard.Sequence == result.written ? "已复制，请在目标应用按 Ctrl + V" : "剪贴板已更新，已停止粘贴");
+            }
+            else
+            {
+                writing = false;
+                Refresh(row.Clip.Id);
+                Notice(asText ? "已复制文件路径" : "已复制");
+            }
+        }
+        catch (Exception error) { ShowFailure(error); }
+        finally
+        {
+            writing = false;
+            if (pending == cancellation) pending = null;
+            cancellation.Dispose();
+        }
+    }
+
+    private void EmptyClicked(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(Search.Text)) ClearClicked(sender, e);
+        else if (filter != Filter.All) ChangeFilter(Filter.All);
+        else if (preferences.Paused) TogglePause();
+        else AddSamples();
+    }
+
+    internal async void AddSamples()
+    {
+        var examples = Examples.Create(DateTime.Now);
+        int count = 0;
+        if (!await Update(() => count = history.AddSamples(examples), first: true)) return;
+        ShowHistory();
+        Search.Clear();
+        ChangeFilter(Filter.All);
+        Notice(count > 0 ? $"已添加 {count} 条示例" : "示例已经存在", count > 0 ? RemoveSamples : null);
+    }
+
+    internal async void RemoveSamples()
+    {
+        if (await Update(history.RemoveSamples)) Notice("已移除未使用的示例");
+    }
+
+    private async void TogglePause()
+    {
+        var next = preferences.Clone();
+        next.Paused = !next.Paused;
+        if (await SavePreferences(next)) Notice(preferences.Paused ? "已暂停记录" : "已继续记录");
+    }
+
+    private async Task<bool> SavePreferences(Preferences next)
+    {
+        var old = preferences;
+        if (desktop != null && next.HotKey != preferences.HotKey && !desktop.Register(next.HotKey))
+        {
+            Notice("快捷键已被占用，请选择其他组合。");
+            return false;
+        }
+        preferences = next;
+        UpdateStatus();
+        Theme.Apply(next.Theme);
+        if (await Update(() => history.Save(next))) return true;
+        preferences = old;
+        desktop?.Register(old.HotKey);
+        UpdateStatus();
+        Theme.Apply(old.Theme);
+        return false;
+    }
+
+    internal async void HandleAction(string action, Row row, Button? anchor = null)
+    {
+        if (loading || writing) return;
+        long id = row.Clip.Id;
+        switch (action)
+        {
+            case "Confirm": Confirm(row); break;
+            case "Copy": Confirm(row, true); break;
+            case "Path": Confirm(row, true, true); break;
+            case "Preview": Detail(row, false); break;
+            case "Edit": if (row.Clip.Editable) Detail(row, true); break;
+            case "More": ShowMenu(row, anchor); break;
+            case "Pin":
+                if (await Update(() => history.Pin(id), id)) Notice(row.Clip.Pinned ? "已取消置顶" : "已置顶");
+                break;
+            case "Delete":
+                Entry? deleted = null;
+                if (await Update(() => deleted = history.Delete(id)))
+                {
+                    ShowHistory();
+                    Notice("已删除 1 条记录", Restore);
+                    removed = deleted;
+                }
+                break;
+        }
+    }
+
+    private async void Restore()
+    {
+        var entry = removed;
+        removed = null;
+        ClearNotice();
+        if (entry != null && await Update(() => history.Restore(entry))) Notice("已恢复记录");
+    }
+
+    private void ShowMenu(Row row, Button? anchor)
+    {
+        var menu = new ContextMenu
+        {
+            PlacementTarget = (UIElement?)anchor ?? List,
+            Placement = anchor == null ? PlacementMode.MousePoint : PlacementMode.Bottom
+        };
+        void Add(string label, string command, string shortcut = "")
+        {
+            var menuItem = new MenuItem { Header = label, InputGestureText = shortcut };
+            if (command == "Delete") menuItem.SetResourceReference(ForegroundProperty, "Danger");
+            menuItem.Click += (_, _) => HandleAction(command, row);
+            menu.Items.Add(menuItem);
+        }
+        if (CanPaste) Add("粘贴到上个应用", "Confirm", "Enter");
+        Add("复制", "Copy", "Ctrl+C");
+        if (row.Clip.Kind == Kind.Files) Add("复制完整路径", "Path");
+        Add("查看详情", "Preview", "Space");
+        Add(row.Clip.Pinned ? "取消置顶" : "置顶", "Pin", "Ctrl+P");
+        if (row.Clip.Editable) Add("编辑文本", "Edit", "Ctrl+E");
+        Add("删除", "Delete", "Del");
+        menuOpen = true;
+        menu.Closed += (_, _) => menuOpen = false;
+        menu.IsOpen = true;
+    }
+
+    private void ListMenu(object sender, MouseButtonEventArgs e)
+    {
+        if (Ancestor<ListBoxItem>(e.OriginalSource)?.DataContext is not Row row) return;
+        List.SelectedItem = row;
+        ShowMenu(row, null);
+        e.Handled = true;
+    }
+
+    private void DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || Ancestor<Button>(e.OriginalSource) != null ||
+            Ancestor<ListBoxItem>(e.OriginalSource)?.DataContext is not Row row) return;
+        e.Handled = true;
+        Confirm(row);
+    }
+
+    private void OnKeyUp(object sender, KeyEventArgs e)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Alt) == 0) List.Tag = null;
+    }
+
+    private void OnKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.ImeProcessed or Key.DeadCharProcessed || menuOpen) return;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var mods = Keyboard.Modifiers;
+        bool ctrl = mods == ModifierKeys.Control;
+        if (key == Key.Escape)
+        {
+            if (Page.Content != null) Back();
+            else if (Search.Text != "") ClearClicked(sender, e);
+            else Dismiss();
+            e.Handled = true;
+            return;
+        }
+        if (Page.Content != null)
+        {
+            if (Page.Content is DetailPage detail)
+            {
+                if (detail.Editing && ctrl && key is Key.S or Key.Enter) { detail.Submit(); e.Handled = true; }
+                if (!detail.Editing && key == Key.Enter) { detail.Copy(); e.Handled = true; }
+            }
+            return;
+        }
+        bool bare = mods == ModifierKeys.None;
+        if (key is Key.LeftAlt or Key.RightAlt) { List.Tag = "Numbers"; return; }
+        if (mods == ModifierKeys.Alt && key is >= Key.D1 and <= Key.D9)
+        {
+            int index = key - Key.D1;
+            if (!e.IsRepeat && index < List.Items.Count) Confirm((Row)List.Items[index]);
+        }
+        else if (ctrl && key == Key.F) { Search.Focus(); Search.SelectAll(); }
+        else if (ctrl && key == Key.OemComma) Settings();
+        else if (ctrl && key == Key.N) Detail(null, true);
+        else if (ctrl && key == Key.Z && undo != null && (!Search.IsFocused || Search.Text == "")) undo.Invoke();
+        else if (key == Key.Tab && (ctrl || mods == (ModifierKeys.Control | ModifierKeys.Shift)))
+            ChangeFilter((Filter)(((int)filter + (ctrl ? 1 : 5)) % 6));
+        else if (bare && key is Key.Up or Key.Down)
+        {
+            if (!loading && List.Items.Count > 0)
+            {
+                List.SelectedIndex = Math.Max(0, Math.Min(List.Items.Count - 1, List.SelectedIndex + (key == Key.Down ? 1 : -1)));
+                List.ScrollIntoView(List.SelectedItem);
+                List.Focus();
+            }
+        }
+        else if (bare && key == Key.Enter && Keyboard.FocusedElement is Button) return;
+        else if (bare && key == Key.Enter && Selected != null && !e.IsRepeat) Confirm(Selected);
+        else if (bare && key == Key.Space && (!Search.IsFocused || Search.Text == "") && Selected != null) Detail(Selected, false);
+        else if (ctrl && key == Key.C && (!Search.IsFocused || Search.SelectionLength == 0) && Selected != null) Confirm(Selected, true);
+        else if (ctrl && key == Key.P && Selected != null && !e.IsRepeat) HandleAction("Pin", Selected);
+        else if (ctrl && key == Key.E && Selected != null) HandleAction("Edit", Selected);
+        else if (bare && key == Key.Delete && !e.IsRepeat && Selected != null && (!Search.IsFocused || Search.Text.Length == 0))
+            HandleAction("Delete", Selected);
+        else return;
+        e.Handled = true;
+    }
+}

@@ -94,7 +94,7 @@ internal sealed class History : IDisposable
         return count;
     }
 
-    public void RemoveSamples() => RemoveWhere(c => c.Sample && !c.Pinned);
+    public void RemoveSamples() => RemoveWhere(c => c.Sample);
     public void Clear() => RemoveWhere(c => !c.Pinned);
 
     private void RemoveWhere(Predicate<Clip> predicate)

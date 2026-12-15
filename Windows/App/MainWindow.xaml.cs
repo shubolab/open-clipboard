@@ -1,0 +1,331 @@
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using OpenClipboard.Core;
+using OpenClipboard.Platform;
+using OpenClipboard.UI;
+
+namespace OpenClipboard;
+
+public partial class MainWindow : Window
+{
+    private readonly History history;
+    private readonly SerialWorker worker;
+    private readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMinutes(1) };
+    private Preferences preferences;
+    private Clip[] items;
+    private Filter filter;
+    private Row? Selected => List.SelectedItem as Row;
+    private long? SelectedId => Selected?.Clip.Id;
+    private string Shortcut => desktop?.Shortcut ?? preferences.HotKey;
+    private bool CanPaste => target != IntPtr.Zero && preferences.AutoPaste && !Topmost;
+    private Tray? tray;
+    private Desktop? desktop;
+    private IntPtr handle, target;
+    private uint targetProcess;
+    private bool exiting, writing, loading, menuOpen;
+    private bool inEditor => Page.Content is DetailPage { Editing: true };
+    private CancellationTokenSource? pending;
+    private Entry? removed;
+    private Action? undo;
+    private int request;
+    private DateTime today = DateTime.Today;
+    private DateTime lastHide = DateTime.MinValue;
+
+    internal MainWindow(History history, SerialWorker worker)
+    {
+        this.history = history;
+        this.worker = worker;
+        preferences = history.Settings.Clone();
+        items = history.Items;
+        InitializeComponent();
+        Brand.Source = Examples.Art("Brand");
+        Illustration.Source = Examples.Art("Welcome");
+        for (int i = 0; i < Results.Labels.Length; i++)
+        {
+            var button = new Button
+            {
+                Style = (Style)FindResource("Flat"), Content = Results.Labels[i],
+                Height = 30, Margin = new Thickness(1, 0, 1, 0), Tag = (Filter)i
+            };
+            button.Click += (_, _) => ChangeFilter((Filter)button.Tag);
+            Tabs.Children.Add(button);
+        }
+
+        toastTimer.Tick += (_, _) => ClearNotice();
+        clock.Tick += (_, _) =>
+        {
+            if (today != DateTime.Today) Refresh(SelectedId);
+        };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) clock.Start();
+            else clock.Stop();
+        };
+        SizeChanged += (_, _) => AdjustEmpty();
+        Deactivated += (_, _) =>
+        {
+            List.Tag = null;
+            if (!Topmost && !inEditor && !menuOpen && Page.Content == null && !writing && !exiting && IsVisible)
+                Dismiss();
+        };
+        Closing += OnClosing;
+        UpdateStatus();
+        Refresh();
+    }
+
+    internal void Connect()
+    {
+        handle = new WindowInteropHelper(this).EnsureHandle();
+        desktop = new Desktop(handle);
+        if (!desktop.Register(preferences.HotKey))
+            foreach (var key in HotKeys.Options)
+                if (desktop.Register(key)) break;
+
+        desktop.Toggle += () => Toggle(true);
+        desktop.Changed += sequence => Capture(sequence, false);
+        desktop.ThemeChanged += () =>
+        {
+            if (preferences.Theme == "System") Theme.Apply(preferences.Theme);
+        };
+        tray = new Tray(Dispatcher, () => Open(), () => Toggle(false),
+            () => { Open(); if (!inEditor) Settings(); }, TogglePause,
+            () => Capture(SystemClipboard.Sequence, true), Exit);
+        UpdateStatus();
+    }
+
+    internal void Disconnect()
+    {
+        exiting = true;
+        pending?.Cancel();
+        desktop?.Dispose();
+        desktop = null;
+        tray?.Dispose();
+        tray = null;
+        clock.Stop();
+        toastTimer.Stop();
+    }
+
+    private void Toggle(bool fromKeyboard)
+    {
+        if (IsVisible && IsActive && !inEditor && !Topmost)
+        {
+            Dismiss();
+            return;
+        }
+        if (!fromKeyboard && (DateTime.UtcNow - lastHide).TotalMilliseconds < 250) return;
+        Open(fromKeyboard);
+    }
+
+    internal void Open(bool rememberTarget = false)
+    {
+        if (exiting) return;
+        pending?.Cancel();
+        var previous = Desktop.Foreground;
+        target = rememberTarget && Desktop.IsTarget(previous, handle) ? previous : IntPtr.Zero;
+        SystemClipboard.GetWindowThreadProcessId(target, out targetProcess);
+        if (!IsVisible)
+        {
+            var work = SystemParameters.WorkArea;
+            Width = Math.Min(Width, work.Width);
+            Height = Math.Min(Height, work.Height - 12);
+            Show();
+        }
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        if (handle != IntPtr.Zero) Desktop.SetForegroundWindow(handle);
+        if (Page.Content == null)
+        {
+            Refresh(SelectedId);
+            Search.Focus();
+            Search.SelectAll();
+        }
+        UpdateStatus();
+        if (Shortcut != preferences.HotKey)
+            Notice(Shortcut == "" ? "快捷键已被占用，请从托盘打开" : "当前使用 " + Shortcut);
+    }
+
+    private void Dismiss()
+    {
+        if (inEditor) { Back(); return; }
+        pending?.Cancel();
+        target = IntPtr.Zero;
+        if (Page.Content != null) ShowHistory();
+        lastHide = DateTime.UtcNow;
+        Hide();
+        ClearNotice();
+        List.Tag = null;
+        Search.Clear();
+        ChangeFilter(Filter.All);
+    }
+
+    private void OnClosing(object? sender, CancelEventArgs e)
+    {
+        if (!exiting && !Dispatcher.HasShutdownStarted)
+        {
+            e.Cancel = true;
+            Dismiss();
+        }
+    }
+
+    internal void Exit()
+    {
+        if (inEditor && !MayDiscard()) return;
+        exiting = true;
+        Application.Current.Shutdown();
+    }
+
+    private void UpdateStatus()
+    {
+        RecordDot.SetResourceReference(ShapeFill, preferences.Paused ? "Amber" : "Success");
+        RecordStatus.Text = preferences.Paused ? "已暂停" : "记录中";
+        RecordButton.ToolTip = preferences.Paused ? "继续记录剪贴板" : "暂停记录剪贴板";
+        tray?.Update(Shortcut, preferences.Paused);
+        ConfirmVerb.Text = CanPaste ? "粘贴" : "复制";
+        ConfirmVerb.ToolTip = CanPaste ? "粘贴至 " + Row.DisplaySource(SystemClipboard.ProcessName(target)) : "复制到剪贴板";
+        if (Topmost) StayButton.SetResourceReference(BackgroundProperty, "AccentSoft"); else StayButton.ClearValue(BackgroundProperty);
+        StayButton.SetResourceReference(ForegroundProperty, Topmost ? "Accent" : "Secondary");
+        StayButton.ToolTip = Topmost ? "取消固定窗口" : "固定窗口";
+    }
+
+    private static readonly DependencyProperty ShapeFill = System.Windows.Shapes.Shape.FillProperty;
+
+    internal async void Refresh(long? select = null)
+    {
+        int version = ++request;
+        today = DateTime.Today;
+        var now = DateTime.Now;
+        var entries = items;
+        var category = filter;
+        string query = Search.Text.Trim();
+        foreach (Button tab in Tabs.Children)
+        {
+            bool active = (Filter)tab.Tag == category;
+            tab.SetResourceReference(ForegroundProperty, active ? "Accent" : "Secondary");
+            if (active) tab.SetResourceReference(BackgroundProperty, "AccentSoft");
+            else tab.ClearValue(BackgroundProperty);
+            tab.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+        Row[] rows;
+        if (entries.Length > 50 || entries.Any(c => c.Text.Length > 32768))
+        {
+            loading = true;
+            List.IsHitTestVisible = false;
+            rows = await Task.Run(() => Results.Find(entries, category, query, now));
+            if (request != version || exiting) return;
+        }
+        else rows = Results.Find(entries, category, query, now);
+        loading = false;
+        List.IsHitTestVisible = true;
+        for (int i = 0; i < Math.Min(9, rows.Length); i++) rows[i].Position = (i + 1).ToString();
+        List.ItemsSource = rows;
+        if (rows.Length > 0)
+        {
+            List.SelectedIndex = Math.Max(0, Array.FindIndex(rows, r => r.Clip.Id == select));
+            List.ScrollIntoView(List.SelectedItem);
+        }
+        Count.Text = rows.Length.ToString("N0") + " 条";
+        Empty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (rows.Length == 0) UpdateEmpty(query);
+    }
+
+    private void UpdateEmpty(string query)
+    {
+        bool help = query.Length == 0 && filter == Filter.All;
+        string key = Shortcut.Length == 0 ? "点击托盘图标" : "按 " + Shortcut;
+        EmptyTitle.Text = query.Length > 0 ? "没有匹配的记录"
+            : !help ? "暂时没有" + Results.Labels[(int)filter] + "记录"
+            : preferences.Paused ? "已暂停记录" : "剪贴板还是空的";
+        EmptyText.Text = query.Length > 0 ? "试试更短的关键词，或清除当前搜索。"
+            : !help ? filter == Filter.Pinned ? "将常用内容置顶，就能在这里快速找到。" : "复制对应类型的内容后，会在这里显示。"
+            : preferences.Paused ? "继续记录后，新的复制内容会保存在本机。"
+            : "复制文字、图片或文件后，\n" + key + " 随时找回。";
+        EmptyButton.Content = query.Length > 0 ? "清除搜索" : !help ? "查看全部"
+            : preferences.Paused ? "继续记录" : "添加示例体验";
+        AdjustEmpty();
+    }
+
+    private void AdjustEmpty()
+    {
+        Illustration.Visibility = ActualHeight < 492 ? Visibility.Collapsed : Visibility.Visible;
+        Illustration.Height = ActualHeight < 570 ? 72 : 124;
+    }
+
+    private void ChangeFilter(Filter next)
+    {
+        filter = next;
+        pending?.Cancel();
+        Refresh();
+        if (IsVisible && Page.Content == null) Search.Focus();
+    }
+
+    private void SearchChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        pending?.Cancel();
+        Placeholder.Visibility = SearchHint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearSearch.Visibility = Search.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Refresh();
+    }
+
+    private void SearchFocus(object sender, KeyboardFocusChangedEventArgs e) =>
+        SearchFrame.SetResourceReference(BorderBrushProperty, Search.IsKeyboardFocused ? "Focus" : "Edge");
+
+    private void SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (writing) pending?.Cancel();
+    }
+
+    private void ClearClicked(object sender, RoutedEventArgs e) { Search.Clear(); Search.Focus(); }
+    private void CloseClicked(object sender, RoutedEventArgs e) => Dismiss();
+    private void StayClicked(object sender, RoutedEventArgs e) { Topmost = !Topmost; UpdateStatus(); }
+    private void BackClicked(object sender, RoutedEventArgs e) => Back();
+    private void PauseClicked(object sender, RoutedEventArgs e) => TogglePause();
+    private void NewClicked(object sender, RoutedEventArgs e) => Detail(null, true);
+    private void SettingsClicked(object sender, RoutedEventArgs e) => Settings();
+    private void UndoClicked(object sender, RoutedEventArgs e) => undo?.Invoke();
+
+    private void DragTitle(object sender, MouseButtonEventArgs e)
+    {
+        if (e.LeftButton == MouseButtonState.Pressed && Ancestor<Button>(e.OriginalSource) == null) DragMove();
+    }
+
+    private static T? Ancestor<T>(object source) where T : DependencyObject
+    {
+        var element = source as DependencyObject;
+        while (element != null && element is not T)
+            element = element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
+        return element as T;
+    }
+
+    private void Notice(string text, Action? revert = null)
+    {
+        ClearNotice();
+        if (tray != null && !IsVisible) { tray.Notice(text); return; }
+        ToastText.Text = text;
+        undo = revert;
+        UndoButton.Visibility = revert != null ? Visibility.Visible : Visibility.Collapsed;
+        Toast.Visibility = Visibility.Visible;
+        toastTimer.Interval = TimeSpan.FromSeconds(undo == null ? 2.6 : 10);
+        toastTimer.Start();
+    }
+
+    private void ClearNotice()
+    {
+        toastTimer.Stop();
+        Toast.Visibility = Visibility.Collapsed;
+        undo = null;
+        removed = null;
+    }
+}

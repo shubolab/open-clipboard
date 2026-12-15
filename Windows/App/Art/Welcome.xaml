@@ -1,0 +1,34 @@
+<DrawingImage xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+  <DrawingImage.Drawing>
+    <DrawingGroup>
+      <GeometryDrawing Brush="#198078F7" Geometry="M 38,82 A 82,72 0 1 1 202,82 A 82,72 0 1 1 38,82"/>
+      <GeometryDrawing Brush="#15473FB9" Geometry="M 41,150 A 79,8 0 1 1 199,150 A 79,8 0 1 1 41,150"/>
+      <GeometryDrawing Brush="#B1AFFC" Geometry="M 59,54 Q 56,42 68,39 L 127,24 Q 139,21 142,33 L 163,114 Q 166,126 154,129 L 95,144 Q 83,147 80,135 Z"/>
+      <DrawingGroup><DrawingGroup.Transform><RotateTransform Angle="11" CenterX="142" CenterY="82"/></DrawingGroup.Transform><GeometryDrawing Geometry="M 95,37 Q 95,24 108,24 H 176 Q 189,24 189,37 V 128 Q 189,141 176,141 H 108 Q 95,141 95,128 Z">
+
+        <GeometryDrawing.Brush>
+          <LinearGradientBrush StartPoint="0,0" EndPoint=".65,1">
+            <GradientStop Color="#9B97FF" Offset="0"/><GradientStop Color="#5347D6" Offset="1"/>
+          </LinearGradientBrush>
+        </GeometryDrawing.Brush>
+      </GeometryDrawing>
+      </DrawingGroup><GeometryDrawing Brush="#69443FAF" Geometry="M 76,60 Q 76,49 87,49 H 150 Q 161,49 161,60 V 136 Q 161,147 150,147 H 87 Q 76,147 76,136 Z"/>
+      <GeometryDrawing Geometry="M 73,55 Q 73,44 84,44 H 147 Q 158,44 158,55 V 132 Q 158,143 147,143 H 84 Q 73,143 73,132 Z">
+        <GeometryDrawing.Brush>
+          <LinearGradientBrush StartPoint="0,0" EndPoint=".3,1">
+            <GradientStop Color="#FFFFFF" Offset=".2"/><GradientStop Color="#E7E5FF" Offset="1"/>
+          </LinearGradientBrush>
+        </GeometryDrawing.Brush>
+      </GeometryDrawing>
+      <GeometryDrawing Brush="#C0BFF5" Geometry="M 96,44 H 135 V 49 Q 135,57 127,57 H 104 Q 96,57 96,49 Z"/>
+      <GeometryDrawing Brush="#5A51D9" Geometry="M 96,41 Q 96,34 103,34 H 128 Q 135,34 135,41 V 47 Q 135,54 128,54 H 103 Q 96,54 96,47 Z"/>
+      <GeometryDrawing Brush="#8BEAD9" Geometry="M 102,42 H 129 V 46 H 102 Z"/>
+      <GeometryDrawing Brush="#7971ED" Geometry="M 92,74 H 139 A 3,3 0 1 1 139,80 H 92 A 3,3 0 1 1 92,74 Z"/>
+      <GeometryDrawing Brush="#AAA6F4" Geometry="M 92,91 H 139 A 3,3 0 1 1 139,97 H 92 A 3,3 0 1 1 92,91 Z M 92,108 H 119 A 3,3 0 1 1 119,114 H 92 A 3,3 0 1 1 92,108 Z"/>
+      <GeometryDrawing Brush="#5AD3BE" Geometry="M 152,100 A 22,22 0 1 1 151.99,100 Z"/>
+      <GeometryDrawing Brush="#FFFFFF" Geometry="M 140,122 L144,118 L150,124 L160,113 L164,117 L150,132 Z"/>
+      <GeometryDrawing Brush="#958DF3" Geometry="M 30,45 Q 31,54 40,55 Q 31,56 30,65 Q 29,56 20,55 Q 29,54 30,45 Z M 215,84 Q 216,91 223,92 Q 216,93 215,100 Q 214,93 207,92 Q 214,91 215,84 Z"/>
+      <GeometryDrawing Brush="#6DD8C7" Geometry="M 47,122 A 4,4 0 1 1 46.99,122 Z M 185,7 A 4,4 0 1 1 184.99,7 Z"/>
+    </DrawingGroup>
+  </DrawingImage.Drawing>
+</DrawingImage>

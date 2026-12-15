@@ -1,0 +1,20 @@
+<DrawingImage xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+  <DrawingImage.Drawing>
+    <DrawingGroup>
+      <GeometryDrawing Geometry="M 28,2 H 100 Q 126,2 126,28 V 100 Q 126,126 100,126 H 28 Q 2,126 2,100 V 28 Q 2,2 28,2 Z">
+        <GeometryDrawing.Brush>
+          <LinearGradientBrush StartPoint="0,0" EndPoint=".85,1">
+            <GradientStop Color="#848AFF" Offset="0"/>
+            <GradientStop Color="#5B55EA" Offset=".48"/>
+            <GradientStop Color="#4135BC" Offset="1"/>
+          </LinearGradientBrush>
+        </GeometryDrawing.Brush>
+      </GeometryDrawing>
+      <GeometryDrawing Brush="#372590" Geometry="M 30,43 Q 30,32 41,32 H 87 Q 98,32 98,43 V 97 Q 98,108 87,108 H 41 Q 30,108 30,97 Z"/>
+      <GeometryDrawing Brush="#FAFBFF" Geometry="M 30,40 Q 30,29 41,29 H 87 Q 98,29 98,40 V 94 Q 98,105 87,105 H 41 Q 30,105 30,94 Z"/>
+      <GeometryDrawing Brush="#5550D8" Geometry="M 44,29 H 84 V 35 Q 84,43 76,43 H 52 Q 44,43 44,35 Z"/>
+      <GeometryDrawing Brush="#83F1D7" Geometry="M 48,27 Q 48,21 54,21 H 74 Q 80,21 80,27 V 33 Q 80,39 74,39 H 54 Q 48,39 48,33 Z"/>
+      <GeometryDrawing Brush="#574EDA" Geometry="M 49,54 H 79 A 3.5,3.5 0 0 1 79,61 H 49 A 3.5,3.5 0 0 1 49,54 Z M 49,68 H 79 A 3.5,3.5 0 0 1 79,75 H 49 A 3.5,3.5 0 0 1 49,68 Z M 49,82 H 67 A 3.5,3.5 0 0 1 67,89 H 49 A 3.5,3.5 0 0 1 49,82 Z"/>
+    </DrawingGroup>
+  </DrawingImage.Drawing>
+</DrawingImage>

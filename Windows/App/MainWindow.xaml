@@ -1,0 +1,145 @@
+<Window x:Class="OpenClipboard.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:OpenClipboard.UI"
+        Title="Open Clipboard" Width="436" Height="736" MinWidth="366" MinHeight="418"
+        WindowStyle="None" ShowInTaskbar="False" ResizeMode="CanResize"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
+        TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="Auto"
+        UseLayoutRounding="True" FontFamily="{StaticResource Interface}" FontSize="13"
+        PreviewKeyDown="OnKey" PreviewKeyUp="OnKeyUp">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="0" CornerRadius="0" ResizeBorderThickness="5" GlassFrameThickness="0" UseAeroCaptionButtons="False"/>
+  </WindowChrome.WindowChrome>
+  <Grid x:Name="Surface" Background="{DynamicResource Surface}">
+    <Rectangle Fill="{DynamicResource Wash}" Height="204" VerticalAlignment="Top" IsHitTestVisible="False"/>
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="59"/>
+        <RowDefinition/>
+      </Grid.RowDefinitions>
+      <DockPanel Margin="17,0,12,0" Background="Transparent" MouseLeftButtonDown="DragTitle">
+        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+          <Button x:Name="NewButton" Style="{StaticResource Icon}" Click="NewClicked" ToolTip="新建文本  Ctrl+N">
+            <ui:Symbol Kind="Add" Width="20" Height="20"/>
+          </Button>
+          <Button x:Name="StayButton" Style="{StaticResource Icon}" Click="StayClicked" ToolTip="固定窗口">
+            <ui:Symbol Kind="WindowPin"/>
+          </Button>
+          <Button x:Name="SettingsButton" Style="{StaticResource Icon}" Click="SettingsClicked" ToolTip="设置  Ctrl+,">
+            <ui:Symbol Kind="Settings" Width="19" Height="19"/>
+          </Button>
+          <Border Background="{DynamicResource Edge}" Width="1" Height="16" Margin="6,0,6,0"/>
+          <Button Style="{StaticResource Icon}" Click="CloseClicked" ToolTip="隐藏到托盘  Esc">
+            <ui:Symbol Kind="Close"/>
+          </Button>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal">
+          <Image x:Name="Brand" Width="27" Height="27" RenderOptions.BitmapScalingMode="HighQuality"/>
+          <Button x:Name="BackButton" Style="{StaticResource Icon}" Click="BackClicked" ToolTip="返回  Esc" Visibility="Collapsed">
+            <ui:Symbol Kind="Back" Width="20" Height="20"/>
+          </Button>
+          <TextBlock x:Name="Heading" Text="Open Clipboard" Margin="10,0,0,0" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </StackPanel>
+      </DockPanel>
+
+      <Grid x:Name="Browser" Grid.Row="1">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="43"/>
+          <RowDefinition Height="55"/>
+          <RowDefinition/>
+          <RowDefinition Height="44"/>
+        </Grid.RowDefinitions>
+        <Border x:Name="SearchFrame" Margin="16,0" Background="{DynamicResource Card}" CornerRadius="11"
+                BorderThickness="1" BorderBrush="{DynamicResource Edge}">
+          <DockPanel>
+            <ui:Symbol Kind="Search" Foreground="{DynamicResource Muted}" Margin="13,0,10,0" Width="19" Height="19"/>
+            <Grid DockPanel.Dock="Right" Margin="6,0,10,0">
+              <Border x:Name="SearchHint" Style="{StaticResource Key}" Background="{DynamicResource Surface}">
+                <TextBlock Text="Ctrl F" VerticalAlignment="Center"/>
+              </Border>
+              <Button x:Name="ClearSearch" Style="{StaticResource Icon}" ToolTip="清除搜索" Width="24" Height="24"
+                      Click="ClearClicked" Visibility="Collapsed">
+                <ui:Symbol Kind="Close" Width="15" Height="15"/>
+              </Button>
+            </Grid>
+            <Grid>
+              <TextBlock x:Name="Placeholder" Text="搜索内容、来源或文件名" VerticalAlignment="Center"
+                         FontSize="14" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
+              <TextBox x:Name="Search" Padding="0" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center"
+                       MaxLength="160" FontSize="14" AutomationProperties.Name="搜索剪贴板历史" TextChanged="SearchChanged"
+                       GotKeyboardFocus="SearchFocus" LostKeyboardFocus="SearchFocus"/>
+            </Grid>
+          </DockPanel>
+        </Border>
+        <UniformGrid Grid.Row="1" x:Name="Tabs" Rows="1" Margin="16,0" VerticalAlignment="Center"/>
+        <ListBox x:Name="List" Grid.Row="2" ItemContainerStyle="{StaticResource HistoryItem}" Background="Transparent"
+                 BorderThickness="0" SelectionMode="Single" SelectionChanged="SelectionChanged"
+                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                 VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto" KeyboardNavigation.TabNavigation="Once"
+                 PreviewMouseRightButtonUp="ListMenu" PreviewMouseDoubleClick="DoubleClick" AutomationProperties.Name="历史记录">
+          <ListBox.Template>
+            <ControlTemplate TargetType="ListBox">
+              <ScrollViewer Focusable="False" CanContentScroll="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer.Template>
+                  <ControlTemplate TargetType="ScrollViewer">
+                    <Grid>
+                      <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" CanContentScroll="True" Margin="16,0"/>
+                      <ScrollBar x:Name="PART_VerticalScrollBar" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
+                                 Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}"
+                                 Value="{Binding VerticalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"
+                                 Orientation="Vertical" Width="6" HorizontalAlignment="Right" Margin="0,0,4,6"/>
+                    </Grid>
+                  </ControlTemplate>
+                </ScrollViewer.Template>
+                <ItemsPresenter/>
+              </ScrollViewer>
+            </ControlTemplate>
+          </ListBox.Template>
+        </ListBox>
+        <Grid Grid.Row="2" x:Name="Empty" Visibility="Collapsed">
+          <StackPanel VerticalAlignment="Center" Margin="24,0,24,12" HorizontalAlignment="Center">
+            <Image x:Name="Illustration" Width="166" Height="124" Margin="0,0,0,14"/>
+            <TextBlock x:Name="EmptyTitle" TextAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
+            <TextBlock x:Name="EmptyText" TextAlignment="Center" Margin="0,9,0,0" TextWrapping="Wrap"
+                       LineHeight="21" Foreground="{DynamicResource Secondary}" MaxWidth="315"/>
+            <Button x:Name="EmptyButton" Margin="0,20,0,0" Style="{StaticResource Primary}" Height="36" MinWidth="116"
+                    Click="EmptyClicked" HorizontalAlignment="Center"/>
+          </StackPanel>
+        </Grid>
+        <Border Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="10,0,16,0">
+          <DockPanel TextElement.FontSize="12" TextElement.Foreground="{DynamicResource Secondary}">
+            <Button x:Name="RecordButton" Style="{StaticResource Flat}" Click="PauseClicked" Height="29" DockPanel.Dock="Left">
+              <StackPanel Orientation="Horizontal">
+                <Ellipse x:Name="RecordDot" Fill="{DynamicResource Success}" Width="7" Height="7" Margin="1,0,7,0"/>
+                <TextBlock x:Name="RecordStatus" FontSize="12" Text="记录中"/>
+              </StackPanel>
+            </Button>
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+              <Border Style="{StaticResource Key}" Padding="2,0"><ui:Symbol Kind="Up" Width="14" Height="14"/></Border>
+              <Border Style="{StaticResource Key}" Padding="2,0" Margin="3,0,0,0"><ui:Symbol Kind="Down" Width="14" Height="14"/></Border>
+              <TextBlock Text="选择" VerticalAlignment="Center" Margin="6,0,14,0"/>
+              <Border Style="{StaticResource Key}" Padding="4,0"><ui:Symbol Kind="Return" Width="15" Height="15"/></Border>
+              <TextBlock x:Name="ConfirmVerb" Text="复制" VerticalAlignment="Center" Margin="6,0,0,0"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal">
+              <Border Background="{DynamicResource Edge}" Width="1" Height="12" Margin="6,0,11,0"/>
+              <TextBlock x:Name="Count" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+            </StackPanel>
+          </DockPanel>
+        </Border>
+      </Grid>
+
+      <ContentControl x:Name="Page" Grid.Row="1" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+      <Border x:Name="Toast" Grid.Row="1" Margin="16,0,16,54" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+              Background="{DynamicResource Ink}" CornerRadius="9" Padding="13,8" Visibility="Collapsed">
+        <DockPanel>
+          <Button x:Name="UndoButton" DockPanel.Dock="Right" Style="{StaticResource Flat}" Foreground="{DynamicResource Card}"
+                  FontWeight="SemiBold" Height="22" Margin="9,0,0,0" Click="UndoClicked" Content="撤销"/>
+          <TextBlock x:Name="ToastText" Foreground="{DynamicResource Card}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>

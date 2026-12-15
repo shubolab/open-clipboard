@@ -1,0 +1,94 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using OpenClipboard.Core;
+using OpenClipboard.UI;
+
+namespace OpenClipboard;
+
+public partial class MainWindow
+{
+    internal string ActiveKey => Shortcut;
+    internal bool Ask(string text) => MessageBox.Show(this, text, "Open Clipboard",
+        MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+
+    private bool MayDiscard() => Page.Content switch
+    {
+        DetailPage { Dirty: true } => Ask("放弃尚未保存的文本吗？"),
+        SettingsPage { Dirty: true } => Ask("放弃尚未应用的排除列表吗？"),
+        _ => true
+    };
+
+    private void Back()
+    {
+        if (MayDiscard()) ShowHistory();
+    }
+
+    private void ShowPage(UserControl? content, string heading)
+    {
+        pending?.Cancel();
+        ClearNotice();
+        bool browsing = content == null;
+        Browser.Visibility = Brand.Visibility = SettingsButton.Visibility = NewButton.Visibility =
+            browsing ? Visibility.Visible : Visibility.Collapsed;
+        BackButton.Visibility = Page.Visibility = browsing ? Visibility.Collapsed : Visibility.Visible;
+        Heading.Text = heading;
+        Page.Content = content;
+    }
+
+    internal void ShowHistory()
+    {
+        ShowPage(null, "Open Clipboard");
+        Search.Focus();
+    }
+
+    internal void Settings()
+    {
+        if (Page.Content != null && !MayDiscard()) return;
+        ShowPage(new SettingsPage(this, preferences, SavePreferences), "设置");
+    }
+
+    internal async void Detail(Row? row, bool edit)
+    {
+        if (edit && row != null && !row.Clip.Editable) return;
+        var detail = new DetailPage(row, edit);
+        detail.EditRequested += () => Detail(row, true);
+        detail.CopyRequested += () => { if (row != null) Confirm(row, true); };
+        detail.Save += async text =>
+        {
+            if (!detail.IsEnabled) return;
+            detail.IsEnabled = false;
+            bool ok = await Update(() =>
+            {
+                if (row == null) history.Add(new Entry(Core.Clip.FromText(text, "Open Clipboard")));
+                else history.Edit(row.Clip.Id, text);
+            }, first: true);
+            detail.IsEnabled = true;
+            if (!ok || Page.Content != detail) return;
+            ShowHistory();
+            Search.Clear();
+            ChangeFilter(Filter.All);
+            Notice("已保存文本");
+        };
+        ShowPage(detail, edit ? row == null ? "新建文本" : "编辑文本" : "记录详情");
+        if (row?.Clip.Kind == Kind.Image)
+        {
+            try
+            {
+                var image = await worker.Run(() => Pictures.Decode(history.Get(row.Clip.Id).Image!, 1920));
+                if (Page.Content == detail) detail.ShowImage(image);
+            }
+            catch (Exception error) { ShowFailure(error); }
+        }
+    }
+
+    internal async void ClearOrdinary()
+    {
+        int count = items.Count(c => !c.Pinned);
+        if (count == 0) { Notice("没有可清理的普通记录"); return; }
+        if (!Ask($"清空 {count} 条普通记录吗？\n置顶内容会保留，此操作无法撤销。")) return;
+        removed = null;
+        if (await Update(history.Clear)) Notice("已清空普通历史");
+    }
+}
