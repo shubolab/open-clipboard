@@ -1,14 +1,11 @@
 using System;
-using System.ComponentModel;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Media;
 using OpenClipboard.Core;
 using OpenClipboard.Platform;
 using OpenClipboard.UI;
@@ -47,12 +44,15 @@ public partial class MainWindow
 
     private async void Capture(uint sequence, bool manual)
     {
+        if (!manual && SystemClipboard.OwnedBy(handle)) return;
         if (preferences.Paused)
         {
             if (manual) Notice("已暂停记录，请先继续记录。");
             return;
         }
         var options = preferences.Clone();
+        ++reading;
+        CancelSelection();
         try
         {
             var snapshot = await worker.Run(() =>
@@ -69,12 +69,17 @@ public partial class MainWindow
                 return;
             }
             items = snapshot;
-            if (IsVisible) Refresh(List.SelectedIndex <= 0 && !IsActive ? null : SelectedId);
+            if (IsVisible) Refresh(List.SelectedIndex <= 0 ? null : SelectedId);
             if (manual) Notice("已保存到历史记录");
         }
         catch (Exception error)
         {
             if (manual || IsVisible) ShowFailure(error);
+        }
+        finally
+        {
+            --reading;
+            ResumeSelection();
         }
     }
 
@@ -169,7 +174,7 @@ public partial class MainWindow
         }
         preferences = next;
         UpdateStatus();
-        Theme.Apply(next.Theme);
+        if (old.Theme != next.Theme) Theme.Apply(next.Theme);
         if (await Update(() => history.Save(next))) return true;
         preferences = old;
         desktop?.Register(old.HotKey);
@@ -284,13 +289,17 @@ public partial class MainWindow
             return;
         }
         bool bare = mods == ModifierKeys.None;
-        if (key is Key.LeftAlt or Key.RightAlt) { List.Tag = "Numbers"; return; }
+        if (key is Key.LeftAlt or Key.RightAlt)
+        {
+            if (!e.IsRepeat && !Busy) NumberVisibleRows();
+            return;
+        }
         if (mods == ModifierKeys.Alt && key is >= Key.D1 and <= Key.D9)
         {
             int index = key - Key.D1;
-            if (!e.IsRepeat && index < List.Items.Count) Confirm((Row)List.Items[index]);
+            if (!e.IsRepeat) SelectOrDefer(Pick.Take, index);
         }
-        else if (ctrl && key == Key.F) { Search.Focus(); Search.SelectAll(); }
+        else if (ctrl && key == Key.F) { CancelSelection(); Search.Focus(); Search.SelectAll(); }
         else if (ctrl && key == Key.OemComma) Settings();
         else if (ctrl && key == Key.N) Detail(null, true);
         else if (ctrl && key == Key.Z && undo != null && (!Search.IsFocused || Search.Text == "")) undo.Invoke();
@@ -298,17 +307,14 @@ public partial class MainWindow
             ChangeFilter((Filter)(((int)filter + (ctrl ? 1 : 5)) % 6));
         else if (bare && key is Key.Up or Key.Down)
         {
-            if (!loading && List.Items.Count > 0)
-            {
-                List.SelectedIndex = Math.Max(0, Math.Min(List.Items.Count - 1, List.SelectedIndex + (key == Key.Down ? 1 : -1)));
-                List.ScrollIntoView(List.SelectedItem);
-                List.Focus();
-            }
+            MoveOrDefer(key == Key.Down ? 1 : -1);
         }
         else if (bare && key == Key.Enter && Keyboard.FocusedElement is Button) return;
-        else if (bare && key == Key.Enter && Selected != null && !e.IsRepeat) Confirm(Selected);
-        else if (bare && key == Key.Space && (!Search.IsFocused || Search.Text == "") && Selected != null) Detail(Selected, false);
-        else if (ctrl && key == Key.C && (!Search.IsFocused || Search.SelectionLength == 0) && Selected != null) Confirm(Selected, true);
+        else if (bare && key == Key.Enter && !e.IsRepeat) SelectOrDefer(Pick.Take);
+        else if (bare && key == Key.Space && (!Search.IsFocused || Search.Text == "" || deferredSteps != 0)
+                 && Keyboard.FocusedElement is not Button)
+            SelectOrDefer(Pick.Preview);
+        else if (ctrl && key == Key.C && (!Search.IsFocused || Search.SelectionLength == 0)) SelectOrDefer(Pick.Copy);
         else if (ctrl && key == Key.P && Selected != null && !e.IsRepeat) HandleAction("Pin", Selected);
         else if (ctrl && key == Key.E && Selected != null) HandleAction("Edit", Selected);
         else if (bare && key == Key.Delete && !e.IsRepeat && Selected != null && (!Search.IsFocused || Search.Text.Length == 0))

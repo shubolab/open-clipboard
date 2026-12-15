@@ -2,6 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
     <OutputType>Exe</OutputType>
+    <ApplicationManifest>../App/app.manifest</ApplicationManifest>
     <UseWPF>true</UseWPF>
     <LangVersion>12</LangVersion>
     <Nullable>enable</Nullable>

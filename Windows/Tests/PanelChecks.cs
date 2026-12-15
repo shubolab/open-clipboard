@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Diagnostics;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -29,12 +31,6 @@ internal static partial class Program
         {
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
-        app.DispatcherUnhandledException += (_, e) =>
-        {
-            Console.Error.WriteLine(e.Exception.GetType().Name);
-            Console.Error.WriteLine(e.Exception.Message);
-            Console.Error.WriteLine(e.Exception.StackTrace);
-        };
         Theme.Apply("Light");
         using var history = new History(path);
         using var worker = new SerialWorker();
@@ -47,7 +43,6 @@ internal static partial class Program
 
         void Render(string name)
         {
-            Console.WriteLine("Rendering " + name);
             Pump();
             panel.UpdateLayout();
             if (!screenshots) return;
@@ -63,11 +58,19 @@ internal static partial class Program
         panel.AddSamples();
         worker.Run(() => true).Wait();
         Pump();
+        panel.ShowHistory();
         Render("history");
         Check(panel.List.Items.Count == 8, "sample count");
         var first = (Row)panel.List.Items[0];
         Check(first.Clip.Pinned, "pinned sample");
         Check(panel.List.ItemContainerGenerator.ContainerFromIndex(0) is ListBoxItem, "visible row");
+        panel.NumberVisibleRows();
+        Render("quick");
+        Check(first.Position == "1" && ((Row)panel.List.Items[7]).Position == "", "visible quick picks");
+        panel.List.ScrollIntoView(panel.List.Items[7]);
+        Render("scrolled");
+        Check(first.Position == "" && ((Row)panel.List.Items[7]).Position != "", "quick picks after scroll");
+        panel.List.Tag = null;
         panel.Search.Text = "设计";
         Render("search");
         Check(panel.List.Items.Count == 1 && ((Row)panel.List.SelectedItem).Caption.Contains("设计"), "search");
@@ -83,6 +86,8 @@ internal static partial class Program
         panel.Width = 366;
         panel.Height = 500;
         Render("narrow");
+        var container = (ListBoxItem)panel.List.ItemContainerGenerator.ContainerFromIndex(0);
+        Check(container.ActualWidth <= panel.List.ActualWidth - 30 && container.ActualWidth > 300, "fit narrow viewport");
         panel.Width = 436;
         panel.Height = 736;
         Theme.Apply("Light");
@@ -101,5 +106,59 @@ internal static partial class Program
         Check(Results.Find([longText.Item], Filter.Text, "cafe42", DateTime.Now).Single().Caption.Contains("Café"), "match snippet");
         Check(Results.Find(history.Items, Filter.Pinned, "记事本", DateTime.Now).Length == 1, "pin and app search");
         Check(Results.Find(history.Items, Filter.Link, "github Edge", DateTime.Now).Length == 1, "multi-term search");
+        CheckMany(history, worker);
+    }
+
+    private static void WaitFor(Func<bool> condition, string label)
+    {
+        var timer = Stopwatch.StartNew();
+        while (!condition() && timer.ElapsedMilliseconds < 4000)
+        {
+            Pump();
+            System.Threading.Thread.Sleep(5);
+        }
+        Check(condition(), label);
+    }
+
+    private static void KeyDown(MainWindow panel, Key key)
+    {
+        var e = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(panel), 0, key)
+        {
+            RoutedEvent = Keyboard.PreviewKeyDownEvent
+        };
+        panel.RaiseEvent(e);
+        Check(e.Handled, "handled " + key);
+    }
+
+    private static void CheckMany(History history, SerialWorker worker)
+    {
+        history.AddSamples(Enumerable.Range(0, 290).Select(i => Text("设计稿第 " + i + " 版")));
+        var panel = new MainWindow(history, worker)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = -24000, Top = -24000, ShowActivated = false, ShowInTaskbar = false
+        };
+        panel.Show();
+        WaitFor(() => panel.List.Items.Count == 298, "load history asynchronously");
+        panel.Search.Text = "no match";
+        panel.Search.Text = "设计稿第";
+        KeyDown(panel, Key.Down);
+        KeyDown(panel, Key.Space);
+        WaitFor(() => panel.Page.Content is DetailPage, "preview after rapid query and down");
+        Check(panel.List.SelectedIndex == 1 && ((DetailPage)panel.Page.Content).Body.Text == ((Row)panel.List.Items[1]).Clip.Text,
+            "queued preview is new selection");
+        panel.ShowHistory();
+        panel.Search.Text = "设计稿第 6";
+        KeyDown(panel, Key.Down);
+        KeyDown(panel, Key.Space);
+        panel.Search.Text = "github";
+        WaitFor(() => panel.List.Items.Count == 1, "replacement query");
+        Check(panel.Page.Content == null && panel.List.SelectedIndex == 0, "changed search cancels queued confirmation");
+        KeyDown(panel, Key.Escape);
+        WaitFor(() => panel.List.Items.Count == 298, "reset query");
+        KeyDown(panel, Key.Escape);
+        Check(!panel.IsVisible && panel.List.Items.Count == 0, "release rows while hidden");
+        panel.Disconnect();
+        panel.Close();
     }
 }

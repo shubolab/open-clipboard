@@ -21,6 +21,7 @@ internal static class SystemClipboard
     private static readonly uint Ignore = RegisterClipboardFormat("Clipboard Viewer Ignore");
 
     public static uint Sequence => GetClipboardSequenceNumber();
+    public static bool OwnedBy(IntPtr handle) => handle != IntPtr.Zero && GetClipboardOwner() == handle;
 
     public static Entry? Read(uint sequence, Preferences preferences, IntPtr ownWindow)
     {

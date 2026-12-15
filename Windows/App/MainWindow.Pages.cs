@@ -28,6 +28,7 @@ public partial class MainWindow
     private void ShowPage(UserControl? content, string heading)
     {
         pending?.Cancel();
+        CancelSelection();
         ClearNotice();
         bool browsing = content == null;
         Browser.Visibility = Brand.Visibility = SettingsButton.Visibility = NewButton.Visibility =

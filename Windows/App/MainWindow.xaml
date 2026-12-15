@@ -93,7 +93,7 @@
                     </Grid>
                   </ControlTemplate>
                 </ScrollViewer.Template>
-                <ItemsPresenter/>
+                <ItemsPresenter x:Name="VisibleRows"/>
               </ScrollViewer>
             </ControlTemplate>
           </ListBox.Template>

@@ -1,12 +1,10 @@
 using System;
 using System.ComponentModel;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -37,6 +35,9 @@ public partial class MainWindow : Window
     private bool exiting, writing, loading, menuOpen, transient;
     private bool inEditor => Page.Content is DetailPage { Editing: true };
     private CancellationTokenSource? pending;
+    private CancellationTokenSource? searchToken;
+    private int reading;
+    private bool Busy => loading || reading > 0;
     private Entry? removed;
     private Action? undo;
     private int request;
@@ -50,6 +51,12 @@ public partial class MainWindow : Window
         preferences = history.Settings.Clone();
         items = history.Items;
         InitializeComponent();
+        List.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) =>
+        {
+            if (List.Tag != null) NumberVisibleRows();
+        }));
+        List.PreviewMouseLeftButtonDown += (_, _) => CancelSelection();
+        TextCompositionManager.AddPreviewTextInputStartHandler(Search, (_, _) => CancelSelection());
         Brand.Source = Examples.Art("Brand");
         Illustration.Source = Examples.Art("Welcome");
         for (int i = 0; i < Results.Labels.Length; i++)
@@ -76,6 +83,7 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => AdjustEmpty();
         Deactivated += (_, _) =>
         {
+            CancelSelection();
             List.Tag = null;
             if (transient && !Topmost && !menuOpen && Page.Content == null && !writing && !exiting && IsVisible)
                 Dismiss();
@@ -109,6 +117,7 @@ public partial class MainWindow : Window
     {
         exiting = true;
         pending?.Cancel();
+        searchToken?.Cancel();
         desktop?.Dispose();
         desktop = null;
         tray?.Dispose();
@@ -136,7 +145,8 @@ public partial class MainWindow : Window
         var previous = Desktop.Foreground;
         target = rememberTarget && Desktop.IsTarget(previous, handle) ? previous : IntPtr.Zero;
         SystemClipboard.GetWindowThreadProcessId(target, out targetProcess);
-        if (!IsVisible)
+        bool resuming = !IsVisible;
+        if (resuming)
         {
             var work = SystemParameters.WorkArea;
             Width = Math.Min(Width, work.Width);
@@ -148,7 +158,8 @@ public partial class MainWindow : Window
         if (handle != IntPtr.Zero) Desktop.SetForegroundWindow(handle);
         if (Page.Content == null)
         {
-            Refresh(SelectedId);
+            CancelSelection();
+            Refresh(resuming ? null : SelectedId);
             Search.Focus();
             Search.SelectAll();
         }
@@ -166,9 +177,13 @@ public partial class MainWindow : Window
         lastHide = DateTime.UtcNow;
         Hide();
         ClearNotice();
-        List.Tag = null;
+        CancelSelection();
+        ++request;
+        searchToken?.Cancel();
+        loading = false;
+        List.ItemsSource = null;
+        filter = Filter.All;
         Search.Clear();
-        ChangeFilter(Filter.All);
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)
@@ -204,6 +219,7 @@ public partial class MainWindow : Window
 
     internal async void Refresh(long? select = null)
     {
+        searchToken?.Cancel();
         int version = ++request;
         today = DateTime.Today;
         var now = DateTime.Now;
@@ -223,13 +239,24 @@ public partial class MainWindow : Window
         {
             loading = true;
             List.IsHitTestVisible = false;
-            rows = await Task.Run(() => Results.Find(entries, category, query, now));
+            var cancellation = searchToken = new CancellationTokenSource();
+            var token = cancellation.Token;
+            try
+            {
+                if (query != "") await Task.Delay(35, token);
+                rows = await Task.Run(() => Results.Find(entries, category, query, now, token), token);
+            }
+            catch (OperationCanceledException) { return; }
+            finally
+            {
+                if (searchToken == cancellation) searchToken = null;
+                cancellation.Dispose();
+            }
             if (request != version || exiting) return;
         }
         else rows = Results.Find(entries, category, query, now);
         loading = false;
         List.IsHitTestVisible = true;
-        for (int i = 0; i < Math.Min(9, rows.Length); i++) rows[i].Position = (i + 1).ToString();
         List.ItemsSource = rows;
         if (rows.Length > 0)
         {
@@ -239,6 +266,7 @@ public partial class MainWindow : Window
         Count.Text = rows.Length.ToString("N0") + " 条";
         Empty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (rows.Length == 0) UpdateEmpty(query);
+        ResumeSelection();
     }
 
     private void UpdateEmpty(string query)
@@ -246,10 +274,10 @@ public partial class MainWindow : Window
         bool help = query.Length == 0 && filter == Filter.All;
         string key = Shortcut.Length == 0 ? "点击托盘图标" : "按 " + Shortcut;
         EmptyTitle.Text = query.Length > 0 ? "没有匹配的记录"
-            : !help ? "暂时没有" + Results.Labels[(int)filter] + "记录"
+            : !help ? filter == Filter.Pinned ? "还没有置顶内容" : "暂时没有" + Results.Labels[(int)filter]
             : preferences.Paused ? "已暂停记录" : "剪贴板还是空的";
         EmptyText.Text = query.Length > 0 ? "试试更短的关键词，或清除当前搜索。"
-            : !help ? filter == Filter.Pinned ? "将常用内容置顶，就能在这里快速找到。" : "复制对应类型的内容后，会在这里显示。"
+            : !help ? filter == Filter.Pinned ? "选中常用内容按 Ctrl + P，就能在这里快速找到。" : "复制对应类型的内容后，会在这里显示。"
             : preferences.Paused ? "继续记录后，新的复制内容会保存在本机。"
             : "复制文字、图片或文件后，\n" + key + " 随时找回。";
         EmptyButton.Content = query.Length > 0 ? "清除搜索" : !help ? "查看全部"
@@ -266,6 +294,7 @@ public partial class MainWindow : Window
     private void ChangeFilter(Filter next)
     {
         filter = next;
+        CancelSelection();
         pending?.Cancel();
         Refresh();
         if (IsVisible && Page.Content == null) Search.Focus();
@@ -274,10 +303,11 @@ public partial class MainWindow : Window
     private void SearchChanged(object sender, TextChangedEventArgs e)
     {
         if (!IsInitialized) return;
+        CancelSelection();
         pending?.Cancel();
         Placeholder.Visibility = SearchHint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         ClearSearch.Visibility = Search.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        Refresh();
+        if (IsVisible) Refresh();
     }
 
     private void SearchFocus(object sender, KeyboardFocusChangedEventArgs e) =>

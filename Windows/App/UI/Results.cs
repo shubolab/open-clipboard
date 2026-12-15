@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -22,7 +24,7 @@ internal static class Results
 
     internal static int Index(string text, string term) => Compare.IndexOf(text, term, Flags);
 
-    public static Row[] Find(IEnumerable<Clip> items, Filter filter, string query, DateTime now)
+    public static Row[] Find(IEnumerable<Clip> items, Filter filter, string query, DateTime now, CancellationToken token = default)
     {
         var terms = query.Split([' ', '\t', '\r', '\n', '\u3000'], StringSplitOptions.RemoveEmptyEntries).Distinct().ToArray();
         return items.Where(c => filter switch
@@ -34,14 +36,18 @@ internal static class Results
                 Filter.Files => c.Kind == Kind.Files,
                 _ => true
             })
-            .Where(c => terms.All(term => Index(c.Source, term) >= 0 || Index(Row.DisplaySource(c.Source), term) >= 0 ||
-                Index(c.KindName, term) >= 0 || Index(c.Text, term) >= 0))
+            .Where(c =>
+            {
+                token.ThrowIfCancellationRequested();
+                return terms.All(term => Index(c.Source, term) >= 0 || Index(Row.DisplaySource(c.Source), term) >= 0 ||
+                    Index(c.KindName, term) >= 0 || Index(c.Text, term) >= 0);
+            })
             .Select(c => new Row(c, terms, now))
             .ToArray();
     }
 }
 
-internal sealed class Row
+internal sealed class Row : INotifyPropertyChanged
 {
     public Clip Clip { get; }
     public string Caption { get; }
@@ -50,7 +56,18 @@ internal sealed class Row
     public string Meta { get; }
     public string When { get; }
     public string Date => Clip.CopiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
-    public string Position { get; set; } = "";
+    private string position = "";
+    public string Position
+    {
+        get => position;
+        set
+        {
+            if (position == value) return;
+            position = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Position)));
+        }
+    }
+    public event PropertyChangedEventHandler? PropertyChanged;
     public string Name => $"{Clip.KindName}，{Caption}，{Meta}，{When}";
     public Visibility PinVisible => Clip.Pinned ? Visibility.Visible : Visibility.Collapsed;
     public Brush? Swatch => Clip.Kind == Kind.Color ? new SolidColorBrush((Color)ColorConverter.ConvertFromString(Clip.Text.Trim())) : null;
