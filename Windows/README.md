@@ -2,12 +2,12 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.1.3 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.1.3-preview/Open-Clipboard-0.1.3-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.1.3-preview/Open-Clipboard-0.1.3-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.1.3-preview)
+[下载 0.1.4 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.1.4-preview/Open-Clipboard-0.1.4-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.1.4-preview/Open-Clipboard-0.1.4-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.1.4-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
   <img src="Docs/dark.png" width="340" alt="深色面板，保留置顶图标和复制时间">
-  <br><sub>使用模拟数据渲染的 Windows 原生界面　·　<a href="Docs/empty.png">首次启动</a>　·　<a href="Docs/quick.png">数字快选</a>　·　<a href="Docs/settings.png">设置</a></sub>
+  <br><sub>使用模拟数据渲染的 Windows 原生界面　·　<a href="Docs/empty.png">首次启动</a>　·　<a href="Docs/quick.png">数字快选</a>　·　<a href="Docs/multiple.png">多选</a>　·　<a href="Docs/settings.png">设置</a></sub>
 </p>
 
 ## 第一次使用
@@ -28,6 +28,7 @@
 | 预览、查找下一处或上一处 | 在列表按空格、F3 或 Shift + F3 |
 | 快速取用 | 按住 Alt 查看编号，按 Alt + 1–9 选择可见记录 |
 | 确认当前条目 | Enter、双击，或在列表按 Ctrl + V |
+| 连选或间隔多选 | 在列表按 Shift + ↑ / ↓，或按住 Ctrl 点击多条 |
 | 临时使用纯文本 | Shift + Enter、Shift + 双击，或在列表按 Ctrl + Shift + V |
 | 只复制纯文本 | Ctrl + Shift + C |
 | 只复制、置顶或取消置顶 | Ctrl + C、Ctrl + P |
@@ -36,10 +37,11 @@
 | 打开设置、返回或收起 | Ctrl + 逗号、Esc |
 
 - 搜索支持正文、文件路径和来源应用，空格分隔的多个词都要匹配。文本记录中的十六进制颜色会显示色块。文件只记录路径，原文件移动或删除后无法通过历史恢复。
+- 多条文字、链接和颜色按列表从上到下的顺序合并，用换行分隔，一次粘贴为纯文本，总量最多 524,288 个 UTF-16 单元。多组文件按同样顺序合并，最多 512 个路径。历史中的原格式保留。多选时按回车、双击选区或用右键操作，数字快选仍只取一条。图片请单独选取。
 - 默认保留带有 Unicode 文本副本的 HTML、RTF 格式。设置可改为默认使用纯文本，也可以从右键菜单临时选择另一种格式。搜索框和编辑器中的 **Ctrl + V** 仍用于输入文字。预览中按 **Enter** 取用整条记录，选中文字后按 **Ctrl + C** 只复制选区。
 - 已有的纯文本历史无法恢复更早丢失的样式，请重新复制来源文字。预览只显示正文，编辑并保存改动会将该条转为纯文本。纯文本快捷键保留图片和文件本身，复制文件路径请用右键菜单。
 - 右键文件记录可复制完整路径。右上角图钉用于固定窗口，条目内的图钉保护该记录免被普通清理删除。未改动的示例可以在设置里移除。
-- 设置可选择跟随系统、浅色或深色，调整浮窗位置和呼出键。首次从开始菜单打开会保留任务栏窗口。通过快捷键临时唤出的面板切走后会收起。
+- 设置可选择跟随系统、浅色或深色，调整浮窗位置和呼出键。首次从开始菜单打开会保留任务栏窗口。通过快捷键临时唤出的面板切走后会收起。 如需从任务栏或辅助工具定位浮窗，可打开「在任务栏显示浮窗」，下次呼出时生效。
 
 ## 隐私和保留范围
 

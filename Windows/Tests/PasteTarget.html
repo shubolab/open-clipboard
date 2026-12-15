@@ -78,7 +78,8 @@
         const match = value.startsWith('before[OC-WIN-') && value.endsWith(']after');
         $('status').textContent = '粘贴次数 ' + count + ' · ' + id + ' · ' + (trusted ? '原生事件' : '模拟事件') + ' · ' + (match ? '两侧保留' : '请核对');
         $('trace').textContent = '格式 ' + formats + ' · 焦点 ' + document.activeElement.id +
-          ' · 加粗 ' + !!$('rich').querySelector('b,strong,[style*="font-weight: 700"],[style*="font-weight: bold"]');
+          ' · 行数 ' + value.split(/\r\n|\r|\n/).length +
+          ' · 加粗 ' + (id === 'rich' && !!$('rich').querySelector('b,strong,[style*="font-weight: 700"],[style*="font-weight: bold"]'));
       });
     });
   }
