@@ -12,10 +12,11 @@ internal sealed class SerialWorker : IDisposable
     private readonly BlockingCollection<Action> jobs = new();
     private readonly Thread thread;
 
-    public SerialWorker()
+    public SerialWorker(Action? initialize = null)
     {
         thread = new Thread(() =>
         {
+            initialize?.Invoke();
             foreach (var job in jobs.GetConsumingEnumerable()) job();
         }) { IsBackground = true, Name = "Open Clipboard I/O" };
         thread.SetApartmentState(ApartmentState.STA);

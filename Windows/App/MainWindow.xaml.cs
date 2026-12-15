@@ -95,16 +95,13 @@ public partial class MainWindow : Window
 
     internal void Connect()
     {
-        WindowStartupLocation = WindowStartupLocation.Manual;
-        handle = new WindowInteropHelper(this).EnsureHandle();
-        desktop = new Desktop(handle);
-        if (!desktop.Register(preferences.HotKey))
+        var listener = AttachClipboard();
+        if (!listener.Register(preferences.HotKey))
             foreach (var key in HotKeys.Options)
-                if (desktop.Register(key)) break;
+                if (listener.Register(key)) break;
 
-        desktop.Toggle += () => Toggle(true);
-        desktop.Changed += sequence => Capture(sequence, false);
-        desktop.ThemeChanged += () =>
+        listener.Toggle += () => Toggle(true);
+        listener.ThemeChanged += () =>
         {
             if (preferences.Theme == "System") Theme.Apply(preferences.Theme);
         };
@@ -112,6 +109,15 @@ public partial class MainWindow : Window
             () => { Open(); if (!inEditor) Settings(); }, TogglePause,
             () => Capture(SystemClipboard.Sequence, true), Exit);
         UpdateStatus();
+    }
+
+    internal Desktop AttachClipboard()
+    {
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        handle = new WindowInteropHelper(this).EnsureHandle();
+        desktop = new Desktop(handle);
+        desktop.Changed += sequence => Capture(sequence, false);
+        return desktop;
     }
 
     internal void Disconnect()

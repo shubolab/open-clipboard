@@ -2,10 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using OpenClipboard.Core;
 using OpenClipboard.Platform;
+using System.Windows;
+using System.Windows.Interop;
 
 namespace OpenClipboard.Tests;
 
@@ -35,22 +38,27 @@ internal static partial class Program
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Private station unavailable");
         var desktop = CreateDesktop("Test", IntPtr.Zero, IntPtr.Zero, 0, 0x1ff, IntPtr.Zero);
         if (desktop == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+        // The STA can create a message window as soon as it waits on its queue.
+        // Bind to this desktop before that first wait.
+        using var io = new SerialWorker(() => SetThreadDesktop(desktop));
+        Check(io.Run(() => GetThreadDesktop(GetCurrentThreadId()) == desktop).Result, "isolate background I/O");
         Exception? error = null;
         var worker = new System.Threading.Thread(() =>
         {
             try
             {
                 if (!SetThreadDesktop(desktop)) throw new Win32Exception(Marshal.GetLastWin32Error());
-                CheckPrivateDesktop();
+                CheckPrivateDesktop(io);
             }
             catch (Exception e) { error = e; }
         });
+        worker.SetApartmentState(System.Threading.ApartmentState.STA);
         worker.Start();
         worker.Join();
         if (error != null) throw new Exception("Private desktop test failed", error);
     }
 
-    private static void CheckPrivateDesktop()
+    private static void CheckPrivateDesktop(SerialWorker io)
     {
         var owner = CreateWindowEx(0, "STATIC", "Owner", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
         Check(owner != IntPtr.Zero, "test owner");
@@ -65,6 +73,7 @@ internal static partial class Program
         var item = Text("hello\r\n🎈第二行  ");
         Write(item);
         Check(Read()?.Item.Text == item.Item.Text, "native Unicode");
+        Check(Clipboard.GetText() == item.Item.Text, "WPF accepts Win32 text");
         Check(SystemClipboard.Read(SystemClipboard.Sequence, prefs, owner) == null, "ignore own changes");
         prefs.Paused = true;
         Check(Read() == null, "paused");
@@ -81,13 +90,16 @@ internal static partial class Program
         var files = new Entry(Clip.FromFiles(paths, "explorer"));
         Write(files);
         Check(Read()?.Item.Text == files.Item.Text && Read()?.Item.Kind == Kind.Files, "native files");
+        Check(Clipboard.GetFileDropList().Cast<string>().SequenceEqual(paths), "WPF accepts Win32 file list");
         prefs.Files = false;
         Check(Read() == null, "files disabled");
         Write(files, true);
         Check(Read()?.Item.Kind == Kind.Text && Read()?.Item.Text == files.Item.Text, "paths as text");
+        prefs.Files = true;
         var png = Pixels();
         Write(new Entry(Clip.FromImage(png, "app"), png));
         Check(Read()?.Item.Width == 2, "native PNG");
+        Check(Clipboard.GetImage()?.PixelWidth == 2, "WPF accepts Win32 image");
         prefs.Images = false;
         Check(Read() == null, "images disabled");
         prefs.Images = true;
@@ -103,8 +115,87 @@ internal static partial class Program
             }, SystemClipboard.Sequence);
             Check(Read() == null, "respect " + flag);
         }
+        Clipboard.SetText("WPF 双向测试\r\n123");
+        Check(Read()?.Item.Text == "WPF 双向测试\r\n123", "capture WPF Unicode text");
+        var list = new System.Collections.Specialized.StringCollection();
+        list.AddRange(paths);
+        Clipboard.SetFileDropList(list);
+        Check(Read()?.Item.Paths.SequenceEqual(paths) == true, "capture WPF file drop");
+        Clipboard.SetImage(Pictures.Decode(png));
+        Check(Read()?.Item.Width == 2, "capture WPF image");
+        using (var source = new HwndSource(new HwndSourceParameters("Clipboard integration") { WindowStyle = 0 }))
+        using (var desktop = new Desktop(source.Handle))
+        {
+            uint changed = 0;
+            desktop.Changed += sequence => changed = sequence;
+            Write(Text("new event"));
+            Pump();
+            Check(changed != 0 && changed == SystemClipboard.Sequence, "clipboard change notification");
+        }
+        CheckPanelCapture(io);
         DestroyWindow(owner);
         Console.WriteLine($"PASS isolated Win32 clipboard ({checks} assertions)");
+    }
+
+    private static void CheckPanelCapture(SerialWorker io)
+    {
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
+        });
+        UI.Theme.Apply("Light");
+        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OpenClipboard.Private-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var history = new History(path);
+            var panel = new MainWindow(history, io);
+            panel.AttachClipboard();
+            panel.Show();
+            Pump();
+            Check(panel.List.Items.Count == 0, "first launch ignores existing clipboard");
+            Clipboard.SetText("text from outside");
+            WaitFor(() => panel.List.Items.Count == 1, "clipboard notification reaches panel");
+            Clipboard.SetText("second note");
+            WaitFor(() => panel.List.Items.Count == 2, "second copy");
+            var first = (UI.Row)panel.List.Items[1];
+            panel.HandleAction("Copy", first);
+            WaitFor(() => panel.Toast.IsVisible, "confirmation notice");
+            Check(Clipboard.GetText() == "text from outside", "round trip from history to another reader");
+            Check(panel.List.Items.Count == 2 && ((UI.Row)panel.List.Items[0]).Clip.Id == first.Clip.Id, "reuse without duplicating");
+            KeyDown(panel, System.Windows.Input.Key.Escape);
+            Check(!panel.IsVisible, "hide before copying");
+            Clipboard.SetText("while hidden");
+            Pump();
+            io.Run(() => true).Wait();
+            Pump();
+            panel.Open();
+            WaitFor(() => panel.List.Items.Count == 3, "capture while hidden");
+            Check(((UI.Row)panel.List.SelectedItem).Clip.Text == "while hidden", "reopen on latest clipboard");
+            panel.HandleAction("Delete", (UI.Row)panel.List.SelectedItem);
+            WaitFor(() => panel.List.Items.Count == 2 && panel.UndoButton.IsVisible, "delete from panel");
+            panel.UndoButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            WaitFor(() => panel.List.Items.Count == 3, "restore from panel");
+            panel.Detail(null, true);
+            Pump();
+            var editor = (UI.DetailPage)panel.Page.Content;
+            editor.Body.Text = "a manually created note";
+            editor.Submit();
+            WaitFor(() => panel.Page.Content == null && panel.List.Items.Count == 4, "save a note");
+            Check(Clipboard.GetText() == "while hidden", "editing history preserves clipboard");
+            Check(!Desktop.Paste(IntPtr.Zero, 0, SystemClipboard.Sequence, default).Result, "never paste without a valid target");
+            panel.RecordButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            WaitFor(() => history.Settings.Paused, "pause saved");
+            Clipboard.SetText("ignore this string");
+            Pump();
+            io.Run(() => true).Wait();
+            Pump();
+            Check(history.Items.Length == 4, "pause prevents background capture");
+            panel.Disconnect();
+            panel.Close();
+        }
+        finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
     }
 
     [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateWindowStation(string name, uint flags, uint access, IntPtr security);
@@ -112,6 +203,8 @@ internal static partial class Program
     [DllImport("user32")] private static extern IntPtr GetProcessWindowStation();
     [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr mode, uint flags, uint access, IntPtr security);
     [DllImport("user32", SetLastError = true)] private static extern bool SetThreadDesktop(IntPtr desktop);
+    [DllImport("kernel32")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32")] private static extern IntPtr GetThreadDesktop(uint threadId);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern IntPtr CreateWindowEx(int exStyle, string cls, string title, int style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr data);
     [DllImport("user32")] private static extern bool DestroyWindow(IntPtr handle);
 }
