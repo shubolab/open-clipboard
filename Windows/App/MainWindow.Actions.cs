@@ -90,8 +90,8 @@ public partial class MainWindow
         var cancellation = pending = new CancellationTokenSource();
         var token = cancellation.Token;
         uint sequence = SystemClipboard.Sequence;
-        IntPtr destination = CanPaste && !copyOnly ? target : IntPtr.Zero;
-        uint pid = targetProcess;
+        var destination = copyOnly ? null : target;
+        bool automatic = preferences.AutoPaste;
         bool plain = filePaths || row.Clip.HasFormatting && (asText ?? preferences.PlainText);
         writing = true;
         try
@@ -106,17 +106,30 @@ public partial class MainWindow
             if (exiting) return;
             items = result.Items;
             if (token.IsCancellationRequested) return;
-            if (!copyOnly && !Topmost)
+            if (!copyOnly && (destination != null || !Topmost))
             {
-                // Hiding cancels pending requests. Detach this completed write,
-                // then allow reopening the panel to cancel the paste separately.
-                pending = null;
-                bool focused = Desktop.Foreground == handle;
-                Dismiss();
-                pending = cancellation;
-                if (destination != IntPtr.Zero && (!focused || !await Desktop.Paste(destination, pid, result.written, token))
-                    && !token.IsCancellationRequested)
-                    Notice(SystemClipboard.Sequence == result.written ? "已复制，请在目标应用按 Ctrl + V" : "剪贴板已更新，已停止粘贴");
+                // Hand off while the panel still has permission to return focus.
+                // Detach only for our own Hide. Reopening cancels pending input.
+                handingOff = true;
+                var delivery = destination?.Deliver(handle, result.written, automatic, token);
+                if (!Topmost)
+                {
+                    pending = null;
+                    Dismiss();
+                    pending = cancellation;
+                }
+                bool delivered = delivery != null && await delivery;
+                if (exiting || token.IsCancellationRequested) return;
+                if (Topmost)
+                {
+                    writing = false;
+                    Refresh(row.Clip.Id);
+                    UpdateStatus();
+                    if (!automatic) Notice("已复制");
+                }
+                if (destination != null && automatic && !delivered)
+                    Notice(SystemClipboard.Sequence == result.written && SystemClipboard.OwnedBy(handle)
+                        ? "已复制，请在目标应用按 Ctrl + V" : "剪贴板已更新，已停止粘贴");
             }
             else
             {
@@ -128,6 +141,7 @@ public partial class MainWindow
         catch (Exception error) { ShowFailure(error); }
         finally
         {
+            handingOff = false;
             writing = false;
             if (pending == cancellation) pending = null;
             cancellation.Dispose();
@@ -274,7 +288,7 @@ public partial class MainWindow
     private void DoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton != MouseButton.Left || Ancestor<Button>(e.OriginalSource) != null ||
-            Ancestor<ListBoxItem>(e.OriginalSource)?.DataContext is not Row row) return;
+            Ancestor<ListBoxItem>(e.OriginalSource)?.DataContext is not Row row || row.Clip.Id != mouseDownId) return;
         e.Handled = true;
         Confirm(row, asText: Keyboard.Modifiers == ModifierKeys.Shift ? true : null);
     }

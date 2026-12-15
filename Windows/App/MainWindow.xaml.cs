@@ -27,12 +27,14 @@ public partial class MainWindow : Window
     private Row? Selected => List.SelectedItem as Row;
     private long? SelectedId => Selected?.Clip.Id;
     private string Shortcut => desktop?.Shortcut ?? preferences.HotKey;
-    private bool CanPaste => target != IntPtr.Zero && preferences.AutoPaste && !Topmost;
-    private string TargetName => Row.DisplaySource(SystemClipboard.ProcessName(target)) is { Length: > 0 } name ? name : "上一个应用";
+    private bool CanPaste => target?.Available == true && preferences.AutoPaste;
+    private string TargetName => Row.DisplaySource(SystemClipboard.ProcessName(target?.Handle ?? IntPtr.Zero)) is { Length: > 0 } name ? name : "上一个应用";
     private Tray? tray;
     private Desktop? desktop;
-    private IntPtr handle, target;
-    private uint targetProcess;
+    private IntPtr handle;
+    private Desktop.Destination? target;
+    private bool followTarget, handingOff;
+    private long? mouseDownId;
     private bool exiting, writing, loading, menuOpen, transient;
     private bool inEditor => Page.Content is DetailPage { Editing: true };
     private CancellationTokenSource? pending;
@@ -56,7 +58,14 @@ public partial class MainWindow : Window
         {
             if (List.Tag != null) NumberVisibleRows();
         }));
-        List.PreviewMouseLeftButtonDown += (_, _) => CancelSelection();
+        PreviewMouseDown += (_, e) =>
+        {
+            if (e.ChangedButton != MouseButton.Left) return;
+            if (e.ClickCount == 1)
+                mouseDownId = Ancestor<Button>(e.OriginalSource) == null &&
+                    Ancestor<ListBoxItem>(e.OriginalSource)?.DataContext is Row row ? row.Clip.Id : null;
+            CancelSelection();
+        };
         Search.PreviewMouseLeftButtonDown += (_, _) => CancelSelection();
         TextCompositionManager.AddPreviewTextInputStartHandler(Search, (_, _) => CancelSelection());
         Brand.Source = Examples.Art("Brand");
@@ -87,7 +96,9 @@ public partial class MainWindow : Window
         {
             CancelSelection();
             List.Tag = null;
-            if (transient && !Topmost && !menuOpen && Page.Content == null && !writing && !exiting && IsVisible)
+            if (handingOff) return;
+            pending?.Cancel();
+            if (transient && !Topmost && !menuOpen && Page.Content == null && !exiting && IsVisible)
                 Dismiss();
         };
         Closing += OnClosing;
@@ -119,6 +130,16 @@ public partial class MainWindow : Window
         handle = new WindowInteropHelper(this).EnsureHandle();
         desktop = new Desktop(handle);
         desktop.Changed += sequence => Capture(sequence, false);
+        desktop.Activating += previous =>
+        {
+            // Only a pinned panel opened via the global shortcut follows focus.
+            // No system-wide focus hook, and no stale target from a tray launch.
+            if (!Topmost || !followTarget || !IsVisible || exiting || menuOpen || previous == handle) return;
+            if (handingOff) pending?.Cancel();
+            if (target?.Handle == previous && target.Available && Desktop.Foreground != previous) return;
+            target = Desktop.Destination.Capture(previous, handle);
+            UpdateStatus();
+        };
         return desktop;
     }
 
@@ -152,8 +173,9 @@ public partial class MainWindow : Window
         pending?.Cancel();
         transient = rememberTarget || fromTray;
         var previous = Desktop.Foreground;
-        target = rememberTarget && Desktop.IsTarget(previous, handle) ? previous : IntPtr.Zero;
-        SystemClipboard.GetWindowThreadProcessId(target, out targetProcess);
+        followTarget = rememberTarget;
+        if (!rememberTarget || !Topmost || previous != handle)
+            target = rememberTarget ? Desktop.Destination.Capture(previous, handle) : null;
         bool resuming = !IsVisible;
         if (resuming)
         {
@@ -161,7 +183,7 @@ public partial class MainWindow : Window
             {
                 bool nearPointer = transient && preferences.NearPointer;
                 ShowInTaskbar = !transient;
-                PanelPlacement.Apply(handle, target, Width, Height, nearPointer, IsLoaded && !nearPointer);
+                PanelPlacement.Apply(handle, target?.Handle ?? IntPtr.Zero, Width, Height, nearPointer, IsLoaded && !nearPointer);
             }
             Show();
         }
@@ -185,7 +207,9 @@ public partial class MainWindow : Window
     {
         if (!MayDiscard()) return;
         pending?.Cancel();
-        target = IntPtr.Zero;
+        target = null;
+        followTarget = false;
+        mouseDownId = null;
         if (Page.Content != null) ShowHistory();
         lastHide = DateTime.UtcNow;
         Hide();
@@ -334,7 +358,12 @@ public partial class MainWindow : Window
 
     private void ClearClicked(object sender, RoutedEventArgs e) { Search.Clear(); Search.Focus(); }
     private void CloseClicked(object sender, RoutedEventArgs e) => Dismiss();
-    private void StayClicked(object sender, RoutedEventArgs e) { Topmost = !Topmost; UpdateStatus(); }
+    private void StayClicked(object sender, RoutedEventArgs e)
+    {
+        Topmost = !Topmost;
+        UpdateStatus();
+        if (Page.Content == null) Search.Focus();
+    }
     private void BackClicked(object sender, RoutedEventArgs e) => Back();
     private void PauseClicked(object sender, RoutedEventArgs e) => TogglePause();
     private void NewClicked(object sender, RoutedEventArgs e) => Detail(null, true);

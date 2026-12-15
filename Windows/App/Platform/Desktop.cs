@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Interop;
@@ -17,6 +18,7 @@ internal sealed class Desktop : IDisposable
     public event Action? Toggle;
     public event Action<uint>? Changed;
     public event Action? ThemeChanged;
+    public event Action<IntPtr>? Activating;
 
     public Desktop(IntPtr window)
     {
@@ -46,6 +48,13 @@ internal sealed class Desktop : IDisposable
     {
         switch (message)
         {
+            case 0x0021: // WM_MOUSEACTIVATE, before the previous control loses focus.
+                Activating?.Invoke(Foreground);
+                break;
+            case 0x0006 when (wParam.ToInt64() & 0xffff) != 0 && lParam != IntPtr.Zero:
+                // WM_ACTIVATE supplies the previous window for keyboard activation.
+                Activating?.Invoke(lParam);
+                break;
             case 0x0312 when wParam.ToInt32() == hotKeyId:
                 handled = true;
                 Toggle?.Invoke();
@@ -71,30 +80,75 @@ internal sealed class Desktop : IDisposable
 
     public static bool IsTarget(IntPtr target, IntPtr panel)
     {
-        if (target == IntPtr.Zero || target == panel || !IsWindowVisible(target)) return false;
+        if (target == IntPtr.Zero || target == panel || !IsWindowVisible(target) ||
+            IsIconic(target) || !IsWindowEnabled(target) || target == GetShellWindow()) return false;
         SystemClipboard.GetWindowThreadProcessId(target, out uint process);
-        return process != 0 && process != GetCurrentProcessId() && target != GetShellWindow();
+        if (process == 0 || process == GetCurrentProcessId()) return false;
+        var name = new StringBuilder(128);
+        if (GetClassName(target, name, name.Capacity) == 0) return false;
+        return name.ToString() is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "WorkerW" or "Progman" or "#32768");
     }
 
-    public static async Task<bool> Paste(IntPtr target, uint processId, uint sequence, CancellationToken token)
+    internal sealed class Destination
     {
-        if (token.IsCancellationRequested || !IsTarget(target, IntPtr.Zero) || sequence != SystemClipboard.Sequence) return false;
-        SystemClipboard.GetWindowThreadProcessId(target, out uint process);
-        if (process != processId) return false;
-        if (Foreground != target && !SetForegroundWindow(target)) return false;
-        for (int attempt = 0; attempt < 25; attempt++)
-        {
-            await Task.Delay(16);
-            if (token.IsCancellationRequested || sequence != SystemClipboard.Sequence ||
-                (Foreground != IntPtr.Zero && Foreground != target)) return false;
+        public IntPtr Handle { get; }
+        private readonly uint process, thread;
+        private readonly IntPtr control;
 
-            if (Foreground != target || Held(0x10) || Held(0x11) || Held(0x12) || Held(0x5B) || Held(0x5C)) continue;
-            SystemClipboard.GetWindowThreadProcessId(target, out process);
-            if (processId != process || Foreground != target) return false;
-            var keys = new[] { Key(0x11), Key(0x56), Key(0x56, true), Key(0x11, true) };
-            return SendInput((uint)keys.Length, keys, Marshal.SizeOf(typeof(Input))) == keys.Length;
+        private Destination(IntPtr window)
+        {
+            Handle = window;
+            thread = SystemClipboard.GetWindowThreadProcessId(window, out process);
+            control = Foreground == window ? FocusedControl(thread) : IntPtr.Zero;
         }
-        return false;
+
+        public static Destination? Capture(IntPtr window, IntPtr panel) =>
+            IsTarget(window, panel) ? new Destination(window) : null;
+
+        private static IntPtr FocusedControl(uint id)
+        {
+            var info = new GuiThreadInfo { size = Marshal.SizeOf(typeof(GuiThreadInfo)) };
+            return GetGUIThreadInfo(id, ref info) ? info.focus : IntPtr.Zero;
+        }
+
+        public bool Available => thread != 0 && process != 0 && IsTarget(Handle, IntPtr.Zero) &&
+            SystemClipboard.GetWindowThreadProcessId(Handle, out uint pid) == thread && pid == process;
+
+        public Task<bool> Deliver(IntPtr panel, uint sequence, bool automatic, CancellationToken token) =>
+            PasteDelivery.Complete(new Events(this, panel, sequence), automatic, token);
+
+        private sealed class Events(Destination target, IntPtr panel, uint sequence) : IPasteEvents
+        {
+            public bool IsCurrent => target.Available && SystemClipboard.OwnedBy(panel) && SystemClipboard.Sequence == sequence;
+            public PasteFocus Focus
+            {
+                get
+                {
+                    IntPtr current = Foreground;
+                    if (current == IntPtr.Zero) return PasteFocus.None;
+                    if (current == panel) return PasteFocus.Panel;
+                    return current == target.Handle ? PasteFocus.Destination : PasteFocus.Other;
+                }
+            }
+            public bool Ready =>
+                !Held(0x10) && !Held(0x11) && !Held(0x12) && !Held(0x5B) && !Held(0x5C) && !Held(0x56) &&
+                (target.control == IntPtr.Zero || FocusedControl(target.thread) == target.control);
+            public void Activate() => SetForegroundWindow(target.Handle);
+            public Task Wait(CancellationToken token) => Task.Delay(16, token);
+            public bool Send()
+            {
+                var keys = new[] { Key(0x11), Key(0x56), Key(0x56, true), Key(0x11, true) };
+                return SendInput((uint)keys.Length, keys, Marshal.SizeOf(typeof(Input))) == keys.Length;
+            }
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public int size, flags;
+        public IntPtr active, focus, capture, menuOwner, moveSize, caret;
+        public int left, top, right, bottom;
     }
 
     private static bool Held(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
@@ -128,6 +182,10 @@ internal sealed class Desktop : IDisposable
     [DllImport("user32")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32")] private static extern IntPtr GetShellWindow();
     [DllImport("user32")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32")] private static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32")] private static extern bool IsIconic(IntPtr window);
+    [DllImport("user32")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int size);
     [DllImport("user32")] internal static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32")] private static extern uint SendInput(uint count, Input[] inputs, int size);

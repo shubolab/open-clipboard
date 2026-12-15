@@ -186,7 +186,7 @@ internal static partial class Program
             WaitFor(() => panel.Page.Content == null && panel.List.Items.Count == 4, "save a note");
             Check(Clipboard.GetText() == "while hidden", "editing history preserves clipboard");
             CheckFormatActions(panel, history, io);
-            Check(!Desktop.Paste(IntPtr.Zero, 0, SystemClipboard.Sequence, default).Result, "never paste without a valid target");
+            Check(Desktop.Destination.Capture(IntPtr.Zero, IntPtr.Zero) == null, "never paste without a valid target");
             panel.RecordButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             WaitFor(() => history.Settings.Paused, "pause saved");
             Clipboard.SetText("ignore this string");
