@@ -143,6 +143,10 @@ public partial class SettingsPage : UserControl
         Vim.IsChecked = prefs.Vim;
         ShowFooter.IsChecked = !prefs.HideFooter;
         FloatInTaskbar.IsChecked = prefs.FloatInTaskbar;
+        RecallStandalone.IsChecked = prefs.RecallStandalone;
+        RecallNote.Text = prefs.RecallStandalone
+            ? "按 Ctrl + Shift + Space 切回浮窗粘贴。单击托盘图标可隐藏或还原独立窗口。"
+            : "在其他应用按历史快捷键会打开浮窗，方便直接粘贴。";
         Record.IsChecked = !prefs.Paused;
         PauseNote.Visibility = prefs.Paused ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetItemStatus(Record, prefs.Paused ? "已暂停" : "记录中");
@@ -218,6 +222,7 @@ public partial class SettingsPage : UserControl
         p.OriginalRichColors = AdaptRich.IsChecked != true;
         p.HideFooter = ShowFooter.IsChecked != true;
         p.FloatInTaskbar = FloatInTaskbar.IsChecked == true;
+        p.RecallStandalone = RecallStandalone.IsChecked == true;
         p.Images = Images.IsChecked == true;
         p.Files = Files.IsChecked == true;
         p.SplitFiles = Split.IsChecked == true;

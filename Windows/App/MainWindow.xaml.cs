@@ -154,6 +154,11 @@ public partial class MainWindow : Window
         StateChanged += (_, _) => StateChangedByUser();
         Deactivated += (_, _) =>
         {
+            if (!switchingMode && returnTarget != null)
+            {
+                returnTarget = null;
+                UpdateFrame();
+            }
             CancelSelection();
             if (Page.Content is ShortcutPage keys) keys.StopRecording();
             List.Tag = null;
@@ -193,7 +198,7 @@ public partial class MainWindow : Window
         {
             if (preferences.Theme == "System") Theme.Apply(preferences.Theme);
         };
-        tray = new Tray(Dispatcher, () => Open(fromTray: true), () => Open(), () => Toggle(false),
+        tray = new Tray(Dispatcher, () => Open(fromTray: !RecallWindow), () => Open(), () => Toggle(false),
             () => { Open(); if (!inEditor) Settings(); }, TogglePause,
             SaveCurrent, () => ConfirmClear(true), () => ShowDatabase(), () => ShowInspector(),
             section => { Open(); if (!inEditor) Guide(section); }, SetWatch, RefreshLogin, ToggleLogin, ReviewRestart, Exit);
@@ -311,9 +316,31 @@ public partial class MainWindow : Window
         }
     }
 
-    private void Toggle(bool fromKeyboard)
+    private bool RecallWindow => preferences.RecallStandalone && standalone && (IsVisible || HistorySuspended);
+
+    internal void Toggle(bool fromKeyboard)
     {
-        if (ActivateEditor() || choosingFile) return;
+        if (exiting || ActivateEditor() || choosingFile) return;
+        if (RecallWindow)
+        {
+            if (!fromKeyboard && IsVisible && !HistorySuspended)
+            {
+                if (writing || menuOpen || draggedRows != null || draggedTab != null) return;
+                SuspendHistory();
+                Hide();
+                ClearNotice();
+                return;
+            }
+            if (fromKeyboard && IsVisible && IsActive && !HistorySuspended) return;
+            var previous = fromKeyboard ? Desktop.Destination.Capture(Desktop.Foreground, handle) : null;
+            Open();
+            if (previous != null && IsVisible && standalone && Page.Content == null)
+            {
+                returnTarget = previous;
+                UpdateFrame();
+            }
+            return;
+        }
         if (IsVisible && IsActive && !inEditor && !Topmost)
         {
             Dismiss();
@@ -343,6 +370,7 @@ public partial class MainWindow : Window
             return;
         }
         pending?.Cancel();
+        returnTarget = null;
         transient = rememberTarget || fromTray || floating;
         var previous = Desktop.Foreground;
         followTarget = rememberTarget;
@@ -353,8 +381,10 @@ public partial class MainWindow : Window
         switchingMode = true;
         try
         {
-            standalone = !transient;
-            if (WindowState == WindowState.Minimized || changing || forcePointer) WindowState = WindowState.Normal;
+            if (changing) ChangeMode();
+            if (changing || forcePointer) WindowState = WindowState.Normal;
+            else if (WindowState == WindowState.Minimized)
+                WindowState = standalone && maximizedBeforeMinimize ? WindowState.Maximized : WindowState.Normal;
             if ((resuming && !HistorySuspended || changing || forcePointer) && handle != IntPtr.Zero)
             {
                 var mode = forcePointer ? PanelAnchor.Pointer : standalone ? PanelAnchor.Previous :
@@ -403,6 +433,7 @@ public partial class MainWindow : Window
         if (inspector?.TransferHost.Content is ISheet raw) { raw.RequestCancel(); return; }
         if (!MayDiscard()) return;
         if (IsVisible) RememberView(confirmed);
+        returnTarget = null;
         target = null;
         editorTarget = null;
         followTarget = false;
@@ -489,7 +520,9 @@ public partial class MainWindow : Window
         if (Page.Content is DetailPage detail) detail.SetDestination(destination);
         if (Topmost) StayButton.SetResourceReference(BackgroundProperty, "AccentSoft"); else StayButton.ClearValue(BackgroundProperty);
         StayButton.SetResourceReference(ForegroundProperty, Topmost ? "Accent" : "Secondary");
-        StayButton.ToolTip = Topmost ? "取消固定窗口" : "固定窗口";
+        StayButton.ToolTip = standalone ? (Topmost ? "取消窗口置顶" : "窗口置顶") :
+            (Topmost ? "取消固定浮窗" : "保持浮窗打开");
+        System.Windows.Automation.AutomationProperties.SetName(StayButton, (string)StayButton.ToolTip);
     }
 
     private static readonly DependencyProperty ShapeFill = System.Windows.Shapes.Shape.FillProperty;

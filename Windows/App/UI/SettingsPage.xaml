@@ -91,6 +91,11 @@
                 <TextBlock Text="浮窗打开位置" VerticalAlignment="Center"/>
               </DockPanel>
               <TextBlock x:Name="AnchorNote" Style="{StaticResource Small}" Margin="0,0,0,5"/>
+              <Border Style="{StaticResource SeparatorLine}"/>
+              <CheckBox x:Name="RecallStandalone" Style="{StaticResource Switch}" Click="SwitchChanged"
+                        Content="快捷键优先唤回独立窗口" AutomationProperties.HelpText="{Binding Text,ElementName=RecallNote}"/>
+              <TextBlock x:Name="RecallNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+              <Border Style="{StaticResource SeparatorLine}"/>
               <CheckBox x:Name="Vim" Style="{StaticResource Switch}" Click="SwitchChanged"
                         Content="使用 Vim 导航键" ToolTip="在结果区按 J、K 上下移动，H、L 切换分组。按 / 搜索。"/>
               <CheckBox x:Name="ShowFooter" Style="{StaticResource Switch}" Click="SwitchChanged"

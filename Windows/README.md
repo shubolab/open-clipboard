@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.49.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.49.0-preview/Open-Clipboard-0.49.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.49.0-preview/Open-Clipboard-0.49.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.49.0-preview)
+[下载 0.50.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.50.0-preview/Open-Clipboard-0.50.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.50.0-preview/Open-Clipboard-0.50.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.50.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -62,7 +62,9 @@ $check.ExitCode
 ## [独立窗口与浮窗](Docs/standalone.png)
 
 - 开始菜单和托盘菜单里的「打开独立窗口」会打开宽窗口。左侧显示分组及条目数，可以切换、拖动分组排序、拖入记录、右键管理分组。数量按整个分组统计，搜索时保持不变。
-- 独立窗口中回车或双击会复制并保持窗口打开。需要回贴到其他应用时，在目标输入框中使用 **Ctrl + Alt + V**。托盘图标左键打开紧凑浮窗。
+- 独立窗口中回车或双击会复制并保持窗口打开。默认在目标输入框用 **Ctrl + Alt + V** 打开浮窗回贴。托盘图标左键打开紧凑浮窗。
+- 「设置 → 通用 → [快捷键优先唤回独立窗口](Docs/recall.png)」默认关闭。开启后，已打开的独立窗口可用历史快捷键唤回，单击托盘图标可临时隐藏或还原，保留原来的搜索和选区。[窄窗设置](Docs/recall-narrow.png)也能切换。临时隐藏期间快贴仍只复制。用 × 关闭独立窗口后，下一次快捷键直接打开浮窗。
+- 在外部输入框使用历史快捷键，按 **Ctrl + Shift + Space** 可以在两种窗口之间来回切换。独立窗口仍然只复制，切回浮窗后可看底部目标再按 **Enter** 回贴。中途最小化、隐藏或切到其他应用会解除暂存的目标。浮窗的「保持打开」和独立窗口的「置顶」分别记住本次运行中的选择。
 - [浮窗侧栏](Docs/floating-sidebar.png)默认关闭。按 **Ctrl+B**，点标题栏中的侧栏按钮，或在底部布局菜单切换。浮窗与独立窗口分别记住开关。窄窗侧栏悬停显示完整名称和数量，[拉宽后](Docs/floating-expanded.png)直接显示数量。切换和缩放保留搜索、多选和回贴目标。
 - 两种窗口分别按显示器记住手动调整后的尺寸和位置，工作区或缩放变化后会限制在屏幕内。缩窄独立窗口会自动切换到横向标签，拉宽后恢复。双击标题栏可最大化和还原。
 - 独立窗口最小化后，剪贴板继续记录，候选列表和分组计数停止查询，释放卡片缩略图以及图片、富文本预览。还原后显示最新内容，按记录 ID 恢复搜索、多选和阅读位置。已删除的条目会移出选区，内容变动时不会自动打开旧预览。编辑草稿保留。关闭窗口再打开仍按「再次呼出时」设置处理。

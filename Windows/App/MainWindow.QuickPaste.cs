@@ -18,7 +18,7 @@ public partial class MainWindow
     internal (string Key, string Search) QuickQuery()
     {
         if (!preferences.QuickFromView) return (Filter.All, "");
-        if (IsVisible) return (ActiveGroup.Key, Search.Text);
+        if (IsVisible || HistorySuspended) return (ActiveGroup.Key, Search.Text);
         var view = ResumableView;
         return (view == null ? StartGroup : ResumeGroup(view.Section), view?.Search ?? "");
     }
@@ -30,7 +30,7 @@ public partial class MainWindow
         if (exiting || writing || choosingFile || menuOpen || Page.Content != null || database?.IsActive == true || inspector?.IsActive == true) return;
         uint sequence = SystemClipboard.Sequence;
         IntPtr foreground = Desktop.Foreground;
-        bool standalone = IsVisible && !transient;
+        bool standalone = (IsVisible || HistorySuspended) && !transient;
         bool direct = !IsVisible || foreground != handle;
         var destination = standalone ? null : direct ? Desktop.Destination.Capture(foreground, handle) : target;
         if (!standalone && destination == null) return;

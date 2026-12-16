@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using OpenClipboard.Core;
+using OpenClipboard.Platform;
 using OpenClipboard.UI;
 
 namespace OpenClipboard;
@@ -36,7 +37,10 @@ public partial class MainWindow
         SidebarButton.ToolTip = (sidebar ? "隐藏" : "显示") + "分组侧栏  Ctrl+B";
         WindowMode.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
         ModeIcon.Kind = standalone ? "Collapse" : "Expand";
-        WindowMode.ToolTip = (standalone ? "切换到浮窗" : "打开独立窗口") + "  Ctrl+Shift+Space";
+        string modeAction = !standalone ? "打开独立窗口" : returnTarget != null && preferences.AutoPaste ?
+            "切回浮窗后可粘贴至上一个应用" : "切换到浮窗";
+        WindowMode.ToolTip = modeAction + "  Ctrl+Shift+Space";
+        System.Windows.Automation.AutomationProperties.SetName(WindowMode, modeAction);
         WindowCommands.Visibility = standalone && ActualWidth >= 450 ? Visibility.Visible : Visibility.Collapsed;
         bool maximized = WindowState == WindowState.Maximized;
         MaximizeIcon.Kind = maximized ? "Restore" : "Maximize";
@@ -67,10 +71,40 @@ public partial class MainWindow
     private void ToggleMaximize() =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
+    private Desktop.Destination? returnTarget;
+    private bool floatingPinned, standalonePinned;
+
+    private void ChangeMode()
+    {
+        if (standalone) standalonePinned = Topmost;
+        else floatingPinned = Topmost;
+        standalone = !standalone;
+        Topmost = standalone ? standalonePinned : floatingPinned;
+    }
+
     private void SwitchWindowMode()
     {
-        // An explicit mode change is not a request to paste into the last app.
-        if (!writing && !choosingFile) Open(floating: standalone);
+        if (writing || choosingFile || Page.Content != null) return;
+        // Only an uninterrupted round trip from an explicit history
+        // shortcut can bring its external destination back into the popup.
+        bool returning = standalone;
+        var previous = returning ? returnTarget : followTarget ? target : null;
+        int start = Search.SelectionStart, length = Search.SelectionLength;
+        Open(floating: returning);
+        if (returning == standalone) return;
+        Search.Select(start, length);
+        if (previous?.Available != true) return;
+        if (standalone)
+        {
+            returnTarget = previous;
+            UpdateFrame();
+        }
+        else
+        {
+            target = previous;
+            followTarget = true;
+            UpdateStatus();
+        }
     }
 
     private void ToggleSidebar()

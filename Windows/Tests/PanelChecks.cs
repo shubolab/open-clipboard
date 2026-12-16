@@ -46,6 +46,7 @@ internal static partial class Program
         if (options.Contains("--suspend"))
         {
             CheckSuspendedHistory(worker);
+            CheckRecall(worker, screenshots);
             return;
         }
         if (options.Contains("--side"))
@@ -502,6 +503,7 @@ internal static partial class Program
         CheckFileLabels(worker, screenshots);
         CheckFloatingSidebar(worker, screenshots);
         CheckSuspendedHistory(worker);
+        CheckRecall(worker, screenshots);
         CheckSearchCaptions(worker, screenshots);
         CheckBulkGroups(worker, screenshots);
         CheckMany(history, worker);

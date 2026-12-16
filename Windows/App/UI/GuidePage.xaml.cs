@@ -50,6 +50,7 @@ public partial class GuidePage : UserControl
             "在其他应用按 Ctrl + C，内容会加入本机历史。";
         HotKey.Text = key == "" ? "从托盘打开" : key;
         HistoryHint.Text = key == "" ? "快捷键已被占用，点托盘图标打开历史。" :
+            current.RecallStandalone ? "优先唤回已打开的独立窗口。按 Ctrl + Shift + Space 切回浮窗。" :
             (key == current.HotKey ? "" : "备用组合已生效。") + "在要粘贴的位置呼出浮窗，直接输入关键词。";
         bool automatic = current.AutoPaste && key != "";
         TakeTitle.Text = automatic ? "选中后按 Enter 粘贴" : "选中后按 Enter 复制";

@@ -24,6 +24,7 @@ public partial class MainWindow
     }
 
     private SuspendedView? suspended, resumingView;
+    private bool maximizedBeforeMinimize;
     internal bool HistorySuspended => suspended != null;
 
     private void StateChangedByUser()
@@ -31,7 +32,11 @@ public partial class MainWindow
         if (!switchingMode && IsVisible && !exiting)
         {
             if (WindowState == WindowState.Minimized) SuspendHistory();
-            else ResumeHistory();
+            else
+            {
+                maximizedBeforeMinimize = WindowState == WindowState.Maximized;
+                ResumeHistory();
+            }
         }
         UpdateFrame();
     }
@@ -68,6 +73,7 @@ public partial class MainWindow
     private void SuspendHistory()
     {
         if (!standalone || HistorySuspended || exiting) return;
+        returnTarget = null;
         suspended = resumingView ?? CaptureView();
         resumingView = null;
         clock.Stop();

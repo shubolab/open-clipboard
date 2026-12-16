@@ -198,6 +198,7 @@ internal static partial class Program
             Check(history.Settings.Anchor == PanelAnchor.Taskbar, "new profiles use the taskbar");
             var prefs = history.Settings.Clone();
             prefs.Anchor = PanelAnchor.Center;
+            prefs.RecallStandalone = true;
             history.Save(prefs);
             history.SaveLayout(sized);
             history.Add(new Entry(Clip.FromText("preserve this note", "local")));
@@ -208,6 +209,7 @@ internal static partial class Program
         using (var history = new History(path))
         {
             var restored = history.Layout;
+            Check(history.Settings.RecallStandalone, "standalone shortcut preference survives upgrade");
             Check(restored.FloatingSidebar && restored.HideSidebar, "both sidebar preferences survive encrypted restart");
             Check(history.Settings.Anchor == PanelAnchor.Center && restored.Position(first, true) == (74, 96) &&
                 restored.Position(first, false) == (26, 20) && restored.Position(other, true) == (301, 18) &&

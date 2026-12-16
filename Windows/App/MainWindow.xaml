@@ -34,7 +34,7 @@
           <Button x:Name="NewButton" Style="{StaticResource Icon}" Click="NewClicked" ToolTip="新建文本或分组">
             <ui:Symbol Kind="Add" Width="20" Height="20"/>
           </Button>
-          <Button x:Name="WindowMode" Style="{StaticResource Icon}" Click="ModeClicked" ToolTip="打开独立窗口  Ctrl+Shift+Space">
+          <Button x:Name="WindowMode" Style="{StaticResource Icon}" Click="ModeClicked" ToolTip="打开独立窗口  Ctrl+Shift+Space" AutomationProperties.AcceleratorKey="Ctrl+Shift+Space">
             <ui:Symbol x:Name="ModeIcon" Kind="Expand"/>
           </Button>
           <Button x:Name="StayButton" Style="{StaticResource Icon}" Click="StayClicked" ToolTip="固定窗口">

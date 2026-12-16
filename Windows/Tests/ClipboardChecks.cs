@@ -449,6 +449,27 @@ internal static partial class Program
         Check(panel.Search.Text == "note" && ((UI.Row)panel.List.Items[0]).Clip.Id == added &&
             chosen.SequenceEqual(panel.SelectionFor((UI.Row)panel.List.SelectedItem)) && Clipboard.GetText() == inserted,
             "minimization preserves IDs, does not invoke paste or change the clipboard");
+        var original = history.Settings.Clone();
+        var recall = original.Clone();
+        recall.RecallStandalone = recall.QuickFromView = true;
+        var change = panel.SavePreferences(recall);
+        WaitFor(() => change.IsCompleted && change.Result, "turn on tray recall");
+        panel.Toggle(false);
+        Pump();
+        Check(panel.HistorySuspended && !panel.IsVisible && panel.QuickQuery() == ("All", "note"),
+            "tray hide preserves quick-paste query without any rows");
+        uint start = SystemClipboard.Sequence;
+        var quick = panel.QuickPaste();
+        WaitFor(() => quick.IsCompleted && !quick.IsFaulted && SystemClipboard.Sequence != start,
+            "hidden standalone still supports copy-only quick key");
+        Check(Clipboard.GetText() == inserted && !panel.IsVisible && panel.List.ItemsSource == null,
+            "standalone quick copy does not open or render hidden history");
+        panel.Toggle(true);
+        Pump();
+        Check(panel.ShowInTaskbar && panel.IsVisible && panel.List.SelectedItems.Count == 2 &&
+            panel.Search.Text == "note" && panel.ConfirmVerb.Text == "复制", "restore tray view via history shortcut");
+        change = panel.SavePreferences(original);
+        WaitFor(() => change.IsCompleted && change.Result, "switch back to prompt paste");
         var removal = panel.ModifyLibrary(h => h.Delete(added));
         WaitFor(() => removal.IsCompleted && panel.List.Items.Count == 2, "remove minimize test fixture");
         panel.Search.Clear();

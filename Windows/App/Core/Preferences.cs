@@ -39,6 +39,7 @@ internal sealed class Preferences
         set { placement = value; NearPointer = value == PanelAnchor.Pointer; }
     }
     [DataMember] public bool FloatInTaskbar { get; set; }
+    [DataMember(EmitDefaultValue = false)] public bool RecallStandalone { get; set; }
     [DataMember] public Dictionary<string, ViewMode>? Views { get; set; }
     [DataMember] public bool Vim { get; set; }
     [DataMember] public bool HideFooter { get; set; }
