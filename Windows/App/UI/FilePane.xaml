@@ -34,6 +34,9 @@
                   Width="30" Height="29" ToolTip="重新读取本机文件  F5" Margin="0,0,4,0" AutomationProperties.Name="重新读取">
             <ui:Symbol Kind="Refresh" Width="15" Height="15"/>
           </Button>
+          <Button DockPanel.Dock="Right" x:Name="Stored" Focusable="False" Click="StoredClicked" Style="{StaticResource Flat}"
+                  Height="29" Padding="8,0" FontSize="12" Margin="0,0,4,0" Visibility="Collapsed"
+                  Foreground="{DynamicResource Accent}"/>
           <TextBlock x:Name="Summary" Margin="0,0,6,0" Style="{StaticResource Small}" TextTrimming="CharacterEllipsis"
                      VerticalAlignment="Center" TextWrapping="NoWrap"/>
         </DockPanel>

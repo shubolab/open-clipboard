@@ -38,6 +38,7 @@ public partial class DetailPage : UserControl
         Info.Text = row == null ? "" : row.Clip.Title == "" ? row.Meta : row.Clip.Title + "  ·  " + row.Meta;
         Info.ToolTip = Info.Text;
         When.Text = row?.Date ?? "";
+        if (row != null) Local?.UpdateClip(row.Clip);
     }
 
     internal DetailPage(Row? row, bool editing, DetailPage? from = null)
@@ -68,7 +69,8 @@ public partial class DetailPage : UserControl
         bool resume = !editing && from != null && from.ItemId == ItemId && from.Digest == Digest;
         if (targets?.Files == true)
         {
-            FileHost.Content = new FilePane(resume && from!.Local?.EnabledForGroup == true);
+            FileHost.Content = new FilePane(resume && from!.Local?.EnabledForGroup == true,
+                resume && from!.Local?.SnapshotOnly == true);
             FileHost.Visibility = Visibility.Visible;
             FileRow.Height = new GridLength(1, GridUnitType.Star);
             PathRow.Height = GridLength.Auto;
@@ -208,7 +210,7 @@ public partial class DetailPage : UserControl
         {
             ResourceName.Text = targets.Names[current];
             ResourceName.ToolTip = targets.Values[current];
-            Local?.Target(targets.Values[current]);
+            Local?.Target(targets.Values[current], current);
             if (Local != null && ActualHeight < 376) Body.ToolTip = CurrentTarget;
         }
         Body.Text = sections.Slice(current, through);

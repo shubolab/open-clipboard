@@ -253,7 +253,7 @@ internal static partial class Program
         Check(detail.CurrentTarget == files.Paths[2] && detail.Body.Text == files.Paths[2], "next file in original order");
         KeyDown(panel, Key.Left);
         Check(detail.CurrentTarget == files.Paths[1], "previous file");
-        CheckFileUi(panel, path, Render);
+        CheckFileUi(panel, path, history, worker, Render);
         panel.Detail(new Row(Text("https://example.org/docs\r\nhttps://example.org/notes").Item, ["notes"], DateTime.Now), false);
         Render("links");
         Check(((DetailPage)panel.Page.Content!).Body.Text.EndsWith("/notes"), "link group starts on matching URL");

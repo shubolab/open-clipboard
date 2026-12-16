@@ -141,7 +141,7 @@ public partial class MainWindow
         var detail = new DetailPage(row, edit);
         if (row != null && !edit)
         {
-            detail.BindStyles(this, row);
+            detail.BindContent(this, row);
             detail.OpenRequested += (address, file) => OpenTarget(row, address, file);
             detail.ConvertRequested += style => TakeFormat(row, true, style);
             detail.ExportRequested += () => ExportItem(row);

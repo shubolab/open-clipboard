@@ -28,6 +28,14 @@ internal static class Exports
         WriteFile(destination, replace, stream => stream.Write(data, 0, data.Length));
     }
 
+    internal static void SaveSnapshot(FileSnapshot image, string destination, bool replace)
+    {
+        if (!destination.EndsWith(image.Extension, StringComparison.OrdinalIgnoreCase) &&
+            !(image.Format == "JPEG" && destination.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("请将快照另存为 " + image.Format + " 图片。");
+        WriteFile(destination, replace, stream => stream.Write(image.Bytes, 0, image.Bytes.Length));
+    }
+
     public static void WriteFile(string destination, bool replace, Action<Stream> write)
     {
         string path = Path.GetFullPath(destination);

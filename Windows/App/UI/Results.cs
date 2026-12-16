@@ -167,6 +167,7 @@ internal sealed class Row : INotifyPropertyChanged
         string source = DisplaySource(Clip.Source);
         string kind = Targets is { Count: > 1 } ? $"{Targets.Count} 个{Clip.KindName}" : Clip.KindName;
         if (Clip.HasFormatting && Clip.Kind != Kind.Text) kind += " · 富文本";
+        if (Clip.FileImages.Length > 0) kind += Clip.FileImages.Length == 1 ? " · 有快照" : $" · {Clip.FileImages.Length} 张快照";
         string description = string.IsNullOrEmpty(source) ? kind : $"{source}  ·  {kind}";
         return Clip.Hidden ? description + "  ·  首页已隐藏" : description;
     }

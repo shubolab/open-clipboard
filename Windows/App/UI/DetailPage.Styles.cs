@@ -11,8 +11,9 @@ public partial class DetailPage
     private bool useStyle = true;
     private int resumeStart, resumeLength;
 
-    internal void BindStyles(MainWindow panel, Row row)
+    internal void BindContent(MainWindow panel, Row row)
     {
+        Local?.Bind(panel, row.Clip);
         if (Editing || !row.Clip.HasFormatting || Paged || targets != null || !row.Clip.Editable ||
             row.Clip.Kind == Kind.Color) return;
         RichBody.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy,

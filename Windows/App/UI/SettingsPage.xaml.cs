@@ -78,6 +78,9 @@ public partial class SettingsPage : UserControl
         Files.IsChecked = prefs.Files;
         Split.IsChecked = prefs.SplitFiles;
         Split.IsEnabled = prefs.Files;
+        FileImages.IsChecked = prefs.FileImages;
+        FileImages.IsEnabled = prefs.Files && prefs.Images;
+        FileImages.ToolTip = FileImages.IsEnabled ? "快照总计最多 64 MiB，空间用完后只保留文件路径" : "请同时开启记录图片和记录文件路径";
         Excel.IsChecked = !prefs.KeepLargeExcel;
         ItemLimitLabel.Text = prefs.ItemMiB == 0 ? "按格式限制" : prefs.ItemMiB + " MiB";
         RuleCount.Text = prefs.Rules.Length == 0 ? "添加与测试" : $"已启用 {prefs.Rules.Count(r => r.Enabled)} 条";
@@ -116,6 +119,7 @@ public partial class SettingsPage : UserControl
         p.Images = Images.IsChecked == true;
         p.Files = Files.IsChecked == true;
         p.SplitFiles = Split.IsChecked == true;
+        p.FileImages = FileImages.IsChecked == true;
         p.KeepLargeExcel = Excel.IsChecked != true;
     });
 

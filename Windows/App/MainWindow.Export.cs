@@ -75,6 +75,38 @@ public partial class MainWindow
         finally { choosingFile = false; }
     }
 
+    internal Task<FileSnapshot> ReadSnapshot(Core.Clip clip, int index, System.Threading.CancellationToken token) =>
+        worker.Run(() => history.GetSnapshot(clip, index, token));
+
+    internal async void ExportSnapshot(Window owner, Core.Clip clip, FileSnapshot image)
+    {
+        if (choosingFile || Busy || writing || exiting) return;
+        pending?.Cancel();
+        CancelSelection();
+        string suffix = image.Extension;
+        var dialog = new SaveFileDialog
+        {
+            Title = "另存图片快照", Filter = $"{image.Format} 图片 (*{suffix})|*{suffix}",
+            DefaultExt = suffix, AddExtension = true, OverwritePrompt = true,
+            FileName = $"快照 {clip.CopiedUtc.ToLocalTime():yyyyMMdd-HHmmss} ({image.Slot.Index + 1}){suffix}",
+            RestoreDirectory = true, ValidateNames = true
+        };
+        choosingFile = true;
+        try
+        {
+            if (dialog.ShowDialog(owner) != true || !owner.IsVisible || exiting) return;
+            string path = dialog.FileName;
+            bool replace = File.Exists(path);
+            var current = await ReadSnapshot(clip, image.Slot.Index, default);
+            if (!image.Bytes.SequenceEqual(current.Bytes)) throw new InvalidOperationException("快照已更新，请重新打开预览。");
+            await Task.Run(() => Exports.SaveSnapshot(current, path, replace));
+            ReportExport(owner, "已保存 " + image.Format + " 快照");
+        }
+        catch (UnauthorizedAccessException) { ReportExport(owner, "无法写入，请选择其他位置。"); }
+        catch (Exception error) { ReportExport(owner, FailureMessage(error)); }
+        finally { choosingFile = false; }
+    }
+
     internal async void ExportItem(Row row, Window? owner = null)
     {
         if (choosingFile || Busy || writing || exiting) return;

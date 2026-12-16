@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Linq;
+using OpenClipboard.Platform;
 using System.Text;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
@@ -10,7 +12,7 @@ namespace OpenClipboard.Tests;
 
 internal static partial class Program
 {
-    private static void CheckFileUi(MainWindow panel, string path, Action<string> render)
+    private static void CheckFileUi(MainWindow panel, string path, History history, SerialWorker io, Action<string> render)
     {
         var root = Directory.CreateDirectory(Path.Combine(path, "本机文件")).FullName;
         string lake = Path.Combine(root, "湖光山色.png"), notes = Path.Combine(root, "湖畔手记.md");
@@ -76,5 +78,58 @@ internal static partial class Program
         panel.ShowHistory();
         Pump();
         Check(!detail.IsLoaded && pane.Picture.Source == null, "switching away disposes content in flight");
+
+        var stored = io.Run(() => history.Add(new Entry(clip.With(sample: true), snapshots: [new FileSnapshot(1, lake, image)]))).Result;
+        File.WriteAllBytes(lake, Pixels());
+        row = new Row(stored, ["湖光"], DateTime.Now);
+        panel.Detail(row, false);
+        Pump();
+        detail = (DetailPage)panel.Page.Content;
+        pane = detail.Local!;
+        Check(detail.CurrentTarget == lake && pane.Summary.Text.Contains("已保留快照") && pane.Picture.Source == null &&
+            pane.Stored.IsVisible && row.Meta.Contains("有快照"), "show availability without opening file or attachment");
+        KeyDown(panel, Key.F6);
+        WaitFor(() => pane.Shown != null, "manual snapshot");
+        Check(!pane.EnabledForGroup && pane.Picture.Source is BitmapSource { PixelWidth: 1280 } &&
+            pane.Shown!.Bytes.SequenceEqual(image), "manual view uses saved file despite changed original");
+        var recovered = Path.Combine(root, "恢复.png");
+        Exports.SaveSnapshot(pane.Shown!, recovered, false);
+        Check(File.ReadAllBytes(recovered).SequenceEqual(image), "lossless recovery");
+        Fails<InvalidDataException>(() => Exports.SaveSnapshot(pane.Shown!, recovered + ".exe", false), "no disguised export");
+        Fails<IOException>(() => Exports.SaveSnapshot(pane.Shown!, recovered, false), "do not overwrite silently");
+        var detached = new PinnedPreview(panel, row, detail)
+            { Left = -24000, Top = -24000, ShowInTaskbar = false, ShowActivated = false, Width = 366, Height = 350 };
+        detached.Show();
+        WaitFor(() => detached.Detail.Local?.Shown != null, "manual snapshot in detached preview");
+        var floating = detached.Detail.Local!;
+        Check(floating.Stored.ActualWidth > 50 && floating.Summary.ActualWidth > 50 &&
+            floating.Picture.IsVisible && !floating.EnabledForGroup, "detached snapshot controls fit");
+        KeyDown(detached, Key.Left);
+        Check(!floating.Stored.IsVisible && floating.Shown == null && floating.Picture.Source == null && floating.Document.Text == "",
+            "manual snapshot does not opt into reading sibling files");
+        detached.Close();
+        KeyDown(panel, Key.F4);
+        WaitFor(() => pane.Picture.Source is BitmapSource { PixelWidth: 2 }, "explicit live preview after snapshot");
+        Check(pane.Shown == null && pane.Summary.Text.StartsWith("原图"), "live preview wins while available");
+        File.Delete(lake);
+        KeyDown(panel, Key.F5);
+        WaitFor(() => pane.Picture.Source is BitmapSource { PixelWidth: 1280 } && pane.Shown != null, "moved original falls back to active slot");
+        Check(pane.Summary.Text.StartsWith("快照") && pane.Summary.Text.Contains("原图") && detail.Body.Text == lake &&
+            pane.Stored.Content.ToString() == "另存快照", "fallback labeled and recoverable without changing path");
+        detail.Body.Text = @"D:\旅行笔记\湖光山色.png";
+        detail.Body.Select(8, 2);
+        render("file-snapshot");
+        detail.Body.Text = lake;
+        File.WriteAllBytes(lake, Pixels());
+        KeyDown(panel, Key.F5);
+        WaitFor(() => pane.Picture.Source is BitmapSource { PixelWidth: 2 } && pane.Shown == null, "retry original after restore");
+        KeyDown(panel, Key.F6);
+        KeyDown(panel, Key.Right);
+        io.Run(() => true).Wait();
+        Pump();
+        Check(!pane.Stored.IsVisible && pane.Picture.Source == null && pane.Shown == null, "moving away cancels snapshot lookup");
+        panel.ShowHistory();
+        io.Run(() => history.Delete(stored.Id)).Wait();
+        Pump();
     }
 }
