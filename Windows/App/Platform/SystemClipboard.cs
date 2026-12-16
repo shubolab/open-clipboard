@@ -95,23 +95,28 @@ internal static partial class SystemClipboard
         while ((id = EnumClipboardFormats(id)) != 0)
         {
             if (result.Count >= 512) throw new InvalidDataException("剪贴板格式过多，已跳过记录。");
-            string? name = id switch
-            {
-                1 => "CF_TEXT", 2 => "CF_BITMAP", 3 => "CF_METAFILEPICT", 7 => "CF_OEMTEXT",
-                Dib => "CF_DIB", 9 => "CF_PALETTE", UnicodeText => "CF_UNICODETEXT",
-                14 => "CF_ENHMETAFILE", DropFiles => "CF_HDROP", 16 => "CF_LOCALE", 17 => "CF_DIBV5",
-                _ => null
-            };
-            if (name == null && id >= 0xC000)
-            {
-                var buffer = new StringBuilder(256);
-                if (GetClipboardFormatName(id, buffer, buffer.Capacity) == 0)
-                    throw new InvalidDataException("无法识别剪贴板格式，已跳过记录。");
-                name = buffer.ToString();
-            }
-            result.Add(new ClipFormat(id, name ?? "CF_" + id));
+            result.Add(new ClipFormat(id, FormatName(id)));
         }
         return result.ToArray();
+    }
+
+    private static string FormatName(uint id)
+    {
+        string? name = id switch
+        {
+            1 => "CF_TEXT", 2 => "CF_BITMAP", 3 => "CF_METAFILEPICT", 7 => "CF_OEMTEXT",
+            Dib => "CF_DIB", 9 => "CF_PALETTE", UnicodeText => "CF_UNICODETEXT",
+            14 => "CF_ENHMETAFILE", DropFiles => "CF_HDROP", 16 => "CF_LOCALE", 17 => "CF_DIBV5",
+            _ => null
+        };
+        if (name == null && id >= 0xC000)
+        {
+            var buffer = new StringBuilder(256);
+            if (GetClipboardFormatName(id, buffer, buffer.Capacity) == 0)
+                throw new InvalidDataException("无法识别剪贴板格式，已跳过记录。");
+            name = buffer.ToString();
+        }
+        return name ?? "CF_" + id;
     }
 
     private static byte[]? OptionalTextFormat(uint format)

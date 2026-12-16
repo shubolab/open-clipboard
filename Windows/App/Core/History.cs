@@ -108,9 +108,10 @@ internal sealed partial class History : IDisposable
         return AddEntries(input.Entries, groupKey, hit);
     }
 
-    private Clip[] AddEntries(Entry[] entries, string? groupKey, string? hit)
+    private Clip[] AddEntries(Entry[] entries, string? groupKey, string? hit, DropPoint? drop = null)
     {
         var group = groupKey == null ? null : RequireGroup(groupKey);
+        var nextGroups = Groups;
         var accepted = new List<Clip>();
         var nextUsage = hit == null ? Usage : Usage.Hit(hit);
         if (entries.Length > 0)
@@ -145,7 +146,15 @@ internal sealed partial class History : IDisposable
             Trim(list, Settings.Limit, accepted[0].Id);
             if (accepted.Any(c => !list.Contains(c)))
                 throw new InvalidOperationException("历史空间不足，未保存本批内容。");
+            if (drop != null && group?.CanAdd == true && (drop.AtRow || group.Order.Length > 0))
+            {
+                long[] order = drop.Arrange(group, list, accepted.Select(c => c.Id).ToArray());
+                var ordered = new ClipGroup(group.Name, key: group.Key, order: order);
+                nextGroups = Groups.Select(g => g == group ? ordered : g).ToArray();
+                db.Execute("INSERT OR REPLACE INTO library (id, data) VALUES (1, ?)", Encode(nextGroups));
+            }
         });
+        Groups = nextGroups;
         Usage = nextUsage;
         return accepted.ToArray();
     }

@@ -40,6 +40,7 @@ internal static partial class Program
             CheckStorage(Path.Combine(temp, "storage"));
             CheckOutputs();
             CheckFormatPreview();
+            CheckImportDrop(Path.Combine(temp, "drops"));
             CheckExports(temp);
             CheckShortcuts(Path.Combine(temp, "keys"));
             CheckDelivery();

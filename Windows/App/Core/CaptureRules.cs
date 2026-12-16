@@ -131,6 +131,9 @@ internal sealed class CaptureInput(string source, string[] formats)
     public byte[]? Rtf { get; set; }
     public byte[]? Bitmap { get; set; }
     public bool PackedDib { get; set; }
+    public bool Jpeg { get; set; }
+    public long Size => (long)(Text?.Length ?? 0) * 2 + (Html?.Length ?? 0) + (Rtf?.Length ?? 0) +
+        (Bitmap?.Length ?? 0) + Paths.Sum(s => (long)s.Length * 2);
 
     public CaptureResult Filter(Preferences settings)
     {
@@ -181,7 +184,8 @@ internal sealed class CaptureInput(string source, string[] formats)
                 }
                 else if (Bitmap != null)
                 {
-                    var png = PackedDib ? Pictures.DibToPng(Bitmap) : Bitmap;
+                    var png = PackedDib ? Pictures.DibToPng(Bitmap) :
+                        Jpeg ? Pictures.AsPng(Pictures.Decode(Bitmap)) : Bitmap;
                     entry = new Entry(Clip.FromImage(png, Source), png);
                 }
                 else return Skip("没有支持的内容");
