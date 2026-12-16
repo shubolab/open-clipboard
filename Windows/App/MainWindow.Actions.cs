@@ -236,6 +236,10 @@ public partial class MainWindow
             case "Groups": PickGroup(SelectionFor(row)); break;
             case "Edit": if (row.Clip.Editable) Detail(row, true); break;
             case "More": ShowMenu(row, anchor); break;
+            case "Reveal":
+                var revealIds = SelectionFor(row);
+                if (await Update(() => history.Reveal(revealIds), id)) Notice("已在首页显示");
+                break;
             case "Pin":
                 var selected = SelectionFor(row);
                 bool added = false;
@@ -247,8 +251,10 @@ public partial class MainWindow
                 if (ids.Length == 1) DeleteRecords(ids);
                 else
                 {
-                    Notice($"删除选中的 {ids.Length} 条记录？", ConfirmDeletion);
-                    UndoButton.Content = "确认删除";
+                    int hide = OnHome ? OrderedSelection().Count(r => r.Clip.Groups.Length > 0) : 0;
+                    Notice(hide == 0 ? $"删除选中的 {ids.Length} 条记录？" :
+                        hide == ids.Length ? $"从首页隐藏 {hide} 条？" : $"隐藏 {hide} 条，删除 {ids.Length - hide} 条？", ConfirmDeletion);
+                    UndoButton.Content = hide > 0 ? "确认移除" : "确认删除";
                     confirmingDelete = ids;
                 }
                 break;
@@ -263,15 +269,20 @@ public partial class MainWindow
         DeleteRecords(ids);
     }
 
+    private bool OnHome => filter == Filter.All && string.IsNullOrWhiteSpace(Search.Text);
+
     private async void DeleteRecords(long[] ids)
     {
-        Entry[]? deleted = null;
-        if (!await Update(() => deleted = history.DeleteMany(ids), first: true)) return;
+        bool home = OnHome;
+        Removal? deleted = null;
+        if (!await Update(() => deleted = history.Remove(ids, home), first: true) || deleted == null) return;
         if (Page.Content == null && IsVisible) Search.Focus();
         ForgetUndo();
         removed = deleted;
         undoTimer.Start();
-        Notice($"已删除 {ids.Length} 条记录", Restore);
+        Notice(deleted.Hidden.Length == 0 ? $"已删除 {ids.Length} 条记录" :
+            deleted.Deleted.Length == 0 ? $"已从首页隐藏 {ids.Length} 条，分组内保留" :
+            $"已隐藏 {deleted.Hidden.Length} 条，删除 {deleted.Deleted.Length} 条", Restore);
     }
 
     private async void Restore()
@@ -281,8 +292,8 @@ public partial class MainWindow
         ClearNotice();
         if (entries == null) return;
         int restored = 0;
-        if (await Update(() => restored = history.RestoreMany(entries), entries[0].Item.Id))
-            Notice(restored == entries.Length ? $"已恢复 {restored} 条记录" : $"已恢复 {restored} 条，跳过已有内容");
+        if (await Update(() => restored = history.Undo(entries), entries.Ids[0], reselect: entries.Ids))
+            Notice(restored == entries.Ids.Length ? $"已恢复 {restored} 条记录" : $"已恢复 {restored} 条，跳过已有内容");
     }
 
     private void ShowMenu(Row row, Button? anchor, bool keyboard = false)
@@ -316,7 +327,8 @@ public partial class MainWindow
             menu.Items.Add(new Separator());
             Add("添加到分组…", "Groups", "Ctrl+M");
             Add((rows.All(r => r.Clip.Pinned) ? "取消置顶" : "置顶") + suffix, "Pin", "Ctrl+P");
-            Add("删除" + suffix, "Delete", "Del");
+            if (rows.Any(r => r.Clip.Hidden)) Add("在首页显示", "Reveal");
+            Add((OnHome && rows.Any(r => r.Clip.Groups.Length > 0) ? "从首页移除" : "删除") + suffix, "Delete", "Del");
         }
         else
         {
@@ -345,7 +357,8 @@ public partial class MainWindow
             Add(row.Clip.Pinned ? "取消置顶" : "置顶", "Pin", "Ctrl+P");
             Add("修改标题", "Title", "Ctrl+T");
             if (row.Clip.Editable) Add("编辑文本", "Edit", "Ctrl+E");
-            Add("删除", "Delete", "Del");
+            if (row.Clip.Hidden) Add("在首页显示", "Reveal");
+            Add(OnHome && row.Clip.Groups.Length > 0 ? "从首页隐藏" : "删除", "Delete", "Del");
         }
         OpenPopup(menu);
     }

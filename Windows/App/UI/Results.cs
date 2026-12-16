@@ -58,6 +58,7 @@ internal static class Results
         var matches = items.Where(c =>
         {
             token.ThrowIfCancellationRequested();
+            if (group.Key == Filter.All && terms.Length == 0 && c.Hidden) return false;
             return group.Matches(c, now) && terms.All(term => Index(c.Source, term) >= 0 ||
                 Index(Row.DisplaySource(c.Source), term) >= 0 || Index(c.KindName, term) >= 0 ||
                 Index(c.Title, term) >= 0 || Index(c.Text, term) >= 0);
@@ -129,6 +130,7 @@ internal sealed class Row : INotifyPropertyChanged
         string kind = Targets is { Count: > 1 } ? $"{Targets.Count} 个{clip.KindName}" : clip.KindName;
         if (clip.HasFormatting && clip.Kind != Kind.Text) kind += " · 富文本";
         Meta = string.IsNullOrEmpty(source) ? kind : $"{source}  ·  {kind}";
+        if (clip.Hidden) Meta += "  ·  首页已隐藏";
     }
 
     public static string DisplaySource(string process) => SmartRule.SourceName(process);

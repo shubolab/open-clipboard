@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly DispatcherTimer undoTimer = new() { Interval = TimeSpan.FromSeconds(12) };
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMinutes(1) };
+    private readonly DispatcherTimer retention = new() { Interval = TimeSpan.FromHours(1) };
     private readonly DispatcherTimer follow = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private Preferences preferences;
     private Clip[] items;
@@ -45,7 +46,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? searchToken;
     private int reading;
     private bool Busy => loading || reading > 0;
-    private Entry[]? removed;
+    private Removal? removed;
     private long[]? confirmingDelete;
     private Action? undo;
     private int request;
@@ -132,6 +133,19 @@ public partial class MainWindow : Window
 
     internal void Connect()
     {
+        retention.Tick += async (_, _) =>
+        {
+            if (preferences.Retention == 0 || exiting) return;
+            try
+            {
+                var snapshot = await worker.Run(() => history.Prune(DateTime.UtcNow) ? history.Items : null);
+                if (exiting || snapshot == null) return;
+                items = snapshot;
+                if (IsVisible) Refresh(SelectedId);
+            }
+            catch (Exception error) { ShowFailure(error); }
+        };
+        retention.Start();
         var listener = AttachClipboard();
         if (!listener.Register(preferences.HotKey))
             foreach (var key in HotKeys.Options)
@@ -177,6 +191,7 @@ public partial class MainWindow : Window
         tray?.Dispose();
         tray = null;
         clock.Stop();
+        retention.Stop();
         follow.Stop();
         toastTimer.Stop();
         undoTimer.Stop();

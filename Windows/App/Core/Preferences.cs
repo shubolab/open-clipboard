@@ -24,6 +24,16 @@ internal sealed class Preferences
     [DataMember] public bool Files { get; set; } = true;
     [DataMember] public string Theme { get; set; } = "System";
     [DataMember] public int Limit { get; set; } = 300;
+    // Positive values count exact days. Negative values count calendar months.
+    // Missing fields in older preferences deserialize to zero (no age limit).
+    [DataMember] public int Retention { get; set; }
+
+    public DateTime Cutoff(DateTime utcNow) => Retention switch
+    {
+        0 => DateTime.MinValue,
+        > 0 => utcNow.AddDays(-Retention),
+        _ => utcNow.ToLocalTime().AddMonths(Retention).ToUniversalTime()
+    };
     [DataMember] public string HotKey { get; set; } = HotKeys.Default;
     [DataMember] public string Exclusions { get; set; } = "1Password, KeePass, KeePassXC, Bitwarden, Enpass, LastPass";
 
@@ -51,7 +61,8 @@ internal sealed class Preferences
     {
         if (!Enum.IsDefined(typeof(ResumeMode), Resume)) Resume = ResumeMode.UnlessCopied;
         if (Theme is not ("Light" or "Dark")) Theme = "System";
-        if (Limit is not (100 or 300 or 500 or 1000)) Limit = 300;
+        if (Limit is not (100 or 300 or 500 or 1000 or 2000 or 5000 or 10000)) Limit = 300;
+        if (Retention > 36500 || Retention < 0 && Retention is not (-1 or -2 or -6 or -12)) Retention = 0;
         if (!HotKeys.Options.Contains(HotKey)) HotKey = HotKeys.Default;
         Exclusions ??= "";
     }

@@ -146,9 +146,19 @@ public partial class MainWindow
     internal async void ClearOrdinary()
     {
         int count = items.Count(c => !c.Protected);
-        if (count == 0) { Notice("没有可清理的普通记录"); return; }
-        if (!Ask($"清空 {count} 条普通记录吗？\n置顶和普通分组的内容会保留，此操作无法撤销。")) return;
+        int hide = items.Count(c => !c.Pinned && !c.Hidden && c.Groups.Length > 0);
+        if (count + hide == 0) { Notice("没有可清理的普通记录"); return; }
+        if (!Ask($"删除 {count} 条普通记录，从首页隐藏 {hide} 条已分组记录？\n置顶内容会保留。清空无法撤销。")) return;
         ForgetUndo();
         if (await Update(history.Clear)) Notice("已清空普通历史");
+    }
+
+    internal bool ConfirmRetention(Preferences proposed)
+    {
+        DateTime cutoff = proposed.Cutoff(DateTime.UtcNow);
+        var affected = items.Where(c => !c.Pinned && !c.Hidden && c.CopiedUtc < cutoff).ToArray();
+        if (affected.Length == 0) return true;
+        int hide = affected.Count(c => c.Groups.Length > 0);
+        return Ask($"按新的保留时长，将立即删除 {affected.Length - hide} 条普通记录，从首页隐藏 {hide} 条已分组记录。\n清理无法撤销，继续吗？");
     }
 }

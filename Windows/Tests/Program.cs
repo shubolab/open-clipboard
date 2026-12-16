@@ -28,6 +28,7 @@ internal static partial class Program
             CheckRichHistory(Path.Combine(temp, "formatted"));
             CheckBatch(Path.Combine(temp, "batch"));
             CheckGroups(Path.Combine(temp, "groups"));
+            CheckVisibility(Path.Combine(temp, "visibility"));
             CheckOutputs();
             CheckExports(temp);
             CheckDelivery();

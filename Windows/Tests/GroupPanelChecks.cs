@@ -102,7 +102,16 @@ internal static partial class Program
             "dragged range keeps display order");
         panel.ChangeFilter("All");
         panel.HandleAction("Delete", (Row)panel.List.Items[0]);
-        WaitFor(() => panel.List.Items.Count == 8, "remove new group fixture");
+        WaitFor(() => panel.List.Items.Count == 8 && history.Get(noteId).Item.Hidden, "remove grouped item just from home");
+        panel.Search.Text = "同组新建的便笺";
+        Check(panel.List.Items.Count == 1, "search includes hidden records");
+        panel.HandleAction("Reveal", (Row)panel.List.Items[0]);
+        WaitFor(() => !history.Get(noteId).Item.Hidden && panel.ToastText.Text.Contains("首页显示"), "show in home from search");
+        panel.Search.Clear();
+        Check(panel.List.Items.Count == 9, "explicitly returned to home");
+        panel.Search.Text = "同组新建的便笺";
+        panel.HandleAction("Delete", (Row)panel.List.Items[0]);
+        WaitFor(() => panel.List.Items.Count == 0, "delete grouped record in search");
         Check(!history.Items.Any(c => c.Id == noteId), "fixture cleanup");
         panel.Search.Clear();
     }

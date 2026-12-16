@@ -41,7 +41,9 @@ internal sealed partial class History : IDisposable
     {
         IsDemo = demo;
         if (!demo) Directory.CreateDirectory(folder);
-        db = new Database(demo ? ":memory:" : Path.Combine(folder, "history.sqlite"));
+        string path = demo ? ":memory:" : Path.Combine(folder, "history.sqlite");
+        bool firstRun = !demo && !File.Exists(path);
+        db = new Database(path);
         try
         {
             db.Execute("PRAGMA secure_delete=ON");
@@ -62,6 +64,9 @@ internal sealed partial class History : IDisposable
                 while (rows.Read())
                     items.Add(Clip.Deserialize(Unprotect(rows.Bytes(3)), rows.Number(0), rows.Number(1), rows.Number(2) != 0));
             ReadAnnotations();
+            // No silent time-based deletion on upgrades, including pre-settings builds.
+            if (firstRun) Save(new Preferences { Limit = 2000, Retention = 30 });
+            else if (!demo) Prune(DateTime.UtcNow);
         }
         catch
         {
@@ -79,6 +84,7 @@ internal sealed partial class History : IDisposable
         Change(list =>
         {
             db.Execute("INSERT OR REPLACE INTO preferences (id, data) VALUES (1, ?)", Protect(stream.ToArray()));
+            if (next.Retention != Settings.Retention) ClearBefore(list, next.Cutoff(DateTime.UtcNow));
             Trim(list, next.Limit);
         });
         Settings = next;
@@ -123,7 +129,7 @@ internal sealed partial class History : IDisposable
     }
 
     public void RemoveSamples() => RemoveWhere(c => c.Sample);
-    public void Clear() => RemoveWhere(c => !c.Protected);
+    public void Clear() => Change(list => ClearBefore(list, DateTime.MaxValue));
 
     private void RemoveWhere(Predicate<Clip> predicate)
     {
@@ -134,13 +140,14 @@ internal sealed partial class History : IDisposable
         });
     }
 
-    public Entry Get(long id)
+    public Entry Get(long id) => LoadAttachment(Find(items, id));
+
+    private Entry LoadAttachment(Clip clip)
     {
-        var clip = Find(items, id);
         // The v1 image column is a lazy, encrypted attachment. For formatted
         // text it holds the native representations instead of a PNG.
         if (clip.Kind != Kind.Image && !clip.HasFormatting) return new Entry(clip);
-        using var row = db.Prepare("SELECT image FROM history WHERE id=?", id);
+        using var row = db.Prepare("SELECT image FROM history WHERE id=?", clip.Id);
         if (!row.Read()) throw new InvalidOperationException("这条记录已移除。");
         return new Entry(clip, Unprotect(row.Bytes(0)));
     }
@@ -173,28 +180,38 @@ internal sealed partial class History : IDisposable
     public string ConvertSelection(long[] ids, OutputFormat format, System.Threading.CancellationToken token) =>
         TextOutput.Format(Resolve(ids), format, token);
 
-    public Entry[] DeleteMany(long[] ids)
+    public Entry[] DeleteMany(long[] ids) => Remove(ids, false).Deleted;
+
+    public Removal Remove(long[] ids, bool fromHome)
     {
+        if (ids.Length > 10000) throw new InvalidOperationException("一次最多移除 10,000 条。");
         var selected = Resolve(ids);
-        var deleted = selected.Select(c => c.HasFormatting || c.Kind == Kind.Image ? Get(c.Id) : new Entry(c)).ToArray();
-        var removing = new HashSet<long>(ids);
+        if (fromHome && selected.Any(c => c.Hidden))
+            throw new InvalidOperationException("首页内容已变化，请重新选择。");
+        var hidden = selected.Where(c => fromHome && c.Groups.Length > 0).ToArray();
+        var removing = new HashSet<long>(ids.Except(hidden.Select(c => c.Id)));
+        var deleted = selected.Where(c => removing.Contains(c.Id)).Select(LoadAttachment).ToArray();
         Change(list =>
         {
-            foreach (var id in ids) DeleteRow(id);
+            ChangeVisibility(list, hidden.Select(c => c.Id), true);
+            foreach (var id in removing) DeleteRow(id);
             list.RemoveAll(c => removing.Contains(c.Id));
         });
-        return deleted;
+        return new Removal(ids, deleted, hidden.Select(c => c.Id).ToArray());
     }
 
     public void Restore(Entry deleted) => RestoreMany([deleted]);
 
-    public int RestoreMany(Entry[] entries)
+    public int RestoreMany(Entry[] entries) => Undo(new Removal(entries.Select(c => c.Item.Id).ToArray(), entries, []));
+
+    public int Undo(Removal removal)
     {
         int restored = 0;
         Change(list =>
         {
+            restored += ChangeVisibility(list, removal.Hidden, false);
             var seen = new HashSet<string>(list.Select(c => c.Digest));
-            foreach (var entry in entries)
+            foreach (var entry in removal.Deleted)
             {
                 var clip = entry.Item;
                 // Do not overwrite an intervening copy or restore deleted groups.
@@ -226,7 +243,7 @@ internal sealed partial class History : IDisposable
     {
         Clip old = Find(items, id);
         if (!old.Editable) throw new InvalidOperationException("这条记录无法编辑。");
-        var edited = Clip.FromText(text, "Open Clipboard").With(id, pinned: old.Pinned, title: old.Title, groups: old.Groups);
+        var edited = Clip.FromText(text, "Open Clipboard").With(id, pinned: old.Pinned, title: old.Title, groups: old.Groups, hidden: old.Hidden);
         if (items.Any(c => c.Id != id && c.Digest == edited.Digest))
             throw new InvalidOperationException("历史中已有相同内容。");
         Change(list =>
@@ -282,7 +299,7 @@ internal sealed partial class History : IDisposable
     {
         db.Execute("UPDATE history SET copied=?, pinned=?, info=? WHERE id=?",
             next.CopiedUtc.Ticks, next.Pinned ? 1 : 0, Protect(next.Serialize()), old.Id);
-        if (old.Title != next.Title || !old.Groups.SequenceEqual(next.Groups)) WriteAnnotation(next);
+        if (old.Title != next.Title || old.Hidden != next.Hidden || !old.Groups.SequenceEqual(next.Groups)) WriteAnnotation(next);
         list[list.IndexOf(old)] = next;
     }
 

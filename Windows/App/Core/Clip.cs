@@ -17,6 +17,7 @@ internal sealed class Clip
     public long Id { get; private set; }
     public DateTime CopiedUtc { get; private set; }
     public bool Pinned { get; private set; }
+    public bool Hidden { get; private set; }
     public bool Sample { get; private set; }
     public string Source { get; private set; } = "";
     public string Title { get; private set; } = "";
@@ -99,7 +100,7 @@ internal sealed class Clip
     }
 
     public Clip With(long? id = null, DateTime? time = null, bool? pinned = null, bool? sample = null,
-        string? title = null, string[]? groups = null)
+        string? title = null, string[]? groups = null, bool? hidden = null)
     {
         var item = (Clip)MemberwiseClone();
         item.Id = id ?? Id;
@@ -108,6 +109,8 @@ internal sealed class Clip
         item.Sample = sample ?? Sample;
         item.Title = title ?? Title;
         item.Groups = groups ?? Groups;
+        // Removing the last ordinary membership must never strand the clip.
+        item.Hidden = item.Groups.Length > 0 && (hidden ?? Hidden);
         return item;
     }
 

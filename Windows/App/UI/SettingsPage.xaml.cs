@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -49,6 +50,9 @@ public partial class SettingsPage : UserControl
         ShortcutNote.Text = panel.ActiveKey == "" ? "快捷键均不可用，请从托盘打开历史。"
             : prefs.HotKey + " 已被占用，正使用备用组合。下次打开时会重试。";
         LimitLabel.Text = prefs.Limit + " 条";
+        AgeLabel.Text = Ages.TryGetValue(prefs.Retention, out var label) ? label : prefs.Retention + " 天";
+        AgeNote.Text = prefs.Retention == 0 ? "仅按条数和容量清理。置顶和普通分组中的内容会保留。"
+            : "到期后删除普通记录，已分组的只从首页隐藏。置顶不受影响。";
         ResumeLabel.Text = ResumeChoices[(int)prefs.Resume];
         Paste.IsChecked = prefs.AutoPaste;
         Plain.IsChecked = prefs.PlainText;
@@ -116,12 +120,51 @@ public partial class SettingsPage : UserControl
         Choose(Resume, ResumeChoices, choice => Change(p => p.Resume = (ResumeMode)Array.IndexOf(ResumeChoices, choice)));
 
     private void ChooseLimit(object sender, RoutedEventArgs e) =>
-        Choose(Limit, ["100", "300", "500", "1000"], value =>
+        Choose(Limit, ["100", "300", "500", "1000", "2000", "5000", "10000"], value =>
         {
             int limit = int.Parse(value);
             if (limit >= prefs.Limit || panel.Ask("缩小上限会立即清理超出的普通记录。继续吗？"))
                 Change(p => p.Limit = limit);
         });
+
+    private static readonly Dictionary<int, string> Ages = new()
+    {
+        [0] = "不按时间清理", [1] = "1 天", [2] = "2 天", [3] = "3 天", [7] = "1 周", [14] = "2 周",
+        [30] = "30 天", [-1] = "1 个月", [-2] = "2 个月", [-6] = "半年", [-12] = "1 年"
+    };
+
+    private void ChooseAge(object sender, RoutedEventArgs e) =>
+        Choose(Age, Ages.Values.Concat(["自定义天数…"]), choice =>
+        {
+            if (choice == "自定义天数…")
+            {
+                Days.Text = prefs.Retention < 0 ? "" : prefs.Retention.ToString();
+                CustomAge.Visibility = Visibility.Visible;
+                Days.Focus();
+                Days.SelectAll();
+                return;
+            }
+            SetAge(Ages.Single(pair => pair.Value == choice).Key);
+        });
+
+    private void ApplyAge(object sender, RoutedEventArgs e)
+    {
+        if (int.TryParse(Days.Text, out int days) && days is >= 0 and <= 36500) SetAge(days);
+        else
+        {
+            AgeNote.Text = "请输入 0 到 36,500 之间的整数。";
+            Days.Focus();
+        }
+    }
+
+    private void SetAge(int age)
+    {
+        var next = prefs.Clone();
+        next.Retention = age;
+        if (age != prefs.Retention && !panel.ConfirmRetention(next)) return;
+        CustomAge.Visibility = Visibility.Collapsed;
+        Change(p => p.Retention = age);
+    }
 
     private void IgnoreClicked(object sender, RoutedEventArgs e) => Change(p => p.Exclusions = Exclude.Text);
     private void ExclusionsChanged(object sender, TextChangedEventArgs e) => ApplyIgnore.IsEnabled = Dirty;
