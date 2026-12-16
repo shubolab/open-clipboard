@@ -14,6 +14,8 @@ public partial class GroupEditor : UserControl
 {
     private readonly ClipGroup initial;
     private readonly Clip[] items;
+    private readonly SourceIcons icons;
+    private RuleEditor? sourceRule;
     private readonly bool smart;
     private bool any;
     private CancellationTokenSource? counting;
@@ -22,8 +24,9 @@ public partial class GroupEditor : UserControl
     internal bool Dirty => GroupName.Text.Trim() != initial.Name || any != initial.Any ||
         !Editors.Select(c => (c.Rule.Field, c.Rule.Value)).SequenceEqual(initial.Rules.Select(r => (r.Field, r.Value)));
 
-    internal GroupEditor(ClipGroup? existing, bool smart, string name, Clip[] items)
+    internal GroupEditor(ClipGroup? existing, bool smart, string name, Clip[] items, SourceIcons icons)
     {
+        this.icons = icons;
         this.smart = smart;
         this.items = items;
         initial = existing ?? new ClipGroup(name, smart ? [new SmartRule(RuleField.Date, "今天")] : []);
@@ -59,12 +62,12 @@ public partial class GroupEditor : UserControl
         editor.Changed += Refresh;
         editor.ChooseSource += () =>
         {
-            var picker = new SourcePicker(items, editor.Input.Text);
+            sourceRule = editor;
+            var picker = new SourcePicker(items, editor.Input.Text, icons);
             picker.Closed += value =>
             {
                 CloseSources();
                 if (value != null) editor.Input.Text = value;
-                editor.Input.Focus();
             };
             Sources.Content = picker;
             Sources.Visibility = Visibility.Visible;
@@ -81,7 +84,9 @@ public partial class GroupEditor : UserControl
         Sources.Content = null;
         Smart.IsEnabled = GroupName.IsEnabled = true;
         Refresh();
-        GroupName.Focus();
+        if (sourceRule != null) sourceRule.Input.Focus();
+        else GroupName.Focus();
+        sourceRule = null;
         return true;
     }
 

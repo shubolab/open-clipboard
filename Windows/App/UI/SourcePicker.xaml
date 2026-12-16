@@ -10,7 +10,8 @@
       <TextBlock x:Name="Heading" Text="选择来源应用" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
     </DockPanel>
     <Grid Grid.Row="1">
-      <TextBox x:Name="Search" Padding="12,10" AutomationProperties.Name="查找来源应用" MaxLength="128" TextChanged="QueryChanged"/>
+      <TextBox x:Name="Search" Padding="12,10" AutomationProperties.Name="查找来源应用" MaxLength="128" TextChanged="QueryChanged"
+               ToolTip="Ctrl+F 查找应用，↓ 进入列表，空格切换选择"/>
       <TextBlock x:Name="Hint" Foreground="{DynamicResource Muted}" Text="搜索应用名称或进程名…" IsHitTestVisible="False" Margin="13,0,0,0" VerticalAlignment="Center"/>
     </Grid>
     <DockPanel Grid.Row="2" Margin="0,5,0,5">
@@ -26,7 +27,9 @@
                  ScrollViewer.VerticalScrollBarVisibility="Auto" PreviewMouseLeftButtonUp="Clicked" AutomationProperties.Name="历史来源应用">
           <ListBox.ItemContainerStyle>
             <Style TargetType="ListBoxItem">
-              <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+              <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
+              <Setter Property="AutomationProperties.HelpText" Value="{Binding Details}"/>
+              <Setter Property="ToolTip" Value="{Binding Details}"/>
               <Setter Property="Template">
                 <Setter.Value>
                   <ControlTemplate TargetType="ListBoxItem">
@@ -36,7 +39,14 @@
                                 Background="{DynamicResource Overlay}" BorderThickness="1" BorderBrush="{DynamicResource Edge}">
                           <ui:Symbol Kind="Check" x:Name="Tick" Visibility="Hidden" Foreground="White" Width="14" Height="14"/>
                         </Border>
-                        <StackPanel>
+                        <Grid Width="30" Height="30" Margin="0,0,11,0" DockPanel.Dock="Left">
+                          <Border x:Name="Letter" Background="{DynamicResource Overlay}" CornerRadius="8">
+                            <TextBlock Text="{Binding Initial}" Foreground="{DynamicResource Accent}" FontSize="14" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                          </Border>
+                          <Image Source="{Binding Icon.Image}" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        </Grid>
+                        <StackPanel Margin="0,0,7,0">
                           <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
                           <TextBlock Text="{Binding Details}" Style="{StaticResource Small}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
@@ -45,6 +55,9 @@
                     <ControlTemplate.Triggers>
                       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="{DynamicResource Mouse}"/></Trigger>
                       <Trigger Property="IsSelected" Value="True"><Setter TargetName="Frame" Property="Background" Value="{DynamicResource AccentSoft}"/></Trigger>
+                      <DataTrigger Binding="{Binding Icon.Available}" Value="True">
+                        <Setter TargetName="Letter" Property="Visibility" Value="Collapsed"/>
+                      </DataTrigger>
                       <DataTrigger Binding="{Binding Checked}" Value="True">
                         <Setter TargetName="Box" Property="Background" Value="{DynamicResource Action}"/>
                         <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
@@ -63,7 +76,7 @@
     <DockPanel Grid.Row="4" Margin="0,12,0,0">
       <Button x:Name="Commit" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="Chosen" Content="选择" Width="74"/>
       <Button DockPanel.Dock="Right" Content="取消" Margin="0,0,8,0" Click="Cancel"/>
-      <TextBlock x:Name="Count" Style="{StaticResource Small}" VerticalAlignment="Center"/>
+      <TextBlock x:Name="Count" Style="{StaticResource Small}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
   </Grid>
 </UserControl>

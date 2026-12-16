@@ -124,6 +124,20 @@ internal static partial class Program
         TestCue(2);
         panel.SwitchView(ViewMode.Rich);
         WaitFor(() => Part(0, "SourceMark").IsVisible, "restore icons after switching view");
+        panel.EditGroup(null, true);
+        Pump();
+        var rule = (RuleEditor)((GroupEditor)panel.Page.Content).Rules.Children[0];
+        rule.Set(new SmartRule(RuleField.Source, name));
+        rule.Sources.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        var picker = (SourcePicker)((GroupEditor)panel.Page.Content).Sources.Content;
+        var first = (ListBoxItem)picker.List.ItemContainerGenerator.ContainerFromIndex(0);
+        var fallback = (ListBoxItem)picker.List.ItemContainerGenerator.ContainerFromIndex(1);
+        Check(!((Border)first.Template.FindName("Letter", first)).IsVisible &&
+            ((Border)fallback.Template.FindName("Letter", fallback)).IsVisible && reads == 1,
+            "source picker reuses only observed badges and shows initials for the rest");
+        panel.ShowHistory();
+        Pump();
         icons.Clear();
         panel.Refresh();
         WaitFor(() => !Part(0, "SourceMark").IsVisible && Part(0, "Mark").IsVisible, "reset clears session icons");

@@ -656,7 +656,9 @@ public partial class MainWindow
         bool ctrl = mods == ModifierKeys.Control;
         bool shift = mods == ModifierKeys.Shift;
         bool ctrlShift = mods == (ModifierKeys.Control | ModifierKeys.Shift);
-        if (Page.Content is GroupPicker { ComposingText: true }) return;
+        if (Page.Content is GroupPicker { ComposingText: true } or
+            GroupEditor { Sources.Content: SourcePicker { ComposingText: true } } or
+            ExcludedAppsPage { Picker.Content: SourcePicker { ComposingText: true } }) return;
         if (Page.Content is DetailPage page && page.HandleFindKey(e)) return;
         if (Page.Content is DiagnosticsPage report && report.HandleKey(key, mods, e.IsRepeat)) { e.Handled = true; return; }
         if (Page.Content is SettingsPage settings && settings.HandleKey(key, mods)) { e.Handled = true; return; }

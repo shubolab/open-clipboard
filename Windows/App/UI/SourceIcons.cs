@@ -34,6 +34,10 @@ internal sealed class SourceIcons
 
     internal SourceIcons(Func<string, uint, BitmapSource?>? load = null) => this.load = load ?? Platform.SourceIcon.Read;
 
+    // A picker may include manually entered names. Only reuse the badge that
+    // was observed during capture. Never search for or launch applications.
+    internal SourceBadge Lookup(string process) => cache.TryGetValue(process, out var badge) ? badge : SourceBadge.Empty;
+
     internal void Attach(Row[] rows)
     {
         if (cache.Count == 0) return;

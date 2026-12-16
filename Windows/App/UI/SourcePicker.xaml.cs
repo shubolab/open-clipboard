@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -11,11 +12,14 @@ namespace OpenClipboard.UI;
 
 public partial class SourcePicker : UserControl
 {
-    private sealed class Item(string process, bool chosen, int count) : INotifyPropertyChanged
+    private sealed class Item(string process, bool chosen, int count, SourceBadge icon) : INotifyPropertyChanged
     {
         public string Name => SmartRule.SourceName(process);
+        public SourceBadge Icon => icon;
+        public string Initial => StringInfo.GetNextTextElement(Name).ToUpperInvariant();
         public string Process => process;
         public string Details => count > 0 ? $"{process}  ·  {count:N0} 条记录" : process + "  ·  手动添加";
+        public string Label => Name + (Checked ? "，已选" : "，未选");
         public event PropertyChangedEventHandler? PropertyChanged;
         public bool Checked { get; private set; } = chosen;
         public void Set(bool value)
@@ -23,17 +27,24 @@ public partial class SourcePicker : UserControl
             if (value == Checked) return;
             Checked = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Checked)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Label)));
         }
     }
     private string[] applications;
     private readonly bool excluding;
+    private readonly string existing;
+    private readonly SourceIcons icons;
+    private readonly HashSet<string> excluded = new(StringComparer.OrdinalIgnoreCase);
+    internal bool ComposingText => composing;
     private bool composing;
     private readonly Dictionary<string, int> counts;
     private readonly HashSet<string> selected = new(StringComparer.OrdinalIgnoreCase);
     internal event Action<string?>? Closed;
 
-    internal SourcePicker(Clip[] items, string current, bool excluding = false)
+    internal SourcePicker(Clip[] items, string current, SourceIcons icons, bool excluding = false)
     {
+        this.icons = icons;
+        existing = current;
         this.excluding = excluding;
         InitializeComponent();
         if (excluding) { Heading.Text = "从历史中选择"; Commit.Content = "添加"; }
@@ -43,7 +54,7 @@ public partial class SourcePicker : UserControl
         var requested = ProcessNames.Read(current);
         if (excluding)
         {
-            var excluded = new HashSet<string>(requested.Select(ProcessNames.Stem), StringComparer.OrdinalIgnoreCase);
+            excluded.UnionWith(requested.Select(ProcessNames.Stem));
             known = known.Where(s => !excluded.Contains(ProcessNames.Stem(s))).ToArray();
         }
         else foreach (string value in requested)
@@ -71,7 +82,7 @@ public partial class SourcePicker : UserControl
         string text = Search.Text.Trim();
         var rows = applications.Where(s => Results.Index(s, text) >= 0 || Results.Index(SmartRule.SourceName(s), text) >= 0 ||
                 text.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && Results.Index(s + ".exe", text) >= 0)
-            .Select(s => new Item(s, selected.Contains(s), counts.TryGetValue(s, out int count) ? count : 0)).ToArray();
+            .Select(s => new Item(s, selected.Contains(s), counts.TryGetValue(s, out int count) ? count : 0, icons.Lookup(s))).ToArray();
         List.ItemsSource = rows;
         List.SelectedIndex = rows.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(rows, i => i.Process == previous));
         if (List.SelectedItem != null) List.ScrollIntoView(List.SelectedItem);
@@ -97,10 +108,17 @@ public partial class SourcePicker : UserControl
         All.IsEnabled = !composing && checkedHere < matches;
         Clear.IsEnabled = !composing && checkedHere > 0;
         ResultCount.Text = composing ? "输入中…" : $"{checkedHere:N0} / {matches:N0}";
-        ResultCount.ToolTip = "当前结果中已选的应用数";
-        bool fits = Value.Length <= (excluding ? ProcessNames.MaxText : 1024);
-        Commit.IsEnabled = !composing && fits && (!excluding || selected.Count != 0);
-        Count.Text = fits ? $"已选 {selected.Count:N0} 个应用" : "应用名总长超限，请减少选择";
+        ResultCount.ToolTip = $"当前结果已选 {checkedHere:N0} / {matches:N0}，共选 {selected.Count:N0} 个应用";
+        string? error = null;
+        if (excluding && selected.Count != 0)
+        {
+            try { ProcessNames.Add(existing, selected.ToArray()); }
+            catch (System.IO.InvalidDataException ex) { error = ex.Message; }
+        }
+        else if (!excluding && Value.Length > 1024) error = "智能分组的应用名合计最多 1,024 个字符。";
+        Commit.IsEnabled = !composing && error == null && selected.Count != 0;
+        Count.Text = error == null ? $"已选 {selected.Count:N0} 个应用" : "超出上限，请减少选择";
+        Count.ToolTip = error ?? Count.Text;
     }
     private void QueryChanged(object sender, TextChangedEventArgs e) => Refresh();
 
@@ -128,6 +146,15 @@ public partial class SourcePicker : UserControl
 
     internal void Include(string[] names)
     {
+        if (excluding)
+        {
+            names = names.Where(name => !excluded.Contains(ProcessNames.Stem(name))).ToArray();
+            if (names.Length == 0)
+            {
+                if (Window.GetWindow(this) is MainWindow panel) panel.AppNotice("这些应用已在排除列表中");
+                return;
+            }
+        }
         selected.UnionWith(names);
         applications = applications.Union(names, StringComparer.OrdinalIgnoreCase).OrderByDescending(selected.Contains)
             .ThenBy(SmartRule.SourceName).ToArray();
@@ -149,23 +176,40 @@ public partial class SourcePicker : UserControl
     }
     private void OnKey(object sender, KeyEventArgs e)
     {
-        if (composing || e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
-        if (List.IsKeyboardFocusWithin && e.Key == Key.A && Keyboard.Modifiers is ModifierKeys.Control or (ModifierKeys.Control | ModifierKeys.Shift))
+        if (HandleKey(e.Key, Keyboard.Modifiers, e.IsRepeat)) e.Handled = true;
+    }
+
+    internal bool HandleKey(Key key, ModifierKeys mods, bool repeat)
+    {
+        if (composing || key is Key.ImeProcessed or Key.DeadCharProcessed) return false;
+        if (key == Key.F && mods == ModifierKeys.Control)
         {
-            if (!e.IsRepeat) SetAll(Keyboard.Modifiers == ModifierKeys.Control);
+            Search.Focus();
+            Search.SelectAll();
         }
-        else if (e.Key == Key.Down && Search.IsKeyboardFocusWithin && List.SelectedItem != null)
+        else if (List.IsKeyboardFocusWithin && key == Key.A && mods is ModifierKeys.Control or (ModifierKeys.Control | ModifierKeys.Shift))
         {
+            if (!repeat) SetAll(mods == ModifierKeys.Control);
+        }
+        else if (mods != ModifierKeys.None) return false;
+        else if (key == Key.Down && Search.IsKeyboardFocusWithin && List.SelectedItem != null)
+        {
+            List.ScrollIntoView(List.SelectedItem);
+            List.UpdateLayout();
             List.Focus();
             (List.ItemContainerGenerator.ContainerFromIndex(List.SelectedIndex) as ListBoxItem)?.Focus();
         }
-        else if (e.Key == Key.Space && List.IsKeyboardFocusWithin && List.SelectedItem is Item item)
+        else if (key == Key.Up && List.IsKeyboardFocusWithin && List.SelectedIndex == 0) Search.Focus();
+        else if (key == Key.Space && List.IsKeyboardFocusWithin && List.SelectedItem is Item item)
         {
-            if (!e.IsRepeat) Toggle(item);
+            if (!repeat) Toggle(item);
         }
-        else if (e.Key == Key.Enter && Keyboard.FocusedElement is not Button && Commit.IsEnabled) Chosen(sender, e);
-        else return;
-        e.Handled = true;
+        else if (key == Key.Enter && Keyboard.FocusedElement is not Button)
+        {
+            if (!repeat && Commit.IsEnabled) Closed?.Invoke(Value);
+        }
+        else return false;
+        return true;
     }
     private void Chosen(object sender, RoutedEventArgs e) { if (Commit.IsEnabled) Closed?.Invoke(Value); }
     private void Cancel(object sender, RoutedEventArgs e) => Closed?.Invoke(null);

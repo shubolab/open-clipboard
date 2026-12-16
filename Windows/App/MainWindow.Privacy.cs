@@ -14,6 +14,7 @@ namespace OpenClipboard;
 public partial class MainWindow
 {
     internal Clip[] SourcesForPrivacy => items;
+    internal SourceIcons ApplicationIcons => sourceIcons;
     internal void AppNotice(string message) => Notice(message);
 
     internal void ManageExcludedApps()

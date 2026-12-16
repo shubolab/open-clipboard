@@ -369,7 +369,7 @@ public partial class MainWindow
 
     internal void EditGroup(ClipGroup? old, bool smart, string initial = "", long[]? add = null)
     {
-        var editor = new GroupEditor(old, smart, initial, items);
+        var editor = new GroupEditor(old, smart, initial, items, sourceIcons);
         editor.Save += async group =>
         {
             if (!editor.IsEnabled) return;

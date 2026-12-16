@@ -113,7 +113,7 @@ public partial class ExcludedAppsPage : UserControl
 
     private void FromHistoryClicked(object sender, RoutedEventArgs e)
     {
-        var picker = new SourcePicker(panel.SourcesForPrivacy, value, excluding: true);
+        var picker = new SourcePicker(panel.SourcesForPrivacy, value, panel.ApplicationIcons, excluding: true);
         picker.Closed += result =>
         {
             if (result == null) CloseOverlay();
