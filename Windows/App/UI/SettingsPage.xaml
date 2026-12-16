@@ -411,7 +411,7 @@
                   <ui:Symbol Kind="Database" Width="18" Height="18" Margin="0,0,7,0" Foreground="{DynamicResource Accent}"/>
                   <TextBlock FontWeight="SemiBold" Text="跨平台迁移" VerticalAlignment="Center"/>
                 </DockPanel>
-                <TextBlock Style="{StaticResource Small}" Text="用 PasteNow JSON 与 Mac 版交换历史。文件未加密，单个分组可在数据库中导出。" Margin="0,0,0,10"/>
+                <TextBlock Style="{StaticResource Small}" Text="用 PasteNow JSON 与 Mac 版交换历史。可选带上兼容的排除规则。文件未加密，单个分组可在数据库中导出。" Margin="0,0,0,10"/>
                 <UniformGrid Columns="2" Margin="0,0,0,6">
                   <Button x:Name="ExportJson" Click="ExportJsonClicked" Content="导出 JSON…" Margin="0,0,4,0"/>
                   <Button x:Name="ImportJson" Click="ImportJsonClicked" Content="导入 JSON…" Margin="4,0,0,0"/>

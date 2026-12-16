@@ -46,6 +46,7 @@ internal static partial class Program
         if (options.Contains("--portable-ui"))
         {
             CheckPortableEditor(worker, screenshots);
+            CheckPortableSheets(path, worker, screenshots);
             return;
         }
         if (options.Contains("--sources"))
@@ -554,6 +555,7 @@ internal static partial class Program
         CheckLiveMetadata(worker);
         CheckSourcePicker(worker, screenshots);
         CheckPortableEditor(worker, screenshots);
+        CheckPortableSheets(path, worker, screenshots);
         CheckTargetOpener(path, worker);
         CheckFileLabels(worker, screenshots);
         CheckFloatingSidebar(worker, screenshots);

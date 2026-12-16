@@ -320,6 +320,7 @@ public partial class MainWindow
 
     internal async Task<bool> SavePreferences(Preferences next)
     {
+        if (applyingPortableRules) { Notice("正在保存导入的规则，请稍后重试。"); return false; }
         var old = preferences;
         Clip[]? reviewed = null;
         if (next.HistoryBytes < old.HistoryBytes || next.Limit < old.Limit)
@@ -327,7 +328,7 @@ public partial class MainWindow
             reviewed = items;
             try
             {
-                if (!await ReviewCapacity(reviewed, next) || exiting || old != preferences) return false;
+                if (!await ReviewCapacity(reviewed, next) || exiting || applyingPortableRules || old != preferences) return false;
             }
             catch (Exception error) { ShowFailure(error); return false; }
         }

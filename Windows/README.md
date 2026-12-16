@@ -307,6 +307,14 @@ $check.ExitCode
 - 支持日期、来源及「正文包含」智能条件。来源按显示名映射，跨平台后请复核应用名。无法等价表达的组合、文件扩展名和 Apple 类型标识等会整组跳过。Windows 的「文字包含」也匹配标题，JSON 需要只匹配正文时请选择「正文包含」。
 - 单文件最多 32 MiB、10,000 行、512 个分组，每行原始表示合计不超过 16 MiB。仍受 Windows 当前容量与单项大小限制。图片累计解码限制为 1.6 亿像素。遇到不支持的内容会在确认页计数，损坏或超限时整批取消。
 
+### 可选的 PasteNow 排除规则
+
+- [导入确认页](Docs/portable-import.png)和全库导出页默认不勾选规则。打开「导入排除规则」或「导出排除规则」后，底部会显示本次包含的规则数。[小窗口](Docs/portable-export-small.png)可滚动中间的说明。单独导出分组始终不含规则。
+- 点[查看规则](Docs/portable-rules.png)可逐条核对即将新增或导出的匹配方式、条件和启用状态。已有相同条件时保留本机设置。导入的应用和内容规则都在「记录与隐私 → 内容排除规则」中管理，共用 128 条上限。可导入只包含规则的 PasteNow JSON，也可以在历史为空时仅导出兼容规则。
+- 仅检查来源和内容两类中的前 512 条。重复、无法对应、字段损坏和超出剩余容量的规则都会计数。内容规则支持下文的 [PasteNow 匹配模式](Docs/rule-portable.png)。导入时保留启停状态、大小写选项和名称，名称超过 48 个字符会缩短。请在迁移后测试，尤其是路径、跨平台格式名和正则表达式。
+- 来源只根据已知的应用标识匹配 [Chrome](https://support.google.com/chrome/a/answer/9020077?hl=en)、[Edge](https://learn.microsoft.com/en-us/azure/active-directory/devices/troubleshoot-mac-sso-extension-plugin)、[Firefox](https://github.com/mozilla/enterprise-admin-reference/blob/main/src/content/docs/guides/policies-configuration.mdx)、[Excel、Word 和 PowerPoint](https://learn.microsoft.com/fil-ph/office/dev/add-ins/testing/runtime-logging)。对应的 [Windows 进程名](App/Core/PasteNow.Exclusions.cs) 不区分大小写。导出包含可对应的应用排除名单和不区分大小写的精确来源规则。其余来源会跳过，请在目标系统手动核对。
+
+
 ## [排除应用](Docs/apps.png)
 
 - 在「设置 → 记录与隐私 → 不记录这些应用」中，可[从历史选择](Docs/apps-history.png)、多选 .exe 文件，或[逐行输入](Docs/apps-add.png)进程名。只匹配进程名，不运行所选程序，也不保存程序路径。同名进程都会受影响，来自其他平台的应用名称需核对。

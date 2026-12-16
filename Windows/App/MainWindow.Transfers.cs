@@ -16,15 +16,21 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
-    private async Task<string> ApplyImport(Func<ImportCounts> action)
+    private async Task<string> ApplyImport(Func<ImportCounts> action, bool syncRules = false)
     {
         var result = await worker.Run(() =>
         {
             var counts = action();
-            return (counts, history.Items, history.Groups);
+            return (counts, history.Items, history.Groups, Rules: syncRules ? history.Settings.Rules : null);
         });
         if (!exiting)
         {
+            if (result.Rules != null)
+            {
+                preferences = preferences.Clone();
+                preferences.Rules = result.Rules.ToArray();
+                UpdateStatus();
+            }
             ApplySnapshot(result.Items, result.Groups);
             Refresh(SelectedId);
         }

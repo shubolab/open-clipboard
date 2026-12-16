@@ -4,34 +4,81 @@
         FontSize="13" FontFamily="{StaticResource Interface}" UseLayoutRounding="True">
   <Border MaxWidth="424" Margin="16" VerticalAlignment="Center" CornerRadius="16" Padding="0,0,0,1"
           Background="{DynamicResource Surface}" BorderThickness="1" BorderBrush="{DynamicResource Edge}">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Margin="18,0,18,17">
-        <DockPanel Height="72">
-          <Border Width="38" Height="38" Margin="0,0,12,0" Background="{DynamicResource AccentSoft}" CornerRadius="10">
-            <ui:Symbol x:Name="Glyph" Kind="Save" Width="22" Height="22" Foreground="{DynamicResource Accent}"/>
-          </Border>
-          <StackPanel VerticalAlignment="Center">
-            <TextBlock x:Name="Heading" FontSize="17" FontWeight="SemiBold"/>
-            <TextBlock x:Name="FileLabel" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{DynamicResource Secondary}" Margin="0,2,0,0"/>
-          </StackPanel>
-        </DockPanel>
-        <Border Style="{StaticResource Group}" Padding="16,15" Margin="0,0,0,12">
-          <StackPanel>
-            <TextBlock x:Name="Summary" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Text="正在检查文件…"/>
-            <Viewbox x:Name="ImageStrip" StretchDirection="DownOnly" Visibility="Collapsed" HorizontalAlignment="Left" Margin="-3,12,-3,4">
-              <UniformGrid x:Name="Filmstrip" Rows="1"/>
-            </Viewbox>
-            <TextBlock x:Name="Detail" Foreground="{DynamicResource Secondary}" Margin="0,7,0,0" TextWrapping="Wrap" LineHeight="21"/>
-            <ProgressBar x:Name="Progress" Height="3" Margin="0,14,0,0" IsIndeterminate="True" Background="{DynamicResource Overlay}"
-                         Foreground="{DynamicResource Accent}" BorderThickness="0"/>
-          </StackPanel>
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+        <RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+      <DockPanel Height="72" Margin="18,0">
+        <Border Width="38" Height="38" Margin="0,0,12,0" Background="{DynamicResource AccentSoft}" CornerRadius="10">
+          <ui:Symbol x:Name="Glyph" Kind="Save" Width="22" Height="22" Foreground="{DynamicResource Accent}"/>
         </Border>
-        <TextBlock x:Name="Hint" Style="{StaticResource Small}" Margin="2,0,2,17"/>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock x:Name="Heading" FontSize="17" FontWeight="SemiBold"/>
+          <TextBlock x:Name="FileLabel" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{DynamicResource Secondary}" Margin="0,2,0,0"/>
+        </StackPanel>
+      </DockPanel>
+      <ScrollViewer x:Name="Review" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                    PanningMode="VerticalOnly">
+        <StackPanel Margin="18,0">
+          <Border Style="{StaticResource Group}" Padding="16,15" Margin="0,0,0,12">
+            <StackPanel>
+              <TextBlock x:Name="Summary" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Text="正在检查文件…"/>
+              <Viewbox x:Name="ImageStrip" StretchDirection="DownOnly" Visibility="Collapsed" HorizontalAlignment="Left" Margin="-3,12,-3,4">
+                <UniformGrid x:Name="Filmstrip" Rows="1"/>
+              </Viewbox>
+              <TextBlock x:Name="Detail" Foreground="{DynamicResource Secondary}" Margin="0,7,0,0" TextWrapping="Wrap" LineHeight="21"/>
+              <ProgressBar x:Name="Progress" Height="3" Margin="0,14,0,0" IsIndeterminate="True" Background="{DynamicResource Overlay}"
+                           Foreground="{DynamicResource Accent}" BorderThickness="0"/>
+            </StackPanel>
+          </Border>
+          <Border x:Name="RulesCard" Style="{StaticResource Group}" Padding="15,9,15,12" Margin="0,0,0,12" Visibility="Collapsed">
+            <StackPanel>
+              <CheckBox x:Name="IncludeRules" Style="{StaticResource Switch}" Content="导入排除规则"
+                        Checked="ChoiceChanged" Unchecked="ChoiceChanged"/>
+              <TextBlock x:Name="RuleCounts" Foreground="{DynamicResource Secondary}" TextWrapping="Wrap" LineHeight="20" Margin="0,2,0,0"/>
+              <TextBlock x:Name="RuleHelp" Style="{StaticResource Small}" Margin="0,6,0,0"/>
+              <Button x:Name="InspectRules" Style="{StaticResource Flat}" HorizontalAlignment="Left" Height="28"
+                      Foreground="{DynamicResource Accent}" Margin="-5,5,0,-3" Click="ToggleRules" Content="查看规则"/>
+              <ListBox x:Name="RuleList" Visibility="Collapsed" AutomationProperties.Name="本次排除规则" MaxHeight="158" VirtualizingPanel.ScrollUnit="Pixel"
+                       ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                       Margin="0,9,0,0" Background="Transparent" BorderThickness="0">
+                <ListBox.ItemContainerStyle>
+                  <Style TargetType="ListBoxItem">
+                    <Setter Property="AutomationProperties.Name" Value="{Binding Accessible}"/>
+                    <Setter Property="Template">
+                      <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                          <Border x:Name="Tile" Background="{DynamicResource Overlay}" CornerRadius="7" Margin="0,0,3,6" Padding="9,7">
+                            <StackPanel>
+                              <TextBlock Text="{Binding State}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
+                              <TextBlock Text="{Binding Condition}" Margin="0,3,0,0" Style="{StaticResource Small}"/>
+                              <TextBlock Text="{Binding Value}" Margin="0,3,0,0" Foreground="{DynamicResource Secondary}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                          </Border>
+                          <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Tile" Property="Background" Value="{DynamicResource AccentSoft}"/></Trigger>
+                          </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                      </Setter.Value>
+                    </Setter>
+                  </Style>
+                </ListBox.ItemContainerStyle>
+              </ListBox>
+            </StackPanel>
+          </Border>
+          <TextBlock x:Name="Hint" Style="{StaticResource Small}" Margin="2,0,2,1"/>
+        </StackPanel>
+      </ScrollViewer>
+      <DockPanel Grid.Row="2" Margin="18,16,18,17">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <Button x:Name="Cancel" MinWidth="82" Click="CancelClicked" Content="取消"/>
           <Button x:Name="Apply" MinWidth="100" Margin="8,0,0,0" Style="{StaticResource Primary}" Click="ApplyClicked" Visibility="Collapsed"/>
         </StackPanel>
-      </StackPanel>
-    </ScrollViewer>
+        <TextBlock x:Name="Included" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="12" TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource Accent}" Visibility="Collapsed"/>
+      </DockPanel>
+    </Grid>
   </Border>
 </UserControl>

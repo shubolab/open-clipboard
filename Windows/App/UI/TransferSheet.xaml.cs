@@ -10,13 +10,14 @@ using OpenClipboard.Core;
 namespace OpenClipboard.UI;
 
 internal sealed class TransferPlan(string summary, string detail, string hint, string command,
-    Func<CancellationToken, Task<string>> commit)
+    Func<CancellationToken, Task<string>> commit, TransferRules? rules = null)
 {
     public string Summary { get; } = summary;
     public string Detail { get; } = detail;
     public string Hint { get; } = hint;
     public string Command { get; } = command;
     public Func<CancellationToken, Task<string>> Commit { get; } = commit;
+    internal TransferRules? Rules { get; } = rules;
 }
 
 internal interface ISheet
@@ -60,6 +61,7 @@ public partial class TransferSheet : UserControl, ISheet
                 Hint.Text = next.Hint;
                 Apply.Content = next.Command;
                 Apply.Visibility = Visibility.Visible;
+                if (next.Rules != null) ShowRuleOption(next.Rules);
                 StageChanged?.Invoke("等待确认");
             }
             catch (Exception error) { Failed(error); }
@@ -129,6 +131,7 @@ public partial class TransferSheet : UserControl, ISheet
             _ => "请检查文件、磁盘空间及访问权限后重试。"
         };
         Hint.Text = "没有提交本次更改。";
+        HideRules();
         Apply.Visibility = Visibility.Collapsed;
         plan = null;
         Cancel.Content = "关闭";
@@ -137,14 +140,18 @@ public partial class TransferSheet : UserControl, ISheet
 
     private async void ApplyClicked(object sender, RoutedEventArgs e)
     {
-        if (running || plan == null || completion.Task.IsCompleted) return;
+        if (running || plan == null || completion.Task.IsCompleted || !Apply.IsEnabled) return;
+        var commit = IncludeRules.IsChecked == true ? plan.Rules?.Commit :
+            plan.Rules?.Required == true ? null : plan.Commit;
+        if (commit == null) return;
         running = true;
         Apply.IsEnabled = false;
+        HideRules();
         Progress.Visibility = Visibility.Visible;
         Summary.Text = "正在处理…";
         StageChanged?.Invoke("正在处理");
         Cancel.Focus();
-        try { result = await plan.Commit(cancellation.Token); }
+        try { result = await commit(cancellation.Token); }
         catch (Exception error) { Failed(error); }
         finally { FinishStep(); }
     }

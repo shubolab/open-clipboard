@@ -36,6 +36,7 @@ public partial class MainWindow
 
     internal async void SwitchView(ViewMode view)
     {
+        if (applyingPortableRules) return;
         CancelSelection();
         pending?.Cancel();
         if (CurrentView == view) return;
