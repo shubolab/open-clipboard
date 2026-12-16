@@ -75,6 +75,9 @@
               <CheckBox x:Name="Paste" Style="{StaticResource Switch}" Click="SwitchChanged" Content="选取后自动粘贴"/>
               <TextBlock Style="{StaticResource Small}" Text="在目标应用按呼出快捷键。只想复制时按 Ctrl + C。" Margin="0,0,0,6"/>
               <Border Style="{StaticResource SeparatorLine}"/>
+              <CheckBox x:Name="Promote" Style="{StaticResource Switch}" Click="SwitchChanged"
+                        Content="再次取用时移到历史顶部" ToolTip="复制或粘贴历史记录时更新时间。分组的手动顺序保持不变。"/>
+              <Border Style="{StaticResource SeparatorLine}"/>
               <CheckBox x:Name="Plain" Style="{StaticResource Switch}" Click="SwitchChanged" Content="默认使用纯文本"/>
               <TextBlock x:Name="FormatNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,6"/>
             </StackPanel>

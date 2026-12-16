@@ -41,7 +41,7 @@ public partial class MainWindow
             var value = action(history);
             return (value, history.Items, history.Groups);
         });
-        if (!exiting)
+        if (!exiting && (groups != result.Groups || !items.SequenceEqual(result.Items)))
         {
             ApplySnapshot(result.Items, result.Groups);
             if (IsVisible) Refresh(SelectedId);

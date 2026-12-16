@@ -192,7 +192,8 @@ internal static partial class Program
             panel.HandleAction("Copy", first);
             WaitFor(() => panel.Toast.IsVisible, "confirmation notice");
             Check(Clipboard.GetText() == "text from outside", "round trip from history to another reader");
-            Check(panel.List.Items.Count == 2 && ((UI.Row)panel.List.Items[0]).Clip.Id == first.Clip.Id, "reuse without duplicating");
+            Check(panel.List.Items.Count == 2 && ((UI.Row)panel.List.Items[1]).Clip == first.Clip &&
+                ((UI.Row)panel.List.SelectedItem).Clip.Id == first.Clip.Id, "default reuse preserves timestamp, order and selection");
             WaitFor(() => history.Usage.Added == 2 && history.Usage.Copies == 1 && history.Usage.Pastes == 0,
                 "two captures and one completed clipboard copy");
             KeyDown(panel, System.Windows.Input.Key.Escape);
@@ -234,6 +235,7 @@ internal static partial class Program
             panel.Close();
             CheckDeferredCommands(io);
             CheckNativeFileModes(io);
+            CheckReusePreference(io);
         }
         finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
     }

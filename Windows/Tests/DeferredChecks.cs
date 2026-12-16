@@ -17,6 +17,9 @@ internal static partial class Program
     private static void CheckDeferredCommands(SerialWorker io)
     {
         using var history = History.Demo(Enumerable.Range(0, 153).Select(i => Text($"异步窗口 {i:D3}")));
+        var settings = history.Settings.Clone();
+        settings.KeepOrder = false;
+        history.Save(settings);
         var panel = new MainWindow(history, io);
         panel.AttachClipboard();
         panel.Open();
@@ -59,8 +62,10 @@ internal static partial class Program
             panel.Close();
             panel.Open();
             Check(!panel.List.IsHitTestVisible, "reopen waits for refreshed query " + view);
+            long expectedCopies = history.Usage.Copies + 1;
             panel.SelectOrDefer(MainWindow.Pick.Take, 1);
-            WaitFor(() => Clipboard.GetText() == slot.Clip.Text, "deferred digit respects restored viewport " + view);
+            WaitFor(() => history.Usage.Copies == expectedCopies, "completion of deferred digit " + view);
+            Check(Clipboard.GetText() == slot.Clip.Text, "deferred digit respects restored viewport " + view);
             WaitFor(() => panel.List.IsHitTestVisible && ((Row)panel.List.Items[0]).Clip.Id == slot.Clip.Id,
                 "only the chosen visible slot was delivered " + view);
         }
@@ -80,14 +85,62 @@ internal static partial class Program
         panel.Search.Text = "异步窗口 05";
         panel.MoveOrDefer(1);
         panel.SelectAllOrDefer();
+        var nextCopy = history.Usage.Copies + 1;
         panel.SelectOrDefer(MainWindow.Pick.Copy);
-        WaitFor(() => Clipboard.GetText() == string.Join("\r\n", subset.Select(c => c.Text)),
+        WaitFor(() => history.Usage.Copies == nextCopy, "completion of queued select-all");
+        Check(Clipboard.GetText() == string.Join("\r\n", subset.Select(c => c.Text)),
             "queued select-all and copy use the new results in display order");
         WaitFor(() => panel.List.IsHitTestVisible && panel.List.SelectedItems.Count == subset.Length,
             "queued selection remains intact after copy");
         panel.MoveSelection(-1, true);
         Check(panel.List.SelectedItems.Count == subset.Length - 1, "contract all after deferred copy");
         CheckPinnedRefresh(panel, history, io);
+        panel.Disconnect();
+        panel.Close();
+    }
+
+    private static void CheckReusePreference(SerialWorker io)
+    {
+        using var history = History.Demo([Text("如意"), Text("海棠"), Text("锦绣")]);
+        var panel = new MainWindow(history, io);
+        panel.AttachClipboard();
+        panel.Open();
+        WaitFor(() => panel.List.IsHitTestVisible && panel.List.Items.Count == 3, "reuse order fixture");
+        var before = history.Items;
+        var last = before.Last();
+        var dbCopy = panel.CopyLibrary([last], false, null, default);
+        WaitFor(() => dbCopy.IsCompleted, "database keep order");
+        dbCopy.GetAwaiter().GetResult();
+        Check(history.Items.SequenceEqual(before) && Clipboard.GetText() == last.Text, "database keeps time on use");
+        void Set(bool enabled)
+        {
+            panel.Settings();
+            Pump();
+            var settings = (SettingsPage)panel.Page.Content;
+            settings.SelectSection(SettingsSection.General);
+            Check(settings.Promote.IsChecked == !enabled, "reuse switch reflects previous value");
+            settings.Promote.IsChecked = enabled;
+            settings.Promote.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitFor(() => history.Settings.KeepOrder != enabled, "persist reuse option");
+            io.Run(() => true).Wait();
+            Pump();
+            panel.ShowHistory();
+            WaitFor(() => panel.List.IsHitTestVisible, "reuse preference applied");
+        }
+        Set(true);
+        panel.List.SelectedIndex = 2;
+        panel.SelectOrDefer(MainWindow.Pick.Copy);
+        WaitFor(() => ((Row)panel.List.Items[0]).Clip.Id == last.Id && panel.List.IsHitTestVisible, "promotion enabled");
+        Check(history.Items[0].CopiedUtc > last.CopiedUtc && Clipboard.GetText() == last.Text, "promote successful panel copy");
+        Set(false);
+        before = history.Items;
+        panel.List.SelectedIndex = 1;
+        panel.MoveSelection(1, true);
+        panel.SelectOrDefer(MainWindow.Pick.Copy);
+        WaitFor(() => history.Usage.Copies == 3, "wait for the writer to release the clipboard");
+        Check(Clipboard.GetText() == before[1].Text + "\r\n" + before[2].Text && panel.List.IsHitTestVisible,
+            "two rows copied in display order");
+        Check(history.Items.SequenceEqual(before) && panel.List.SelectedItems.Count == 2, "keep multi-selection and time");
         panel.Disconnect();
         panel.Close();
     }
@@ -117,7 +170,8 @@ internal static partial class Program
         }
         panel.SelectAllOrDefer();
         panel.TakeFormat((Row)panel.List.SelectedItem, true, OutputFormat.Paths);
-        WaitFor(() => Clipboard.GetText() == string.Join("\r\n", paths), "explicit full paths still copy text");
+        WaitFor(() => history.Usage.Copies == 4, "completion of explicit path copy");
+        Check(Clipboard.GetText() == string.Join("\r\n", paths), "explicit full paths still copy text");
         Check(!Clipboard.ContainsFileDropList(), "explicit paths do not paste a file");
         panel.Disconnect();
         panel.Close();

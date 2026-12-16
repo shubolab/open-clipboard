@@ -65,6 +65,7 @@ public partial class SettingsPage : UserControl
             : "到期后删除普通记录，已分组的只从首页隐藏。置顶不受影响。";
         ResumeLabel.Text = ResumeChoices[(int)prefs.Resume];
         Paste.IsChecked = prefs.AutoPaste;
+        Promote.IsChecked = !prefs.KeepOrder;
         Plain.IsChecked = prefs.PlainText;
         FormatNote.Text = prefs.PlainText
             ? "忽略文本格式。按 Shift + Enter 临时使用原格式。"
@@ -111,6 +112,7 @@ public partial class SettingsPage : UserControl
     {
         p.Paused = Record.IsChecked != true;
         p.AutoPaste = Paste.IsChecked == true;
+        p.KeepOrder = Promote.IsChecked != true;
         p.PlainText = Plain.IsChecked == true;
         p.NearPointer = NearPointer.IsChecked == true;
         p.Vim = Vim.IsChecked == true;

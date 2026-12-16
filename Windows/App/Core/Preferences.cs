@@ -15,6 +15,9 @@ internal sealed class Preferences
     [DataMember] public bool WelcomePending { get; set; }
     [DataMember] public bool AutoPaste { get; set; } = true;
     [DataMember] public bool PlainText { get; set; }
+    // Older versions always promoted reused records. A missing field is
+    // false when deserialized, so only new profiles keep their original time.
+    [DataMember] public bool KeepOrder { get; set; } = true;
     [DataMember] public bool NearPointer { get; set; }
     [DataMember] public bool FloatInTaskbar { get; set; }
     [DataMember] public Dictionary<string, ViewMode>? Views { get; set; }

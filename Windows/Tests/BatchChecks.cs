@@ -48,10 +48,28 @@ internal static partial class Program
             Fails<InvalidOperationException>(() => history.Used(first, long.MaxValue), "rollback stale batch");
             Fails<InvalidOperationException>(() => history.Used(first, first), "repeated use requires a unique selection");
             Check(order.SequenceEqual(history.Items.Select(c => c.Id)), "stale batch leaves previous order intact");
+            var oldItems = history.Items;
+            Check(history.Settings.KeepOrder, "new library keeps copy order on reuse");
+            history.Used(first, second, third);
+            Check(history.Items.SequenceEqual(oldItems), "preserve every timestamp and position on reuse");
+            var sample = history.Add(new Entry(Text("sample").Item.With(sample: true, time: DateTime.UtcNow.AddMinutes(-10))));
+            history.Used(sample.Id, first);
+            var promoted = history.Items.Single(c => c.Id == sample.Id);
+            Check(!promoted.Sample && promoted.CopiedUtc == sample.CopiedUtc && history.Items.Last() == promoted,
+                "a used sample becomes permanent without moving to the front");
+            history.Delete(sample.Id);
+            var settings = history.Settings.Clone();
+            settings.KeepOrder = false;
+            history.Save(settings);
             history.Used(first, second, third);
             Check(history.Items.Length == order.Length && history.Items[0].Pinned, "no merged history entry and no lost pins");
         }
         using var reloaded = new History(path);
+        Check(!reloaded.Settings.KeepOrder, "move reused option survives restart");
+        using var legacy = new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes("{\"Limit\":300,\"PlainText\":true}"));
+        var previous = (Preferences)new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(Preferences)).ReadObject(legacy);
+        previous.Validate();
+        Check(previous.PlainText && !previous.KeepOrder, "missing preference retains old Windows order");
         Check(reloaded.Items.Take(3).Select(c => c.Id).SequenceEqual(new[] { first, second, third }),
             "reload keeps batch order");
         Check(reloaded.Get(second).Item.HasFormatting && reloaded.Get(second).Attachment != null, "batch retains originals");

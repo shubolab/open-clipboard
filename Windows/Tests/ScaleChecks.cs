@@ -45,6 +45,13 @@ internal static partial class Program
         Check(history.GetSelection(reversed).Item.Text == string.Join("\r\n", lines.Reverse()), "complete reversed copy");
         Elapsed("prepare selection");
         history.Used(reversed);
+        Check(history.Items.SequenceEqual(items), "default reuse leaves all ten thousand original times intact");
+        Elapsed("reuse without sorting");
+        var settings = history.Settings.Clone();
+        settings.KeepOrder = false;
+        history.Save(settings);
+        watch.Restart();
+        history.Used(reversed);
         Check(history.Items.Select(c => c.Id).SequenceEqual(reversed), "reverse reuse in one commit");
         Elapsed("reuse selection");
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());

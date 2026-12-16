@@ -353,6 +353,18 @@ internal sealed partial class History : IDisposable
     public void Used(params long[] ids)
     {
         var indices = Positions(ids);
+        if (Settings.KeepOrder)
+        {
+            // Reusing an example still makes it a regular record. Other
+            // entries need no SQL at all when their timestamp is preserved.
+            var samples = indices.Where(index => items[index].Sample).ToArray();
+            if (samples.Length == 0) return;
+            Change(list =>
+            {
+                foreach (int index in samples) Replace(list, list[index], list[index].With(sample: false), index);
+            });
+            return;
+        }
         Change(list =>
         {
             var now = DateTime.UtcNow;
