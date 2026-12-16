@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.2.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.2.0-preview/Open-Clipboard-0.2.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.2.0-preview/Open-Clipboard-0.2.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.2.0-preview)
+[下载 0.2.1 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.2.1-preview/Open-Clipboard-0.2.1-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.2.1-preview/Open-Clipboard-0.2.1-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.2.1-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -36,6 +36,8 @@
 | 清除搜索并回到首组顶部 | Ctrl + R |
 | 打开或收起预览、切换记录、长文本翻段 | 空格、↑ / ↓、← / → |
 | 查找下一处或上一处 | 预览中按 F3 或 Ctrl + G，加 Shift 反向查找 |
+| 打开候选菜单、保存文本或图片 | Shift + F10、Ctrl + S |
+| 在资源管理器定位文件或用浏览器打开网页 | Ctrl + O |
 | 快速取用 | 按住 Alt 查看编号，按 Alt + 1–9 选择可见记录 |
 | 确认当前条目 | Enter、双击，或在列表按 Ctrl + V |
 | 连选或间隔多选 | 在列表按 Shift + ↑ / ↓，或按住 Ctrl 点击多条 |
@@ -52,8 +54,17 @@
 - 多条文字、链接和颜色按列表从上到下的顺序合并，用换行分隔，一次粘贴为纯文本，总量最多 524,288 个 UTF-16 单元。多组文件按同样顺序合并，最多 512 个路径。历史中的原格式保留。多选时按回车、双击选区或用右键操作，数字快选仍只取一条。图片请单独选取。
 - 默认保留带有 Unicode 文本副本的 HTML、RTF 格式。设置可改为默认使用纯文本，也可以从右键菜单临时选择另一种格式。搜索框和编辑器中的 **Ctrl + V** 仍用于输入文字。预览中按 **Enter** 取用整条记录，选中文字后按 **Ctrl + C** 只复制选区。
 - 已有的纯文本历史无法恢复更早丢失的样式，请重新复制来源文字。预览只显示正文，编辑并保存改动会将该条转为纯文本。纯文本快捷键保留图片和文件本身，复制文件路径请用右键菜单。
-- 右键文件记录可复制完整路径。右上角图钉用于固定窗口，条目内的图钉保护该记录免被普通清理删除。未改动的示例可以在设置里移除。
+- 右键文件记录选择「复制为 → 完整路径」，也可以通过「粘贴为」输入路径。右上角图钉用于固定窗口，条目内的图钉保护该记录免被普通清理删除。未改动的示例可以在设置里移除。
 - 设置可选择跟随系统、浅色或深色，调整浮窗位置和呼出键。首次从开始菜单打开会保留任务栏窗口。通过快捷键临时唤出的面板切走后会收起。 如需从任务栏或辅助工具定位浮窗，可打开「在任务栏显示浮窗」，下次呼出时生效。
+
+## 预览和转换
+
+- 右键或 **Shift + F10** 打开菜单，选「复制为」，有自动粘贴目标时也能选「粘贴为」。支持短划线、星号、编号列表和移除行首标记。空行占用编号，CRLF 计一行。列表会去除行首尾空白，以 Windows 换行结束。转换仅对本次生效，保留历史原文，转换结果按 UTF-8 计最多 32 MiB。
+- 单个网址、逐行复制的多个网址或多选链接可生成 Markdown。有自定义标题时使用标题，整组网址每行以网址为标签。最多识别一条记录中的 128 个 HTTP(S) 地址。浏览记录不会自动联网。
+- 文件和链接预览优先定位到最符合搜索词的一项。用 **← / →** 或上方下拉菜单切换，复制和粘贴保留整组。**Ctrl + O** 在资源管理器定位文件，或在默认浏览器打开网址。多项记录在列表按快捷键会先显示选择菜单。路径已失效时可继续复制为文本。
+- 在[颜色预览](Docs/color.png)点击 HEX 或 RGB 直接复制色值。**Ctrl + S** 另存完整 UTF-8 文本、文件路径或原尺寸 PNG。在编辑器中此快捷键仍为保存编辑。
+
+[文件组预览](Docs/files.png) · [链接组预览](Docs/links.png)
 
 ## 分组和整理
 
