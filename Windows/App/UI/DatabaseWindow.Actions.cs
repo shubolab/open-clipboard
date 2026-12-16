@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using OpenClipboard.Core;
 using OpenClipboard.Platform;
@@ -192,7 +193,7 @@ public partial class DatabaseWindow
     {
         if (ParentOf<DataGridRow>(e.OriginalSource) == null) return;
         e.Handled = true;
-        OpenRowMenu();
+        OpenRowMenu((Keyboard.Modifiers & ModifierKeys.Alt) != 0);
     }
 
     private void ShareRecords(bool link = false)
@@ -202,9 +203,22 @@ public partial class DatabaseWindow
         panel.ShareItems(this, selected.Select(r => r.Clip).ToArray(), () => Ready && selected.SequenceEqual(Chosen()), link);
     }
 
-    private void OpenRowMenu()
+    private void OpenRowMenu(bool extended, bool keyboard = false)
     {
         if (!Ready || Table.SelectedItems.Count == 0) return;
+        var menu = CreateRowMenu(extended);
+        if (keyboard && Table.SelectedItem != null)
+        {
+            Table.ScrollIntoView(Table.SelectedItem);
+            Table.UpdateLayout();
+            menu.PlacementTarget = Table.ItemContainerGenerator.ContainerFromItem(Table.SelectedItem) as UIElement ?? Table;
+            menu.Placement = PlacementMode.Bottom;
+        }
+        menu.IsOpen = true;
+    }
+
+    internal ContextMenu CreateRowMenu(bool extended)
+    {
         var selected = Chosen();
         var menu = new ContextMenu { PlacementTarget = Table };
         void Add(string label, Action run, string key = "", bool danger = false) => Option(menu, label, () =>
@@ -215,6 +229,7 @@ public partial class DatabaseWindow
         if (selected.Length == 1)
         {
             Add("预览记录", ShowPreview, "Space");
+            Add("检查数据格式…", () => panel.ShowInspector(selected[0].Clip));
             if (selected[0].Row.Targets is { Count: > 0 } targets)
                 TargetCommands.Add(menu, targets, locate =>
                 {
@@ -236,7 +251,12 @@ public partial class DatabaseWindow
         var content = selected.Select(r => r.Clip).ToArray();
         if (FilePictures.Supports(content, false)) Add("复制为图片内容（当前文件）", () => Copy(null, OutputFormat.FilePictures));
         if (FilePictures.Supports(content, true)) Add("复制为图片内容（已存快照）", () => Copy(null, OutputFormat.SnapshotPictures));
-        if (SharePackage.Supports(content))
+        if (extended && selected.Length == 1)
+            Add("导出原始数据…", async () =>
+            {
+                if (await panel.ExportNative(this, selected[0].Clip) is string result) Notice(result);
+            }, "JSON");
+        else if (SharePackage.Supports(content))
             Add("共享…", () => ShareRecords(), "Alt+K");
         if (selected.Length == 1 || selected.All(r => r.Clip.Editable) || selected.All(r => r.Clip.Kind == Kind.Files))
             Add("复制", () => Copy(null), "Ctrl+C");
@@ -259,7 +279,7 @@ public partial class DatabaseWindow
         if (selected.Any(r => r.Clip.Hidden)) Add("在首页显示", RestoreHome);
         menu.Items.Add(new Separator());
         Add($"从数据库删除 {selected.Length:N0} 条…", RequestDelete, "Del", true);
-        menu.IsOpen = true;
+        return menu;
     }
 
     private async void Copy(bool? plain, OutputFormat? format = null)

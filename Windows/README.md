@@ -93,6 +93,7 @@ $check.ExitCode
 | 在内容中查找、在编辑器中替换 | Ctrl + F、Ctrl + H |
 | 查找下一处或上一处 | 预览中按 F3 或 Ctrl + G，加 Shift 反向查找 |
 | 打开候选菜单、保存文本、PDF 或图片 | Shift + F10、Ctrl + S |
+| 单条记录的扩展菜单（导出原始数据） | Alt + 右键、Ctrl + Shift + F10 |
 | 打开 Windows 共享面板 | Alt + K |
 | 用默认应用打开常用本机文档、图片和影音，或用浏览器打开网址 | Ctrl + O |
 | 在资源管理器中定位原文件 | Ctrl + Shift + O |
@@ -282,7 +283,8 @@ $check.ExitCode
 - 明确的[网址格式](Docs/inspector-url.png)（`UniformResourceLocatorW`、`UniformResourceLocator` 和 `text/uri-list`）含单个 HTTP 或 HTTPS 网址时，核对域名后点「在浏览器中打开」。普通文本、网址列表、包含账号信息或截断的地址不提供该操作。
 - 按 **Ctrl + H** 在[预览和原始字节](Docs/inspector-dark.png)之间切换。**Ctrl + C** 复制当前选中文字或预览，包括缩小的图片。复制原图请使用历史面板。文本最多显示前 48,000 字节，十六进制最多 4,096 字节。PNG、JPEG、BMP、GIF、TIFF 和兼容的 DIB 预览限 32 MiB、1,600 万像素，最长边缩到 1,600 像素。Windows 可能要求来源应用先提供完整格式数据。
 - 选中 `Portable Document Format`、`application/pdf` 等 [PDF 格式](Docs/inspector-pdf.png)，按 **Enter** 后用 **← / →**、**PgUp / PgDn** 或[预览下的按钮](Docs/inspector-pdf-small.png)翻页。**Ctrl + C** 复制当前页图片。切换到字节视图再切回来保留页码。最多读取 16 MiB，预览图最长边 1,600 像素。系统渲染器在单独的短时进程中工作，一次只渲染一页。加密、损坏或超出限制时可查看字节摘录。
-- 查看单条[历史记录](Docs/inspector.png)时可按 **Ctrl + S** 将已保存的 Windows 格式导出为 `type` 和 `data` 的 JSON 数组。Base64 数据按取用时的格式生成，可能包含文件路径、富文本元数据等敏感信息。这个文件未加密，仅供检查。要迁移历史请使用 PasteNow 导出。
+- 在历史面板或数据库中选中单条记录，按 **Alt + 右键** 或 **Ctrl + Shift + F10**，菜单里的「共享」会换成「导出原始数据」。也可在[历史记录查看器](Docs/inspector.png)中按 **Ctrl + S**。保存前请[核对格式和原始大小](Docs/raw-export.png)。取消、记录修改或删除时保留已有文件。
+- JSON 数组中的 `type` 为 Windows 格式名，`data` 为 Base64 编码的字节。只导出该条记录留存、能在取用时生成的表示，保留文本结束符、HTML 头等。文件列表只含路径。不会读取当前剪贴板，也不会补取未存下的格式。此 JSON 未加密，可能包含文件路径、来源网址或富文本元数据。要迁移历史请使用 PasteNow 导出。
 
 ## 数据库与备份
 

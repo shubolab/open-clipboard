@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
+using System.Text;
 using System.Threading;
 using OpenClipboard.Core;
 
@@ -14,12 +14,18 @@ namespace OpenClipboard.Platform;
 internal sealed class StoredFormats
 {
     private readonly Dictionary<uint, byte[]> native;
+    private readonly long id;
+    private readonly string digest;
     public ClipFormat[] Formats { get; }
+    public bool Matches(Clip item) => item.Id == id && item.Digest == digest;
+    public long SizeOf(ClipFormat format) => native[format.Id].LongLength;
 
     public StoredFormats(Entry entry)
     {
         if (entry.Item.Attached && entry.Attachment == null)
             throw new InvalidOperationException("记录的附件已不可用。");
+        id = entry.Item.Id;
+        digest = entry.Item.Digest;
         native = SystemClipboard.NativeFormats(entry);
         Formats = SystemClipboard.Describe(native);
     }
@@ -30,22 +36,33 @@ internal sealed class StoredFormats
         return FormatPreview.Create(format, native[format.Id]);
     }
 
-    [DataContract]
-    private sealed class Value
-    {
-        [DataMember(Order = 1)] public string type = "";
-        [DataMember(Order = 2)] public string data = "";
-    }
-
     public void Export(Stream stream, CancellationToken token = default)
     {
+        // Full chunks end on Base64 triplets. Bound both the writer's
+        // intermediate buffer and cancellation latency on large captures.
+        const int chunk = 24 * 1024;
         token.ThrowIfCancellationRequested();
-        var list = Formats.Select(format => new Value
+        using var json = JsonReaderWriterFactory.CreateJsonWriter(stream, new UTF8Encoding(false, true), ownsStream: false);
+        json.WriteStartElement("root");
+        json.WriteAttributeString("type", "array");
+        foreach (var format in Formats)
         {
-            type = format.Name, data = Convert.ToBase64String(native[format.Id])
-        }).ToArray();
-        token.ThrowIfCancellationRequested();
-        new DataContractJsonSerializer(typeof(Value[])).WriteObject(stream, list);
+            token.ThrowIfCancellationRequested();
+            json.WriteStartElement("item");
+            json.WriteAttributeString("type", "object");
+            json.WriteElementString("type", format.Name);
+            json.WriteStartElement("data");
+            var bytes = native[format.Id];
+            for (int offset = 0; offset < bytes.Length; offset += chunk)
+            {
+                token.ThrowIfCancellationRequested();
+                json.WriteBase64(bytes, offset, Math.Min(chunk, bytes.Length - offset));
+            }
+            json.WriteEndElement();
+            json.WriteEndElement();
+        }
+        json.WriteEndElement();
+        json.Flush();
         token.ThrowIfCancellationRequested();
     }
 }

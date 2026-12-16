@@ -12,6 +12,15 @@ namespace OpenClipboard.Tests;
 
 internal static partial class Program
 {
+    private sealed class CancellingStream(CancellationTokenSource cancel) : MemoryStream
+    {
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            base.Write(buffer, offset, count);
+            if (Length > 8192) cancel.Cancel();
+        }
+    }
+
     private static void CheckFormatPreview()
     {
         var unicode = new ClipFormat(13, "CF_UNICODETEXT");
@@ -130,6 +139,21 @@ internal static partial class Program
         Check(json.StartsWith("[{\"type\":\"HTML Format\",\"data\":\"") && json.Contains(Convert.ToBase64String(html)) &&
               json.Contains(Convert.ToBase64String(Encoding.Unicode.GetBytes("样例\0"))), "raw export includes native terminator and CF_HTML");
         Fails<OperationCanceledException>(() => saved.Export(Stream.Null, new CancellationToken(true)), "cancel raw export");
+        for (int i = 0; i < 3; ++i)
+        {
+            string text = new string('语', 95000 + i) + " 🍑\r\n";
+            var formats = new StoredFormats(Text(text));
+            using var multi = new MemoryStream();
+            formats.Export(multi);
+            string value = Convert.ToBase64String(Encoding.Unicode.GetBytes(text + "\0"));
+            Check(multi.CanWrite && Encoding.UTF8.GetString(multi.ToArray()).Replace("\\/", "/") ==
+                "[{\"type\":\"CF_UNICODETEXT\",\"data\":\"" + value + "\"}]", "chunked Base64 including terminal padding " + i);
+            Check(formats.SizeOf(formats.Formats.Single()) == (text.Length + 1) * 2, "display native byte count");
+            using var abort = new CancellationTokenSource();
+            using var partial = new CancellingStream(abort);
+            Fails<OperationCanceledException>(() => formats.Export(partial, abort.Token), "abort a single large value in flight");
+            Check(partial.Length is > 8192 and < 65536, "a cancelled stream writes at most one more block");
+        }
         var drop = new System.Windows.DataObject();
         drop.SetText("拖入的段落 🟢");
         var dropped = SystemClipboard.InspectDrop((System.Runtime.InteropServices.ComTypes.IDataObject)drop);

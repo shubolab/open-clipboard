@@ -52,9 +52,11 @@ public partial class MainWindow
         if (transient && IsVisible && !Topmost && Page.Content == null) Dismiss();
     }
 
-    internal Task<StoredFormats> LoadFormats(Core.Clip item) => worker.Run(() =>
+    internal Task<StoredFormats> LoadFormats(Core.Clip item, CancellationToken token = default) => worker.Run(() =>
     {
+        token.ThrowIfCancellationRequested();
         var entry = history.Get(item.Id);
+        token.ThrowIfCancellationRequested();
         if (entry.Item.Digest != item.Digest) throw new InvalidOperationException("这条记录已更改。");
         return new StoredFormats(entry);
     });
@@ -78,28 +80,46 @@ public partial class MainWindow
         finally { writing = false; }
     }
 
-    internal async Task<string?> ExportNative(InspectorWindow owner, Core.Clip item, StoredFormats data)
+    internal Task<string?> ExportNative(Window owner, Core.Clip item, StoredFormats? data = null)
     {
         var dialog = new SaveFileDialog
         {
             Title = "导出原始数据", Filter = "原始剪贴板数据 (*.json)|*.json", AddExtension = true,
             DefaultExt = ".json", FileName = $"Open Clipboard {item.Id} Formats.json", OverwritePrompt = true
         };
-        return await Transfer(owner, dialog, "Save", (path, _) =>
+        return Transfer(owner, dialog, "Save", (path, token) => PrepareNativeExport(item, path, token, data));
+    }
+
+    internal async Task<TransferPlan> PrepareNativeExport(Core.Clip item, string path, CancellationToken prepare,
+        StoredFormats? saved = null)
+    {
+        prepare.ThrowIfCancellationRequested();
+        if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("请将原始数据保存为 .json 文件。");
+        bool replace = File.Exists(path);
+        var data = saved ?? await LoadFormats(item, prepare);
+        if (!data.Matches(item)) throw new InvalidOperationException("检查的数据与记录不一致，请重新选择。");
+        Task<bool> Verify(CancellationToken token) => worker.Run(() =>
         {
-            if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("请将原始数据保存为 .json 文件。");
-            bool replace = File.Exists(path);
-            return Task.FromResult(new TransferPlan($"导出记录 #{item.Id} 的 {data.Formats.Length} 种格式",
-                string.Join("  ·  ", data.Formats.Select(f => f.Name)),
-                "此 JSON 未加密，包含所存格式的原始字节，可能含来源网址或路径。只用于检查数据。跨平台迁移请使用数据库的 PasteNow 导出。",
-                "导出原始数据", async token =>
-                {
-                    if (!items.Any(c => c.Id == item.Id && c.Digest == item.Digest))
-                        throw new InvalidOperationException("记录已更改，请重新选择。");
-                    await Task.Run(() => Exports.WriteFile(path, replace, stream => data.Export(stream, token)), token);
-                    return "原始数据已导出";
-                }));
+            token.ThrowIfCancellationRequested();
+            history.VerifySelection([item], null);
+            return true;
         });
+        if (saved != null) await Verify(prepare);
+        prepare.ThrowIfCancellationRequested();
+        return new TransferPlan($"导出记录 #{item.Id} 的 {data.Formats.Length} 种格式",
+            string.Join(Environment.NewLine, data.Formats.Select(f => $"{f.Name}  {DatabaseRow.Size(data.SizeOf(f))}")),
+            "此 JSON 未加密，包含已存格式的原始字节，可能含来源网址或文件路径。跨平台迁移请使用数据库的 PasteNow 导出。",
+            "导出原始数据", async token =>
+            {
+                await Verify(token);
+                await Task.Run(() => Exports.WriteFile(path, replace, stream => data.Export(stream, token), () =>
+                {
+                    // Another window can edit the record during a long write.
+                    Verify(token).GetAwaiter().GetResult();
+                    token.ThrowIfCancellationRequested();
+                }), token);
+                return "原始数据已导出";
+            });
     }
 }

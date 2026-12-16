@@ -111,7 +111,7 @@ public partial class MainWindow
         if (CanPaste && (text || files || pictures && CanPastePictures)) menu.Items.Add(Submenu(false));
     }
 
-    private void KeyboardMenu()
+    private void KeyboardMenu(bool extended)
     {
         if (Keyboard.FocusedElement == SettingsButton)
         {
@@ -129,6 +129,6 @@ public partial class MainWindow
         if (Selected is not Row row || Busy || writing) return;
         List.ScrollIntoView(row);
         List.UpdateLayout();
-        ShowMenu(row, null, true);
+        ShowMenu(row, null, true, extended);
     }
 }

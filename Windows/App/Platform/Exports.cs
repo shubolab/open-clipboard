@@ -43,7 +43,7 @@ internal static class Exports
         WriteFile(destination, replace, stream => stream.Write(image.Bytes, 0, image.Bytes.Length));
     }
 
-    public static void WriteFile(string destination, bool replace, Action<Stream> write)
+    public static void WriteFile(string destination, bool replace, Action<Stream> write, Action? beforeCommit = null)
     {
         string path = Path.GetFullPath(destination);
         string temporary = Path.Combine(Path.GetDirectoryName(path), ".open-clipboard-" + Guid.NewGuid().ToString("N") + ".tmp");
@@ -56,6 +56,7 @@ internal static class Exports
                 write(output);
                 output.Flush(true);
             }
+            beforeCommit?.Invoke();
             if (replace) File.Replace(temporary, path, null);
             else File.Move(temporary, path);
             created = false;

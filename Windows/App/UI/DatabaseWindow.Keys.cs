@@ -28,6 +28,7 @@ public partial class DatabaseWindow
         }
         bool ctrl = Keyboard.Modifiers == ModifierKeys.Control;
         bool shift = Keyboard.Modifiers == ModifierKeys.Shift;
+        bool ctrlShift = Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift);
         bool bare = Keyboard.Modifiers == ModifierKeys.None;
         var detail = PreviewContent.Content as DetailPage;
         if (detail != null && detail.HandleFindKey(e)) return;
@@ -53,12 +54,12 @@ public partial class DatabaseWindow
         else if (ctrl && key == Key.Z && removed != null && confirming == null)
         { if (!e.IsRepeat) ActionClicked(sender, e); }
         else if (ctrl && key == Key.P && SelectedOrMany()) { if (!e.IsRepeat) SetMembership(Filter.Pinned); }
-        else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.P && Selected != null)
+        else if (ctrlShift && key == Key.P && Selected != null)
         { if (!e.IsRepeat) DetachClicked(sender, e); }
         else if (ctrl && key == Key.M && SelectedOrMany()) { if (!e.IsRepeat) MembersClicked(sender, e); }
         else if (key == Key.C && (!ctrl || detail?.HasManualSelection != true) && panel.PasteKeys.Copy(Keyboard.Modifiers, out var plain))
         { if (!e.IsRepeat) Copy(plain); }
-        else if (key == Key.O && (ctrl || Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)) &&
+        else if (key == Key.O && (ctrl || ctrlShift) &&
             Selected?.Row.Targets != null) { if (!e.IsRepeat) OpenSelectedTarget(!ctrl); }
         else if (ctrl && key == Key.S && SelectedOrMany())
         {
@@ -73,7 +74,8 @@ public partial class DatabaseWindow
         else if (ctrl && key == Key.E && Table.SelectedItems.Count > 1)
         { if (!e.IsRepeat) panel.ChoosePicture(Chosen().Select(r => r.Row).ToArray(), this); }
         else if (bare && key == Key.Delete && SelectedOrMany()) { if (!e.IsRepeat) RequestDelete(); }
-        else if (bare && key == Key.Apps || shift && key == Key.F10) OpenRowMenu();
+        else if (bare && key == Key.Apps || (shift || ctrlShift) && key == Key.F10)
+        { if (!e.IsRepeat) OpenRowMenu(ctrlShift, keyboard: true); }
         else if (bare && key is Key.Space or Key.Enter && Keyboard.FocusedElement is not Button)
         {
             if (!e.IsRepeat)
@@ -83,7 +85,7 @@ public partial class DatabaseWindow
             }
         }
         else if (detail != null && (key == Key.F3 && (bare || shift) || key == Key.G &&
-            (ctrl || Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))))
+            (ctrl || ctrlShift)))
             detail.Jump(shift || !bare && !ctrl);
         else if (detail != null && bare && key is Key.Left or Key.Right && detail.Paged) detail.Flip(key == Key.Left ? -1 : 1);
         else if (detail != null && bare && key is Key.Up or Key.Down && Selected != null)

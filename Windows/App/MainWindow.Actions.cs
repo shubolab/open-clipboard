@@ -398,7 +398,7 @@ public partial class MainWindow
     {
         if (loading || writing) return;
         long id = row.Clip.Id;
-        if (Multiple && List.SelectedItems.Contains(row) && action is "Edit" or "Title")
+        if (Multiple && List.SelectedItems.Contains(row) && action is "Edit" or "Title" or "ExportNative")
         {
             if (action == "Edit") ChoosePicture(OrderedSelection(), this);
             else Notice("请先单独选中要操作的记录。");
@@ -416,6 +416,9 @@ public partial class MainWindow
             case "Preview": Detail(row, false); break;
             case "Detach": PinPreview(row); break;
             case "Inspect": ShowInspector(row.Clip); break;
+            case "ExportNative":
+                if (await ExportNative(this, row.Clip) is string message) Notice(message);
+                break;
             case "Save": ExportSelection(row); break;
             case "Share": ShareSelection(row); break;
             case "Title": Rename(row); break;
@@ -486,7 +489,10 @@ public partial class MainWindow
         }
     }
 
-    private void ShowMenu(Row row, Button? anchor, bool keyboard = false)
+    private void ShowMenu(Row row, Button? anchor, bool keyboard = false, bool extended = false) =>
+        OpenPopup(CreateRowMenu(row, anchor, keyboard, extended || (Keyboard.Modifiers & ModifierKeys.Alt) != 0));
+
+    internal ContextMenu CreateRowMenu(Row row, Button? anchor, bool keyboard, bool extended)
     {
         var valid = MenuValid(row);
         void Run(Action action)
@@ -578,17 +584,18 @@ public partial class MainWindow
             if (row.Targets is { Count: > 0 } targets)
                 TargetCommands.Add(menu, targets, locate => Run(() => ChooseTarget(row, locate)));
             Add(Exports.Label(row.Clip), "Save", "Ctrl+S");
-            Add("共享…", "Share", ShareHint);
+            if (extended) Add("导出原始数据…", "ExportNative", "JSON");
+            else Add("共享…", "Share", ShareHint);
             menu.Items.Add(MembershipChoices([row.Clip], Run));
             Add(row.Clip.Pinned ? "取消置顶" : "置顶", "Pin", "Ctrl+P");
             Add("修改标题", "Title", "Ctrl+T");
             if (row.Clip.Editable) Add("编辑文本", "Edit", "Ctrl+E");
             if (row.Clip.Kind == Kind.Image) Add("标记图片", "Edit", "Ctrl+E");
-            AddExclusions(menu, row, Run);
+            AddExclusions(menu, row, Run, extended);
             if (row.Clip.Hidden) Add("在首页显示", "Reveal");
             Add(OnHome && row.Clip.Groups.Length > 0 ? "从首页隐藏" : "删除", "Delete", "Del");
         }
-        OpenPopup(menu);
+        return menu;
     }
 
     private void BeforeListMenu(object sender, MouseButtonEventArgs e)
@@ -777,7 +784,8 @@ public partial class MainWindow
         else if (ctrlShift && key == Key.I) { if (!e.IsRepeat) ShowInspector(); }
         else if (ctrl && key == Key.I) { if (!e.IsRepeat) _ = ImportText(this, ActiveGroup); }
         else if (ctrlShift && key == Key.N) EditGroup(null, false);
-        else if (bare && key == Key.Apps || shift && key == Key.F10) KeyboardMenu();
+        else if (bare && key == Key.Apps || (shift || ctrlShift) && key == Key.F10)
+        { if (!e.IsRepeat) KeyboardMenu(ctrlShift); }
         else if (ctrl && key == Key.M && Selected != null) HandleAction("Groups", Selected);
         else if ((ctrl || ctrlShift) && key == Key.O && Selected != null && !Multiple)
         { if (!e.IsRepeat) ChooseTarget(Selected, ctrlShift); }

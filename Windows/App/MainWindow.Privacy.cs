@@ -104,12 +104,12 @@ public partial class MainWindow
         ShowPage(new QuickRulePage(this, preferences.Rules, options, row), "添加排除规则");
     }
 
-    internal void AddExclusions(ContextMenu menu, Row row, Action<Action> run)
+    internal void AddExclusions(ContextMenu menu, Row row, Action<Action> run, bool extended = false)
     {
-        var quick = new MenuItem { Header = "添加排除规则…", ToolTip = "从这条记录勾选多项条件。按住 Alt 打开右键菜单可编辑单项。" };
+        var quick = new MenuItem { Header = "添加排除规则…", ToolTip = "从这条记录勾选多项条件。Alt + 右键或 Ctrl+Shift+F10 可编辑单项。" };
         quick.Click += (_, _) => run(() => SuggestRules(row));
         menu.Items.Add(quick);
-        if ((Keyboard.Modifiers & ModifierKeys.Alt) == 0) return;
+        if (!extended) return;
         var options = new MenuItem { Header = "排除规则" };
         foreach (var candidate in RuleSuggestion.For(row.Clip, row.Targets?.Best ?? 0))
         {
