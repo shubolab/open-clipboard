@@ -40,7 +40,9 @@
           <Button x:Name="StayButton" Style="{StaticResource Icon}" Click="StayClicked" ToolTip="固定窗口">
             <ui:Symbol Kind="WindowPin"/>
           </Button>
-          <Button x:Name="SettingsButton" Style="{StaticResource Icon}" Click="SettingsClicked" ToolTip="设置  Ctrl+,">
+          <Button x:Name="SettingsButton" Style="{StaticResource Icon}" Click="SettingsClicked" PreviewMouseRightButtonUp="SettingsMenuClicked"
+                  ToolTip="设置  Ctrl+,&#10;右键打开布局与更多操作" AutomationProperties.Name="设置" AutomationProperties.AcceleratorKey="Ctrl+,"
+                  AutomationProperties.HelpText="右键或 Shift+F10 打开布局与更多操作">
             <ui:Symbol Kind="Settings" Width="19" Height="19"/>
           </Button>
           <Border Background="{DynamicResource Edge}" Width="1" Height="16" Margin="6,0,6,0"/>

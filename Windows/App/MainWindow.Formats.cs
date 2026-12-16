@@ -113,6 +113,13 @@ public partial class MainWindow
 
     private void KeyboardMenu()
     {
+        if (Keyboard.FocusedElement == SettingsButton)
+        {
+            var menu = LayoutMenu(true);
+            menu.Opened += (_, _) => ((MenuItem)menu.Items[(int)CurrentView]).Focus();
+            OpenPopup(menu);
+            return;
+        }
         if (Keyboard.FocusedElement is Button { Tag: string key } tab &&
             (tab.Parent == Tabs || tab.Parent == SideTabs) && visibleGroups.FirstOrDefault(g => g.Key == key) is { } group)
         {

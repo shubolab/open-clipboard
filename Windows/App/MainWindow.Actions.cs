@@ -356,10 +356,11 @@ public partial class MainWindow
             return false;
         }
         if (next.Paused || !next.FetchLinkTitles) CancelTitles();
+        double? offset = old.HideFooter != next.HideFooter ? Scroller?.VerticalOffset : null;
         preferences = next;
         UpdateStatus();
         if (old.Theme != next.Theme) Theme.Apply(next.Theme);
-        if (await Update(() => history.Save(next, reviewed)))
+        if (await Update(() => history.Save(next, reviewed), offset: offset))
         {
             if (changeRestart && next.OfferRestart) restartSuggestion = false;
             if (old.LoadWebPages && !next.LoadWebPages)

@@ -1,5 +1,6 @@
 using System;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -57,9 +58,21 @@ public partial class MainWindow
         }
     }
 
-    private void LayoutClicked(object sender, RoutedEventArgs e)
+    private void LayoutClicked(object sender, RoutedEventArgs e) => OpenPopup(LayoutMenu(false));
+
+    private void SettingsMenuClicked(object sender, MouseButtonEventArgs e)
     {
-        var menu = new ContextMenu { PlacementTarget = LayoutButton, Placement = PlacementMode.Top };
+        e.Handled = true;
+        OpenPopup(LayoutMenu(true));
+    }
+
+    internal ContextMenu LayoutMenu(bool more)
+    {
+        var menu = new ContextMenu
+        {
+            PlacementTarget = more ? SettingsButton : LayoutButton,
+            Placement = more ? PlacementMode.Bottom : PlacementMode.Top
+        };
         for (int i = 0; i < ViewTitles.Length; i++)
         {
             var view = (ViewMode)i;
@@ -68,22 +81,32 @@ public partial class MainWindow
             header.Children.Add(icon);
             header.Children.Add(new TextBlock { Text = ViewTitles[i] });
             var choice = new MenuItem { Header = header, InputGestureText = $"{HotKeys.ModifierName(LayoutModifier)}+{i + 1}" };
+            AutomationProperties.SetName(choice, ViewTitles[i]);
             if (view == CurrentView)
             {
+                AutomationProperties.SetItemStatus(choice, "当前布局");
                 header.Children.Add(new Symbol { Kind = "Check", Width = 15, Height = 15, Margin = new Thickness(9, 0, 0, 0) });
                 header.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
             }
             choice.Click += (_, _) => SwitchView(view);
             menu.Items.Add(choice);
         }
-        if (RoomForSidebar)
+        menu.Items.Add(new Separator());
+        if (RoomForSidebar) Command(menu, ShowSidebar ? "隐藏分组侧栏" : "显示分组侧栏", ToggleSidebar, "Ctrl+B");
+        Command(menu, preferences.HideFooter ? "显示底部状态栏" : "隐藏底部状态栏", ToggleFooter, "Ctrl+/");
+        if (more)
         {
+            ExtraGroupsOption(menu);
+            Command(menu, "查找分组…", () => PickGroup(), GroupShortcut);
             menu.Items.Add(new Separator());
-            var sidebar = new MenuItem { Header = ShowSidebar ? "隐藏分组侧栏" : "显示分组侧栏", InputGestureText = "Ctrl+B" };
-            sidebar.Click += (_, _) => ToggleSidebar();
-            menu.Items.Add(sidebar);
+            Command(menu, standalone ? "切换到浮窗" : "打开独立窗口", SwitchWindowMode, "Ctrl+Shift+Space");
+            Command(menu, (string)StayButton.ToolTip, TogglePin);
+            Command(menu, preferences.Paused ? "继续记录剪贴板" : "暂停记录剪贴板", TogglePause, ActiveBinding(GlobalAction.Pause));
+            menu.Items.Add(new Separator());
+            Command(menu, "设置", Settings, "Ctrl+,");
+            Command(menu, "常用操作", () => Guide(GuideSection.Keys), "F1");
         }
-        OpenPopup(menu);
+        return menu;
     }
 
     private void OpenPopup(ContextMenu menu)
@@ -116,7 +139,7 @@ public partial class MainWindow
     {
         var next = preferences.Clone();
         next.HideFooter = !next.HideFooter;
-        if (await SavePreferences(next) && next.HideFooter) Notice("已隐藏状态栏，按 Ctrl + / 恢复");
+        if (await SavePreferences(next) && next.HideFooter) Notice("右键齿轮或按 Ctrl + / 恢复状态栏");
     }
 
     private void BrowsePage(Key key)

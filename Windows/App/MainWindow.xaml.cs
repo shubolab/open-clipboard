@@ -693,7 +693,9 @@ public partial class MainWindow : Window
 
     private void ClearClicked(object sender, RoutedEventArgs e) { Search.Clear(); Search.Focus(); }
     private void CloseClicked(object sender, RoutedEventArgs e) => Dismiss();
-    private void StayClicked(object sender, RoutedEventArgs e)
+    private void StayClicked(object sender, RoutedEventArgs e) => TogglePin();
+
+    private void TogglePin()
     {
         Topmost = !Topmost;
         UpdateStatus();
