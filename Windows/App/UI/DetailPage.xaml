@@ -174,7 +174,15 @@
       <Border x:Name="ColorContainer" Visibility="Collapsed" Padding="14" Background="{DynamicResource Card}" CornerRadius="12">
         <Grid>
           <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <Border x:Name="Swatch" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource Line}"/>
+          <Border x:Name="Swatch" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource Line}">
+            <Border x:Name="AlphaBadge" HorizontalAlignment="Right" VerticalAlignment="Bottom" Visibility="Collapsed"
+                    Margin="10" Background="{DynamicResource Card}" Padding="10,5" CornerRadius="7">
+              <StackPanel Orientation="Horizontal">
+                <Ellipse x:Name="OpaqueHue" Width="12" Height="12" Margin="0,0,7,0" Stroke="{DynamicResource Line}"/>
+                <TextBlock x:Name="OpacityText" FontSize="12" Foreground="{DynamicResource Ink}"/>
+              </StackPanel>
+            </Border>
+          </Border>
           <StackPanel Grid.Row="1" Margin="0,12,0,0">
             <Button x:Name="Hex" Style="{StaticResource Flat}" Click="HexClicked" HorizontalContentAlignment="Stretch" Height="39" ToolTip="{x:Static res:Words.CopyHex}">
               <DockPanel>
@@ -187,8 +195,10 @@
             <Button x:Name="Rgb" Style="{StaticResource Flat}" Click="RgbClicked" HorizontalContentAlignment="Stretch" Height="39" ToolTip="{x:Static res:Words.CopyRgb}">
               <DockPanel>
                 <ui:Symbol DockPanel.Dock="Right" Kind="Copy" Width="17" Height="17"/>
-                <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" Text="RGB" Width="55" FontWeight="SemiBold"/>
-                <TextBlock x:Name="RgbCode" FontSize="15" FontFamily="Consolas" Foreground="{DynamicResource Ink}"/>
+                <TextBlock x:Name="RgbLabel" DockPanel.Dock="Left" VerticalAlignment="Center" Text="RGB" Width="52" FontWeight="SemiBold"/>
+                <Viewbox StretchDirection="DownOnly" Stretch="Uniform" HorizontalAlignment="Left">
+                  <TextBlock x:Name="RgbCode" FontSize="15" FontFamily="Consolas" Foreground="{DynamicResource Ink}"/>
+                </Viewbox>
               </DockPanel>
             </Button>
           </StackPanel>

@@ -48,7 +48,7 @@ internal static partial class Program
             CheckEnglishUi(worker, screenshots);
             return;
         }
-        if (options.Contains("--plist"))
+        if (options.Contains("--plist") || options.Contains("--colors"))
         {
             using var sandbox = History.Demo(Examples.Create(DateTime.Now));
             var host = new MainWindow(sandbox, worker)
@@ -57,7 +57,8 @@ internal static partial class Program
                 WindowStartupLocation = WindowStartupLocation.Manual
             };
             host.Show();
-            CheckInspectorWindow(host, sandbox, screenshots, path);
+            if (options.Contains("--colors")) CheckAlphaPreview(host, screenshots);
+            else CheckInspectorWindow(host, sandbox, screenshots, path);
             host.Hide();
             host.Disconnect();
             host.Close();
@@ -444,6 +445,7 @@ internal static partial class Program
         Check(panel.Page.Content is DetailPage { HexCode.Text: "#06CEBA", RgbCode.Text: "rgb(6, 206, 186)",
             Swatch.Background: SolidColorBrush { Color.R: 6, Color.G: 206, Color.B: 186 } } hex &&
             hex.Length.Text.Contains("06cEBa"), "bare hex displays a matching swatch and retains original spelling");
+        CheckAlphaPreview(panel, screenshots);
         panel.ShowHistory();
         Theme.Apply("Dark");
         Render("dark");

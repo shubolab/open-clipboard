@@ -74,8 +74,8 @@ public static partial class Words
         ? "六位数字也可能显示为色块。直接粘贴时保留原文。"
         : "Six-digit numbers can also appear as swatches. Paste keeps the original text.";
     public static string HexHelp => IsChinese
-        ? "带 # 的三位或六位色值显示为色块，粘贴时保留原文。"
-        : "Show three- and six-digit HEX codes starting with # as swatches. Paste keeps the original text.";
+        ? "带 # 的 3、4、6、8 位色值显示为色块。透明度在末尾，粘贴时保留原文。"
+        : "Show 3, 4, 6 or 8 HEX digits after # as swatches. Alpha comes last. Paste keeps the original text.";
     public static string HexOffHelp => IsChinese
         ? "颜色代码按文本显示。原文和格式都会保留。"
         : "Show color codes as text. Original text and formatting are preserved.";

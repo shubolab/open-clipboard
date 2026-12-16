@@ -207,10 +207,21 @@ public partial class DetailPage : UserControl
         UpdateLength();
         if (!editing && row?.Clip.Kind == Kind.Color)
         {
+            var value = ColorValue.FromText(row.Clip.Text);
             ColorContainer.Visibility = Visibility.Visible;
-            Swatch.Background = row.Swatch;
-            HexCode.Text = TextOutput.Hex(row.Clip.Text);
-            RgbCode.Text = TextOutput.Rgb(row.Clip.Text);
+            Swatch.Background = ColorSwatch.Paint(value, 10);
+            HexCode.Text = value.Hex;
+            RgbCode.Text = value.Functional;
+            if (value.HasAlpha)
+            {
+                RgbLabel.Text = "RGBA";
+                Rgb.ToolTip = Words.CopyRgba;
+                AlphaBadge.Visibility = Visibility.Visible;
+                OpaqueHue.Fill = new SolidColorBrush(Color.FromRgb(value.Red, value.Green, value.Blue));
+                OpacityText.Text = string.Format(Words.OpacityPercent, value.Alpha * 100d / 255);
+            }
+            System.Windows.Automation.AutomationProperties.SetName(Hex, Words.CopyHex + "  " + HexCode.Text);
+            System.Windows.Automation.AutomationProperties.SetName(Rgb, Rgb.ToolTip + "  " + RgbCode.Text);
             Body.Visibility = Visibility.Collapsed;
             Length.Text = Words.OriginalPrefix + row.Clip.Text.Trim();
         }

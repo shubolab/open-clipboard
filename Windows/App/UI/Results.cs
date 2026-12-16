@@ -166,7 +166,7 @@ internal sealed class Row : INotifyPropertyChanged
         $"{Clip.KindName}, {Caption}, {Meta}, {When}";
     public Visibility PinVisible => Clip.Pinned ? Visibility.Visible : Visibility.Collapsed;
     public Brush? Swatch => Clip.Kind == Kind.Color
-        ? new SolidColorBrush((Color)ColorConverter.ConvertFromString(TextOutput.Hex(Clip.Text))) : null;
+        ? ColorSwatch.Paint(ColorValue.FromText(Clip.Text)) : null;
     private BitmapSource? thumbnail;
     public BitmapSource? Thumbnail => Clip.Thumbnail == null ? null : thumbnail ??= Pictures.Decode(Clip.Thumbnail);
     private ImageBrush? cardImage;

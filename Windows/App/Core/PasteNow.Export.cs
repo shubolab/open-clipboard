@@ -198,7 +198,7 @@ internal static partial class PasteNow
                     pasteItemDataStructArray = formats, urlData = url, rtfData = rtf,
                     listName = destination?.Name, sortOrder = destination?.Position(clip.Id),
                     removedFromAll = clip.Hidden || i > 0,
-                    colorHex = clip.ArchiveKind == Kind.Color ? Convert.ToInt32(TextOutput.Hex(clip.Text).Substring(1), 16) : 0
+                    colorHex = clip.MarkedColor ? ColorValue.FromText(clip.Text).PackedRgb : 0
                 });
             }
         }

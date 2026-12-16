@@ -44,6 +44,7 @@ internal sealed partial class Clip
     private Kind bodyKind;
     private Kind? displayKind;
     internal Kind ArchiveKind => Bookmarks.Length == 0 ? bodyKind : Kind.Link;
+    internal bool MarkedColor => ArchiveKind == Kind.Color || ArchiveKind == Kind.Text && ColorValue.AlphaText(Text);
     public Kind Kind { get => Bookmarks.Length != 0 ? Kind.Link : BlockedLink ? Kind.Text : displayKind ?? bodyKind;
         private set => bodyKind = value; }
     public int Width { get; private set; }
@@ -94,6 +95,7 @@ internal sealed partial class Clip
         Kind? presentation = bodyKind switch
         {
             Kind.Color when mode == HexRecognition.Off => Kind.Text,
+            Kind.Text when mode != HexRecognition.Off && ColorValue.AlphaText(Text) => Kind.Color,
             Kind.Text when mode == HexRecognition.IncludeBare &&
                 Text.Trim() is { Length: 6 } code && code.All(Uri.IsHexDigit) => Kind.Color,
             _ => null

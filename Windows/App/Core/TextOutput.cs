@@ -79,20 +79,9 @@ internal static class TextOutput
         return urls.ToArray();
     }
 
-    public static string Hex(string color)
-    {
-        string code = color.Trim().TrimStart('#').ToUpperInvariant();
-        if (code.Length == 3) code = string.Concat(code.Select(c => new string(c, 2)));
-        if (code.Length != 6 || !code.All(Uri.IsHexDigit)) throw new InvalidDataException(Words.BadColor);
-        return "#" + code;
-    }
+    public static string Hex(string color) => ColorValue.FromText(color).Hex;
 
-    public static string Rgb(string color)
-    {
-        string hex = Hex(color);
-        int Part(int i) => Convert.ToInt32(hex.Substring(i, 2), 16);
-        return $"rgb({Part(1)}, {Part(3)}, {Part(5)})";
-    }
+    public static string Rgb(string color) => ColorValue.FromText(color).Functional;
 
     private static IEnumerable<string> Lines(string value)
     {

@@ -139,7 +139,7 @@ public static partial class Words
         ? "该组合受保护或不支持，请换一个组合。"
         : "Reserved or unsupported shortcut. Choose another combination.";
     public static string ResetView => IsChinese ? "重置历史视图" : "Reset history view";
-    public static string RgbColor => IsChinese ? "RGB 颜色" : "RGB color";
+    public static string RgbColor => IsChinese ? "RGB / RGBA 颜色" : "RGB / RGBA color";
     public static string RuleFileLimit => IsChinese ? "排除规则文件超过 1 MiB。" : "Rule file exceeds 1 MiB.";
     public static string RuleVersion => IsChinese
         ? "请选择 Open Clipboard 的第 1 版内容排除规则文件。"

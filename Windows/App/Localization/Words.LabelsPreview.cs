@@ -25,6 +25,8 @@ public static partial class Words
     public static string CopyPreview => IsChinese ? "复制预览" : "Copy preview";
     public static string CopyPreviewTip => IsChinese ? "复制当前预览  Ctrl+C" : "Copy current preview  Ctrl+C";
     public static string CopyRgb => IsChinese ? "复制 RGB" : "Copy RGB";
+    public static string CopyRgba => IsChinese ? "复制 RGBA" : "Copy RGBA";
+    public static string OpacityPercent => IsChinese ? "不透明度 {0:0.#}%" : "Opacity {0:0.#}%";
     public static string CopyWhole => IsChinese ? "复制整条记录" : "Copy entire clip";
     public static string DataFormats => IsChinese ? "数据格式" : "Data formats";
     public static string DetachedPreview => IsChinese ? "独立预览" : "Separate preview";

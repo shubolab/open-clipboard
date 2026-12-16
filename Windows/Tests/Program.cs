@@ -40,6 +40,13 @@ internal static partial class Program
                 Console.WriteLine($"PASS language and persistence ({checks} assertions)");
                 return 0;
             }
+            if (args.Contains("--colors") && !args.Contains("--panel"))
+            {
+                CheckColorModes(Path.Combine(temp, "hex-display"));
+                CheckAlphaCodes(Path.Combine(temp, "alpha"));
+                Console.WriteLine($"PASS color formats ({checks} assertions)");
+                return 0;
+            }
             if (args.Contains("--svg") && !args.Contains("--panel"))
             {
                 CheckVectorRendering(args.Contains("--screenshots"));
@@ -167,6 +174,7 @@ internal static partial class Program
             CheckGroups(Path.Combine(temp, "groups"));
             CheckPinRemoval(Path.Combine(temp, "pin-tab"));
             CheckColorModes(Path.Combine(temp, "hex-display"));
+            CheckAlphaCodes(Path.Combine(temp, "alpha"));
             CheckWindowLayout(Path.Combine(temp, "layout"));
             CheckImages(Path.Combine(temp, "images"));
             CheckVisibility(Path.Combine(temp, "visibility"));
