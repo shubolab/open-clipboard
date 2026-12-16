@@ -91,6 +91,8 @@ internal static partial class Program
             Check(entry.Item is { Kind: Kind.Image, Width: 2, Height: 1 } &&
                 Raster.Identify(entry.Image!) == RasterKind.Png && !entry.Item.SuggestedFormats.Contains(name),
                 "normalize first frame after drop " + name);
+            if (kind == RasterKind.Tiff)
+                Check(entry.Item.ImageCount == 2 && entry.Frame(1).Item.Width == 6, "drop keeps later TIFF frames " + name);
             var inspect = SystemClipboard.InspectDrop(com);
             var offered = inspect.Formats.First(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
             var preview = inspect.Read(offered);
@@ -110,6 +112,8 @@ internal static partial class Program
             var entry = PasteNow.Read(portable).Entries.Single();
             Check(entry.Item is { Kind: Kind.Image, Width: 2, Height: 1 } &&
                 Raster.Identify(entry.Image!) == RasterKind.Png, "portable migration " + name);
+            if (kind == RasterKind.Tiff)
+                Check(entry.Item.ImageCount == 2 && entry.Frame(1).Item.Width == 6, "portable migration keeps every TIFF frame");
         }
         foreach (var kind in new[] { RasterKind.Tiff, RasterKind.Jpeg })
         {
@@ -152,6 +156,8 @@ internal static partial class Program
             var image = SystemClipboard.Read(seq, new(), IntPtr.Zero).Entries.Single();
             Check(image.Item is { Kind: Kind.Image, Width: 2, Height: 1 } &&
                 Raster.Identify(image.Image!) == RasterKind.Png, "native capture " + name);
+            if (kind == RasterKind.Tiff)
+                Check(image.Item.ImageCount == 2 && image.Frame(1).Item.Width == 6, "Win32 keeps all TIFF pages " + name);
             Check(SystemClipboard.Read(seq, new() { Images = false }, IntPtr.Zero).Entries.Length == 0, "disabled " + name);
             var exclusion = RuleSuggestion.Images();
             Check(SystemClipboard.Read(seq, new() { Rules = [exclusion] }, IntPtr.Zero).Match == exclusion.Id,

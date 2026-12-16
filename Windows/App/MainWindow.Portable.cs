@@ -122,7 +122,9 @@ public partial class MainWindow
             lines.Add(group == null ? Words.AllHistoryScope : string.Format(Words.GroupScope, group.Label));
             lines.Add(string.Format(Words.ExportGroupCounts, batch.Groups, batch.Hidden));
         }
-        if (batch.Rows > batch.Count) lines.Add(string.Format(Words.ExtraCopies, batch.Rows - batch.Count));
+        if (batch.ImageGroups > 0) lines.Add(string.Format(Words.SplitImages, batch.ImageGroups, batch.GroupPictures));
+        int copies = batch.Rows - batch.Count - batch.GroupPictures + batch.ImageGroups;
+        if (copies > 0) lines.Add(string.Format(Words.ExtraCopies, copies));
         if (batch.SkippedGroups > 0) lines.Add(string.Format(Words.SmartGroupsSkipped, batch.SkippedGroups));
         if (batch.Paths + batch.PlainFallbacks > 0) lines.Add(string.Format(Words.TextFallbackCounts, batch.Paths, batch.PlainFallbacks));
         if (batch.AlternateBodies > 0) lines.Add(string.Format(Words.MatchTexts, batch.AlternateBodies));

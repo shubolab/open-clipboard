@@ -31,6 +31,7 @@ public partial class App : Application
         }
         if (e.Args.Length == 1 && e.Args[0] == "--pdf-page") { Shutdown(PdfWorker.Run()); return; }
         if (e.Args.Length == 1 && e.Args[0] == "--tiff-page") { Shutdown(TiffWorker.Run()); return; }
+        if (e.Args.Length == 1 && e.Args[0] == "--tiff-images") { Shutdown(TiffWorker.Run(all: true)); return; }
         if (e.Args.Length == 1 && e.Args[0] == "--svg-image") { Shutdown(SvgWorker.Run()); return; }
         var link = ClipLink.FromArguments(e.Args);
         if (e.Args.Contains("--open-link") && link == null) { Shutdown(2); return; }

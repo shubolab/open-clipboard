@@ -230,6 +230,8 @@ internal sealed class CaptureInput(string source, string[] formats)
 
         Entry ImageEntry()
         {
+            if (RasterType == RasterKind.Tiff && TiffPages.Count(Bitmap!) > 1)
+                return ArtworkProcess.ReadTiffGroup(Bitmap!, Source, default);
             var png = Raster.ToPng(Bitmap!, RasterType);
             return new Entry(Clip.FromImage(png, Source), png);
         }

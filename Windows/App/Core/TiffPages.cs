@@ -59,5 +59,38 @@ internal sealed class TiffPages
         return count;
     }
 
+    // The worker owns this byte array exclusively. Redirect the first
+    // directory in place, restore it before reading the next page and never
+    // allocate a second full TIFF for each successive frame.
+    internal static IEnumerable<byte[]> AllInWorker(byte[] bytes)
+    {
+        int count = Count(bytes);
+        if (count is < 2 or > ImageGroup.Limit || bytes.Length > Clip.MaxImage) throw ImageGroup.TooLarge();
+        long pixels = 0;
+        var saved = new byte[8];
+        for (int i = 0; i < count; ++i)
+        {
+            Walk(bytes, i, out int link, out int next);
+            Buffer.BlockCopy(bytes, 4, saved, 0, 4);
+            Buffer.BlockCopy(bytes, next, saved, 4, 4);
+            Buffer.BlockCopy(bytes, link, bytes, 4, 4);
+            Array.Clear(bytes, next, 4);
+            byte[] png;
+            try
+            {
+                var (width, height) = Pictures.Dimensions(bytes);
+                pixels += (long)width * height;
+                if (pixels > PictureDocument.MaxPixels) throw ImageGroup.TooLarge();
+                png = Pictures.AsPng(Raster.Decode(bytes, RasterKind.Tiff));
+            }
+            finally
+            {
+                Buffer.BlockCopy(saved, 0, bytes, 4, 4);
+                Buffer.BlockCopy(saved, 4, bytes, next, 4);
+            }
+            yield return png;
+        }
+    }
+
     private static InvalidDataException Invalid() => new(Words.UnknownTiff);
 }

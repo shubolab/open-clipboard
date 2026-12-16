@@ -16,7 +16,24 @@ internal static class ArtworkProcess
     internal const int MaxFrame = Edge * Edge * 4 + 65536;
     private static readonly SemaphoreSlim Slots = new(2);
 
-    private enum Worker { PDF, SVG, TIFF }
+    private enum Worker { PDF, SVG, TIFF, TiffGroup }
+
+    internal static Entry ReadTiffGroup(byte[] bytes, string source, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        int count = TiffPages.Count(bytes);
+        if (count is < 2 or > ImageGroup.Limit || bytes.Length > Clip.MaxImage) throw ImageGroup.TooLarge();
+        Slots.Wait(token);
+        try
+        {
+            var (pages, group) = Receive(bytes, 0, Worker.TiffGroup, token);
+            if (pages != count) throw ImageGroup.Invalid();
+            var clip = Clip.FromGroup(group, source, token);
+            if (clip.ImageCount != count) throw ImageGroup.Invalid();
+            return new Entry(clip, group);
+        }
+        finally { Slots.Release(); }
+    }
 
     internal static async Task<(int Pages, BitmapSource Picture)> ReadPage(byte[] bytes, int page, CancellationToken token,
         bool tiff = false)
@@ -40,8 +57,16 @@ internal static class ArtworkProcess
 
     private static (int Pages, BitmapSource Picture) Run(byte[] bytes, int page, Worker kind, CancellationToken token)
     {
+        var (pages, png) = Receive(bytes, page, kind, token);
+        return (pages, Pictures.Decode(png));
+    }
+
+    private static (int Pages, byte[] Bytes) Receive(byte[] bytes, int page, Worker kind, CancellationToken token)
+    {
         bool svg = kind == Worker.SVG;
-        string mode = kind switch { Worker.SVG => "--svg-image", Worker.TIFF => "--tiff-page", _ => "--pdf-page" };
+        bool group = kind == Worker.TiffGroup;
+        string mode = kind switch { Worker.SVG => "--svg-image", Worker.TIFF => "--tiff-page",
+            Worker.TiffGroup => "--tiff-images", _ => "--pdf-page" };
         var file = typeof(ArtworkProcess).Assembly.Location;
         using var child = new Process
         {
@@ -73,16 +98,18 @@ internal static class ArtworkProcess
             using var reader = new BinaryReader(child.StandardOutput.BaseStream);
             int pages = reader.ReadInt32();
             int length = reader.ReadInt32();
-            if (pages <= page || svg && pages != 1 || kind == Worker.TIFF && pages > TiffPages.MaxPages || length is < 8 or > MaxFrame)
+            if (pages <= page || svg && pages != 1 || kind == Worker.TIFF && pages > TiffPages.MaxPages ||
+                group && pages is < 2 or > ImageGroup.Limit || length < 8 || length > (group ? Clip.MaxImage : MaxFrame))
                 throw new InvalidDataException($"Invalid {kind} frame header {pages} pages, {length} bytes.");
             byte[] png = reader.ReadBytes(length);
             if (!child.WaitForExit(3000)) throw new InvalidDataException($"{kind} worker did not exit.");
             if (png.Length != length || child.ExitCode != 0)
                 throw new InvalidDataException($"{kind} worker status {child.ExitCode}, frame {png.Length}/{length}.");
             token.ThrowIfCancellationRequested();
+            if (group) return (pages, png);
             var (width, height) = Pictures.Dimensions(png);
             if (width > Edge || height > Edge) throw new InvalidDataException($"Invalid frame bounds {width} x {height}.");
-            return (pages, Pictures.Decode(png));
+            return (pages, png);
         }
         catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or
             ArgumentException or NotSupportedException)
@@ -90,6 +117,7 @@ internal static class ArtworkProcess
             token.ThrowIfCancellationRequested();
             throw new InvalidDataException(timeout.IsCancellationRequested ? string.Format(Words.RenderTimeout, kind) :
                 svg ? Words.InvalidSvg :
+                group ? Words.GroupTiffError :
                 kind == Worker.TIFF ? Words.TiffRenderError :
                 Words.PdfRenderError, e);
         }

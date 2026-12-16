@@ -60,12 +60,38 @@ internal static partial class PasteNow
     private sealed class ImageBudget
     {
         private readonly Dictionary<string, VectorImage?> vectors = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, (Entry? Value, long Pixels)> tiff = new(StringComparer.Ordinal);
         private long pixels;
 
         internal void Count(long additional)
         {
             pixels += additional;
             if (pixels > 160000000) throw new InvalidOperationException(Words.PixelBudget);
+        }
+
+        internal Entry? TiffGroup(byte[] bytes, string source, CancellationToken token)
+        {
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            string key = Convert.ToBase64String(sha.ComputeHash(bytes)) + ":" + source;
+            if (!tiff.TryGetValue(key, out var result))
+            {
+                if (tiff.Count >= 128) throw new InvalidOperationException(Words.TiffBatchLimit);
+                try
+                {
+                    var group = ArtworkProcess.ReadTiffGroup(bytes, source, token);
+                    long total = 0;
+                    for (int i = 0; i < group.Item.ImageCount; i++)
+                    {
+                        var (width, height) = Pictures.Dimensions(group.PictureBytes(i));
+                        total += (long)width * height;
+                    }
+                    result = (group, total);
+                }
+                catch (InvalidDataException) { result = (null, 0); }
+                tiff.Add(key, result);
+            }
+            Count(result.Pixels);
+            return result.Value;
         }
 
         internal Entry? Vector(byte[] bytes, string source, CancellationToken token)
@@ -103,6 +129,8 @@ internal static partial class PasteNow
             if (kind == RasterKind.Unknown) continue;
             try
             {
+                if (kind == RasterKind.Tiff && TiffPages.Count(bytes) > 1)
+                    return budget.TiffGroup(bytes, source, token);
                 var size = Raster.Dimensions(bytes);
                 // Bound expansion of compressed inputs before decoding, including
                 // duplicates, so even a small archive cannot inflate indefinitely.

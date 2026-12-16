@@ -10,7 +10,7 @@ namespace OpenClipboard.Core;
 internal static partial class PasteNow
 {
     internal sealed class Outgoing(byte[] data, byte[]? withRules, int clips, int records, int groups, int skippedGroups,
-        int paths, int hidden, int plainFallbacks, int alternateBodies)
+        int paths, int hidden, int plainFallbacks, int alternateBodies, int imageGroups, int groupPictures)
     {
         public int Count { get; } = clips;
         public int Rows { get; } = records;
@@ -20,6 +20,8 @@ internal static partial class PasteNow
         public int Hidden { get; } = hidden;
         public int PlainFallbacks { get; } = plainFallbacks;
         public int AlternateBodies { get; } = alternateBodies;
+        public int ImageGroups { get; } = imageGroups;
+        public int GroupPictures { get; } = groupPictures;
         public int Bytes => data.Length;
         internal int? BytesWithRules => withRules?.Length;
 
@@ -76,6 +78,7 @@ internal static partial class PasteNow
             }
             if (clip.Kind == Kind.Image)
             {
+                if (clip.IsImageGroup) throw ImageGroup.Invalid();
                 if (entry.Vector is { } vector) Add(SvgDocument.Apple, vector.Original);
                 Add("public.png", entry.Image!);
                 return result.ToArray();
@@ -115,7 +118,7 @@ internal static partial class PasteNow
         if (scope != null) rules = null;
         if (clips.Length == 0 && rules is not { Included.Length: > 0 })
             throw new InvalidOperationException(Words.EmptyExport);
-        if (clips.Length > MaxItems) throw TooLarge();
+        if (clips.Length > MaxItems || clips.Sum(c => Math.Max(1, c.ImageCount)) > MaxItems) throw TooLarge();
 
         var apps = new Dictionary<string, Application>();
         var sources = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -154,8 +157,14 @@ internal static partial class PasteNow
             lists.Add(list);
             var order = new Dictionary<long, long>();
             if (manual)
+            {
+                long next = 1;
                 foreach (var item in group.Arrange(clips.Where(c => group.Matches(c, DateTime.Today))))
-                    order.Add(item.Id, order.Count + 1);
+                {
+                    order.Add(item.Id, next);
+                    next += Math.Max(1, item.ImageCount);
+                }
+            }
             targets.Add(group.Key, new Destination(list, order));
         }
 
@@ -170,36 +179,57 @@ internal static partial class PasteNow
             foreach (string key in clip.Groups)
                 if (targets.TryGetValue(key, out var destination)) placements.Add(destination);
             if (placements.Count == 0) placements.Add(null);
-            if (rows.Count + placements.Count > MaxItems) throw TooLarge();
-            var formats = Represent(clip, load, out bool fallback);
-            if (fallback) fallbacks++;
-            string? text = PasteNowFields.Body(clip);
-            string? url = formats.FirstOrDefault(f => f.type == "public.url")?.data;
-            string? rtf = formats.FirstOrDefault(f => f.type == "public.rtf")?.data;
-            minimum += ((long)formats.Sum(f => f.data.Length) + (text?.Length ?? 0) +
-                (url?.Length ?? 0) + (rtf?.Length ?? 0)) * placements.Count;
-            if (minimum > MaxBytes) throw TooLarge();
-            var (primary, secondary) = PasteNowFields.Types(clip);
+            if (rows.Count + placements.Count * Math.Max(1, clip.ImageCount) > MaxItems) throw TooLarge();
             string? app = null;
             if (clip.Source.Length > 0)
             {
                 app = Bundle(clip.Source);
                 apps[app] = new Application { bundleID = app, name = clip.Source };
             }
-            for (int i = 0; i < placements.Count; i++)
+            // PasteNow has one pasteboard item per record. Match the Mac
+            // exporter, splitting a batch before projecting memberships.
+            if (clip.IsImageGroup)
             {
-                var destination = placements[i];
-                rows.Add(new Item
+                var entry = load(clip);
+                if (entry.Item.Digest != clip.Digest) throw new InvalidOperationException(Words.ChangedPortable);
+                for (int page = 0; page < clip.ImageCount; ++page)
                 {
-                    checksum = "open-clipboard-win-" + Hash(clip.Digest) + "-" + i,
-                    timestamp = (clip.CopiedUtc - Epoch).TotalSeconds, appBundleID = app,
-                    title = clip.Title.Length == 0 ? null : clip.Title, text = text, baseUniformType = primary,
-                    secondaryUniformType = secondary,
-                    pasteItemDataStructArray = formats, urlData = url, rtfData = rtf,
-                    listName = destination?.Name, sortOrder = destination?.Position(clip.Id),
-                    removedFromAll = clip.Hidden || i > 0,
-                    colorHex = clip.MarkedColor ? ColorValue.FromText(clip.Text).PackedRgb : 0
-                });
+                    token.ThrowIfCancellationRequested();
+                    Append([new Representation { type = "public.png", data = Convert.ToBase64String(entry.PictureBytes(page)) }],
+                        "public.image", "public.png", null, page);
+                }
+            }
+            else
+            {
+                var formats = Represent(clip, load, out bool fallback);
+                if (fallback) fallbacks++;
+                var (primary, secondary) = PasteNowFields.Types(clip);
+                Append(formats, primary, secondary, PasteNowFields.Body(clip), 0);
+            }
+
+            void Append(Representation[] formats, string primary, string? secondary, string? text, int page)
+            {
+                string? url = formats.FirstOrDefault(f => f.type == "public.url")?.data;
+                string? rtf = formats.FirstOrDefault(f => f.type == "public.rtf")?.data;
+                minimum += ((long)formats.Sum(f => f.data.Length) + (text?.Length ?? 0) +
+                    (url?.Length ?? 0) + (rtf?.Length ?? 0)) * placements.Count;
+                if (minimum > MaxBytes) throw TooLarge();
+                string checksum = "open-clipboard-win-" + Hash(clip.Digest) + (clip.IsImageGroup ? "-" + page : "");
+                for (int i = 0; i < placements.Count; i++)
+                {
+                    var destination = placements[i];
+                    rows.Add(new Item
+                    {
+                        checksum = checksum + "-" + i,
+                        timestamp = (clip.CopiedUtc - Epoch).TotalSeconds, appBundleID = app,
+                        title = clip.Title.Length == 0 ? null : clip.Title, text = text, baseUniformType = primary,
+                        secondaryUniformType = secondary,
+                        pasteItemDataStructArray = formats, urlData = url, rtfData = rtf,
+                        listName = destination?.Name, sortOrder = destination?.Position(clip.Id) + page,
+                        removedFromAll = clip.Hidden || i > 0,
+                        colorHex = clip.MarkedColor ? ColorValue.FromText(clip.Text).PackedRgb : 0
+                    });
+                }
             }
         }
         if (apps.Count > MaxItems) throw TooLarge();
@@ -230,6 +260,7 @@ internal static partial class PasteNow
         }
         return new Outgoing(history, alternative, clips.Length, rows.Count, lists.Count, skipped,
             clips.Count(c => c.Kind == Kind.Files), clips.Count(c => c.Hidden), fallbacks,
-            clips.Count(c => c.Portable?.Alternate is { Length: > 0 }));
+            clips.Count(c => !c.IsImageGroup && c.Portable?.Alternate is { Length: > 0 }),
+            clips.Count(c => c.IsImageGroup), clips.Where(c => c.IsImageGroup).Sum(c => c.ImageCount));
     }
 }

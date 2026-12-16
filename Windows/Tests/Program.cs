@@ -44,6 +44,7 @@ internal static partial class Program
             {
                 CheckImageGroups(Path.Combine(temp, "image-groups"));
                 CheckExportDrop(Path.Combine(temp, "drag-images"));
+                CheckRasters();
                 CheckShare(Path.Combine(temp, "group-share"));
                 Console.WriteLine($"PASS image groups ({checks} assertions)");
                 return 0;

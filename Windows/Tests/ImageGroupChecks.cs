@@ -122,5 +122,28 @@ internal static partial class Program
             "folder export flattens groups and preserves duplicates");
         Fails<InvalidOperationException>(() => Exports.Save(example, Path.Combine(root, "unwanted.png"), false),
             "single-image export cannot drop other pages");
+        var pages = EncodedRaster(RasterKind.Tiff);
+        var before = pages.ToArray();
+        var extracted = TiffPages.AllInWorker(pages).ToArray();
+        Check(extracted.Length == 2 && Pictures.Dimensions(extracted[1]) == (6, 3) &&
+            before.SequenceEqual(pages), "full TIFF conversion restores directory links");
+        var imported = ArtworkProcess.ReadTiffGroup(pages, "reader", default);
+        Check(imported.Item.ImageCount == 2 && imported.Frame(1).Item.Width == 6 &&
+            imported.PictureBytes(0).SequenceEqual(extracted[0]), "bounded TIFF process preserves original sizes");
+        Fails<OperationCanceledException>(() => ArtworkProcess.ReadTiffGroup(pages, "reader", new CancellationToken(true)),
+            "cancel TIFF capture before conversion");
+        using var transfer = History.Demo([]);
+        var album = transfer.Add(imported);
+        transfer.Rename(album.Id, "摄影手册");
+        var data = PasteNow.Export(transfer.Groups, transfer.Items, null, c => transfer.Get(c.Id));
+        Check(data.Count == 1 && data.ImageGroups == 1 && data.GroupPictures == 2 && data.Rows == 2,
+            "one clip to two PNG rows for PasteNow");
+        using var portable = new MemoryStream();
+        data.Write(portable);
+        portable.Position = 0;
+        var entries = PasteNow.Read(portable).Entries.OrderByDescending(e => e.Item.Id).ToArray();
+        Check(entries.Length == 2 && entries[0].Image!.SequenceEqual(extracted[0]) &&
+            entries[1].Image!.SequenceEqual(extracted[1]) && entries.All(e => e.Item.Title == "摄影手册"),
+            "split group preserves PNGs, sequence and title in PasteNow");
     }
 }
