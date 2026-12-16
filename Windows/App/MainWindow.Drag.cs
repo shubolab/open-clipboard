@@ -34,10 +34,10 @@ public partial class MainWindow
             StartDrag(tab);
         };
         tab.AllowDrop = true;
-        tab.DragOver += (_, e) =>
+        void Hover(object sender, DragEventArgs e)
         {
-            if (draggedTab == null && draggedRows == null) return;
-            var allowed = draggedTab != null ? group.Key != draggedTab : group.CanAdd;
+            bool outside = draggedTab == null && draggedRows == null;
+            var allowed = outside ? ExternalHover(e, group, false) : draggedTab != null ? group.Key != draggedTab : group.CanAdd;
             e.Handled = true;
             e.Effects = !allowed ? DragDropEffects.None : draggedTab != null ? DragDropEffects.Move : DragDropEffects.Copy;
             if (allowed && hoverTab != tab)
@@ -53,12 +53,15 @@ public partial class MainWindow
             double offset = vertical ? point.Y : point.X;
             double end = vertical ? strip.ActualHeight : strip.ActualWidth;
             Nudge(offset < 24 ? -15 : offset > end - 24 ? 15 : 0, strip);
-        };
-        tab.DragLeave += (_, _) => ResetDrop();
+        }
+        tab.DragEnter += Hover;
+        tab.DragOver += Hover;
+        tab.DragLeave += (_, _) => { ResetDrop(); EndExternal(); };
         tab.Drop += (_, e) =>
         {
             if (draggedTab != null && group.Key != draggedTab) MoveGroup(draggedTab, Array.IndexOf(groups, group));
             else if (draggedRows != null && group.CanAdd) ApplyMembership(draggedRows, group.Key, true);
+            else if (draggedTab == null && draggedRows == null) ExternalDrop(e, group, false);
             e.Handled = true;
         };
     }
@@ -92,6 +95,7 @@ public partial class MainWindow
         finally
         {
             ResetDrop();
+            EndExternal();
             draggedTab = null;
             draggedRows = null;
         }
@@ -125,10 +129,12 @@ public partial class MainWindow
 
     private void RowDragOver(object sender, DragEventArgs e)
     {
-        if (draggedRows == null) return;
+        if (draggedTab != null) { e.Handled = true; e.Effects = DragDropEffects.None; return; }
+        if (draggedRows == null) { ExternalHover(e, ActiveGroup, true); return; }
         e.Handled = true;
         e.Effects = CanReorder ? DragDropEffects.Move : DragDropEffects.None;
         if (!CanReorder) return;
+        DrawPosition(e);
         double y = e.GetPosition(List).Y;
         Nudge(y < 35 ? -24 : y > List.ActualHeight - 35 ? 24 : 0, Scroller);
     }
@@ -145,11 +151,11 @@ public partial class MainWindow
 
     private void RowDrop(object sender, DragEventArgs e)
     {
+        if (draggedRows == null && draggedTab == null) { ExternalDrop(e, ActiveGroup, true); return; }
         if (draggedRows == null || !CanReorder || Busy) return;
         e.Handled = true;
-        var hit = Ancestor<ListBoxItem>(e.OriginalSource);
+        var (hit, after) = DropSide(e);
         var id = (hit?.DataContext as Row)?.Clip.Id;
-        bool after = hit != null && e.GetPosition(hit).Y > hit.ActualHeight / 2;
         var original = List.Items.Cast<Row>().Select(r => r.Clip.Id).ToArray();
         var reordered = Reorder(original, draggedRows, id, after);
         if (reordered.SequenceEqual(original)) return;

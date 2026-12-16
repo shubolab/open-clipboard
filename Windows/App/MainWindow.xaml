@@ -148,7 +148,8 @@
                    VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                    ScrollViewer.VerticalScrollBarVisibility="Auto" KeyboardNavigation.TabNavigation="Once"
                    PreviewMouseRightButtonDown="BeforeListMenu" PreviewMouseRightButtonUp="ListMenu"
-                   PreviewMouseMove="RowDrag" AllowDrop="True" DragOver="RowDragOver" Drop="RowDrop"
+                   PreviewMouseMove="RowDrag" AllowDrop="True" DragEnter="RowDragOver" DragOver="RowDragOver"
+                   DragLeave="RowsDragLeave" Drop="RowDrop"
                    PreviewMouseDoubleClick="DoubleClick" AutomationProperties.Name="历史记录">
             <ListBox.Template>
               <ControlTemplate TargetType="ListBox">
@@ -169,7 +170,8 @@
               </ControlTemplate>
             </ListBox.Template>
           </ListBox>
-          <Grid Grid.Row="2" x:Name="Empty" Visibility="Collapsed">
+          <Grid Grid.Row="2" x:Name="Empty" Visibility="Collapsed" Background="Transparent" AllowDrop="True"
+                DragEnter="RowDragOver" DragOver="RowDragOver" DragLeave="RowsDragLeave" Drop="RowDrop">
             <StackPanel VerticalAlignment="Center" Margin="24,0,24,12" HorizontalAlignment="Center">
               <Image x:Name="Illustration" Width="166" Height="124" Margin="0,0,0,14"/>
               <TextBlock x:Name="EmptyTitle" TextAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
@@ -178,6 +180,16 @@
               <Button x:Name="EmptyButton" Margin="0,20,0,0" Style="{StaticResource Primary}" Height="36" MinWidth="116"
                       Click="EmptyClicked" HorizontalAlignment="Center"/>
             </StackPanel>
+          </Grid>
+          <Grid Grid.Row="2" IsHitTestVisible="False" x:Name="DropVisual" Visibility="Collapsed" ClipToBounds="True">
+            <Border x:Name="DropFrame" BorderBrush="{DynamicResource Accent}" BorderThickness="2" Margin="10,0,10,5" CornerRadius="14"/>
+            <Border x:Name="DropPlace" HorizontalAlignment="Left" VerticalAlignment="Top" CornerRadius="2" Background="{DynamicResource Accent}"/>
+            <Border x:Name="DropBanner" VerticalAlignment="Bottom" HorizontalAlignment="Center" Background="{DynamicResource Ink}" Padding="14,9" CornerRadius="11" Margin="20,0,20,15">
+              <DockPanel TextElement.Foreground="{DynamicResource Card}">
+                <ui:Symbol Kind="Add" Width="17" Height="17" Margin="0,0,9,0"/>
+                <TextBlock x:Name="DropLabel" TextWrapping="Wrap" VerticalAlignment="Center" FontWeight="SemiBold"/>
+              </DockPanel>
+            </Border>
           </Grid>
           <Border x:Name="Footer" Grid.Row="3" Height="44" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="10,0,16,0">
             <DockPanel TextElement.FontSize="12" TextElement.Foreground="{DynamicResource Secondary}">

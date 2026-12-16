@@ -76,6 +76,18 @@ internal sealed class Desktop : IDisposable
 
     internal static IntPtr Foreground => GetForegroundWindow();
 
+    // OLE holds mouse capture in the dragging UI thread. Some providers
+    // relinquish it just before Drop, so remember this at DragEnter. Never
+    // attribute an unattributed drop to the receiving panel process.
+    internal static string DraggingProcess()
+    {
+        var gui = new GuiThreadInfo { size = Marshal.SizeOf(typeof(GuiThreadInfo)) };
+        IntPtr source = GetGUIThreadInfo(0, ref gui) && gui.capture != IntPtr.Zero ? gui.capture : Foreground;
+        if (source == IntPtr.Zero || SystemClipboard.GetWindowThreadProcessId(source, out uint id) == 0 ||
+            id == GetCurrentProcessId()) return "";
+        return SystemClipboard.ProcessName(source);
+    }
+
     public static bool IsTarget(IntPtr target, IntPtr panel)
     {
         if (target == IntPtr.Zero || target == panel || !IsWindowVisible(target) ||
