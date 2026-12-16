@@ -14,6 +14,7 @@ public sealed class Symbol : Control
         ["Search"] = Icon("M17 10 A7 7 0 1 1 3 10 A7 7 0 1 1 17 10 M15 15 L21 21"),
         ["Close"] = Icon("M5 5 L19 19 M19 5 L5 19"),
         ["Add"] = Icon("M12 4 V20 M4 12 H20"),
+        ["Save"] = Icon("M12 3 V16 M6 10 L12 16 L18 10 M4 15 V19 Q4 21 6 21 H18 Q20 21 20 19 V15"),
         ["Smart"] = Icon("M4 4 H20 L14 12 V18 L10 21 V12 Z"),
         ["Back"] = Icon("M11 5 L4 12 L11 19 M4 12 H21"),
         ["Down"] = Icon("M5 9 L12 16 L19 9"),

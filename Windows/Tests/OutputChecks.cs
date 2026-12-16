@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using OpenClipboard.Core;
+using OpenClipboard.Platform;
 
 namespace OpenClipboard.Tests;
 
@@ -43,5 +44,30 @@ internal static partial class Program
         Check(TextOutput.Format([Text("#aB0").Item], OutputFormat.Hex) == "#AABB00" &&
             TextOutput.Format([Text("#7164E8").Item], OutputFormat.Rgb) == "rgb(113, 100, 232)", "hex and RGB conversion");
         Check(notes[0].Text == "  设计  \r\n\r\n开发\n" && titled.Title == "工作 [a_b]!", "formatting preserves snapshots");
+    }
+
+    private static void CheckExports(string folder)
+    {
+        var entry = new Entry(Text("笔记\r\n🎨 结尾  ").Item.With(title: "不能含有*或/"));
+        var path = Path.Combine(folder, Exports.Name(entry.Item));
+        Check(!Path.GetFileName(path).Contains("*") && Path.GetDirectoryName(path) == folder, "safe filename");
+        Exports.Save(entry, path, false);
+        Check(File.ReadAllText(path) == entry.Item.Text, "full utf8 export");
+        Fails<IOException>(() => Exports.Save(Text("different"), path, false), "do not overwrite a new file");
+        Fails<InvalidOperationException>(() => Exports.WriteFile(path, true, stream =>
+        {
+            stream.WriteByte(5);
+            throw new InvalidOperationException();
+        }), "partial export fails");
+        Check(File.ReadAllText(path) == entry.Item.Text && !Directory.GetFiles(folder, "*.tmp").Any(), "failed export leaves original intact");
+        Exports.Save(Text("replacement"), path, true);
+        Check(File.ReadAllText(path) == "replacement", "replace confirmed file");
+        Fails<InvalidOperationException>(() => Exports.Save(entry, path + ".exe", false), "only data extensions");
+        byte[] png = Pixels();
+        string photo = Path.Combine(folder, "photo.png");
+        Exports.Save(new Entry(Clip.FromImage(png, "app"), png), photo, false);
+        Check(File.ReadAllBytes(photo).SequenceEqual(png), "export original png without thumbnail loss");
+        Check(Exports.ValidPath(@"C:\two words\图片.jpg") && !Exports.ValidPath(@"\\.\device") &&
+            !Exports.ValidPath("\"arg\"") && !Exports.ValidPath("unqualified"), "reveal only absolute file paths");
     }
 }

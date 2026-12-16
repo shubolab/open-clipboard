@@ -200,6 +200,25 @@ internal static partial class Program
         KeyDown(panel, Key.Space);
         Check(panel.Page.Content == null && panel.List.SelectedIndex == 2, "space toggles back on current row");
         panel.List.SelectedIndex = 0;
+        var files = Clip.FromFiles([@"C:\设计\2026\日程.md", @"D:\草稿\2026 设计.pdf", @"D:\设计\2026\内容.pdf"], "explorer");
+        var matched = new Row(files, ["设计", "2026"], DateTime.Now);
+        Check(matched.Original.Contains("2026 设计.pdf"), "prefer filename match among paths with the same terms");
+        panel.Detail(matched, false);
+        Render("files");
+        detail = (DetailPage)panel.Page.Content!;
+        Check(detail.CurrentTarget == files.Paths[1] && detail.Body.Text == files.Paths[1] && detail.Position.Text.Contains("2 / 3"),
+            "preview starts at best file");
+        KeyDown(panel, Key.Right);
+        Check(detail.CurrentTarget == files.Paths[2] && detail.Body.Text == files.Paths[2], "next file in original order");
+        KeyDown(panel, Key.Left);
+        Check(detail.CurrentTarget == files.Paths[1], "previous file");
+        panel.Detail(new Row(Text("https://example.org/docs\r\nhttps://example.org/notes").Item, ["notes"], DateTime.Now), false);
+        Render("links");
+        Check(((DetailPage)panel.Page.Content!).Body.Text.EndsWith("/notes"), "link group starts on matching URL");
+        panel.Detail(new Row(Text("#7164E8").Item, [], DateTime.Now), false);
+        Render("color");
+        Check(panel.Page.Content is DetailPage { RgbCode.Text: "rgb(113, 100, 232)", ColorContainer.IsVisible: true }, "color values");
+        panel.ShowHistory();
         Theme.Apply("Dark");
         Render("dark");
         panel.Width = 366;

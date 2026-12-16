@@ -29,6 +29,7 @@ internal static partial class Program
             CheckBatch(Path.Combine(temp, "batch"));
             CheckGroups(Path.Combine(temp, "groups"));
             CheckOutputs();
+            CheckExports(temp);
             CheckDelivery();
             RunIsolated();
             CheckUi(Path.Combine(temp, "panel"), args.Contains("--screenshots"));

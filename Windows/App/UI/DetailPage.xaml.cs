@@ -1,7 +1,9 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using OpenClipboard.Core;
 
 namespace OpenClipboard.UI;
 
@@ -11,6 +13,7 @@ public partial class DetailPage : UserControl
     private readonly string[] terms;
     private readonly string fullText;
     private readonly TextSections sections;
+    private readonly TargetList? targets;
     private int current;
     private bool autoSelected;
     internal bool HasManualSelection => !autoSelected && Body.SelectionLength > 0;
@@ -21,6 +24,10 @@ public partial class DetailPage : UserControl
     internal event Action<string>? Save;
     internal event Action? EditRequested;
     internal event Action<bool, bool>? TakeRequested;
+    internal event Action<OutputFormat>? ConvertRequested;
+    internal event Action? ExportRequested;
+    internal event Action<string, bool>? OpenRequested;
+    internal string? CurrentTarget => targets?.Values[current];
 
     internal DetailPage(Row? row, bool editing)
     {
@@ -32,10 +39,22 @@ public partial class DetailPage : UserControl
         Info.ToolTip = Info.Text;
         When.Text = row?.Date ?? "";
         Body.IsReadOnly = !editing;
-        fullText = row?.Clip.Text ?? "";
-        sections = new TextSections(fullText, !editing);
+        if (!editing && row?.Targets is { Count: > 0 }) targets = row.Targets;
+        sections = targets == null ? new TextSections(row?.Clip.Text ?? "", !editing) : new TextSections(targets.Values);
+        fullText = sections.Text;
         Paging.Visibility = Paged ? Visibility.Visible : Visibility.Collapsed;
-        Display(0);
+        if (targets != null)
+        {
+            Address.Visibility = Visibility.Visible;
+            AddressIcon.Kind = targets.Files ? "Files" : "Link";
+            Open.Content = targets.Files ? "定位文件" : "浏览器打开";
+        }
+        else
+        {
+            PickerSymbol.Visibility = Visibility.Collapsed;
+            PageChoice.IsHitTestVisible = false;
+        }
+        Display(targets?.Best ?? 0);
         Body.SelectionChanged += (_, _) => autoSelected = false;
         initial = Body.Text;
         terms = !editing && row != null ? row.Terms : [];
@@ -43,7 +62,17 @@ public partial class DetailPage : UserControl
         Commit.ToolTip = editing ? "Ctrl + Enter" : "Ctrl + C";
         if (editing && row?.Clip.HasFormatting == true) Info.Text = "修改后将保存为纯文本";
         Edit.Visibility = !editing && row?.Clip.Editable == true ? Visibility.Visible : Visibility.Collapsed;
+        Export.Visibility = editing ? Visibility.Collapsed : Visibility.Visible;
         UpdateLength();
+        if (!editing && row?.Clip.Kind == Kind.Color)
+        {
+            ColorContainer.Visibility = Visibility.Visible;
+            Swatch.Background = row.Swatch;
+            HexCode.Text = TextOutput.Hex(row.Clip.Text);
+            RgbCode.Text = TextOutput.Rgb(row.Clip.Text);
+            Body.Visibility = Visibility.Collapsed;
+            Length.Text = "原文  " + row.Clip.Text.Trim();
+        }
         if (row?.Thumbnail != null)
         {
             ImageContainer.Visibility = Visibility.Visible;
@@ -87,16 +116,69 @@ public partial class DetailPage : UserControl
     private void Display(int page, int through = 0)
     {
         current = Math.Max(0, Math.Min(page, sections.Count - 1));
-        Position.Text = $"第 {current + 1} / {sections.Count} 段";
+        Position.Text = $"第 {current + 1} / {sections.Count} " + (targets == null ? "段" : "项");
+        if (targets != null)
+        {
+            ResourceName.Text = targets.Names[current];
+            ResourceName.ToolTip = targets.Values[current];
+        }
         Body.Text = sections.Slice(current, through);
         Body.Select(0, 0);
         Body.ScrollToHome();
     }
-    internal void Flip(int delta) => Display(current + delta);
+    internal void Flip(int delta)
+    {
+        if (current + delta >= 0 && current + delta < sections.Count) Display(current + delta);
+    }
     private void GoToStart(object sender, RoutedEventArgs e) => Display(0);
     private void GoBack(object sender, RoutedEventArgs e) => Flip(-1);
     private void GoNext(object sender, RoutedEventArgs e) => Flip(1);
     private void GoToEnd(object sender, RoutedEventArgs e) => Display(sections.Count - 1);
+
+    private void ChoosePage(object sender, RoutedEventArgs e) => ChooseTarget();
+    internal void ChooseTarget(bool open = false, int? page = null)
+    {
+        if (targets == null) return;
+        if (targets.Count == 1) { if (open) OpenTarget(); return; }
+        int start = page ?? current / 50 * 50;
+        var menu = new ContextMenu { PlacementTarget = PageChoice, Placement = PlacementMode.Bottom };
+        void More(string label, int offset)
+        {
+            var item = new MenuItem { Header = label };
+            item.Click += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (IsVisible) ChooseTarget(open, offset);
+            }));
+            menu.Items.Add(item);
+        }
+        if (start > 0) More("上一页", start - 50);
+        for (int i = start; i < Math.Min(start + 50, targets.Count); ++i)
+        {
+            int index = i;
+            var block = new StackPanel { Width = 254 };
+            block.Children.Add(new TextBlock { Text = $"{i + 1}.   {targets.Names[i]}", TextTrimming = TextTrimming.CharacterEllipsis });
+            var sub = new TextBlock { Text = targets.Values[i], FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
+            sub.SetResourceReference(ForegroundProperty, "Muted");
+            block.Children.Add(sub);
+            var item = new MenuItem { Header = block, InputGestureText = i == current ? "✓" : "", ToolTip = targets.Values[i] };
+            item.Click += (_, _) => { Display(index); if (open) OpenTarget(); };
+            if (current == i || (current < start || current >= start + 50) && i == start)
+                menu.Opened += (_, _) => item.Focus();
+            menu.Items.Add(item);
+        }
+        if (start + 50 < targets.Count) More("下一页", start + 50);
+        menu.IsOpen = true;
+    }
+
+    internal void OpenTarget()
+    {
+        if (targets != null) OpenRequested?.Invoke(targets.Values[current], targets.Files);
+    }
+    internal void ExportItem() => ExportRequested?.Invoke();
+    private void OpenClicked(object sender, RoutedEventArgs e) => OpenTarget();
+    private void ExportClicked(object sender, RoutedEventArgs e) => ExportItem();
+    private void HexClicked(object sender, RoutedEventArgs e) => ConvertRequested?.Invoke(OutputFormat.Hex);
+    private void RgbClicked(object sender, RoutedEventArgs e) => ConvertRequested?.Invoke(OutputFormat.Rgb);
 
     private void Changed(object sender, TextChangedEventArgs e)
     {
@@ -106,7 +188,8 @@ public partial class DetailPage : UserControl
     private void UpdateLength()
     {
         Hint.Visibility = Editing && Body.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Length.Text = $"{(Editing ? Body.Text.Length : fullText.Length):N0} 字符" + (Editing ? "   ·   Ctrl + Enter 保存" : "");
+        Length.Text = targets is { Count: > 1 } ? "整组复制" :
+            $"{(Editing ? Body.Text.Length : fullText.Length):N0} 字符" + (Editing ? "   ·   Ctrl + Enter 保存" : "");
         Commit.IsEnabled = !Editing || !string.IsNullOrWhiteSpace(Body.Text);
     }
 

@@ -230,6 +230,8 @@ public partial class MainWindow
             case "CopyPlain": Confirm(row, true, true); break;
             case "CopyOriginal": Confirm(row, true, false); break;
             case "Preview": Detail(row, false); break;
+            case "Open": ChooseTarget(row); break;
+            case "Save": ExportItem(row); break;
             case "Title": Rename(row); break;
             case "Groups": PickGroup(SelectionFor(row)); break;
             case "Edit": if (row.Clip.Editable) Detail(row, true); break;
@@ -336,6 +338,9 @@ public partial class MainWindow
             AddFormats(menu, row, Run);
             menu.Items.Add(new Separator());
             Add("查看详情", "Preview", "Space");
+            if (row.Targets is { Count: > 0 } targets)
+                Add((targets.Files ? "定位文件" : "浏览器打开") + (targets.Count > 1 ? "…" : ""), "Open", "Ctrl+O");
+            Add(row.Clip.Kind == Kind.Image ? "保存图片…" : "保存文本…", "Save", "Ctrl+S");
             Add("添加到分组…", "Groups", "Ctrl+M");
             Add(row.Clip.Pinned ? "取消置顶" : "置顶", "Pin", "Ctrl+P");
             Add("修改标题", "Title", "Ctrl+T");
@@ -419,6 +424,8 @@ public partial class MainWindow
                 if (key == Key.F3 && (mods == ModifierKeys.None || shift) || key == Key.G && (ctrl || ctrlShift))
                     detail.Jump(shift || ctrlShift);
                 else if (ctrl && key == Key.E) detail.EditItem();
+                else if (ctrl && key == Key.O) { if (!e.IsRepeat) detail.OpenTarget(); }
+                else if (ctrl && key == Key.S) { if (!e.IsRepeat) detail.ExportItem(); }
                 else if (mods != ModifierKeys.None) return;
                 else if (key == Key.Space && Keyboard.FocusedElement is not Button)
                 {
@@ -458,6 +465,8 @@ public partial class MainWindow
         else if (ctrl && key == Key.J) PickGroup();
         else if (bare && key == Key.Apps || shift && key == Key.F10) KeyboardMenu();
         else if (ctrl && key == Key.M && Selected != null) HandleAction("Groups", Selected);
+        else if (ctrl && key == Key.O && Selected != null && !Multiple) { if (!e.IsRepeat) ChooseTarget(Selected); }
+        else if (ctrl && key == Key.S && Selected != null && !Multiple) { if (!e.IsRepeat) ExportItem(Selected); }
         else if (ctrl && key == Key.Z && (removed != null || undo != null && confirmingDelete == null) && (!Search.IsFocused || Search.Text == "")) UndoLast();
         else if (key == Key.Tab && (ctrl || mods == (ModifierKeys.Control | ModifierKeys.Shift)))
             CycleGroup(ctrl ? 1 : -1);

@@ -84,6 +84,12 @@ public partial class MainWindow
         if (edit && row != null && !row.Clip.Editable) return;
         var destination = ActiveGroup;
         var detail = new DetailPage(row, edit);
+        if (row != null && !edit)
+        {
+            detail.OpenRequested += (address, file) => OpenTarget(row, address, file);
+            detail.ConvertRequested += style => TakeFormat(row, true, style);
+            detail.ExportRequested += () => ExportItem(row);
+        }
         detail.EditRequested += () => Detail(row, true);
         detail.TakeRequested += (plain, copy) =>
         {

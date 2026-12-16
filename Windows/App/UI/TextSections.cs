@@ -10,8 +10,20 @@ internal sealed class TextSections
     internal const int Size = 16 * 1024;
     private readonly int[] starts;
     private readonly string text;
+    private readonly string[]? lines;
     public int Count => starts.Length - 1;
     public int Start(int section) => starts[section];
+
+    public TextSections(string[] items)
+    {
+        lines = items;
+        text = string.Join("\r\n", items);
+        starts = new int[items.Length + 1];
+        for (int i = 1; i < items.Length; i++) starts[i] = starts[i - 1] + items[i - 1].Length + 2;
+        starts[items.Length] = text.Length;
+    }
+
+    public string Text => text;
 
     public TextSections(string text, bool paginate)
     {
@@ -42,6 +54,7 @@ internal sealed class TextSections
 
     public string Slice(int section, int through = 0)
     {
+        if (lines != null) return lines[section];
         int last = Math.Min(text.Length, Math.Max(starts[section + 1], through));
         if (last < text.Length && char.IsLowSurrogate(text[last])) last++;
         return text.Substring(starts[section], last - starts[section]);

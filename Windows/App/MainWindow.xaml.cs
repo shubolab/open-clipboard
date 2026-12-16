@@ -122,7 +122,7 @@ public partial class MainWindow : Window
             if (Topmost && followTarget && IsVisible && !exiting) follow.Start();
             if (handingOff) return;
             pending?.Cancel();
-            if (transient && !Topmost && !menuOpen && Page.Content == null && !exiting && IsVisible)
+            if (transient && !Topmost && !menuOpen && !choosingFile && Page.Content == null && !exiting && IsVisible)
                 Dismiss();
         };
         Closing += OnClosing;

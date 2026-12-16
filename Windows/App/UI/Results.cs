@@ -72,6 +72,7 @@ internal sealed class Row : INotifyPropertyChanged
     public Clip Clip { get; }
     public string Caption { get; }
     public string Original { get; }
+    public TargetList? Targets { get; }
     public string[] Terms { get; }
     public string Type => Clip.Kind.ToString();
     public string Meta { get; }
@@ -113,6 +114,7 @@ internal sealed class Row : INotifyPropertyChanged
         Clip = clip;
         Terms = terms;
         string source = DisplaySource(clip.Source);
+        if (clip.Kind is Kind.Link or Kind.Files) Targets = new TargetList(clip, terms);
         DateTime date = clip.CopiedUtc.ToLocalTime();
         When = date.Date == now.Date ? date.ToString("HH:mm")
             : date.Date == now.Date.AddDays(-1) ? "昨天 " + date.ToString("HH:mm")
@@ -120,12 +122,11 @@ internal sealed class Row : INotifyPropertyChanged
         Original = clip.Kind switch
         {
             Kind.Image => $"{clip.Width} × {clip.Height} 像素",
-            Kind.Files when !terms.Any(t => Results.Index(clip.Text, t) >= 0) =>
-                string.Join("、", clip.Paths.Take(3).Select(p => p.Substring(p.LastIndexOf('\\') + 1))),
+            Kind.Files or Kind.Link when Targets is { Count: > 0 } => Snippet(Targets.Caption(terms), terms),
             _ => Snippet(clip.Text, terms)
         };
         Caption = clip.Title.Length == 0 ? Original : clip.Title + "  ·  " + Original;
-        string kind = clip.Kind == Kind.Files && clip.Paths.Length > 1 ? $"{clip.Paths.Length} 个文件" : clip.KindName;
+        string kind = Targets is { Count: > 1 } ? $"{Targets.Count} 个{clip.KindName}" : clip.KindName;
         if (clip.HasFormatting && clip.Kind != Kind.Text) kind += " · 富文本";
         Meta = string.IsNullOrEmpty(source) ? kind : $"{source}  ·  {kind}";
     }
