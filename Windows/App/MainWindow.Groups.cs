@@ -102,6 +102,12 @@ public partial class MainWindow
         Command(menu, "新建智能分组", () => EditGroup(null, true));
         Command(menu, "逐行导入文本…", async () => await ImportText(this, ActiveGroup), "Ctrl+I");
         Command(menu, "从 PasteNow 导入…", async () => await ImportPortable(this));
+        if (OnHome || CanUndoSamples)
+        {
+            menu.Items.Add(new Separator());
+            if (OnHome) Command(menu, "创建示例项目", AddSamples);
+            if (CanUndoSamples) Command(menu, "撤销创建示例项目", UndoSamples);
+        }
         menu.Items.Add(new Separator());
         Command(menu, "查找分组…", () => PickGroup(), "Ctrl+J");
         Command(menu, "数据库视图", () => ShowDatabase(ActiveGroup.Key), "Ctrl+D");

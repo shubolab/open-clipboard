@@ -83,6 +83,7 @@ public partial class MainWindow
                             h.Clear();
                             return true;
                         });
+                        ForgetSampleUndo();
                         ForgetUndo();
                         return "已清空普通历史";
                     });
@@ -129,6 +130,7 @@ public partial class MainWindow
             sheet.Apply.SetResourceReference(Control.ForegroundProperty, "Danger");
             if (await Present(Workspace, TransferHost, sheet) is not string message || exiting) return;
             prior = null;
+            ForgetSampleUndo();
             ForgetUndo();
             database?.Close();
             Search.Clear();

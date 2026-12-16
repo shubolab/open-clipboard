@@ -73,6 +73,18 @@ internal static partial class Program
         Render("empty");
         Check(panel.Empty.IsVisible && panel.EmptyButton.IsVisible, "first launch");
         panel.AddSamples();
+        WaitFor(() => panel.CanUndoSamples && panel.List.Items.Count == 8, "sample batch undo offered");
+        panel.HandleAction("Delete", (Row)panel.List.Items[1]);
+        WaitFor(() => panel.List.Items.Count == 7 && panel.ToastText.Text.Contains("已删除"), "separate deletion alongside sample undo");
+        panel.UndoLast();
+        WaitFor(() => panel.List.Items.Count == 8 && panel.ToastText.Text.Contains("已恢复") && panel.CanUndoSamples,
+            "restore deletion before undoing a sample batch");
+        panel.Settings();
+        panel.ShowHistory();
+        Check(panel.CanUndoSamples, "switching away from toast does not forget recently created samples");
+        panel.UndoLast();
+        WaitFor(() => panel.List.Items.Count == 0 && !panel.CanUndoSamples, "second undo removes this batch only");
+        panel.AddSamples();
         worker.Run(() => true).Wait();
         Pump();
         panel.ShowHistory();

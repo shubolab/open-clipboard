@@ -211,18 +211,31 @@ public partial class MainWindow
 
     internal async void AddSamples()
     {
-        var examples = Examples.Create(DateTime.Now);
-        int count = 0;
-        if (!await Update(() => count = history.AddSamples(examples), first: true)) return;
-        ShowHistory();
-        Search.Clear();
-        ChangeFilter(Filter.All, reset: true);
-        Notice(count > 0 ? $"已添加 {count} 条示例" : "示例已经存在", count > 0 ? RemoveSamples : null);
+        if (addingSamples || choosingFile || writing || exiting || !MayDiscard()) return;
+        addingSamples = true;
+        try
+        {
+            var origin = Page.Content;
+            var examples = Examples.Create(DateTime.Now);
+            Clip[] batch = [];
+            if (!await Update(() => batch = history.InsertSamples(examples), first: true)) return;
+            if (Page.Content == origin && IsVisible)
+            {
+                ShowHistory();
+                Search.Clear();
+                ChangeFilter(Filter.All, reset: true);
+            }
+            if (batch.Length == 0) { Notice("示例已经存在"); return; }
+            StartSampleUndo(batch);
+        }
+        finally { addingSamples = false; }
     }
 
     internal async void RemoveSamples()
     {
-        if (await Update(history.RemoveSamples)) Notice("已移除未使用的示例");
+        if (!await Update(history.RemoveSamples)) return;
+        ForgetSampleUndo();
+        Notice("已移除未使用的示例");
     }
 
     private async void TogglePause()
@@ -345,7 +358,11 @@ public partial class MainWindow
         if (entries == null) return;
         int restored = 0;
         if (await Update(() => restored = history.Undo(entries), entries.Ids[0], reselect: entries.Ids))
-            Notice(restored == entries.Ids.Length ? $"已恢复 {restored} 条记录" : $"已恢复 {restored} 条，跳过已有内容");
+        {
+            Notice(restored == entries.Ids.Length ? $"已恢复 {restored} 条记录" : $"已恢复 {restored} 条，跳过已有内容",
+                CanUndoSamples ? UndoSamples : null);
+            if (CanUndoSamples) UndoButton.Content = "撤销示例";
+        }
     }
 
     private void ShowMenu(Row row, Button? anchor, bool keyboard = false)
@@ -571,7 +588,8 @@ public partial class MainWindow
         else if (ctrl && key == Key.M && Selected != null) HandleAction("Groups", Selected);
         else if (ctrl && key == Key.O && Selected != null && !Multiple) { if (!e.IsRepeat) ChooseTarget(Selected); }
         else if (ctrl && key == Key.S && Selected != null && !Multiple) { if (!e.IsRepeat) ExportItem(Selected); }
-        else if (ctrl && key == Key.Z && (removed != null || undo != null && confirmingDelete == null) && (!Search.IsFocused || Search.Text == "")) UndoLast();
+        else if (ctrl && key == Key.Z && confirmingDelete == null && (removed != null || CanUndoSamples) &&
+            (!Search.IsFocused || !Search.CanUndo && Search.Text == "")) UndoLast();
         else if (key == Key.Tab && (ctrl || mods == (ModifierKeys.Control | ModifierKeys.Shift)))
             CycleGroup(ctrl ? 1 : -1);
         else if (ctrl && key is Key.Left or Key.Right && (!Search.IsFocused || Search.Text.Length == 0))

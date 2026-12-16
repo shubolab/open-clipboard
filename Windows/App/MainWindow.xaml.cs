@@ -95,6 +95,7 @@ public partial class MainWindow : Window
         BuildTabs();
         toastTimer.Tick += (_, _) => ClearNotice();
         undoTimer.Tick += (_, _) => ForgetUndo();
+        sampleUndoTimer.Tick += (_, _) => ForgetSampleUndo();
         clock.Tick += (_, _) =>
         {
             if (today != DateTime.Today) Refresh(SelectedId);
@@ -207,6 +208,7 @@ public partial class MainWindow : Window
         follow.Stop();
         toastTimer.Stop();
         undoTimer.Stop();
+        sampleUndoTimer.Stop();
     }
 
     private bool RegisterShortcuts(Preferences next, Preferences? previous = null)
@@ -553,12 +555,18 @@ public partial class MainWindow : Window
     {
         undoTimer.Stop();
         removed = null;
-        if (undo == Restore) ClearNotice();
+        if (undo == Restore)
+        {
+            ClearNotice();
+            if (CanUndoSamples && IsVisible && Page.Content == null)
+                Notice("可撤销刚创建的示例", UndoSamples);
+        }
     }
 
-    private void UndoLast()
+    internal void UndoLast()
     {
         if (removed != null) Restore();
-        else undo?.Invoke();
+        else if (CanUndoSamples) UndoSamples();
+        else if (undo != UndoSamples) undo?.Invoke();
     }
 }

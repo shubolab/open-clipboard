@@ -30,6 +30,7 @@ internal static partial class Program
                 return 0;
             }
             CheckHistory(temp);
+            CheckSampleBatch(Path.Combine(temp, "samples"));
             CheckCapture(Path.Combine(temp, "capture"));
             CheckRichHistory(Path.Combine(temp, "formatted"));
             CheckStyledText(Path.Combine(temp, "styles"));
@@ -72,6 +73,28 @@ internal static partial class Program
     {
         if (!condition) throw new Exception("FAILED: " + name);
         ++checks;
+    }
+
+    private static void CheckSampleBatch(string path)
+    {
+        using (var history = new History(path))
+        {
+            Entry Sample(string note) => new(Text(note).Item.With(sample: true));
+            history.AddSamples([Sample("older")]);
+            var added = history.InsertSamples(new[] { "older", "pin", "copy", "rename", "save", "edit", "unchanged" }.Select(Sample));
+            Check(added.Length == 6, "batch contains only newly inserted examples");
+            history.Pin(added[0].Id);
+            history.Add(Text("copy"));
+            history.Rename(added[2].Id, "my title");
+            var group = new ClipGroup("我的示例");
+            history.SaveGroup(group, [added[3].Id]);
+            history.Edit(added[4].Id, "edited");
+            Check(history.UndoSamples(added) == 1 && history.UndoSamples(added) == 0, "undo skips modified entries and earlier batches");
+            Check(history.Items.Single(c => c.Sample).Text == "older" && history.Items.Any(c => c.Title == "my title") &&
+                history.Items.Any(c => c.Groups.Contains(group.Key)), "retain old and promoted examples");
+        }
+        using var again = new History(path);
+        Check(again.Items.Length == 6 && again.Items.All(c => c.Text != "unchanged"), "batch undo persists");
     }
 
     private static void Fails<T>(Action action, string name) where T : Exception

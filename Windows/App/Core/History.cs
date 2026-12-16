@@ -159,33 +159,45 @@ internal sealed partial class History : IDisposable
         return accepted.ToArray();
     }
 
-    public int AddSamples(IEnumerable<Entry> examples)
+    public int AddSamples(IEnumerable<Entry> examples) => InsertSamples(examples).Length;
+
+    internal Clip[] InsertSamples(IEnumerable<Entry> examples)
     {
-        int count = 0;
+        var added = new List<Clip>();
         Change(list =>
         {
             foreach (var entry in examples)
             {
                 if (list.Any(c => c.Digest == entry.Item.Digest)) continue;
-                Upsert(list, entry);
-                count++;
+                added.Add(Upsert(list, entry));
             }
             if (list.Count(c => !c.Protected) > Settings.Limit || OverBudget(list))
                 throw new InvalidOperationException("历史空间不足，未添加示例。");
         });
-        return count;
+        return added.ToArray();
+    }
+
+    internal int UndoSamples(Clip[] added)
+    {
+        // Editing, re-copying, pinning or grouping a sample turns it into
+        // regular history. An older sample with the same content isn't ours.
+        var batch = added.ToDictionary(c => c.Id);
+        return RemoveWhere(c => c.Sample && batch.TryGetValue(c.Id, out var saved) &&
+            saved.Digest == c.Digest && saved.CopiedUtc == c.CopiedUtc);
     }
 
     public void RemoveSamples() => RemoveWhere(c => c.Sample);
     public void Clear() => Change(list => ClearBefore(list, DateTime.MaxValue));
 
-    private void RemoveWhere(Predicate<Clip> predicate)
+    private int RemoveWhere(Predicate<Clip> predicate)
     {
+        int count = 0;
         Change(list =>
         {
             foreach (var clip in list.FindAll(predicate)) DeleteRow(clip.Id);
-            list.RemoveAll(predicate);
+            count = list.RemoveAll(predicate);
         });
+        return count;
     }
 
     public Entry Get(long id) => LoadAttachment(Find(items, id));
