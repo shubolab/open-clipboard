@@ -122,6 +122,17 @@ internal static partial class Program
         using var previewData = new MemoryStream();
         preview.AsStreamForRead().CopyTo(previewData);
         Check(previewData.ToArray().SequenceEqual(history.Get(vector.Id).Image!), "bitmap-only share targets receive PNG");
+        var group = history.Add(ImageGroup.Create([png, Pixels(), png], "paint"));
+        var grouped = Package([group]).GetView();
+        var members = Wait(grouped.GetStorageItemsAsync().AsTask());
+        Check(members.Count == 3 && !grouped.Contains(StandardDataFormats.Bitmap), "group shares all images as files");
+        for (int n = 0; n < members.Count; ++n)
+        {
+            using var bytesIn = Wait(((StorageFile)members[n]).OpenStreamForReadAsync());
+            using var bytesOut = new MemoryStream();
+            bytesIn.CopyTo(bytesOut);
+            Check(bytesOut.ToArray().SequenceEqual(n == 1 ? Pixels() : png), "share group in page order " + n);
+        }
 
         var report = new DiagnosticLog().Take();
         string path = Path.Combine(root, "private-test-name.txt");

@@ -43,6 +43,8 @@ internal static partial class Program
             if (args.Contains("--images") && !args.Contains("--panel"))
             {
                 CheckImageGroups(Path.Combine(temp, "image-groups"));
+                CheckExportDrop(Path.Combine(temp, "drag-images"));
+                CheckShare(Path.Combine(temp, "group-share"));
                 Console.WriteLine($"PASS image groups ({checks} assertions)");
                 return 0;
             }

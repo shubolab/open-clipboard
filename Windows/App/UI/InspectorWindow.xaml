@@ -71,7 +71,7 @@
                        SelectionChanged="SelectionChanged" PreviewMouseDoubleClick="InspectDoubleClick" AutomationProperties.Name="{x:Static res:Words.DataFormats}">
                 <ListBox.ItemContainerStyle>
                   <Style TargetType="ListBoxItem">
-                    <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                    <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}"/>
                     <Setter Property="Template">
                       <Setter.Value>
                         <ControlTemplate TargetType="ListBoxItem">
@@ -80,7 +80,7 @@
                             <DockPanel TextElement.Foreground="{DynamicResource Ink}">
                               <ui:Symbol Kind="{Binding Icon}" Foreground="{DynamicResource Accent}" Width="17" Margin="0,0,9,0"/>
                               <StackPanel>
-                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="18"/>
+                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="18"/>
                                 <TextBlock Text="{Binding Label}" Foreground="{DynamicResource Secondary}" FontSize="12" Margin="0,3,0,0"/>
                               </StackPanel>
                             </DockPanel>

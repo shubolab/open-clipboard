@@ -8,10 +8,11 @@ using System.Windows.Media.Imaging;
 
 namespace OpenClipboard.Core;
 
-internal sealed class ClipFormat(uint id, string name)
+internal sealed class ClipFormat(uint id, string name, int page = 0)
 {
     public uint Id { get; } = id;
     public string Name { get; } = name;
+    public string DisplayName => page > 0 ? $"{page:D2}  ·  {Name}" : Name;
     public string Code => $"0x{Id:X4}";
     internal RasterKind RasterType { get; } = id switch
     {

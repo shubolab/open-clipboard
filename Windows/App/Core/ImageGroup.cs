@@ -17,6 +17,7 @@ internal sealed class ImageGroup
     private readonly byte[] data;
     private readonly (int Offset, int Length)[] parts;
     internal int Count => parts.Length;
+    internal int[] Lengths => parts.Select(p => p.Length).ToArray();
 
     private ImageGroup(byte[] bytes)
     {
@@ -72,7 +73,9 @@ internal sealed class ImageGroup
     {
         if (bytes == null || !clip.MatchesGroup(bytes)) throw Invalid();
         var group = new ImageGroup(bytes);
-        return group.Count == clip.ImageCount ? group : throw Invalid();
+        if (group.Count != clip.ImageCount || group.parts.Where((p, i) => p.Length != clip.FrameSize(i)).Any())
+            throw Invalid();
+        return group;
     }
 
     internal static Entry Create(IEnumerable<byte[]> frames, string source, CancellationToken token = default)
@@ -109,36 +112,46 @@ internal sealed class ImageGroup
 internal sealed partial class Clip
 {
     private const string GroupPrefix = "Images1:";
-    private int imageCount;
-    internal bool IsImageGroup => imageCount > 1;
-    internal int ImageCount => Kind == Kind.Image ? Math.Max(1, imageCount) : 0;
+    // The shell requests all virtual file sizes before deciding whether it
+    // needs any of the pictures. Persist the bounded table with the hash.
+    private int[]? imageSizes;
+    internal bool IsImageGroup => imageSizes != null;
+    internal int ImageCount => Kind == Kind.Image ? imageSizes?.Length ?? 1 : 0;
+    internal int FrameSize(int page) => imageSizes?[page] ?? Cost;
+    internal int PngBytes => imageSizes?.Sum() ?? Cost;
 
-    private static string GroupDigest(int count, byte[] data) =>
-        GroupPrefix + count.ToString(CultureInfo.InvariantCulture) + ":" + Fingerprint(Kind.Image, data);
+    private static string GroupDigest(int[] sizes, byte[] data) =>
+        GroupPrefix + string.Join(",", sizes.Select(n => n.ToString(CultureInfo.InvariantCulture))) + ":" + Fingerprint(Kind.Image, data);
 
     internal static Clip FromGroup(byte[] bytes, string source, CancellationToken token = default)
     {
         var group = ImageGroup.Parse(bytes, token);
         var clip = FromImage(group.Read(0), source);
         clip.Text = ImageGroup.Format;
-        clip.imageCount = group.Count;
-        clip.Digest = GroupDigest(group.Count, bytes);
+        clip.imageSizes = group.Lengths;
+        clip.Digest = GroupDigest(clip.imageSizes, bytes);
         clip.Cost = bytes.Length;
         return clip;
     }
 
     internal bool MatchesGroup(byte[] bytes) =>
-        IsImageGroup && bytes.Length == Cost && GroupDigest(ImageCount, bytes) == Digest;
+        imageSizes != null && bytes.Length == Cost && GroupDigest(imageSizes, bytes) == Digest;
 
     private void RestoreGroup(int thumbnailLength)
     {
         if (!Digest.StartsWith(GroupPrefix, StringComparison.Ordinal)) return;
+        if (Digest.Length > 64 + ImageGroup.Limit * 9) throw ImageGroup.Invalid();
         var parts = Digest.Split(':');
         if (Kind != Kind.Text || Text != ImageGroup.Format || parts.Length != 4 || parts[2] != "Image" ||
-            parts[3].Length != 44 || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int count) ||
-            count is < 2 or > ImageGroup.Limit || Cost < 8 + count * 49 || Width <= 0 || Height <= 0 ||
+            parts[3].Length != 44 || Width <= 0 || Height <= 0 ||
             (long)Width * Height > 24000000 || thumbnailLength <= 0) throw ImageGroup.Invalid();
-        imageCount = count;
+        var lengths = parts[1].Split(',');
+        if (lengths.Length is < 2 or > ImageGroup.Limit) throw ImageGroup.Invalid();
+        imageSizes = new int[lengths.Length];
+        for (int i = 0; i < lengths.Length; ++i)
+            if (!int.TryParse(lengths[i], NumberStyles.None, CultureInfo.InvariantCulture, out imageSizes[i]) ||
+                imageSizes[i] is < 45 or > MaxImage) throw ImageGroup.Invalid();
+        if (PngBytes + 8 + lengths.Length * 4 != Cost) throw ImageGroup.Invalid();
         Kind = Kind.Image;
     }
 }

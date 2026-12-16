@@ -57,7 +57,7 @@ internal static class SharePackage
             return data;
         }
 
-        if (clips.Sum(c => c.Binary ? 1L : c.FileCount) > MaxFiles)
+        if (clips.Sum(c => c.Binary ? (long)Math.Max(1, c.ImageCount) : c.FileCount) > MaxFiles)
             throw new InvalidOperationException(string.Format(Words.ShareLimit, MaxFiles));
         if (clips.Sum(c => c.Binary ? (long)Exports.FileBytes(c) : 0L) > MaxGenerated)
             throw new InvalidOperationException(Words.ShareSizeLimit);
@@ -77,6 +77,18 @@ internal static class SharePackage
                 Count(Exports.FileBytes(item));
                 var entry = await get(item);
                 token.ThrowIfCancellationRequested();
+                if (entry.Item.Digest != item.Digest) throw new InvalidOperationException(Words.AttachmentChanged);
+                if (item.IsImageGroup)
+                {
+                    for (int n = 0; n < item.ImageCount; ++n)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        files.Add(await Generated($"Open Clipboard {files.Count + 1:D3}.png", entry.PictureBytes(n), token));
+                    }
+                    if (clips.Length == 1)
+                        data.Properties.Thumbnail = RandomAccessStreamReference.CreateFromFile((StorageFile)files[0]);
+                    continue;
+                }
                 var bytes = entry.Image ?? entry.Pdf;
                 if (bytes == null || !(item.MatchesPdf(bytes) || item.MatchesImage(bytes)))
                     throw new InvalidOperationException(Words.AttachmentChanged);

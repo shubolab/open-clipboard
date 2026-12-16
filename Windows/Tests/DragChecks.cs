@@ -27,7 +27,7 @@ internal static partial class Program
         bool current = true;
         int reads = 0;
         DragData Payload(Clip[] selected, bool plain = false) => DragData.Prepare(history, selected, plain, () => current,
-            (clip, part) => { ++reads; return DragData.ReadAttachment(history, clip, part); });
+            (clip, part, page) => { ++reads; return DragData.ReadAttachment(history, clip, part, page); });
         FORMATETC Request(string name, int index, TYMED medium = TYMED.TYMED_HGLOBAL) => new()
         {
             cfFormat = unchecked((short)SystemClipboard.RegisterClipboardFormat(name)), dwAspect = DVASPECT.DVASPECT_CONTENT,
@@ -90,7 +90,7 @@ internal static partial class Program
         var linkText = SystemClipboard.ImportDrop(linkDrag, "test", new Preferences());
         Check(linkText.Text == "OC-634\r\n" + DescribedGroup && linkText.Html == null && linkText.Rtf == null,
             "dragging grouped links as plain text keeps every destination");
-        byte[] NoImageRead(Clip _, DragPart __) => throw new Exception("early database read");
+        byte[] NoImageRead(Clip _, DragPart __, int ___) => throw new Exception("early database read");
         using var immediate = DragData.FromSnapshot([first, second], true, () => true, NoImageRead);
         Check(SystemClipboard.ImportDrop(immediate, "test", new Preferences()).Text == "OC-634\r\n标题",
             "plain snapshot drags before worker read");
@@ -234,6 +234,28 @@ internal static partial class Program
         try { Check(ReadGlobal(original.unionmember, pdf.Length).SequenceEqual(pdf), "drag original PDF after image"); }
         finally { ReleaseStgMedium(ref original); }
         Fails<InvalidOperationException>(() => DragData.ReadAttachment(history, document, DragPart.Dib), "PDF cannot masquerade as DIB");
+        var group = history.Add(ImageGroup.Create([transparent, png, transparent], "album"));
+        int previousReads = reads;
+        using var grouped = Payload([group, photo, document]);
+        grouped.GetData(ref descriptor, out var filesGroup);
+        try
+        {
+            var files = ReadGlobal(filesGroup.unionmember, 4 + 5 * 592);
+            Check(BitConverter.ToInt32(files, 0) == 5 && reads == previousReads &&
+                BitConverter.ToInt32(files, 4 + 68) == transparent.Length &&
+                BitConverter.ToInt32(files, 4 + 592 + 68) == png.Length &&
+                BitConverter.ToInt32(files, 4 + 4 * 592 + 68) == pdf.Length,
+                "group sizes before any attachment reads");
+        }
+        finally { ReleaseStgMedium(ref filesGroup); }
+        grouped.GetData(ref which, out var middle);
+        try { Check(ReadGlobal(middle.unionmember, png.Length).SequenceEqual(png) && reads == previousReads + 1,
+            "middle of group by virtual file index"); }
+        finally { ReleaseStgMedium(ref middle); }
+        using var singleGroup = Payload([group]);
+        Check(singleGroup.QueryGetData(ref raw) != 0, "a single group cannot be mistaken for a single PNG");
+        history.EditImage(group.Id, group.Digest, png, 0);
+        Fails<COMException>(() => grouped.GetData(ref which, out _), "edit to a different frame invalidates pending request");
         history.Delete(document.Id);
         Fails<COMException>(() => native.GetData(ref adobe, out _), "removed PDF invalidates single representation");
         history.Delete(photo.Id);

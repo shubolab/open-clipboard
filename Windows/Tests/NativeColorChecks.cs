@@ -97,11 +97,11 @@ internal static partial class Program
             SystemClipboard.TransferColor(Clip.FromText("123456", "calc").WithColors(HexRecognition.IncludeBare)) == null &&
             SystemClipboard.TransferColor(Entry.FromText("#7164e8", "design", FormattedHtml("#7164e8"), null).Item) == null,
             "no conversion for disabled recognition, ambiguous numbers or rich data");
-        using var drag = DragData.FromSnapshot([clip], false, () => true, (_, _) => throw new InvalidOperationException());
+        using var drag = DragData.FromSnapshot([clip], false, () => true, (_, _, _) => throw new InvalidOperationException());
         var outgoing = SystemClipboard.InspectDrop(drag);
         Check(outgoing.Read(outgoing.Formats.Single(f => f.Color)).Text == "#7164E880" &&
             outgoing.Read(outgoing.Formats.Single(f => f.Id == 13)).Text == clip.Text, "drag out with alpha and original text");
-        using var asText = DragData.FromSnapshot([clip], true, () => true, (_, _) => throw new InvalidOperationException());
+        using var asText = DragData.FromSnapshot([clip], true, () => true, (_, _, _) => throw new InvalidOperationException());
         Check(!SystemClipboard.InspectDrop(asText).Formats.Any(f => f.Color), "drag out as text");
         foreach ((string format, byte[] bytes, string hex) in new (string, byte[], string)[]
         {

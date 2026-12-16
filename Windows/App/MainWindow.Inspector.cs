@@ -108,7 +108,7 @@ public partial class MainWindow
         if (saved != null) await Verify(prepare);
         prepare.ThrowIfCancellationRequested();
         return new TransferPlan(string.Format(Words.ClipFormats, item.Id, data.Formats.Length),
-            string.Join(Environment.NewLine, data.Formats.Select(f => $"{f.Name}  {DatabaseRow.Size(data.SizeOf(f))}")),
+            string.Join(Environment.NewLine, data.Formats.Select(f => $"{f.DisplayName}  {DatabaseRow.Size(data.SizeOf(f))}")),
             Words.RawExportHelp,
             Words.ExportRawData, async token =>
             {

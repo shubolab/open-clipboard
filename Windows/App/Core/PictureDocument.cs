@@ -18,7 +18,8 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
     internal const int MaxImages = 64, MaxBytes = 24 * 1024 * 1024;
     internal const int MaxPixels = 96_000_000;
 
-    internal static bool Supports(Clip[] rows) => rows.Length > 1 && rows.Any(c => c.Kind == Kind.Image) &&
+    internal static bool Supports(Clip[] rows) => (rows.Length > 1 || rows.Length == 1 && rows[0].IsImageGroup) &&
+        rows.Any(c => c.Kind == Kind.Image) &&
         rows.All(c => c.Kind == Kind.Image || c.Editable);
 
     internal static PictureDocument Create(Clip[] rows, Func<Clip, Entry> load, CancellationToken token)
@@ -26,16 +27,17 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
         token.ThrowIfCancellationRequested();
         if (!Supports(rows)) throw new InvalidOperationException(Words.IllustratedOnly);
         var images = rows.Where(c => c.Kind == Kind.Image).ToArray();
-        if (images.Length > MaxImages || images.Sum(c => (long)c.Cost) > MaxBytes ||
+        if (images.Sum(c => c.ImageCount) > MaxImages || images.Sum(c => (long)c.PngBytes) > MaxBytes ||
             images.Sum(c => (long)c.Width * c.Height) > MaxPixels)
             throw new InvalidOperationException(Words.EmbeddedImageLimit);
-        if (rows.Length * 2L + rows.Sum(c => (long)c.Text.Length) > Clip.MaxText + 2)
+        if (rows.Length * 2L + rows.Sum(c => c.Editable ? (long)c.Text.Length : 0) > Clip.MaxText + 2)
             throw new InvalidOperationException(Words.EmbeddedTextLimit);
 
         var text = new StringBuilder();
         var blocks = new List<StyledText?>();
         var pictures = new List<Figure>();
         int runs = 0;
+        long pixels = 0;
         foreach (var clip in rows)
         {
             token.ThrowIfCancellationRequested();
@@ -43,13 +45,22 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
             if (blocks.Count > 0) text.Append("\r\n");
             if (clip.Kind == Kind.Image)
             {
-                if (entry.Image is not byte[] png || !clip.MatchesImage(png) ||
-                    Raster.Identify(png) != RasterKind.Png || Pictures.Dimensions(png) != (clip.Width, clip.Height))
-                    throw new InvalidDataException(Words.SelectImageAgain);
-                string label = string.Format(System.Globalization.CultureInfo.InvariantCulture, Words.ImageMarker, clip.Width, clip.Height);
-                text.Append(label);
-                blocks.Add(null);
-                pictures.Add(new Figure(clip.Width, clip.Height, label, png));
+                if (entry.Item.Digest != clip.Digest) throw new InvalidDataException(Words.SelectImageAgain);
+                for (int page = 0; page < clip.ImageCount; ++page)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var png = entry.PictureBytes(page);
+                    if (Raster.Identify(png) != RasterKind.Png) throw new InvalidDataException(Words.SelectImageAgain);
+                    var (width, height) = Pictures.Dimensions(png);
+                    if (page == 0 && (width != clip.Width || height != clip.Height))
+                        throw new InvalidDataException(Words.SelectImageAgain);
+                    if ((pixels += (long)width * height) > MaxPixels) throw new InvalidOperationException(Words.EmbeddedImageLimit);
+                    string label = string.Format(System.Globalization.CultureInfo.InvariantCulture, Words.ImageMarker, width, height);
+                    if (page > 0) text.Append("\r\n");
+                    text.Append(label);
+                    blocks.Add(null);
+                    pictures.Add(new Figure(width, height, label, png));
+                }
             }
             else
             {

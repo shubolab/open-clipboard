@@ -103,7 +103,7 @@ public partial class InspectorWindow : Window
         Blank.Visibility = Visibility.Visible;
         View.IsEnabled = Raw.IsEnabled = Copy.IsEnabled = false;
         Read.Visibility = Visibility.Collapsed;
-        FormatName.Text = TypeName.Text = Selected?.Name ?? Words.NoFormat;
+        FormatName.Text = TypeName.Text = Selected?.DisplayName ?? Words.NoFormat;
         FormatName.ToolTip = Selected?.Name;
         Code.Text = Selected == null ? "—" : Selected.Id + "  ·  " + Selected.Code;
         Position.Text = Selected == null ? "—" : $"{Formats.SelectedIndex + 1} / {Formats.Items.Count}";

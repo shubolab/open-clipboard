@@ -25,13 +25,14 @@ internal static class ImageSetExport
         Func<bool> unchanged, CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();
-        if (images.Length is < 2 or > 10000 || images.Any(c => c.Kind != Kind.Image) ||
+        int total = images.Sum(c => c.ImageCount);
+        if (total is < 2 or > 10000 || images.Any(c => c.Kind != Kind.Image) ||
             images.Select(c => c.Id).Distinct().Count() != images.Length)
             throw new InvalidOperationException(Words.OnlyImages);
         parent = Path.GetFullPath(parent);
         if (!Directory.Exists(parent)) throw new DirectoryNotFoundException();
         string temp = Path.Combine(parent, ".oc-" + Guid.NewGuid().ToString("N"));
-        var created = new List<string>(images.Length);
+        var created = new List<string>(total);
         if (!CreateDirectory(temp, IntPtr.Zero))
             throw new IOException(Words.FolderCreationFailed);
         bool committed = false;
@@ -42,16 +43,18 @@ internal static class ImageSetExport
                 cancel.ThrowIfCancellationRequested();
                 var item = images[i];
                 var stored = load(item);
-                if (stored.Item.Id != item.Id || stored.Item.Digest != item.Digest ||
-                    stored.Image is not { } data || !item.MatchesImage(data))
+                if (stored.Item.Id != item.Id || stored.Item.Digest != item.Digest)
                     throw new InvalidDataException(Words.ChangedImage);
-                cancel.ThrowIfCancellationRequested();
-                if (stored.Vector is { } vector) data = vector.Original;
-                string path = Path.Combine(temp, Number(i, images.Length, item));
-                using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                created.Add(path);
-                output.Write(data, 0, data.Length);
-                output.Flush(true);
+                for (int page = 0; page < item.ImageCount; ++page)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    var data = stored.Vector?.Original ?? stored.PictureBytes(page);
+                    string path = Path.Combine(temp, Number(created.Count, total, item));
+                    using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    created.Add(path);
+                    output.Write(data, 0, data.Length);
+                    output.Flush(true);
+                }
             }
             cancel.ThrowIfCancellationRequested();
             if (!unchanged()) throw new InvalidOperationException(Words.SomeImagesChanged);

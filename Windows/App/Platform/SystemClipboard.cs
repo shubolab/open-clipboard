@@ -247,12 +247,16 @@ internal static partial class SystemClipboard
             format == null ? null : selected => FilePictures.Read(history, selected,
                 format == OutputFormat.SnapshotPictures, token));
         if (document == null) return Write(owner, value!, sequence, plain, cancelled);
+        return WriteFormats(owner, DocumentFormats(document), sequence, cancelled);
+    }
+
+    private static Dictionary<uint, byte[]> DocumentFormats(PictureDocument document)
+    {
         if (Html == 0 || Rtf == 0) throw new InvalidOperationException(Words.CannotCreateRich);
-        var formats = new Dictionary<uint, byte[]>
+        return new Dictionary<uint, byte[]>
         {
             [Html] = document.Html, [Rtf] = document.Rtf, [UnicodeText] = UnicodeBytes(document.Text)
         };
-        return WriteFormats(owner, formats, sequence, cancelled);
     }
 
     internal static IEnumerable<uint> PdfOutputFormats(Clip item, bool aliases)
@@ -270,6 +274,7 @@ internal static partial class SystemClipboard
         bool includePdfAliases = false)
     {
         var item = entry.Item;
+        if (item.IsImageGroup) return DocumentFormats(PictureDocument.Create([item], _ => entry, default));
         var formats = new Dictionary<uint, byte[]>();
         if (item.Kind == Kind.Pdf)
         {

@@ -9,9 +9,10 @@ namespace OpenClipboard.Platform;
 
 internal static class Exports
 {
-    internal static int FileBytes(Clip item) => item.Vector ? item.VectorSize : item.Cost;
+    internal static int FileBytes(Clip item) => item.Vector ? item.VectorSize : item.PngBytes;
     internal static string Suffix(Clip item) => item.Vector ? ".svg" : item.Kind switch { Kind.Image => ".png", Kind.Pdf => ".pdf", _ => ".txt" };
-    internal static string Label(Clip item) => item.Vector ? Words.SaveVectorMenu : item.Kind switch { Kind.Image => Words.SaveImageMenu, Kind.Pdf => Words.SavePdfMenu, _ => Words.SaveTextMenu };
+    internal static string Label(Clip item) => item.IsImageGroup ? string.Format(Words.SaveImages, item.ImageCount) :
+        item.Vector ? Words.SaveVectorMenu : item.Kind switch { Kind.Image => Words.SaveImageMenu, Kind.Pdf => Words.SavePdfMenu, _ => Words.SaveTextMenu };
 
     public static string Name(Clip item)
     {
@@ -24,6 +25,7 @@ internal static class Exports
 
     public static void Save(Entry entry, string destination, bool replace)
     {
+        if (entry.Item.IsImageGroup) throw new InvalidOperationException(Words.SaveMultiple);
         bool raster = entry.Item.Vector && destination.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
         string suffix = raster ? ".png" : Suffix(entry.Item);
         if (!destination.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))

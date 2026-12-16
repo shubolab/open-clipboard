@@ -108,8 +108,8 @@ public partial class MainWindow
                     }
 
                     bool plain = preferences.PlainText;
-                    byte[] AttachmentBytes(Clip attachment, DragPart part) =>
-                        worker.Run(() => DragData.ReadAttachment(history, attachment, part)).GetAwaiter().GetResult();
+                    byte[] AttachmentBytes(Clip attachment, DragPart part, int page) =>
+                        worker.Run(() => DragData.ReadAttachment(history, attachment, part, page)).GetAwaiter().GetResult();
                     bool needsRead = selected.All(c => c.Editable) &&
                         (selected.Any(c => plain ? c.NeedsBookmarkIndex : c.HasFormatting) ||
                          selected.Sum(c => c.Text.Length + 2L) > Core.Clip.MaxText ||

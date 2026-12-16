@@ -19,6 +19,7 @@ internal enum DragPart { Original, Dib, DibV5, Svg }
 [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
 internal sealed class DragData : IDataObject, IDisposable
 {
+    internal delegate byte[] Read(Clip attachment, DragPart part, int page = 0);
     private const int BadFormat = unchecked((int)0x80040064), BadMedium = unchecked((int)0x80040069),
         NotImplemented = unchecked((int)0x80004001), NoAdvise = unchecked((int)0x80040003);
     private static readonly uint Descriptor = SystemClipboard.RegisterClipboardFormat("FileGroupDescriptorW");
@@ -61,10 +62,10 @@ internal sealed class DragData : IDataObject, IDisposable
     internal static bool Supports(Clip[] selected) => selected.Length is > 0 and <= 10000 &&
         (selected.All(c => c.Editable) && selected.Sum(c => (long)c.Text.Length + 2) - 2 <= TextOutput.MaxBytes ||
          Clip.CanTransferFiles(selected) ||
-         selected.All(c => c.Binary));
+         selected.All(c => c.Binary) && selected.Sum(c => Math.Max(1, c.ImageCount)) <= 10000);
 
     internal static DragData Prepare(History history, Clip[] selected, bool plain, Func<bool> valid,
-        Func<Clip, DragPart, byte[]> readAttachment)
+        Read readAttachment)
     {
         var items = history.Items.ToDictionary(c => c.Id);
         if (selected.Any(c => !items.TryGetValue(c.Id, out var item) || c.Digest != item.Digest))
@@ -77,7 +78,7 @@ internal sealed class DragData : IDataObject, IDisposable
     // Enter OLE immediately for formats known from immutable row metadata.
     // Only the original rich formats have to be discovered on the worker.
     internal static DragData FromSnapshot(Clip[] selected, bool plain, Func<bool> valid,
-        Func<Clip, DragPart, byte[]> readAttachment, Func<Entry>? rich = null)
+        Read readAttachment, Func<Entry>? rich = null)
     {
         if (!Supports(selected)) throw new InvalidOperationException(Words.DragTypes);
         if (selected.Select(c => c.Id).Distinct().Count() != selected.Length)
@@ -106,19 +107,21 @@ internal sealed class DragData : IDataObject, IDisposable
         }
         else
         {
-            var descriptors = new Lazy<byte[]>(() => FileDescriptors(selected));
+            var files = selected.SelectMany(item => Enumerable.Range(0, Math.Max(1, item.ImageCount))
+                .Select(page => (Clip: item, Page: page))).ToArray();
+            var descriptors = new Lazy<byte[]>(() => FileDescriptors(files));
             result.parts.Add((Descriptor, -1), () => descriptors.Value);
-            for (int i = 0; i < selected.Length; i++)
+            for (int i = 0; i < files.Length; i++)
             {
-                var file = selected[i];
-                result.parts.Add((Contents, i), () => readAttachment(file, file.Vector ? DragPart.Svg : DragPart.Original));
+                var (file, page) = files[i];
+                result.parts.Add((Contents, i), () => readAttachment(file, file.Vector ? DragPart.Svg : DragPart.Original, page));
             }
-            if (selected.Length == 1 && selected[0].Kind == Kind.Pdf)
+            if (files.Length == 1 && selected[0].Kind == Kind.Pdf)
             {
                 foreach (uint format in SystemClipboard.PdfOutputFormats(selected[0], true))
                     result.parts.Add((format, -1), () => readAttachment(selected[0], DragPart.Original));
             }
-            else if (selected.Length == 1)
+            else if (files.Length == 1)
             {
                 if (selected[0].Vector)
                     foreach (uint format in SystemClipboard.VectorOutputFormats(selected[0], true))
@@ -135,9 +138,12 @@ internal sealed class DragData : IDataObject, IDisposable
         return result;
     }
 
-    internal static byte[] ReadAttachment(History history, Clip expected, DragPart part)
+    internal static byte[] ReadAttachment(History history, Clip expected, DragPart part, int page = 0)
     {
         var entry = history.Get(expected.Id);
+        if (expected.IsImageGroup && entry.Item.Digest == expected.Digest && part == DragPart.Original)
+            return entry.PictureBytes(page);
+        if (page != 0 || expected.IsImageGroup) throw new InvalidOperationException(Words.DragChanged);
         var bytes = entry.Image ?? entry.Pdf;
         if (bytes == null || entry.Item.Digest != expected.Digest || bytes.Length != expected.Cost ||
             entry.Item.Kind != expected.Kind || part != DragPart.Original && entry.Image == null)
@@ -151,7 +157,7 @@ internal sealed class DragData : IDataObject, IDisposable
         };
     }
 
-    private static byte[] FileDescriptors(Clip[] files)
+    private static byte[] FileDescriptors((Clip Clip, int Page)[] files)
     {
         const int descriptorSize = 592; // FILEDESCRIPTORW, including 260 UTF-16 filename characters.
         byte[] values = new byte[4 + descriptorSize * files.Length];
@@ -159,12 +165,12 @@ internal sealed class DragData : IDataObject, IDisposable
         for (int i = 0; i < files.Length; ++i)
         {
             int at = 4 + i * descriptorSize;
-            var file = files[i];
+            var (file, page) = files[i];
             string name = "Open Clipboard " + file.CopiedUtc.ToLocalTime().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
                 + "-" + (i + 1).ToString("D2", CultureInfo.InvariantCulture) + Exports.Suffix(file);
             BitConverter.GetBytes(0x80000044u).CopyTo(values, at); // FD_UNICODE | FD_FILESIZE | FD_ATTRIBUTES
             BitConverter.GetBytes(0x80).CopyTo(values, at + 36); // FILE_ATTRIBUTE_NORMAL
-            BitConverter.GetBytes(Exports.FileBytes(file)).CopyTo(values, at + 68);
+            BitConverter.GetBytes(file.IsImageGroup ? file.FrameSize(page) : Exports.FileBytes(file)).CopyTo(values, at + 68);
             Encoding.Unicode.GetBytes(name).CopyTo(values, at + 72);
         }
         return values;

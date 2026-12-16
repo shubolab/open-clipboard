@@ -13,12 +13,13 @@ namespace OpenClipboard.Platform;
 // alternate or synthesized formats the original owner may have advertised.
 internal sealed class StoredFormats
 {
-    private readonly Dictionary<uint, byte[]> native;
+    private readonly Dictionary<ClipFormat, byte[]> native;
+    private readonly bool multiple;
     private readonly long id;
     private readonly string digest;
     public ClipFormat[] Formats { get; }
     public bool Matches(Clip item) => item.Id == id && item.Digest == digest;
-    public long SizeOf(ClipFormat format) => native[format.Id].LongLength;
+    public long SizeOf(ClipFormat format) => native[format].LongLength;
 
     public StoredFormats(Entry entry)
     {
@@ -26,14 +27,26 @@ internal sealed class StoredFormats
             throw new InvalidOperationException(Words.AttachmentGone);
         id = entry.Item.Id;
         digest = entry.Item.Digest;
-        native = SystemClipboard.NativeFormats(entry);
-        Formats = SystemClipboard.Describe(native);
+        if (entry.Group is { } group)
+        {
+            multiple = true;
+            uint png = SystemClipboard.RegisterClipboardFormat("PNG");
+            Formats = Enumerable.Range(1, group.Count).Select(i => new ClipFormat(png, "PNG", i)).ToArray();
+            native = new();
+            for (int i = 0; i < group.Count; ++i) native.Add(Formats[i], group.Read(i));
+        }
+        else
+        {
+            var formats = SystemClipboard.NativeFormats(entry);
+            Formats = SystemClipboard.Describe(formats);
+            native = Formats.ToDictionary(format => format, format => formats[format.Id]);
+        }
     }
 
     public FormatPreview Read(ClipFormat format, CancellationToken token = default)
     {
         if (!Formats.Contains(format)) throw new InvalidOperationException(Words.SelectFormat);
-        return FormatPreview.Create(format, native[format.Id], token: token);
+        return FormatPreview.Create(format, native[format], token: token);
     }
 
     public void Export(Stream stream, CancellationToken token = default)
@@ -48,11 +61,17 @@ internal sealed class StoredFormats
         foreach (var format in Formats)
         {
             token.ThrowIfCancellationRequested();
+            // Match the Mac raw export shape: one array per pasteboard item.
+            if (multiple)
+            {
+                json.WriteStartElement("item");
+                json.WriteAttributeString("type", "array");
+            }
             json.WriteStartElement("item");
             json.WriteAttributeString("type", "object");
             json.WriteElementString("type", format.Name);
             json.WriteStartElement("data");
-            var bytes = native[format.Id];
+            var bytes = native[format];
             for (int offset = 0; offset < bytes.Length; offset += chunk)
             {
                 token.ThrowIfCancellationRequested();
@@ -60,6 +79,7 @@ internal sealed class StoredFormats
             }
             json.WriteEndElement();
             json.WriteEndElement();
+            if (multiple) json.WriteEndElement();
         }
         json.WriteEndElement();
         json.Flush();
