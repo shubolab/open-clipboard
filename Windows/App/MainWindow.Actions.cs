@@ -62,6 +62,8 @@ public partial class MainWindow
         Notice(FailureMessage(error));
     }
 
+    private uint? capturingSequence, requestedSave;
+
     private async void Capture(uint sequence, bool manual)
     {
         if (!manual && SystemClipboard.OwnedBy(handle)) return;
@@ -70,6 +72,12 @@ public partial class MainWindow
             if (manual) Notice("已暂停记录，请先继续记录。");
             return;
         }
+        if (manual)
+        {
+            desktop?.Acknowledge(sequence);
+            if (capturingSequence == sequence) { requestedSave = sequence; return; }
+        }
+        capturingSequence = sequence;
         if (++reading == 1) captureIdle = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         UpdateActivity();
         if (!manual) ignoredSequence = sequence;
@@ -90,7 +98,7 @@ public partial class MainWindow
             if (Page.Content is PrivacyPage privacy) InspectHits(privacy);
             if (snapshot == null)
             {
-                if (manual) Notice(reason == "" ? "未记录当前内容。" : reason);
+                if (manual || requestedSave == sequence) Notice(reason == "" ? "未记录当前内容。" : reason);
                 return;
             }
             if (ignoredSequence == sequence) ignoredSequence = null;
@@ -98,15 +106,17 @@ public partial class MainWindow
             ApplySnapshot(snapshot, groups);
             ++revision;
             if (IsVisible) RefreshAfterCopy();
-            if (manual) Notice($"已保存 {count} 条" + (skipped > 0 ? $"，跳过 {skipped} 条" : ""));
+            if (manual || requestedSave == sequence) Notice($"已保存 {count} 条" + (skipped > 0 ? $"，跳过 {skipped} 条" : ""));
         }
         catch (Exception error)
         {
             diagnostics.Capture(false);
-            if (manual || IsVisible) ShowFailure(error);
+            if (manual || requestedSave == sequence || IsVisible) ShowFailure(error);
         }
         finally
         {
+            if (capturingSequence == sequence) capturingSequence = null;
+            if (requestedSave == sequence) requestedSave = null;
             if (--reading == 0)
             {
                 captureIdle?.TrySetResult(true);

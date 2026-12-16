@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
 using OpenClipboard.Core;
+using OpenClipboard.Platform;
 
 namespace OpenClipboard.UI;
 
@@ -96,6 +97,18 @@ public partial class SettingsPage : UserControl
         ShowFooter.IsChecked = !prefs.HideFooter;
         FloatInTaskbar.IsChecked = prefs.FloatInTaskbar;
         Record.IsChecked = !prefs.Paused;
+        IntervalLabel.Text = ClipboardWatch.Label(prefs.Watch);
+        AutomationProperties.SetItemStatus(Interval, IntervalLabel.Text);
+        IntervalNote.Text = (panel.NotificationsUnavailable
+            ? "系统通知不可用。"
+            : prefs.Watch == WatchMode.Notifications ? "收到系统通知后立即记录。" : "保留即时通知。") +
+            (prefs.Watch switch
+            {
+                WatchMode.Notifications => panel.NotificationsUnavailable
+                    ? "已自动改为每 0.5 秒检查一次。" : "如果偶尔漏记，可以开启定时检查。",
+                WatchMode.Adaptive => "每 0.2 秒检查一次，空闲 5 秒后改为每 0.4 秒一次。",
+                _ => $"每 {IntervalLabel.Text} 检查一次，仅在内容变化时读取。"
+            });
         Images.IsChecked = prefs.Images;
         Files.IsChecked = prefs.Files;
         Split.IsChecked = prefs.SplitFiles;
@@ -173,6 +186,12 @@ public partial class SettingsPage : UserControl
     }
 
     private void ChooseShortcut(object sender, RoutedEventArgs e) => panel.Shortcuts();
+
+    private static readonly WatchMode[] Intervals = (WatchMode[])Enum.GetValues(typeof(WatchMode));
+
+    private void ChooseInterval(object sender, RoutedEventArgs e) =>
+        Choose(Interval, Intervals.Select(ClipboardWatch.Label), choice =>
+            Change(p => p.Watch = Intervals.Single(mode => ClipboardWatch.Label(mode) == choice)));
 
     private static readonly string[] AnchorChoices = ["上次位置", "鼠标旁", "任务栏旁", "屏幕中央"];
     private static readonly string[] HexChoices = ["仅带 #", "带 # 或六位色值", "关闭"];

@@ -270,6 +270,7 @@ internal static partial class Program
             CheckNativeFileModes(io);
             CheckReusePreference(io);
             CheckNativeTitleCapture(io);
+            CheckFallbackWatch(io);
         }
         finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
     }

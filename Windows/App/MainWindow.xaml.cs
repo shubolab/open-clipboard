@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer retryKeys = new() { Interval = TimeSpan.FromSeconds(30) };
     private Preferences preferences;
     internal bool LoadWebPages => preferences.LoadWebPages;
+    internal bool NotificationsUnavailable => desktop?.Watch.Registered == false;
     private Clip[] items;
     private string filter = Filter.All;
     private ClipGroup[] groups;
@@ -184,7 +185,7 @@ public partial class MainWindow : Window
         tray = new Tray(Dispatcher, () => Open(fromTray: true), () => Open(), () => Toggle(false),
             () => { Open(); if (!inEditor) Settings(); }, TogglePause,
             SaveCurrent, () => ConfirmClear(true), () => ShowDatabase(), () => ShowInspector(),
-            section => { Open(); if (!inEditor) Guide(section); }, Exit);
+            section => { Open(); if (!inEditor) Guide(section); }, SetWatch, Exit);
         UpdateStatus();
         if (items.Any(c => c.NeedsBookmarkIndex)) IndexPreviousBookmarks();
     }
@@ -214,11 +215,20 @@ public partial class MainWindow : Window
         catch (Exception) { /* An unreadable old attachment must not interrupt clipboard capture. */ }
     }
 
-    internal Desktop AttachClipboard()
+    private void SetWatch(WatchMode mode)
+    {
+        if (exiting || preferences.Watch == mode) return;
+        var next = preferences.Clone();
+        next.Watch = mode;
+        _ = SavePreferences(next);
+    }
+
+    internal Desktop AttachClipboard(bool listen = true)
     {
         WindowStartupLocation = WindowStartupLocation.Manual;
         handle = new WindowInteropHelper(this).EnsureHandle();
-        desktop = new Desktop(handle);
+        desktop = new Desktop(handle, listen);
+        desktop.Configure(preferences);
         desktop.SettingsKey += SettingsFromKeyboard;
         desktop.Resized += SaveWindowSize;
         desktop.Moved += SaveWindowOrigin;
@@ -434,14 +444,18 @@ public partial class MainWindow : Window
     private void UpdateStatus()
     {
         if (desktop != null)
-            diagnostics.Settings(true, preferences.Paused, Shortcut.Length > 0, Shortcut == preferences.HotKey, preferences.AutoPaste);
+        {
+            desktop.Configure(preferences);
+            diagnostics.Settings(true, preferences.Paused, Shortcut.Length > 0, Shortcut == preferences.HotKey,
+                preferences.AutoPaste, desktop.Watch);
+        }
         UpdateGroupKeys();
         Footer.Visibility = preferences.HideFooter ? Visibility.Collapsed : Visibility.Visible;
         RecordDot.SetResourceReference(ShapeFill, preferences.Paused ? "Amber" : "Success");
         RecordStatus.Text = preferences.Paused ? "已暂停" : "记录中";
         RecordButton.ToolTip = preferences.Paused ? "继续记录剪贴板" : "暂停记录剪贴板";
         tray?.Update(Shortcut, preferences.Paused, ActiveBinding(GlobalAction.Pause), ActiveBinding(GlobalAction.ClearClipboard),
-            ActiveBinding(GlobalAction.Inspector));
+            ActiveBinding(GlobalAction.Inspector), preferences.Watch);
         if (Page.Content is SettingsPage settings) settings.Sync(preferences);
         if (Page.Content is ShortcutPage shortcuts) shortcuts.Sync(preferences);
         if (Page.Content is PrivacyPage rules) rules.Sync(preferences);

@@ -52,6 +52,9 @@ public partial class MainWindow
             // WM_HOTKEY can precede a queued WM_CLIPBOARDUPDATE.
             await Dispatcher.Yield(DispatcherPriority.Background);
             if (Stale()) return;
+            // If the window could not register for notifications, the next
+            // timer tick may still be far away. Join the fresh copy now.
+            desktop?.CheckNow();
             if (captureIdle != null) await captureIdle.Task;
             if (Stale() || ignoredSequence == sequence) return;
             var snapshot = await worker.Run(() => (history.Items, history.Groups));

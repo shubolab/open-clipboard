@@ -9,12 +9,16 @@ internal static partial class Program
 {
     private static void CheckDiagnostics(string path)
     {
+        var fallback = new DiagnosticLog();
+        fallback.Settings(true, false, true, true, true, new ClipboardWatch(false, 0));
+        Check(fallback.Take().Text.Contains("仅定时检查") && fallback.Take().Text.Contains("0.5 秒 · 自动回退"),
+            "diagnostic states when notifications could not be registered");
         var log = new DiagnosticLog();
         void Ready() => log.Settings(true, false, true, true, true);
         Ready();
         Ready();
         var empty = log.Take();
-        Check(empty.Rows.Count == 8 && empty.Events.Count == 0 && empty.Text.Contains("系统通知") &&
+        Check(empty.Rows.Count == 9 && empty.Events.Count == 0 && empty.Text.Contains("系统通知") &&
             empty.Text.Contains("已注册") && empty.Text.Contains("尚未尝试"), "diagnostic baseline is not a user event");
         log.Settings(true, true, true, false, false);
         log.Capture(true);

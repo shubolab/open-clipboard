@@ -1,11 +1,11 @@
 using System;
-using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using OpenClipboard.Core;
 
 namespace OpenClipboard.Platform;
@@ -14,7 +14,8 @@ internal sealed class Desktop : IDisposable
 {
     private readonly HwndSource source;
     private readonly IntPtr handle;
-    private uint? lastNotification;
+    private readonly DispatcherTimer timer = new(DispatcherPriority.Background);
+    internal ClipboardWatch Watch { get; }
     internal ShortcutBindings Bindings { get; }
     public string Shortcut => Bindings[GlobalAction.History];
     public event Action<GlobalAction>? ShortcutPressed;
@@ -26,18 +27,52 @@ internal sealed class Desktop : IDisposable
     internal event Func<bool, bool>? SettingsKey;
     private bool resizing, moving;
 
-    public Desktop(IntPtr window)
+    public Desktop(IntPtr window, bool listen = true)
     {
         handle = window;
         Bindings = new ShortcutBindings((id, mods, key) => RegisterHotKey(handle, id, mods, key),
             id => UnregisterHotKey(handle, id));
         source = HwndSource.FromHwnd(window);
         source.AddHook(Message);
-        if (!AddClipboardFormatListener(window)) throw new Win32Exception();
+        uint current = SystemClipboard.Sequence;
+        Watch = new ClipboardWatch(listen && AddClipboardFormatListener(window), current);
+        timer.Tick += Tick;
+        Schedule();
         ComponentDispatcher.ThreadFilterMessage += FilterSettings;
         int preference = 2;
         try { DwmSetWindowAttribute(handle, 33, ref preference, sizeof(int)); }
         catch (DllNotFoundException) { }
+    }
+
+    internal void Configure(Preferences prefs)
+    {
+        Watch.Configure(prefs.Watch, prefs.Paused, SystemClipboard.Sequence);
+        Schedule();
+    }
+
+    private void Schedule()
+    {
+        int interval = Watch.Milliseconds;
+        if (interval == 0) { if (timer.IsEnabled) timer.Stop(); return; }
+        var duration = TimeSpan.FromMilliseconds(interval);
+        if (timer.Interval != duration) timer.Interval = duration;
+        if (!timer.IsEnabled) timer.Start();
+    }
+
+    private void Tick(object? sender, EventArgs args) => CheckNow(true);
+
+    internal void CheckNow(bool tick = false)
+    {
+        uint sequence = SystemClipboard.Sequence;
+        bool changed = Watch.Observe(sequence, tick);
+        Schedule();
+        if (changed) Changed?.Invoke(sequence);
+    }
+
+    internal void Acknowledge(uint sequence)
+    {
+        Watch.Observe(sequence);
+        Schedule();
     }
 
     // A Chinese input method may translate comma before WPF routes PreviewKeyDown.
@@ -74,10 +109,7 @@ internal sealed class Desktop : IDisposable
             case 0x031D:
                 // Some owners flush several formats before we pump the queue.
                 // These notifications all refer to the same final clipboard.
-                var sequence = SystemClipboard.Sequence;
-                if (lastNotification == sequence) break;
-                lastNotification = sequence;
-                Changed?.Invoke(sequence);
+                CheckNow();
                 break;
             case 0x001A:
                 ThemeChanged?.Invoke();
@@ -90,7 +122,9 @@ internal sealed class Desktop : IDisposable
     {
         ComponentDispatcher.ThreadFilterMessage -= FilterSettings;
         Bindings.Dispose();
-        RemoveClipboardFormatListener(handle);
+        timer.Stop();
+        timer.Tick -= Tick;
+        if (Watch.Registered) RemoveClipboardFormatListener(handle);
         source.RemoveHook(Message);
     }
 

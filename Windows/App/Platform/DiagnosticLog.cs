@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using OpenClipboard.Core;
 
 namespace OpenClipboard.Platform;
 
@@ -10,7 +11,7 @@ namespace OpenClipboard.Platform;
 // user-controlled strings, exception messages, process names or clipboard data.
 internal sealed class DiagnosticLog
 {
-    internal enum Topic { Monitor, Capture, Shortcut, AutoPaste, Delivery }
+    internal enum Topic { Monitor, Interval, Capture, Shortcut, AutoPaste, Delivery }
     private readonly Dictionary<Topic, string> current = new();
     private readonly Queue<(long Id, string Text)> changes = new();
     private long serial;
@@ -18,15 +19,24 @@ internal sealed class DiagnosticLog
     private static string Title(Topic key) => key switch
     {
         Topic.Monitor => "剪贴板监视",
+        Topic.Interval => "定时检查",
         Topic.Capture => "最近收录检查",
         Topic.Shortcut => "历史快捷键",
         Topic.AutoPaste => "自动粘贴",
         _ => "最近外部回贴"
     };
 
-    internal void Settings(bool attached, bool paused, bool registered, bool preferred, bool automatic)
+    internal void Settings(bool attached, bool paused, bool registered, bool preferred, bool automatic, ClipboardWatch? watch = null)
     {
-        Update(Topic.Monitor, !attached ? "未连接" : paused ? "已暂停" : "系统通知");
+        Update(Topic.Monitor, !attached ? "未连接" : paused ? "已暂停" :
+            watch?.Registered == false ? "仅定时检查" : "系统通知");
+        Update(Topic.Interval, !attached ? "未连接" : watch?.Effective switch
+        {
+            null or WatchMode.Notifications => "关闭",
+            WatchMode.Adaptive => "自适应 · 0.2 / 0.4 秒",
+            _ => ClipboardWatch.Label(watch.Effective) +
+                (watch.Mode == WatchMode.Notifications ? " · 自动回退" : "")
+        });
         Update(Topic.Shortcut, !attached || !registered ? "未注册" : preferred ? "已注册" : "备用组合");
         Update(Topic.AutoPaste, automatic ? "已开启" : "手动粘贴");
     }
@@ -61,7 +71,7 @@ internal sealed class DiagnosticLog
             ("Windows", Environment.OSVersion.Version.ToString()),
             ("工作集内存", (Environment.WorkingSet / 1048576d).ToString("0.0", CultureInfo.InvariantCulture) + " MiB")
         };
-        foreach (var key in new[] { Topic.Monitor, Topic.Capture, Topic.Shortcut, Topic.AutoPaste, Topic.Delivery })
+        foreach (var key in new[] { Topic.Monitor, Topic.Interval, Topic.Capture, Topic.Shortcut, Topic.AutoPaste, Topic.Delivery })
             rows.Add((Title(key), current.TryGetValue(key, out string result) ? result : "尚未尝试"));
         return new Snapshot(serial, rows.ToArray(), changes.Select(c => c.Text).Reverse().ToArray());
     }

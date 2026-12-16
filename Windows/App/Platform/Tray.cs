@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Windows.Threading;
+using OpenClipboard.Core;
 using OpenClipboard.UI;
 
 namespace OpenClipboard.Platform;
@@ -14,11 +15,13 @@ internal sealed class Tray : IDisposable
     private readonly ToolStripMenuItem show = new("打开历史");
     private readonly ToolStripMenuItem pause = new("暂停记录");
     private readonly ToolStripMenuItem clear = new("清空当前剪贴板…");
+    private readonly ToolStripMenuItem interval = new("监视间隔");
     private readonly ToolStripMenuItem inspect = new("剪贴板查看器");
     internal Point? LastClick { get; private set; }
 
     public Tray(Dispatcher dispatcher, Action open, Action standalone, Action toggle, Action settings, Action record,
-        Action saveCurrent, Action clearCurrent, Action database, Action inspector, Action<GuideSection> guide, Action exit)
+        Action saveCurrent, Action clearCurrent, Action database, Action inspector, Action<GuideSection> guide,
+        Action<WatchMode> monitor, Action exit)
     {
         icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         show.Click += (_, _) => dispatcher.BeginInvoke(open);
@@ -34,6 +37,13 @@ internal sealed class Tray : IDisposable
         menu.Items.Add(clear);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(pause);
+        foreach (WatchMode mode in Enum.GetValues(typeof(WatchMode)))
+        {
+            var option = new ToolStripMenuItem(ClipboardWatch.Label(mode)) { Tag = mode };
+            option.Click += (_, _) => dispatcher.BeginInvoke(monitor, mode);
+            interval.DropDownItems.Add(option);
+        }
+        menu.Items.Add(interval);
         menu.Items.Add("设置", null, (_, _) => dispatcher.BeginInvoke(settings));
         menu.Items.Add("欢迎使用 Open Clipboard", null, (_, _) => dispatcher.BeginInvoke(guide, GuideSection.Welcome));
         menu.Items.Add("常用操作", null, (_, _) => dispatcher.BeginInvoke(guide, GuideSection.Keys));
@@ -48,8 +58,9 @@ internal sealed class Tray : IDisposable
         };
     }
 
-    public void Update(string shortcut, bool paused, string pauseKey, string clearKey, string inspectKey)
+    public void Update(string shortcut, bool paused, string pauseKey, string clearKey, string inspectKey, WatchMode mode)
     {
+        foreach (ToolStripMenuItem option in interval.DropDownItems) option.Checked = (WatchMode)option.Tag == mode;
         show.ShortcutKeyDisplayString = shortcut;
         pause.ShortcutKeyDisplayString = pauseKey;
         clear.ShortcutKeyDisplayString = clearKey;

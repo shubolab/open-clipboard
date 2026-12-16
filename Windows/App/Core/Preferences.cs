@@ -6,11 +6,13 @@ namespace OpenClipboard.Core;
 
 internal enum ViewMode { Rich, Compact, Grid }
 internal enum ResumeMode { UnlessCopied, Always, Reset }
+internal enum WatchMode { Notifications, Adaptive, TenthSecond, HalfSecond, Second }
 internal enum HexRecognition { WithHash, IncludeBare, Off }
 
 [DataContract]
 internal sealed class Preferences
 {
+    [DataMember(EmitDefaultValue = false)] public WatchMode Watch { get; set; }
     [DataMember] public bool Paused { get; set; }
     // Absent means an upgrade. Only a brand-new interactive profile needs this.
     [DataMember] public bool WelcomePending { get; set; }
@@ -98,6 +100,7 @@ internal sealed class Preferences
 
     public void Validate()
     {
+        if (!Enum.IsDefined(typeof(WatchMode), Watch)) Watch = WatchMode.Notifications;
         if (!Enum.IsDefined(typeof(ResumeMode), Resume)) Resume = ResumeMode.UnlessCopied;
         if (!Enum.IsDefined(typeof(PanelAnchor), Anchor)) Anchor = PanelAnchor.Previous;
         if (!Enum.IsDefined(typeof(HexRecognition), HexMode)) HexMode = HexRecognition.WithHash;

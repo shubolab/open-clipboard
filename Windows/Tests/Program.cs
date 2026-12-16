@@ -60,6 +60,13 @@ internal static partial class Program
                 LocalTitleTls().GetAwaiter().GetResult();
                 return 0;
             }
+            CheckWatch(Path.Combine(temp, "monitor"));
+            if (args.Contains("--monitor"))
+            {
+                CheckDiagnostics(temp);
+                Console.WriteLine($"PASS monitor ({checks} assertions)");
+                return 0;
+            }
             CheckWebAddresses();
             if (args.Contains("--web"))
             {
