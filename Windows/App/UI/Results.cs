@@ -314,7 +314,11 @@ public sealed partial class CaptionBlock : TextBlock
     private async void LoadStyles(Row? row)
     {
         if (row == null || !row.Clip.HasFormatting || row.Clip.Kind != Kind.Text ||
-            row.Clip.Text.Length > 65536 || Application.Current.MainWindow is not MainWindow panel) return;
+            row.Clip.Text.Length > 65536) return;
+        // A card belongs to the history window hosting it. Only a detached
+        // drag surface needs the application window as a fallback.
+        var panel = Window.GetWindow(this) as MainWindow ?? Application.Current.MainWindow as MainWindow;
+        if (panel == null) return;
         // Let layout recycle cells first. Never queue work for off-screen rows.
         await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
         if (!IsVisible || DataContext != row) return;
