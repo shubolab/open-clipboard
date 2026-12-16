@@ -158,13 +158,15 @@ internal sealed class CaptureInput(string source, string[] formats)
     internal string? PortableText => text == null ? null : portableText ??= PasteNowCondition.Prefix(text);
     internal string[] PortablePaths => portablePaths ??= PasteNowCondition.TextPaths(PortableText);
     internal AlternativeText? Alternative { get; set; }
+    internal (byte[] Bytes, bool WebKit)? LinkList { get; set; }
     public byte[]? Html { get; set; }
     public byte[]? Rtf { get; set; }
     public (string Name, byte[] Bytes)? Pdf { get; set; }
     public byte[]? Bitmap { get; set; }
     public (string Name, byte[] Bytes)? Vector { get; set; }
     public RasterKind RasterType { get; set; } = RasterKind.Png;
-    public long Size => (Alternative?.Size ?? 0) + (long)(Text?.Length ?? 0) * 2 + (Html?.Length ?? 0) + (Rtf?.Length ?? 0) +
+    public long Size => (LinkList?.Bytes.Length ?? 0) + (Alternative?.Size ?? 0) + (long)(Text?.Length ?? 0) * 2 +
+        (Html?.Length ?? 0) + (Rtf?.Length ?? 0) +
         (Bitmap?.Length ?? 0) + (Vector?.Bytes.Length ?? 0) + (Pdf?.Bytes.Length ?? 0) + Clip.PathLength(Paths) * 2;
 
     public CaptureResult Filter(Preferences settings)
@@ -172,6 +174,12 @@ internal sealed class CaptureInput(string source, string[] formats)
         CaptureResult Skip(string message) => new(message, Formats);
         if (settings.Paused) return Skip("记录已暂停");
         if (settings.IsExcluded(Source)) return Skip(Source == "" ? "无法确认来源应用" : "已排除来源应用");
+        if (LinkList is { } list && Paths.Length == 0)
+        {
+            var links = list.WebKit ? PropertyList.ReadLinks(list.Bytes) : BrowserLinks.ReadUris(list.Bytes);
+            if (BrowserLinks.Windows(links) is not { } group) return Skip("网址列表不完整、超限或包含不支持的地址");
+            return new CaptureInput(Source, Formats) { Text = group.Text, Html = group.Html }.Filter(settings);
+        }
         if (Alternative != null && Text == null && Paths.Length == 0 && Pdf == null && Bitmap == null && Vector == null)
         {
             bool compact = !settings.KeepLargeExcel && Source.Equals("EXCEL", StringComparison.OrdinalIgnoreCase)

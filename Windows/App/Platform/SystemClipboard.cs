@@ -64,6 +64,12 @@ internal static partial class SystemClipboard
                     process.Equals("explorer", StringComparison.OrdinalIgnoreCase))
                     explorer = sourcePid;
             }
+            else if (WebKitType(IsClipboardFormatAvailable) is > 0 and var list)
+            {
+                // The common text/URL alternative can be only the first
+                // bookmark. Never fall through to it if the list is broken.
+                input.LinkList = (ReadUrls(list), true);
+            }
             else
             {
                 bool plain = IsClipboardFormatAvailable(UnicodeText);
@@ -113,7 +119,11 @@ internal static partial class SystemClipboard
                     });
                 }
                 else if (!plain && input.Text == null && input.Pdf == null && !IsClipboardFormatAvailable(WebUrl))
-                    input.Alternative = ReadTextAlternative(IsClipboardFormatAvailable, OptionalTextFormat);
+                {
+                    if (IsClipboardFormatAvailable(UriList))
+                        input.LinkList = (ReadUrls(UriList), false);
+                    else input.Alternative = ReadTextAlternative(IsClipboardFormatAvailable, OptionalTextFormat);
+                }
             }
         }
         finally { CloseClipboard(); }
@@ -185,6 +195,12 @@ internal static partial class SystemClipboard
         {
             return "";
         }
+    }
+
+    private static byte[] ReadUrls(uint format)
+    {
+        try { return ReadBytes(format, BrowserLinks.Limit) ?? []; }
+        catch (Exception e) when (e is InvalidDataException or Win32Exception) { return []; }
     }
 
     private static byte[]? ReadBytes(uint format, int maximum)

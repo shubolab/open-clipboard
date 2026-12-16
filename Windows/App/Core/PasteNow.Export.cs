@@ -85,7 +85,15 @@ internal static partial class PasteNow
             if (rtf != null) Add("public.rtf", rtf.TakeWhile(c => c != 0).ToArray());
             plainFallback = result.Count == 0;
         }
-        if (clip.Kind == Kind.Link && TextOutput.Links(clip.Text).Length == 1 && clip.Text.Trim() == clip.Text)
+        if (clip.Kind == Kind.Link && clip.Bookmarks.Length == 1 && clip.Bookmarks[0].Title.Length > 0 &&
+            Utf8.GetByteCount(clip.Bookmarks[0].Title) <= 8192)
+        {
+            Add("public.url", Utf8.GetBytes(clip.Bookmarks[0].Address));
+            Add(BrowserLinks.Title, Utf8.GetBytes(clip.Bookmarks[0].Title));
+        }
+        else if (clip.Kind == Kind.Link && clip.Bookmarks.Length > 1 && BrowserLinks.Encode(clip.Bookmarks) is byte[] group)
+            Add(PropertyList.Links, group);
+        else if (clip.Kind == Kind.Link && TextOutput.Links(clip.Text).Length == 1 && clip.Text.Trim() == clip.Text)
             Add("public.url", Utf8.GetBytes(clip.Text));
         Add(PlainType, Utf8.GetBytes(clip.Text));
         return result.ToArray();

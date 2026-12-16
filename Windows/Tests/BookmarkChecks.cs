@@ -22,6 +22,7 @@ internal static partial class Program
 
     private static void CheckBookmarks(string folder)
     {
+        CheckBrowserLinks();
         var source = LinkFixture();
         var group = source.Item;
         const string route = "https://guide.example.org/route(2)?n=1&b=3";

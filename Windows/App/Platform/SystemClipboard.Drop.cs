@@ -36,7 +36,7 @@ internal static partial class SystemClipboard
             new(RtfMime, "text/rtf"), new(RtfApplication, "application/rtf"),
             new(1, "CF_TEXT"), new(WebUrl, "UniformResourceLocatorW"),
             new(RegisterClipboardFormat("UniformResourceLocator"), "UniformResourceLocator"),
-            new(RegisterClipboardFormat("text/uri-list"), "text/uri-list")
+            new(UriList, "text/uri-list")
         };
         formats.AddRange(PdfFormats);
         formats.AddRange(ImageFormats);

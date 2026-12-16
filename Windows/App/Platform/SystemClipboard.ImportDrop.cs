@@ -24,7 +24,7 @@ internal static partial class SystemClipboard
             if (Offers(source, Private) || Offers(source, Ignore) || Offers(source, Internal)) return false;
             return Offers(source, DropFiles) || Offers(source, UnicodeText) || Offers(source, WebUrl) ||
                 OffersImage(id => Offers(source, id)) || Offers(source, 1) || PdfFormats.Any(f => Offers(source, f.Id)) ||
-                OffersTextAlternative(id => Offers(source, id));
+                OffersTextAlternative(id => Offers(source, id)) || WebKitType(id => Offers(source, id)) != 0 || Offers(source, UriList);
         }
         catch (Exception error) when (error is COMException or InvalidOperationException or ArgumentException) { return false; }
     }
@@ -141,6 +141,12 @@ internal static partial class SystemClipboard
             input.Paths = UnpackPaths(DropBytes(source, DropFiles, MaxDropBytes)!);
             return input;
         }
+        uint links = WebKitType(id => Offers(source, id));
+        if (links != 0)
+        {
+            input.LinkList = (Optional(links, BrowserLinks.Limit) ?? [], true);
+            return input;
+        }
         var unicode = DropBytes(source, UnicodeText, Clip.MaxText * 2 + 64) ??
             DropBytes(source, WebUrl, Clip.MaxText * 2 + 64);
         if (unicode != null) input.Text = DragString(unicode, true);
@@ -164,6 +170,8 @@ internal static partial class SystemClipboard
             return input;
         }
         if (DropBytes(source, 1, Clip.MaxText * 2 + 64) is byte[] ansi) input.Text = DragString(ansi, false);
+        else if (unicode == null && Offers(source, UriList))
+            input.LinkList = (Optional(UriList, BrowserLinks.Limit) ?? [], false);
         else if (unicode == null)
             input.Alternative = ReadTextAlternative(id => Offers(source, id), id => Optional(id, TextFormats.Limit + 16));
         return input;

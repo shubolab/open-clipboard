@@ -59,6 +59,7 @@ internal sealed class PasteNowFields
     {
         if (clip.Portable is { } fields) return fields.UseText ? clip.Text : fields.Alternate;
         if (clip.Binary) return null;
+        if (clip.Bookmarks.Length > 1) return TextOutput.Plain(clip);
         // A multi-file capture has one match subject, the first file. The
         // full CRLF-separated list is still present in the plain representation.
         if (clip.Kind == Kind.Files && clip.FileCount > 1)
@@ -75,6 +76,8 @@ internal sealed class PasteNowFields
             Kind.Pdf => (PdfData.Apple, null),
             Kind.Image => ("public.image", clip.Vector ? SvgDocument.Apple : "public.png"),
             Kind.Color => ("public.text", "com.apple.cocoa.pasteboard.color"),
+            Kind.Link when clip.Bookmarks.Length > 1 => ("public.url", "public.text"),
+            Kind.Link when clip.Bookmarks.Length == 1 => ("public.url", clip.Text == clip.Bookmarks[0].Address ? null : "public.text"),
             Kind.Link when WebAddress.Parse(clip.Text) != null => ("public.url", null),
             _ => ("public.text", null)
         };

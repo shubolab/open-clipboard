@@ -225,6 +225,15 @@
         const value = id === 'rich' ? $('rich').innerText : $(id).value;
         const match = value.startsWith('before[') && value.endsWith(']after') && value !== initial;
         const exact = value === 'before[' + expected + ']after';
+        const album = 'https://guide.example.org/album';
+        const pairs = [['旅行 & 摄影', album], ['湖畔 [路线] 🌱', 'https://guide.example.org/route(2)?n=1&b=3'],
+          ['晨间精选', album]];
+        const names = pairs.map(pair => pair[0]).join('\n');
+        const nativeGroup = id === 'rich' && raw === pairs.map(pair => pair[1]).join('\n');
+        const nativePlain = raw === pairs.flat().join('\n');
+        const pastedLinks = id === 'rich' ? Array.from($('rich').querySelectorAll('a[href]')) : [];
+        const pairsOk = nativeGroup && value === 'before[' + names + ']after' && pastedLinks.length === pairs.length &&
+          pastedLinks.every((a, i) => a.textContent === pairs[i][0] && a.href === pairs[i][1]);
         let large = '';
         if (raw.startsWith('OC-WIN-621-41 ')) {
           const body = '清晨的湖面 🌿 2026 · Open Clipboard / '.repeat(4800);
@@ -263,7 +272,8 @@
             pictureTimes.filter(step => step.trusted).length +
             (pictureTimes.length > 1 ? ' · 间隔 ' + pictureTimes.slice(1).map((step, i) =>
               Math.round(step.time - pictureTimes[i].time)).join(' / ') + ' ms' : '') :
-            ' · ' + (exact ? '逐字一致' : '请复核目标格式')) +
+            ' · ' + (pairsOk ? '三组标题、地址和顺序逐项一致' : exact ? '逐字一致' : '请复核目标格式')) +
+          (nativePlain && exact && !pastedLinks.length ? ' · 三组书签纯文本六行一致' : '') +
           (raw === bookmarkLines ? ' · 书签标题、说明及地址全部一致' : '') +
           documentCheck + large +
           ' · 加粗 ' + styles.some(style => Number(style.fontWeight) >= 600) +

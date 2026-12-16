@@ -20,7 +20,9 @@ internal static partial class PasteNow
             if (!formats.TryGetValue(type, out var bytes)) continue;
             try
             {
-                bool wide = type is "public.utf16-plain-text" or "public.utf16-external-plain-text";
+                bool wide = type is "public.utf16-plain-text" or "public.utf16-external-plain-text" ||
+                    type == BrowserLinks.Title && bytes.Length >= 2 &&
+                    (bytes[0] == 0xff && bytes[1] == 0xfe || bytes[0] == 0xfe && bytes[1] == 0xff);
                 bool big = wide && bytes.Length >= 2 && bytes[0] == 0xfe && bytes[1] == 0xff;
                 Encoding encoding = wide ? big ? BigEndian : LittleEndian : Utf8;
                 var value = encoding.GetString(bytes).TrimStart('\uFEFF').TrimEnd('\0');
@@ -121,6 +123,25 @@ internal static partial class PasteNow
         bool file = input.baseUniformType == "public.file-url" || formats.ContainsKey("public.file-url") ||
             formats.ContainsKey("NSFilenamesPboardType");
         bool link = input.baseUniformType == "public.url";
+        if (!file && (formats.TryGetValue(PropertyList.Links, out var list) || formats.TryGetValue(PropertyList.WebKit, out list)))
+        {
+            var members = PropertyList.ReadLinks(list, token);
+            if (members.Length == 0) return null;
+            if (formats.ContainsKey("public.url") && ReadText(formats, "public.url") != members[0].Address) return null;
+            return NativeLinks(members);
+        }
+        if (!file && link && formats.TryGetValue(BrowserLinks.Title, out var name) && name.Length <= 8192 &&
+            ReadText(formats, "public.url") is string address && ReadText(formats, BrowserLinks.Title) is string title &&
+            BrowserLinks.TryLink(address, title) is Bookmark single && single.Title.Length > 0 &&
+            NativeLinks([single]) is Entry named) return named;
+
+        Entry? NativeLinks(Bookmark[] members)
+        {
+            var raw = ReadText(formats, PlainType, "public.text", "public.utf16-plain-text", "public.utf16-external-plain-text");
+            formats.TryGetValue("public.html", out var page);
+            formats.TryGetValue("public.rtf", out var formatted);
+            return BrowserLinks.Imported(members, source, raw, page, formatted);
+        }
         if (!file && !link && formats.TryGetValue(PdfData.Apple, out var pdf) &&
             (input.baseUniformType is PdfData.Apple or "public.image" || formats.Count == 1))
         {

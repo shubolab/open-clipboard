@@ -61,7 +61,7 @@ internal static class PasteNowCondition
         ["public.html"] = ["HTML Format", "text/html"],
         ["public.rtf"] = ["Rich Text Format", "text/rtf", "application/rtf"],
         ["public.file-url"] = ["CF_HDROP"],
-        ["public.url"] = ["UniformResourceLocator", "UniformResourceLocatorW", "text/uri-list", "CF_HDROP"],
+        ["public.url"] = ["UniformResourceLocator", "UniformResourceLocatorW", "text/uri-list", PropertyList.Links, PropertyList.WebKit, "CF_HDROP"],
         ["public.png"] = ["PNG", "image/png"],
         [SvgDocument.Apple] = SvgDocument.Formats,
         [Raster.IconType] = Raster.IconNames,

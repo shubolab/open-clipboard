@@ -10,6 +10,12 @@ internal static partial class SystemClipboard
     private static readonly uint HtmlMime = RegisterClipboardFormat("text/html");
     private static readonly uint RtfMime = RegisterClipboardFormat("text/rtf");
     private static readonly uint RtfApplication = RegisterClipboardFormat("application/rtf");
+    private static readonly uint WebKitUrls = RegisterClipboardFormat(PropertyList.Links);
+    private static readonly uint DynamicUrls = RegisterClipboardFormat(PropertyList.WebKit);
+    private static readonly uint UriList = RegisterClipboardFormat("text/uri-list");
+
+    private static uint WebKitType(Func<uint, bool> has) =>
+        has(WebKitUrls) ? WebKitUrls : has(DynamicUrls) ? DynamicUrls : 0;
 
     private static bool OffersTextAlternative(Func<uint, bool> has) =>
         has(Html) || has(Rtf) || has(PlainMime) || has(Utf8String) || has(HtmlMime) || has(RtfMime) || has(RtfApplication);
