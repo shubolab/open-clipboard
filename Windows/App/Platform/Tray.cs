@@ -16,17 +16,20 @@ internal sealed class Tray : IDisposable
     private readonly ToolStripMenuItem pause = new("暂停记录");
     private readonly ToolStripMenuItem clear = new("清空当前剪贴板…");
     private readonly ToolStripMenuItem interval = new("监视间隔");
+    private readonly ToolStripMenuItem login = new("登录 Windows 时启动") { Enabled = false };
     private readonly ToolStripMenuItem inspect = new("剪贴板查看器");
     internal Point? LastClick { get; private set; }
 
     public Tray(Dispatcher dispatcher, Action open, Action standalone, Action toggle, Action settings, Action record,
         Action saveCurrent, Action clearCurrent, Action database, Action inspector, Action<GuideSection> guide,
-        Action<WatchMode> monitor, Action exit)
+        Action<WatchMode> monitor, Action refreshLogin, Action toggleLogin, Action exit)
     {
         icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         show.Click += (_, _) => dispatcher.BeginInvoke(open);
         pause.Click += (_, _) => dispatcher.BeginInvoke(record);
         menu.ShowImageMargin = false;
+        menu.ShowCheckMargin = true;
+        menu.Opening += (_, _) => refreshLogin();
         menu.Items.Add(show);
         menu.Items.Add("打开独立窗口", null, (_, _) => dispatcher.BeginInvoke(standalone));
         menu.Items.Add("数据库视图", null, (_, _) => dispatcher.BeginInvoke(database));
@@ -44,6 +47,8 @@ internal sealed class Tray : IDisposable
             interval.DropDownItems.Add(option);
         }
         menu.Items.Add(interval);
+        login.Click += (_, _) => dispatcher.BeginInvoke(toggleLogin);
+        menu.Items.Add(login);
         menu.Items.Add("设置", null, (_, _) => dispatcher.BeginInvoke(settings));
         menu.Items.Add("欢迎使用 Open Clipboard", null, (_, _) => dispatcher.BeginInvoke(guide, GuideSection.Welcome));
         menu.Items.Add("常用操作", null, (_, _) => dispatcher.BeginInvoke(guide, GuideSection.Keys));
@@ -67,6 +72,14 @@ internal sealed class Tray : IDisposable
         inspect.ShortcutKeyDisplayString = inspectKey;
         pause.Text = paused ? "继续记录" : "暂停记录";
         tray.Text = "Open Clipboard" + (paused ? " · 已暂停" : " · " + shortcut);
+    }
+
+    internal void UpdateLogin(LoginState state, bool busy)
+    {
+        login.Text = busy ? "正在更改启动项…" : "登录 Windows 时启动";
+        login.Checked = state.Enabled;
+        login.Enabled = !busy && state.CanChange;
+        login.ToolTipText = state.Note;
     }
 
     public void Notice(string message) => tray.ShowBalloonTip(2200, "Open Clipboard", message, ToolTipIcon.Info);

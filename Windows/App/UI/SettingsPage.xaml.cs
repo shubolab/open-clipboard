@@ -32,6 +32,7 @@ public partial class SettingsPage : UserControl
         Welcome.Click += (_, _) => panel.Guide(GuideSection.Welcome);
         Keys.Click += (_, _) => panel.Guide(GuideSection.Keys);
         Diagnostics.Click += (_, _) => panel.ShowDiagnostics();
+        Login.Click += (_, _) => panel.ToggleLogin();
         Updates.Click += (_, _) => panel.Guide(GuideSection.Changes);
         Version.Text = "Windows 探索版   " + typeof(App).Assembly.GetName().Version.ToString(3);
         foreach (var (name, label) in new[] { ("System", "跟随系统"), ("Light", "浅色"), ("Dark", "深色") })
@@ -56,6 +57,18 @@ public partial class SettingsPage : UserControl
         if (active) button.SetResourceReference(BackgroundProperty, "AccentSoft");
         else button.ClearValue(BackgroundProperty);
         AutomationProperties.SetItemStatus(button, active ? "已选中" : "");
+    }
+
+    internal void ShowLogin(LoginState state, bool busy)
+    {
+        Login.IsChecked = state.Enabled;
+        Login.IsEnabled = state.CanChange && !busy;
+        Login.Opacity = Login.IsEnabled ? 1 : .64;
+        LoginNote.Text = busy ? "正在更改启动项…" : state.Note;
+        LoginNote.SetResourceReference(ForegroundProperty, !string.IsNullOrEmpty(state.Error) ||
+            state.Status is LoginStatus.Missing or LoginStatus.Conflict or LoginStatus.Unavailable ? "Danger" : "Secondary");
+        Login.ToolTip = LoginNote.Text;
+        AutomationProperties.SetItemStatus(Login, LoginNote.Text);
     }
 
     private void FormatClicked(object sender, RoutedEventArgs e) =>

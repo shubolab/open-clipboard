@@ -53,9 +53,14 @@
               <TextBlock x:Name="ShortcutNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6" Visibility="Collapsed"/>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Label}" Text="窗口与导航"/>
+          <TextBlock Style="{StaticResource Label}" Text="启动、窗口与导航"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
+              <CheckBox x:Name="Login" Style="{StaticResource Switch}" Content="登录 Windows 时启动"
+                        ToolTipService.ShowOnDisabled="True" IsEnabled="False"/>
+              <TextBlock x:Name="LoginNote" Style="{StaticResource Small}" Margin="0,0,0,6"
+                         AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
+              <Border Style="{StaticResource SeparatorLine}"/>
               <DockPanel Margin="0,4">
                 <Button x:Name="Resume" DockPanel.Dock="Right" Style="{StaticResource Flat}" Background="{DynamicResource Overlay}"
                         Foreground="{DynamicResource Accent}" Click="ChooseResume" Padding="10,0">

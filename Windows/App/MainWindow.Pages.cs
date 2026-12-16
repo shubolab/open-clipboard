@@ -138,6 +138,7 @@ public partial class MainWindow
         if (choosingFile) return;
         if (Page.Content != null && !MayDiscard()) return;
         ShowPage(new SettingsPage(this, preferences, SavePreferences, lastSettings, history.IsDemo), "设置");
+        RefreshLogin();
     }
 
     internal async void Detail(Row? row, bool edit)

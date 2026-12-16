@@ -60,10 +60,12 @@ public partial class MainWindow : Window
 
     internal TargetOpener Targets { get; }
 
-    internal MainWindow(History history, SerialWorker worker, TargetOpener? targets = null)
+    internal MainWindow(History history, SerialWorker worker, TargetOpener? targets = null, ILoginStartup? login = null)
     {
         Targets = targets ?? new TargetOpener();
         this.history = history;
+        this.login = history.IsDemo ? null : login;
+        loginState = new(history.IsDemo ? LoginStatus.Demo : login == null ? LoginStatus.Portable : LoginStatus.Loading);
         this.worker = worker;
         preferences = history.Settings.Clone();
         items = history.Items;
@@ -185,7 +187,8 @@ public partial class MainWindow : Window
         tray = new Tray(Dispatcher, () => Open(fromTray: true), () => Open(), () => Toggle(false),
             () => { Open(); if (!inEditor) Settings(); }, TogglePause,
             SaveCurrent, () => ConfirmClear(true), () => ShowDatabase(), () => ShowInspector(),
-            section => { Open(); if (!inEditor) Guide(section); }, SetWatch, Exit);
+            section => { Open(); if (!inEditor) Guide(section); }, SetWatch, RefreshLogin, ToggleLogin, Exit);
+        RefreshLogin();
         UpdateStatus();
         if (items.Any(c => c.NeedsBookmarkIndex)) IndexPreviousBookmarks();
     }
@@ -417,6 +420,12 @@ public partial class MainWindow : Window
 
     internal async void Exit()
     {
+        if (changingLogin)
+        {
+            quitAfterLogin = true;
+            Notice("启动项设置完成后将退出");
+            return;
+        }
         if (markup != null)
         {
             var editor = markup;

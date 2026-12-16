@@ -61,7 +61,7 @@ public partial class App : Application
             var samples = demo ? Examples.Demo(DateTime.Now) : null;
             history = await worker.Run(() => samples == null ? new History(path) : History.Demo(samples));
             Theme.Apply(history.Settings.Theme);
-            var panel = new MainWindow(history, worker);
+            var panel = new MainWindow(history, worker, login: demo ? null : LoginStartup.Installed());
             MainWindow = panel;
             panel.Connect();
             try

@@ -79,8 +79,14 @@ try {
         Test-SignInState conflict
         # The downloaded MSI may be moved or deleted after installation.
         Rename-Item -LiteralPath "$out\v1.msi" -NewName 'moved-v1.msi'
-        Test-SignInState enable
-        Test-SignInState enable
+        $running = [IO.File]::Open((Join-Path $root 'Open Clipboard\OpenClipboard.exe'),
+            [IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        try {
+            Test-SignInState enable
+            Test-SignInState enable
+            Test-SignInState disable
+            Test-SignInState enable
+        } finally { $running.Dispose() }
         Invoke-TestSignInPackage i "$out\v2.msi" upgrade
         Test-SignInState On
         Test-SignInState disable

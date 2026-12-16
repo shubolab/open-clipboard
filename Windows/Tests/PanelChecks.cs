@@ -50,7 +50,8 @@ internal static partial class Program
         }
         using (var demo = History.Demo([])) Check(demo.Items.Length == 0, "fresh demo has no prior history");
         using var history = new History(path);
-        var panel = new MainWindow(history, worker)
+        var login = new LoginFixture();
+        var panel = new MainWindow(history, worker, login: login)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
             Left = -24000, Top = -24000, ShowActivated = false, ShowInTaskbar = false
@@ -319,6 +320,7 @@ internal static partial class Program
         panel.Width = 436;
         panel.Height = 736;
         Theme.Apply("Light");
+        CheckLoginUi(panel, login, Render);
         var settings = CheckSections(panel, history, Render);
         Check(panel.Page.Content == settings, "settings");
         WaitFor(() => settings.Locate.IsEnabled && settings.Added.Text == "0", "storage size and per-device usage");
@@ -459,6 +461,7 @@ internal static partial class Program
         Check(Results.Find([longText.Item], Filter.Text, "cafe42", DateTime.Now).Single().Caption.Contains("Café"), "match snippet");
         Check(Results.Find(history.Items, Filter.Pinned, "记事本", DateTime.Now).Length == 1, "pin and app search");
         Check(Results.Find(history.Items, Filter.Link, "github Edge", DateTime.Now).Length == 1, "multi-term search");
+        CheckDemoLogin(worker);
         CheckQuickRules(worker, screenshots);
         CheckCapacityPanel(worker, screenshots);
         CheckBookmarkPanel(worker, screenshots);
