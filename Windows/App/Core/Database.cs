@@ -104,6 +104,14 @@ internal sealed class Database : IDisposable
             throw new IOException($"无法读写历史数据库 ({code})。");
         }
 
+        internal void ExecutePair(long first, long second)
+        {
+            Check(sqlite3_bind_int64(stmt, 1, first));
+            Check(sqlite3_bind_int64(stmt, 2, second));
+            while (Read()) { }
+            Check(sqlite3_reset(stmt));
+        }
+
         public long Number(int column) => sqlite3_column_int64(stmt, column);
 
         public byte[] Bytes(int column)
@@ -129,6 +137,7 @@ internal sealed class Database : IDisposable
     [DllImport(Library)] private static extern int sqlite3_busy_timeout(IntPtr db, int milliseconds);
     [DllImport(Library)] private static extern int sqlite3_prepare_v2(IntPtr db, byte[] query, int len, out IntPtr stmt, IntPtr tail);
     [DllImport(Library)] private static extern int sqlite3_step(IntPtr stmt);
+    [DllImport(Library)] private static extern int sqlite3_reset(IntPtr stmt);
     [DllImport(Library)] private static extern int sqlite3_finalize(IntPtr stmt);
     [DllImport(Library)] private static extern int sqlite3_bind_int64(IntPtr stmt, int index, long value);
     [DllImport(Library)] private static extern int sqlite3_bind_blob(IntPtr stmt, int index, byte[] data, int len, IntPtr destructor);

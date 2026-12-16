@@ -140,7 +140,7 @@ public partial class MainWindow
                 if (expected != null && !expected.SequenceEqual(history.Items)) throw new OperationCanceledException();
                 var written = format is OutputFormat output
                     ? SystemClipboard.WriteText(handle, history.ConvertSelection(ids, output, token), sequence, Cancelled)
-                    : SystemClipboard.Write(handle, history.GetSelection(ids, plain), sequence, plain, Cancelled);
+                    : SystemClipboard.Write(handle, history.GetSelection(ids, plain, token), sequence, plain, Cancelled);
                 wrote = true;
                 history.Used(ids);
                 return (written, history.Items);

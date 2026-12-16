@@ -55,9 +55,19 @@ internal static class Results
     internal static string[] Terms(string query) =>
         query.Split([' ', '\t', '\r', '\n', '\u3000'], StringSplitOptions.RemoveEmptyEntries).Distinct().ToArray();
 
-    internal static bool Matches(Clip c, string[] terms) =>
-        terms.All(term => Index(c.Source, term) >= 0 || Index(Row.DisplaySource(c.Source), term) >= 0 ||
-            Index(c.KindName, term) >= 0 || Index(c.Title, term) >= 0 || Index(c.Text, term) >= 0);
+    internal static bool Matches(Clip c, string[] terms)
+    {
+        string? source = null;
+        foreach (var term in terms)
+        {
+            if (c.Text.Length <= 1024 && Index(c.Text, term) >= 0) continue;
+            if (Index(c.Source, term) >= 0 || Index(c.KindName, term) >= 0 || Index(c.Title, term) >= 0) continue;
+            source ??= Row.DisplaySource(c.Source);
+            if (source != c.Source && Index(source, term) >= 0) continue;
+            if (c.Text.Length <= 1024 || Index(c.Text, term) < 0) return false;
+        }
+        return true;
+    }
 
     public static Row[] Find(IEnumerable<Clip> items, ClipGroup group, string query, DateTime now, CancellationToken token = default,
         bool demo = false)
@@ -89,14 +99,22 @@ internal static class Results
 internal sealed class Row : INotifyPropertyChanged
 {
     public Clip Clip { get; }
-    public string Caption { get; }
-    public string Original { get; }
-    public TargetList? Targets { get; }
+    private readonly DateTime now;
+    private string? caption, original, meta, when;
+    private TargetList? targets;
+    public string Caption => caption ??= Clip.Title.Length == 0 ? Original : Clip.Title + "  ·  " + Original;
+    public string Original => original ??= Clip.Kind switch
+    {
+        Kind.Image => $"{Clip.Width} × {Clip.Height} 像素",
+        Kind.Files or Kind.Link when Targets is { Count: > 0 } => Snippet(Targets.Caption(Terms), Terms),
+        _ => Snippet(Clip.Text, Terms)
+    };
+    public TargetList? Targets => Clip.Kind is Kind.Files or Kind.Link ? targets ??= new TargetList(Clip, Terms) : null;
     public string[] Terms { get; }
     public string Type => Clip.Kind.ToString();
-    public string Meta { get; }
+    public string Meta => meta ??= Describe();
     public string TileInfo => Clip.Title.Length > 0 && Clip.Kind is Kind.Color or Kind.Image ? Clip.Title : Meta;
-    public string When { get; }
+    public string When => when ??= FormatDate(Clip.CopiedUtc.ToLocalTime());
     public string Date => Clip.CopiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
     private string position = "";
     private double numberOffset;
@@ -132,23 +150,25 @@ internal sealed class Row : INotifyPropertyChanged
     {
         Clip = clip;
         Terms = terms;
-        string source = DisplaySource(clip.Source);
-        if (clip.Kind is Kind.Link or Kind.Files) Targets = new TargetList(clip, terms);
-        DateTime date = clip.CopiedUtc.ToLocalTime();
-        When = date.Date == now.Date ? date.ToString("HH:mm")
+        this.now = now;
+        // Most result rows are never displayed. Keep expensive long-text
+        // matching and large file lists off the UI thread when filtering.
+        if (clip.Text.Length > 4096 && (terms.Length > 0 || clip.Kind is Kind.Link or Kind.Files))
+            _ = Original;
+    }
+
+    private string FormatDate(DateTime date) =>
+        date.Date == now.Date ? date.ToString("HH:mm")
             : date.Date == now.Date.AddDays(-1) ? "昨天 " + date.ToString("HH:mm")
             : date.ToString(date.Year == now.Year ? "M 月 d 日" : "yyyy/MM/dd");
-        Original = clip.Kind switch
-        {
-            Kind.Image => $"{clip.Width} × {clip.Height} 像素",
-            Kind.Files or Kind.Link when Targets is { Count: > 0 } => Snippet(Targets.Caption(terms), terms),
-            _ => Snippet(clip.Text, terms)
-        };
-        Caption = clip.Title.Length == 0 ? Original : clip.Title + "  ·  " + Original;
-        string kind = Targets is { Count: > 1 } ? $"{Targets.Count} 个{clip.KindName}" : clip.KindName;
-        if (clip.HasFormatting && clip.Kind != Kind.Text) kind += " · 富文本";
-        Meta = string.IsNullOrEmpty(source) ? kind : $"{source}  ·  {kind}";
-        if (clip.Hidden) Meta += "  ·  首页已隐藏";
+
+    private string Describe()
+    {
+        string source = DisplaySource(Clip.Source);
+        string kind = Targets is { Count: > 1 } ? $"{Targets.Count} 个{Clip.KindName}" : Clip.KindName;
+        if (Clip.HasFormatting && Clip.Kind != Kind.Text) kind += " · 富文本";
+        string description = string.IsNullOrEmpty(source) ? kind : $"{source}  ·  {kind}";
+        return Clip.Hidden ? description + "  ·  首页已隐藏" : description;
     }
 
     public static string DisplaySource(string process) => SmartRule.SourceName(process);

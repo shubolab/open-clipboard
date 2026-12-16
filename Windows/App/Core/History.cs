@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.Serialization.Json;
 using System.Security.Cryptography;
+using System.Threading;
 
 namespace OpenClipboard.Core;
 
@@ -214,12 +215,15 @@ internal sealed partial class History : IDisposable
 
     // Callers supply display order, not click order. Prepare the entire batch
     // before opening the clipboard. No merged record is added to history.
-    public Entry GetSelection(long[] ids, bool plain = false)
+    public Entry GetSelection(long[] ids, bool plain = false, CancellationToken token = default)
     {
-        if (ids.Length == 1) return Get(ids[0]);
-        if (ids.Length == 0 || ids.Distinct().Count() != ids.Length)
-            throw new InvalidOperationException("选区已变化，请重新选择。");
-        var selected = ids.Select(id => Find(items, id)).ToArray();
+        token.ThrowIfCancellationRequested();
+        if (ids.Length == 1)
+        {
+            var item = Find(items, ids[0]);
+            return plain && item.HasFormatting ? new Entry(Clip.FromText(item.Text, item.Source)) : LoadAttachment(item);
+        }
+        var selected = Resolve(ids);
         if (selected.All(c => c.Editable))
         {
             if (selected.Sum(c => (long)c.Text.Length) + 2L * (ids.Length - 1) > Clip.MaxText)
@@ -231,6 +235,7 @@ internal sealed partial class History : IDisposable
                 {
                     for (int i = 0; i < selected.Length; ++i)
                     {
+                        token.ThrowIfCancellationRequested();
                         if (i > 0) content.Add("\r\n");
                         content.Add(StyledText.Read(LoadAttachment(selected[i])));
                     }
@@ -344,18 +349,21 @@ internal sealed partial class History : IDisposable
 
     public void Used(params long[] ids)
     {
+        var indices = Positions(ids);
         Change(list =>
         {
             var now = DateTime.UtcNow;
-            for (int i = 0; i < ids.Length; i++)
+            using var update = db.Prepare("UPDATE history SET copied=? WHERE id=?");
+            for (int i = 0; i < indices.Length; i++)
             {
-                var clip = Find(list, ids[i]);
+                int index = indices[i];
+                var clip = list[index];
                 var next = clip.With(time: now.AddTicks(-i), sample: false);
-                if (clip.Sample) Replace(list, clip, next);
+                if (clip.Sample) Replace(list, clip, next, index);
                 else
                 {
-                    db.Execute("UPDATE history SET copied=? WHERE id=?", next.CopiedUtc.Ticks, clip.Id);
-                    list[list.IndexOf(clip)] = next;
+                    update.ExecutePair(next.CopiedUtc.Ticks, clip.Id);
+                    list[index] = next;
                 }
             }
         });

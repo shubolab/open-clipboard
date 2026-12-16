@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$Test, [switch]$Package, [switch]$Screenshots)
+param([switch]$Test, [switch]$Package, [switch]$Screenshots, [switch]$Scale)
 
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath $PSScriptRoot
@@ -13,7 +13,7 @@ try {
     $env:DOTNET_CLI_UI_LANGUAGE = 'en'
     $env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE = 'true'
 
-    $project = if ($Test -or $Screenshots -or $Package) { 'Tests' } else { 'App' }
+    $project = if ($Test -or $Screenshots -or $Package -or $Scale) { 'Tests' } else { 'App' }
     & $dotnet build $project -c Release --nologo -m:2
     if ($LASTEXITCODE) { throw 'Build failed' }
 
@@ -22,6 +22,11 @@ try {
         if ($Screenshots) { $options += '--screenshots' }
         & .\Tests\bin\Release\net48\OpenClipboard.Tests.exe @options
         if ($LASTEXITCODE) { throw 'Checks failed' }
+    }
+
+    if ($Scale) {
+        & .\Tests\bin\Release\net48\OpenClipboard.Tests.exe --scale
+        if ($LASTEXITCODE) { throw 'Large history checks failed' }
     }
 
     if ($Package) {

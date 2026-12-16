@@ -24,6 +24,11 @@ internal static partial class Program
             var simple = history.GetSelection([first, second, third], plain: true);
             Check(simple.Item.Text == batch.Item.Text && !simple.Item.HasFormatting, "explicit plain batch keeps identical visible text");
             Check(history.GetSelection([second]).Item.HasFormatting, "single rich selection keeps formatting");
+            var plain = history.GetSelection([second], plain: true);
+            Check(!plain.Item.HasFormatting && plain.Attachment == null && plain.Item.Text == "二 🌿",
+                "explicit plain single item skips native data and preserves its Unicode text");
+            Fails<OperationCanceledException>(() => history.GetSelection([first, second], token: new(true)),
+                "cancel a pending rich selection without reading attachments");
             var a = history.Add(new Entry(Clip.FromFiles([@"C:\one.txt", @"C:\二.txt"], "explorer"))).Id;
             var b = history.Add(new Entry(Clip.FromFiles([@"D:\three.txt"], "explorer"))).Id;
             var files = history.GetSelection([a, b]);
@@ -41,6 +46,7 @@ internal static partial class Program
             Fails<InvalidOperationException>(() => history.GetSelection([many, a]), "bound file count");
             var order = history.Items.Select(c => c.Id).ToArray();
             Fails<InvalidOperationException>(() => history.Used(first, long.MaxValue), "rollback stale batch");
+            Fails<InvalidOperationException>(() => history.Used(first, first), "repeated use requires a unique selection");
             Check(order.SequenceEqual(history.Items.Select(c => c.Id)), "stale batch leaves previous order intact");
             history.Used(first, second, third);
             Check(history.Items.Length == order.Length && history.Items[0].Pinned, "no merged history entry and no lost pins");

@@ -99,11 +99,11 @@ internal sealed partial class History
         var old = Groups.FirstOrDefault(g => g.Key == group.Key);
         if (old != null && old.Smart != group.Smart)
             throw new InvalidOperationException("不能将普通分组与智能分组互换。");
-        var members = add == null ? [] : Resolve(add);
+        var members = add == null ? [] : Positions(add);
         if (add != null && !group.Regular) throw new InvalidOperationException("请选择普通分组。");
         SaveGroups(old == null ? [.. Groups, group] : Groups.Select(g => g == old ? group : g).ToArray(), list =>
         {
-            foreach (var member in members) Replace(list, member, Membership(member, group, true));
+            foreach (int index in members) Replace(list, list[index], Membership(list[index], group, true), index);
         });
     }
 
@@ -112,8 +112,12 @@ internal sealed partial class History
         if (RequireGroup(key).SystemGroup) throw new InvalidOperationException("不能删除此分组。");
         SaveGroups(Groups.Where(g => g.Key != key).ToArray(), list =>
         {
-            foreach (var clip in list.Where(c => c.Groups.Contains(key)).ToArray())
-                Replace(list, clip, clip.With(groups: clip.Groups.Where(k => k != key).ToArray()));
+            for (int i = 0; i < list.Count; ++i)
+            {
+                var clip = list[i];
+                if (clip.Groups.Contains(key))
+                    Replace(list, clip, clip.With(groups: clip.Groups.Where(k => k != key).ToArray()), i);
+            }
         });
     }
 
@@ -167,13 +171,30 @@ internal sealed partial class History
         return item.With(groups: add ? [.. keys, group.Key] : keys.ToArray(), sample: false);
     }
 
-    private Clip[] Resolve(long[] ids)
+    private Clip[] Resolve(long[] ids) => Positions(ids).Select(i => items[i]).ToArray();
+
+    // The transaction starts from an exact copy of items. A batch can reuse
+    // its indices until the final sort, including a fully reversed selection.
+    private int[] Positions(long[] ids)
     {
-        if (ids.Length == 0 || ids.Distinct().Count() != ids.Length)
+        if (ids.Length == 0 || ids.Length > 1 && new HashSet<long>(ids).Count != ids.Length)
             throw new InvalidOperationException("选区已变化，请重新选择。");
-        var byId = items.ToDictionary(c => c.Id);
-        return ids.Select(id => byId.TryGetValue(id, out var item) ? item :
-            throw new InvalidOperationException("选中的记录已移除，请重新选择。")).ToArray();
+        Dictionary<long, int>? byId = null;
+        if (ids.Length > 8)
+        {
+            byId = new Dictionary<long, int>(items.Count);
+            for (int i = 0; i < items.Count; ++i) byId.Add(items[i].Id, i);
+        }
+        var result = new int[ids.Length];
+        for (int i = 0; i < ids.Length; ++i)
+        {
+            long id = ids[i];
+            int index = byId == null ? items.FindIndex(c => c.Id == id) :
+                byId.TryGetValue(id, out int position) ? position : -1;
+            if (index < 0) throw new InvalidOperationException("选中的记录已移除，请重新选择。");
+            result[i] = index;
+        }
+        return result;
     }
 
     // Mixed selections fill missing memberships. A null key explicitly
@@ -182,15 +203,17 @@ internal sealed partial class History
     {
         var group = key == null ? null : RequireGroup(key);
         if (group != null && !group.CanAdd) throw new InvalidOperationException("智能分组按规则自动筛选。");
-        var selected = Resolve(ids);
-        bool add = group != null && (include ?? !selected.All(c => group.Matches(c, DateTime.Now)));
+        var selected = Positions(ids);
+        var now = DateTime.Now;
+        bool add = group != null && (include ?? !selected.All(index => group.Matches(items[index], now)));
         Change(list =>
         {
-            foreach (var item in selected)
+            foreach (int index in selected)
             {
-                if (group == null && !item.Protected || group != null && group.Matches(item, DateTime.Now) == add) continue;
+                var item = list[index];
+                if (group == null && !item.Protected || group != null && group.Matches(item, now) == add) continue;
                 var next = group == null ? item.With(pinned: false, groups: [], sample: false) : Membership(item, group, add);
-                Replace(list, item, next);
+                Replace(list, item, next, index);
             }
         });
         return add;
