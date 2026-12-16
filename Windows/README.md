@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.10.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.10.0-preview/Open-Clipboard-0.10.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.10.0-preview/Open-Clipboard-0.10.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.10.0-preview)
+[下载 0.11.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.11.0-preview/Open-Clipboard-0.11.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.11.0-preview/Open-Clipboard-0.11.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.11.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -11,6 +11,8 @@
 </p>
 
 ## 第一次使用
+
+全新安装后，第一次从开始菜单打开应用会显示[快速开始](Docs/welcome.png)。按 **Enter** 进入历史，**Esc** 收起。后台启动、快捷键和从旧版升级时不会自动显示。窗口很小时可以[滚动阅读](Docs/welcome-compact.png)。
 
 1. 安装 MSI，从开始菜单打开 **Open Clipboard**。也可以解压 ZIP 后运行 `OpenClipboard.exe`。需要 .NET Framework 4.8，当前程序和安装包没有代码签名。
 2. 在其他应用里复制文字、网址、图片或文件。启动前已有的内容不会被自动读取，可以从托盘右键菜单选择「保存当前剪贴板」。空面板的「添加示例体验」只写入本地历史。
@@ -21,6 +23,12 @@
 点击右上角关闭按钮会将程序收进系统托盘。要完全退出，右键托盘图标选择「退出 Open Clipboard」，也可以从设置页底部退出。要启动到托盘，可加 `--background`。
 
 想用示例试用而不影响自己的历史时，退出运行中的应用，再用 `OpenClipboard.exe --demo` 打开「示例空间」。它默认暂停记录，历史和设置只放在内存里，完全退出后丢弃。复制和粘贴仍会写入系统剪贴板。
+
+## 帮助、示例和更新
+
+- 在历史面板按 **F1** 查看[常用操作](Docs/help.png)。显示的呼出键、数字快选和粘贴动作跟随实际设置。托盘图标右键菜单和设置页的「关于 Open Clipboard」也有入口。
+- 在「全部」清空搜索后点 **＋ → 创建示例项目**，或在欢迎页直接创建。示例只添加到本机历史。12 秒内可以从加号菜单撤销这一批，早先的示例、已编辑、重新复制、置顶或加入分组的条目会保留。列表里按 **Ctrl + Z** 优先撤销删除，再撤销示例。编辑搜索词时仍撤销文字。
+- [更新记录](Docs/changes.png)默认显示本版前三条变化。按 **Ctrl + ]** 查看随程序打包的 Windows 历次更新，按 **Ctrl + [** 返回本版。不会联网检查更新。点「在 GitHub 查看」会在默认浏览器中打开当前 Windows 探索版的发布页。
 
 ## [独立窗口与浮窗](Docs/standalone.png)
 
