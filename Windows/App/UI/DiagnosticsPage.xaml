@@ -26,6 +26,11 @@
       </StackPanel>
     </ScrollViewer>
     <DockPanel Grid.Row="1" Margin="16,12,16,0">
+      <StackPanel DockPanel.Dock="Right" x:Name="AfterExport" Visibility="Collapsed" Orientation="Horizontal">
+        <Button x:Name="ShareReport" Content="共享报告…" Click="ShareClicked" Margin="0,0,8,0"
+                ToolTip="核对已导出的报告后打开 Windows 共享"/>
+        <Button x:Name="Done" Style="{StaticResource Primary}" Content="完成" MinWidth="70" Click="DoneClicked"/>
+      </StackPanel>
       <Button DockPanel.Dock="Right" x:Name="Save" Style="{StaticResource Primary}" Content="导出报告…" Padding="13,0"
               Click="SaveClicked" ToolTip="导出屏幕中的报告  Ctrl+S"/>
       <Button DockPanel.Dock="Right" x:Name="Refresh" Content="刷新" Padding="12,0" Click="RefreshClicked" Margin="0,0,8,0" ToolTip="刷新报告  F5"/>

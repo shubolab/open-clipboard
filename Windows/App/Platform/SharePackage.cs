@@ -137,6 +137,16 @@ internal static class SharePackage
         return data;
     }
 
+    internal static async Task<DataPackage> Report(DiagnosticLog.Snapshot report, string path, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var file = await Generated("Open Clipboard - 诊断报告.txt", report.Verified(path), token);
+        var data = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
+        data.Properties.Title = "Open Clipboard · 本机诊断报告";
+        data.SetStorageItems([file], true);
+        return data;
+    }
+
     // Do not save plaintext attachments in the history directory. Windows
     // requests the contents of a streamed file when the receiver needs them.
     private static Task<StorageFile> Generated(string name, byte[] bytes, CancellationToken token) =>

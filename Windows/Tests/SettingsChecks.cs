@@ -112,6 +112,13 @@ internal static partial class Program
         report.Scroll.ScrollToEnd();
         render("diagnostics-compact");
         Check(report.Scroll.ScrollableHeight > 0 && report.Save.ActualWidth > 75, "diagnostic actions in small windows");
+        report.ShowExport("test.txt");
+        render("diagnostics-export");
+        Check(report.Done.IsKeyboardFocused && report.ShareReport.IsVisible && report.ShareReport.ActualWidth > 84 &&
+            !report.Save.IsVisible && !report.Clear.IsEnabled, "share diagnostics is a separate explicit action, done focused");
+        KeyDown(panel, Key.Escape);
+        Check(panel.Page.Content == report && !report.ShareReport.IsVisible && report.Save.IsVisible &&
+            report.Clear.IsEnabled, "Escape returns to diagnostics before leaving settings");
         KeyDown(panel, Key.Escape);
         panel.Width = 806;
         panel.Height = 654;

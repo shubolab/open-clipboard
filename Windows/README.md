@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.32.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.32.0-preview/Open-Clipboard-0.32.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.32.0-preview/Open-Clipboard-0.32.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.32.0-preview)
+[下载 0.33.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.33.0-preview/Open-Clipboard-0.33.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.33.0-preview/Open-Clipboard-0.33.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.33.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -56,7 +56,8 @@
 | 将当前条目移到独立预览 | Ctrl + Shift + P |
 | 在内容中查找、在编辑器中替换 | Ctrl + F、Ctrl + H |
 | 查找下一处或上一处 | 预览中按 F3 或 Ctrl + G，加 Shift 反向查找 |
-| 打开候选菜单、保存文本或一张 / 多张图片 | Shift + F10、Ctrl + S |
+| 打开候选菜单、保存文本、PDF 或图片 | Shift + F10、Ctrl + S |
+| 打开 Windows 共享面板 | Alt + K |
 | 在资源管理器定位文件或用浏览器打开网页 | Ctrl + O |
 | 在文件详情开启或停止本机预览、重新读取 | F4、F5 |
 | 查看文件的图片快照，再按一次另存 | F6 |
@@ -95,6 +96,7 @@
 - **Ctrl + 逗号** 打开设置。按 **Ctrl + 1 / 2 / 3 / 4** 直达[通用](Docs/settings.png)、[记录与隐私](Docs/settings-privacy.png)、[数据管理](Docs/storage.png)和[关于](Docs/settings-about.png)。按 **Ctrl + Tab** 切换，配合 Shift 反向切换。[较窄窗口](Docs/settings-narrow.png)的导航在顶部。每页的滚动位置和上次所在分区保留到退出应用。
 - 自动粘贴遇到问题时，先在目标输入框重试，再打开「关于 → 本机诊断报告」。查看快捷键是否注册、监视是否暂停、最近一次外部回贴是否发出了按键。「按键已发送」仍需在目标窗口核对结果。「检查完成」也可能包含被隐私规则跳过的内容。
 - 报告仅在本机生成，**F5** 更新快照，**Ctrl + S** 把预览中的同一份内容保存为 UTF-8 文本。报告含版本、内存占用、状态和时间，不含剪贴内容、应用列表、路径或具体快捷键。最近 100 次状态变化仅保留在内存。确认[清除变化](Docs/diagnostics-compact.png)只移除快照中的变化，历史记录不受影响。
+- 导出后默认聚焦「完成」。点[共享报告](Docs/diagnostics-export.png)时会核对本机文件，变更、移动或无法检查时需要重新导出。共享只附上核对过的快照，使用固定的文件名。
 
 ## [快捷键与快贴](Docs/shortcuts.png)
 
@@ -148,6 +150,13 @@
 - **Ctrl + S** 保存并关闭，**Ctrl + Shift + S** 可另存为新记录。未修改时原始格式按字节保留。保存时会检查正文是否已改变或移除，冲突时保留草稿。可同时编辑多份，关闭或退出时逐份确认。
 - [浅色](Docs/rich-preview.png)和[深色](Docs/rich-dark.png)预览支持选取部分带格式的文字复制。搜索时优先显示命中位置，普通文本详情可切换格式视图。分页长文、链接和色值仍使用专用详情。
 - 仅离线提取能与正文对应的常见 HTML 和 RTF 文字样式。编辑保存会重新生成 Unicode 文本和支持的样式，优先 HTML，空间允许时同时生成 RTF。原网页的布局、可点击链接、外部字体以及图片和 RTFD 附件不会随编辑保留。最多 4,096 段样式，样式总量上限 2 MiB。
+
+## Windows 共享
+
+- 在列表、网格、独立数据库里右键选「共享…」，或在[快速预览](Docs/paste-compact.png)和独立预览点上箭头图标。快捷键是 **Alt + K**，历史列表中已自定义的同名面板快捷键优先。打开系统面板后自行选择接收方，也可按 Esc 取消。应用不会自行发送内容。
+- 文字按显示顺序用换行连接。网址保留标题与地址，单个网址还提供原生链接。右键「复制为 → 共享条目链接…」可以只共享编号链接，该链接只在本机对应的历史空间有意义。
+- 文件、图片和 PDF 可一起选择，按显示顺序共享，最多 512 个文件。仅支持普通本机文件，优先使用原路径。原文件移走时会尝试已保留的图片快照。临时生成的附件合计最多 32 MiB。选区不完整、条目更改或文件缺失时停止。准备期间改选、切换分组或离开窗口会取消待处理的请求。
+- 系统可用的共享应用取决于 Windows 版本和本机配置。接收方可能保留副本，选择前请核对内容。打开共享面板不会替换系统剪贴板。
 
 ## 图片记录和粘贴
 

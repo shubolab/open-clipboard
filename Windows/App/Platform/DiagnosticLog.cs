@@ -80,6 +80,17 @@ internal sealed class DiagnosticLog
         internal string Text => string.Join("\r\n", Rows.Select(r => r.Name + "\t" + r.Value)) +
             "\r\n\r\n最近状态变化\r\n" + EventText + "\r\n";
 
+        internal byte[] Verified(string path)
+        {
+            byte[] bytes = new UTF8Encoding(false, true).GetBytes(Text);
+            var file = LocalFile.Read(path, bytes.Length, true, default);
+            if (file.Size != bytes.Length || !file.Bytes.SequenceEqual(bytes))
+                throw new System.IO.InvalidDataException("报告已更改，请重新导出。");
+            // Share immutable report bytes. Never give another app a path
+            // that could have been replaced between this check and its read.
+            return bytes;
+        }
+
         internal void Export(string path, bool replace)
         {
             byte[] data = new UTF8Encoding(false, true).GetBytes(Text);

@@ -16,9 +16,9 @@ public partial class MainWindow
         ShowPage(new DiagnosticsPage(this, diagnostics), "本机诊断报告");
     }
 
-    internal async Task<string> SaveDiagnosticReport(DiagnosticLog.Snapshot report)
+    internal async Task<(string Message, string? Path)> SaveDiagnosticReport(DiagnosticLog.Snapshot report)
     {
-        if (exiting || choosingFile) return "请稍后重试";
+        if (exiting || choosingFile) return ("请稍后重试", null);
         choosingFile = true;
         try
         {
@@ -28,14 +28,14 @@ public partial class MainWindow
                 FileName = "Open Clipboard - 诊断报告 " + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt",
                 AddExtension = true, OverwritePrompt = true, RestoreDirectory = true, ValidateNames = true
             };
-            if (dialog.ShowDialog(this) != true) return "已取消导出";
+            if (dialog.ShowDialog(this) != true) return ("已取消导出", null);
             string fileName = dialog.FileName;
-            if (!fileName.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) return "请另存为 TXT 文本";
+            if (!fileName.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) return ("请另存为 TXT 文本", null);
             bool exists = File.Exists(fileName);
             await Task.Run(() => report.Export(fileName, exists));
-            return "已导出诊断报告";
+            return ("已导出诊断报告", fileName);
         }
-        catch (Exception) { return "无法导出，请换个位置重试"; }
+        catch (Exception) { return ("无法导出，请换个位置重试", null); }
         finally { choosingFile = false; }
     }
 }

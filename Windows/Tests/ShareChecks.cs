@@ -100,5 +100,21 @@ internal static partial class Program
         Fails<InvalidOperationException>(() => Package([text, image]), "do not share partial selection");
         Fails<OperationCanceledException>(() => Package([image], token: new CancellationToken(true)), "cancel before read");
         Check(!SharePackage.Supports([]), "nothing selected");
+
+        var report = new DiagnosticLog().Take();
+        string path = Path.Combine(root, "private-test-name.txt");
+        report.Export(path, false);
+        var pack = Task.Run(() => SharePackage.Report(report, path, default)).GetAwaiter().GetResult();
+        byte[] changed = File.ReadAllBytes(path);
+        changed[0] ^= 1;
+        File.WriteAllBytes(path, changed);
+        Fails<InvalidDataException>(() => report.Verified(path), "same size changed report rejected");
+        File.Delete(path);
+        Fails<IOException>(() => report.Verified(path), "removed report rejected");
+        var fileReport = (StorageFile)Wait(pack.GetView().GetStorageItemsAsync().AsTask()).Single();
+        using var streamReport = Wait(fileReport.OpenStreamForReadAsync());
+        using var reading = new StreamReader(streamReport);
+        Check(fileReport.Name == "Open Clipboard - 诊断报告.txt" && reading.ReadToEnd() == report.Text,
+            "diagnostic attachment retains only the verified snapshot and omits chosen file name");
     }
 }

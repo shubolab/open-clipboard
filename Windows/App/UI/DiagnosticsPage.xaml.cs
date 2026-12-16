@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -12,6 +14,8 @@ public partial class DiagnosticsPage : UserControl
     private readonly DiagnosticLog log;
     private DiagnosticLog.Snapshot snapshot;
     private bool confirming, saving;
+    private string? exported;
+    private CancellationTokenSource? sharing;
 
     internal DiagnosticsPage(MainWindow panel, DiagnosticLog log)
     {
@@ -21,11 +25,15 @@ public partial class DiagnosticsPage : UserControl
         InitializeComponent();
         Render("本机快照");
         Loaded += (_, _) => Scroll.Focus();
+        Unloaded += (_, _) => sharing?.Cancel();
     }
 
     private void Render(string message)
     {
         confirming = false;
+        exported = null;
+        AfterExport.Visibility = Visibility.Collapsed;
+        Refresh.Visibility = Save.Visibility = Visibility.Visible;
         Clear.Content = "清除变化";
         Clear.IsEnabled = snapshot.Events.Count > 0;
         Status.Text = message;
@@ -81,15 +89,69 @@ public partial class DiagnosticsPage : UserControl
         Save.IsEnabled = Refresh.IsEnabled = Clear.IsEnabled = false;
         try
         {
-            string result = await panel.SaveDiagnosticReport(snapshot);
-            if (IsLoaded) Render(result);
+            var result = await panel.SaveDiagnosticReport(snapshot);
+            if (!IsLoaded) return;
+            Render(result.Message);
+            if (result.Path != null) ShowExport(result.Path);
         }
         finally { saving = false; Save.IsEnabled = Refresh.IsEnabled = true; }
     }
 
+    internal void ShowExport(string path)
+    {
+        exported = path;
+        Status.Text = "已导出诊断报告";
+        Save.Visibility = Refresh.Visibility = Visibility.Collapsed;
+        AfterExport.Visibility = Visibility.Visible;
+        Clear.IsEnabled = false;
+        Done.Focus();
+    }
+
+    private void DoneClicked(object sender, RoutedEventArgs e)
+    {
+        if (saving) return;
+        Render("已导出诊断报告");
+        Scroll.Focus();
+    }
+
+    private async void ShareClicked(object sender, RoutedEventArgs e)
+    {
+        if (saving || exported == null || !IsLoaded) return;
+        using var cancel = sharing = new CancellationTokenSource();
+        var path = exported;
+        var displayed = snapshot;
+        saving = true;
+        ShareReport.IsEnabled = Done.IsEnabled = false;
+        bool verified = false;
+        try
+        {
+            var package = await Task.Run(() => SharePackage.Report(displayed, path, cancel.Token), cancel.Token);
+            verified = true;
+            if (!IsLoaded || path != exported || cancel.IsCancellationRequested) return;
+            await SharePicker.Open(panel, package);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception)
+        {
+            if (IsLoaded && !cancel.IsCancellationRequested)
+            {
+                if (verified) Status.Text = "无法打开 Windows 共享";
+                else Render("无法核对本机文件，请重新导出");
+            }
+        }
+        finally
+        {
+            saving = false;
+            sharing = null;
+            ShareReport.IsEnabled = Done.IsEnabled = true;
+        }
+    }
+
     internal bool HandleKey(Key key, ModifierKeys mods, bool repeat)
     {
-        if (key == Key.Escape && confirming) Render("已取消");
+        if (key == Key.Escape && sharing != null) sharing.Cancel();
+        else if (key == Key.Escape && exported != null) DoneClicked(this, new RoutedEventArgs());
+        else if (key == Key.Escape && confirming) Render("已取消");
         else if (mods == ModifierKeys.None && key == Key.F5) { if (!repeat) Update(); }
         else if (mods == ModifierKeys.Control && key == Key.S) { if (!repeat) Export(); }
         else return false;
