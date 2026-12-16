@@ -42,6 +42,13 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        using (var demo = History.Demo(Examples.Demo(DateTime.Now)))
+        {
+            Check(demo.IsDemo && demo.Items.Length == 9 && demo.Settings.Paused, "memory-only example profile starts paused");
+            Check(demo.Items.Last().Text.Length > TextSections.Size, "demo includes a multi-section note");
+            demo.Clear();
+        }
+        using (var demo = History.Demo([])) Check(demo.Items.Length == 0, "fresh demo has no prior history");
         using var history = new History(path);
         using var worker = new SerialWorker();
         var panel = new MainWindow(history, worker)

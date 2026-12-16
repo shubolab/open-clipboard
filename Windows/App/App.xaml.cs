@@ -19,10 +19,12 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        bool demo = e.Args.Contains("--demo");
         show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\OpenClipboard.Windows.Activate", out bool first);
         if (!first)
         {
-            show.Set();
+            if (demo) MessageBox.Show("请先从托盘退出 Open Clipboard，再打开示例空间。", "Open Clipboard");
+            else show.Set();
             Shutdown();
             return;
         }
@@ -31,14 +33,15 @@ public partial class App : Application
         {
             var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenClipboard", "Windows");
             worker = new SerialWorker();
-            history = await worker.Run(() => new History(path));
+            var samples = demo ? Examples.Demo(DateTime.Now) : null;
+            history = await worker.Run(() => samples == null ? new History(path) : History.Demo(samples));
             Theme.Apply(history.Settings.Theme);
             var panel = new MainWindow(history, worker);
             MainWindow = panel;
             panel.Connect();
             activation = ThreadPool.RegisterWaitForSingleObject(show,
                 (_, _) => Dispatcher.BeginInvoke(new Action(() => panel.Open())), null, Timeout.Infinite, false);
-            if (!e.Args.Contains("--background")) panel.Open();
+            if (demo || !e.Args.Contains("--background")) panel.Open();
         }
         catch (Exception error)
         {

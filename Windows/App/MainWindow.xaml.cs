@@ -55,6 +55,12 @@ public partial class MainWindow : Window
         preferences = history.Settings.Clone();
         items = history.Items;
         InitializeComponent();
+        if (history.IsDemo)
+        {
+            Title = "Open Clipboard · 示例空间";
+            Heading.Text = "示例空间";
+            Heading.ToolTip = "历史和设置仅在本次运行中有效。复制和粘贴会写入系统剪贴板。";
+        }
         List.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) =>
         {
             if (List.Tag != null) NumberVisibleRows();
@@ -223,6 +229,7 @@ public partial class MainWindow : Window
         UpdateStatus();
         if (Shortcut != preferences.HotKey)
             Notice(Shortcut == "" ? "快捷键已被占用，请从托盘打开" : "当前使用 " + Shortcut);
+        else if (history.IsDemo && !transient) Notice("示例在退出时清空，复制会写入系统剪贴板");
     }
 
     private void Dismiss(long[]? confirmed = null)

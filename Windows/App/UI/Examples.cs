@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -9,6 +10,17 @@ namespace OpenClipboard.UI;
 
 internal static class Examples
 {
+    public static List<Entry> Demo(DateTime now)
+    {
+        var examples = Create(now);
+        string notes = string.Join("\r\n\r\n", Enumerable.Range(1, 420).Select(i =>
+            $"第 {i} 站    {(i % 3 == 0 ? "湖畔" : i % 3 == 1 ? "山间" : "城里")}的清晨\r\n" +
+            "沿着石板路向前，转过一排梧桐。晨光穿过树叶，在白墙上留下浅浅的影子。" +
+            (i % 200 == 1 ? "停下来画一幅速写。" : "")));
+        examples.Add(new Entry(Clip.FromText(notes, "旅行手记").With(time: now.ToUniversalTime().AddHours(-2), sample: true)));
+        return examples;
+    }
+
     public static ImageSource Art(string name) => (ImageSource)Application.LoadComponent(
         new Uri("/OpenClipboard;component/Art/" + name + ".xaml", UriKind.Relative));
 

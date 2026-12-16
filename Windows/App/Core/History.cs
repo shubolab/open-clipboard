@@ -15,6 +15,7 @@ internal sealed class History : IDisposable
     private List<Clip> items = [];
     public Preferences Settings { get; private set; } = new();
     public Clip[] Items => items.ToArray();
+    public bool IsDemo { get; }
 
     // Only row IDs, timestamps and pin flags are stored as plain columns.
     private static byte[] Protect(byte[] bytes) =>
@@ -22,10 +23,25 @@ internal sealed class History : IDisposable
     private static byte[] Unprotect(byte[] bytes) =>
         ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser);
 
-    public History(string folder)
+    public History(string folder) : this(folder, false) { }
+
+    public static History Demo(IEnumerable<Entry> examples)
     {
-        Directory.CreateDirectory(folder);
-        db = new Database(Path.Combine(folder, "history.sqlite"));
+        var demo = new History("", true);
+        try
+        {
+            demo.Save(new Preferences { Paused = true, FloatInTaskbar = true });
+            demo.AddSamples(examples);
+            return demo;
+        }
+        catch { demo.Dispose(); throw; }
+    }
+
+    private History(string folder, bool demo)
+    {
+        IsDemo = demo;
+        if (!demo) Directory.CreateDirectory(folder);
+        db = new Database(demo ? ":memory:" : Path.Combine(folder, "history.sqlite"));
         try
         {
             db.Execute("PRAGMA secure_delete=ON");

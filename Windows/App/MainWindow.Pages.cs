@@ -66,7 +66,7 @@ public partial class MainWindow
 
     internal void ShowHistory()
     {
-        ShowPage(null, "Open Clipboard");
+        ShowPage(null, history.IsDemo ? "示例空间" : "Open Clipboard");
         Search.Focus();
     }
 
