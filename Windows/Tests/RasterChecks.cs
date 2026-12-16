@@ -15,6 +15,7 @@ internal static partial class Program
 {
     private static byte[] EncodedRaster(RasterKind kind, int orientation = 1)
     {
+        if (kind == RasterKind.Ico) return IconBytes(Pixels());
         BitmapEncoder encoder = kind switch
         {
             RasterKind.Tiff => new TiffBitmapEncoder(), RasterKind.Jpeg => new JpegBitmapEncoder(),
@@ -97,7 +98,7 @@ internal static partial class Program
             Check(drop.Filter(new() { Rules = [rule] }).Match == rule.Id, "exclude image family " + name);
         }
         foreach (var (name, kind) in new[] { ("public.tiff", RasterKind.Tiff), ("com.compuserve.gif", RasterKind.Gif),
-            ("com.microsoft.bmp", RasterKind.Bmp), ("public.jpeg", RasterKind.Jpeg) })
+            (Raster.IconType, RasterKind.Ico), ("com.microsoft.bmp", RasterKind.Bmp), ("public.jpeg", RasterKind.Jpeg) })
         {
             string json = $$"""
                 {"lists":[],"applications":[],"excludeRules":[],"items":[{"checksum":"picture","baseUniformType":"{{name}}","timestamp":123,"text":"caption",

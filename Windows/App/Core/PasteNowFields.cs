@@ -92,7 +92,7 @@ internal sealed class PasteNowFields
         {
             ".pdf" => PdfData.Apple, ".txt" => "public.plain-text", ".json" => "public.json",
             ".rtf" => "public.rtf", ".html" or ".htm" => "public.html", ".png" => "public.png",
-            ".jpg" or ".jpeg" => "public.jpeg", ".tif" or ".tiff" => "public.tiff",
+            ".jpg" or ".jpeg" => "public.jpeg", ".tif" or ".tiff" => "public.tiff", ".ico" => Raster.IconType,
             ".gif" => "com.compuserve.gif", ".bmp" => "com.microsoft.bmp", ".heic" => "public.heic", ".svg" => SvgDocument.Apple,
             _ => null
         };

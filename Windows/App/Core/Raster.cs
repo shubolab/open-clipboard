@@ -6,18 +6,22 @@ using System.Windows.Media.Imaging;
 
 namespace OpenClipboard.Core;
 
-internal enum RasterKind { Unknown, Png, Jpeg, Gif, Bmp, Tiff, Dib }
+internal enum RasterKind { Unknown, Png, Jpeg, Gif, Bmp, Tiff, Dib, Ico }
 
 // Clipboard, drag-and-drop, inspector and migration agree on the formats
 // we can decode. The owner-supplied type is not proof of the byte format.
 internal static class Raster
 {
+    internal const string IconType = "com.microsoft.ico";
+    internal static readonly string[] IconNames = ["image/vnd.microsoft.icon", "image/x-icon", "ICO", IconType];
+
     internal static readonly (string Name, RasterKind Kind)[] Registered =
     [
         ("PNG", RasterKind.Png), ("image/png", RasterKind.Png),
         ("JFIF", RasterKind.Jpeg), ("JPEG", RasterKind.Jpeg), ("image/jpeg", RasterKind.Jpeg),
         ("image/jpg", RasterKind.Jpeg), ("GIF", RasterKind.Gif), ("image/gif", RasterKind.Gif),
-        ("image/bmp", RasterKind.Bmp), ("TIFF", RasterKind.Tiff), ("image/tiff", RasterKind.Tiff)
+        ("image/bmp", RasterKind.Bmp), ("TIFF", RasterKind.Tiff), ("image/tiff", RasterKind.Tiff),
+        .. Array.ConvertAll(IconNames, name => (name, RasterKind.Ico))
     ];
 
     internal static RasterKind Named(string name)
@@ -30,6 +34,7 @@ internal static class Raster
     internal static RasterKind Identify(byte[] data)
     {
         if (data.Length < 8) return RasterKind.Unknown;
+        if (BitConverter.ToUInt32(data, 0) == 0x00010000) return RasterKind.Ico;
         if (data[0] == 137 && data[1] == 80 && data[2] == 78 && data[3] == 71 &&
             data[4] == 13 && data[5] == 10 && data[6] == 26 && data[7] == 10) return RasterKind.Png;
         if (data[0] == 255 && data[1] == 216 && data[2] == 255) return RasterKind.Jpeg;
@@ -39,6 +44,13 @@ internal static class Raster
         if (data[0] == 'I' && data[1] == 'I' && data[2] == 42 && data[3] == 0 ||
             data[0] == 'M' && data[1] == 'M' && data[2] == 0 && data[3] == 42) return RasterKind.Tiff;
         return RasterKind.Unknown;
+    }
+
+    internal static (int Width, int Height) Dimensions(byte[] bytes)
+    {
+        if (Identify(bytes) != RasterKind.Ico) return Pictures.Dimensions(bytes);
+        var icon = IconImage.Select(bytes);
+        return (icon.Width, icon.Height);
     }
 
     internal static byte[] ToPng(byte[] data, RasterKind kind)
@@ -59,6 +71,7 @@ internal static class Raster
 
     internal static BitmapSource Decode(byte[] bytes, RasterKind kind, int edge = 0)
     {
+        if (kind == RasterKind.Ico) return IconImage.Select(bytes).Decode(bytes);
         var image = Pictures.Decode(bytes, edge);
         if (kind is not (RasterKind.Jpeg or RasterKind.Tiff)) return image;
         // WPF does not orient pixels according to camera EXIF metadata.

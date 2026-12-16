@@ -127,6 +127,7 @@ internal static partial class Program
                 }
             }
             CheckRasters();
+            CheckIcons();
             if (args.Contains("--raster"))
             {
                 Console.WriteLine($"PASS native images ({checks} assertions)");

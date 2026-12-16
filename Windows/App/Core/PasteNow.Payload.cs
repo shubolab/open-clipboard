@@ -94,14 +94,14 @@ internal static partial class PasteNow
     {
         if (formats.TryGetValue(SvgDocument.Apple, out var svg) && budget.Vector(svg, source, token) is { } vector)
             return vector;
-        foreach (string type in new[] { "public.png", "public.tiff", "public.jpeg", "com.compuserve.gif", "com.microsoft.bmp", "public.image" })
+        foreach (string type in new[] { "public.png", "public.tiff", "public.jpeg", "com.compuserve.gif", "com.microsoft.bmp", Raster.IconType, "public.image" })
         {
             if (!formats.TryGetValue(type, out var bytes) || bytes.Length < 8 || bytes.Length > Clip.MaxImage) continue;
             var kind = Raster.Identify(bytes);
             if (kind == RasterKind.Unknown) continue;
             try
             {
-                var size = Pictures.Dimensions(bytes);
+                var size = Raster.Dimensions(bytes);
                 // Bound expansion of compressed inputs before decoding, including
                 // duplicates, so even a small archive cannot inflate indefinitely.
                 budget.Count((long)size.Width * size.Height);
@@ -128,8 +128,8 @@ internal static partial class PasteNow
             return Entry.FromPdf(pdf, source, PdfData.Apple);
         }
         bool image = input.baseUniformType is "public.image" or "public.png" or "public.jpeg" or "public.tiff"
-            or "com.compuserve.gif" or "com.microsoft.bmp" or "public.heic" or "com.adobe.pdf" or SvgDocument.Apple;
-        if (!file && !link && (image || formats.ContainsKey(SvgDocument.Apple) || formats.ContainsKey("public.png") || formats.ContainsKey("public.jpeg") ||
+            or "com.compuserve.gif" or "com.microsoft.bmp" or Raster.IconType or "public.heic" or "com.adobe.pdf" or SvgDocument.Apple;
+        if (!file && !link && (image || formats.ContainsKey(Raster.IconType) || formats.ContainsKey(SvgDocument.Apple) || formats.ContainsKey("public.png") || formats.ContainsKey("public.jpeg") ||
             formats.ContainsKey("public.tiff") || formats.ContainsKey("com.compuserve.gif") || formats.ContainsKey("com.microsoft.bmp")))
         {
             var picture = ReadImage(formats, source, budget, token);

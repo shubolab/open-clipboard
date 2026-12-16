@@ -106,7 +106,7 @@ internal sealed class FormatPreview
                         bytes = Pictures.DibToPng(bytes);
                     }
                     else if (Raster.Identify(bytes) != format.RasterType) throw new InvalidDataException();
-                    var (width, height) = Pictures.Dimensions(bytes);
+                    var (width, height) = Raster.Dimensions(bytes);
                     CheckPixels(width, height);
                     picture = Raster.Decode(bytes, format.RasterType, 1600);
                     if (width != height && (picture.PixelWidth > picture.PixelHeight) != (width > height) &&

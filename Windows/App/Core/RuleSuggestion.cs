@@ -17,14 +17,15 @@ internal sealed class RuleSuggestion(string id, string label, Exclusion rule, bo
 
     private const string PreviousImageRule = @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|JFIF|JPEG|image/(?:png|jpeg|bmp))\z";
     private const string RasterRule = @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|CF_TIFF|JFIF|JPEG|GIF|TIFF|image/(?:png|jpe?g|bmp|gif|tiff))\z";
-    private const string ImageRule = @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|CF_TIFF|JFIF|JPEG|GIF|TIFF|SVG|public\.svg-image|image/(?:png|jpe?g|bmp|gif|tiff|svg(?:\+xml)?))\z";
+    private const string VectorRule = @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|CF_TIFF|JFIF|JPEG|GIF|TIFF|SVG|public\.svg-image|image/(?:png|jpe?g|bmp|gif|tiff|svg(?:\+xml)?))\z";
+    private const string ImageRule = @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|CF_TIFF|JFIF|JPEG|GIF|TIFF|SVG|public\.svg-image|ICO|com\.microsoft\.ico|image/(?:png|jpe?g|bmp|gif|tiff|svg(?:\+xml)?|x-icon|vnd\.microsoft\.icon))\z";
     internal static Exclusion Images() => new(ExclusionField.Format, Comparison.Regex, ImageRule, "图片格式");
 
     // Keep the previous "all bitmap formats" preset effective when the
     // reader gains new formats. Never broaden hand-edited expressions.
     internal static Exclusion UpgradeImages(Exclusion rule) =>
         rule is { Field: ExclusionField.Format, Comparison: Comparison.Regex, Name: "图片格式",
-            CaseSensitive: false, Pattern: PreviousImageRule or RasterRule }
+            CaseSensitive: false, Pattern: PreviousImageRule or RasterRule or VectorRule }
             ? new Exclusion(rule.Field, rule.Comparison, ImageRule, rule.Name, enabled: rule.Enabled, id: rule.Id)
             : rule;
 

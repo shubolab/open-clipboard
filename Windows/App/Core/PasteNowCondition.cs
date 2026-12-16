@@ -63,11 +63,12 @@ internal static class PasteNowCondition
         ["public.url"] = ["UniformResourceLocator", "UniformResourceLocatorW", "text/uri-list", "CF_HDROP"],
         ["public.png"] = ["PNG", "image/png"],
         [SvgDocument.Apple] = SvgDocument.Formats,
+        [Raster.IconType] = Raster.IconNames,
         ["public.jpeg"] = ["JFIF", "JPEG", "image/jpeg", "image/jpg"],
         ["public.tiff"] = ["TIFF", "CF_TIFF", "image/tiff"],
         ["com.compuserve.gif"] = ["GIF", "image/gif"],
         ["com.microsoft.bmp"] = ["CF_BITMAP", "CF_DIB", "CF_DIBV5", "image/bmp"],
-        ["public.image"] = [.. SvgDocument.Formats, "PNG", "image/png", "JFIF", "JPEG", "image/jpeg", "image/jpg",
+        ["public.image"] = [.. SvgDocument.Formats, .. Raster.IconNames, "PNG", "image/png", "JFIF", "JPEG", "image/jpeg", "image/jpg",
             "TIFF", "CF_TIFF", "image/tiff", "GIF", "image/gif", "CF_BITMAP", "CF_DIB", "CF_DIBV5", "image/bmp"],
         // Only the literal registered name. Never infer this marker from
         // ordinary text, a device name or the foreground application.
