@@ -32,6 +32,14 @@ public partial class MainWindow
     {
         if (Page.Content is DetailPage link && link.CancelWebName()) return;
         if (Page.Content is DetailPage { Picker: { } picker }) { picker.Dismiss(); return; }
+        if (Page.Content is DetailPage { Editing: false })
+        {
+            ShowHistory();
+            // With a nonempty search, Space in the text field would append
+            // a space and reset the result selection instead of reopening it.
+            if (List.SelectedItem != null) List.Focus();
+            return;
+        }
         if (Page.Content is DiagnosticsPage or GuidePage { FromSettings: true }) { Settings(); return; }
         if (Page.Content is ExcludedAppsPage apps)
         {

@@ -723,7 +723,7 @@ public partial class MainWindow
                 else if (mods != ModifierKeys.None) return;
                 else if (key == Key.Space && Keyboard.FocusedElement is not Button)
                 {
-                    if (!e.IsRepeat) { Back(); List.Focus(); }
+                    if (!e.IsRepeat) Back();
                 }
                 else if (key is Key.Up or Key.Down || preferences.Vim && key is Key.J or Key.K)
                     MovePreview(key is Key.Up or Key.K ? -1 : 1);

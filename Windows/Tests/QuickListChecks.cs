@@ -288,6 +288,23 @@ internal static partial class Program
         panel.Open(fromTray: true);
         Pump();
         Check(Original() && panel.Page.Content == null, "reopening never inherits temporary preview size");
+        panel.Search.Text = "湖畔";
+        WaitFor(() => panel.List.Items.Count == 1, "filtered popup");
+        panel.List.Focus();
+        KeyDown(panel, Key.Space);
+        Pump();
+        var title = ((DetailPage)panel.Page.Content!).ItemId;
+        KeyDown(panel, Key.Escape);
+        Pump();
+        Check(panel.List.IsKeyboardFocusWithin && panel.Search.Text == "湖畔" && panel.Page.Content == null,
+            "Escape returns keyboard control to the filtered results");
+        KeyDown(panel, Key.Space);
+        Pump();
+        Check(panel.Page.Content is DetailPage reopened && reopened.ItemId == title && panel.Search.Text == "湖畔",
+            "Space immediately reopens the same card instead of editing the query");
+        KeyDown(panel, Key.Space);
+        Pump();
+        Check(panel.List.IsKeyboardFocusWithin, "closing with Space has the same focus behavior");
         panel.Disconnect();
         panel.Close();
     }
