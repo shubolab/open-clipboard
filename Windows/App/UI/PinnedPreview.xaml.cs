@@ -17,7 +17,7 @@ public partial class PinnedPreview : Window
     private CancellationTokenSource? copying;
     private bool closed, resizing;
     private Row row;
-    internal DetailPage Detail { get; }
+    internal DetailPage Detail { get; private set; }
     internal event Action<double, double>? SizeSaved;
 
     internal PinnedPreview(MainWindow panel, Row row, DetailPage? from)
@@ -27,16 +27,7 @@ public partial class PinnedPreview : Window
         InitializeComponent();
         Number.Text = "#" + row.Clip.Id;
         Title = "独立预览 " + Number.Text + " · Open Clipboard";
-        Detail = new DetailPage(row, false, from);
-        Detail.BindContent(panel, row);
-        if (row.Clip.Kind == Kind.Image) Detail.EditRequested += () => panel.EditImage(this.row, this);
-        else if (row.Clip.Editable) Detail.EditRequested += () => panel.EditText(this.row, this);
-        else Detail.Edit.Visibility = Visibility.Collapsed;
-        Detail.TakeRequested += (plain, _) => Copy(plain);
-        Detail.ConvertRequested += format => Copy(true, format);
-        Detail.ExportRequested += () => panel.ExportItem(this.row, this);
-        Detail.OpenRequested += (value, file) => panel.OpenTarget(this.row, value, file, this);
-        Host.Content = Detail;
+        Host.Content = Detail = PreviewPage(from);
         SetPin();
         timer.Tick += (_, _) => { timer.Stop(); Toast.Visibility = Visibility.Collapsed; };
         SourceInitialized += (_, _) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(Message);
@@ -48,6 +39,20 @@ public partial class PinnedPreview : Window
             Detail.Picture.Source = null;
         };
         if (row.Clip.Kind == Kind.Image) Loaded += LoadPicture;
+    }
+
+    private DetailPage PreviewPage(DetailPage? from = null)
+    {
+        var page = new DetailPage(row, false, from);
+        page.BindContent(panel, row);
+        if (row.Clip.Kind == Kind.Image) page.EditRequested += () => panel.EditImage(row, this);
+        else if (row.Clip.Editable) page.EditRequested += () => panel.EditText(row, this);
+        else page.Edit.Visibility = Visibility.Collapsed;
+        page.TakeRequested += (plain, _) => Copy(plain);
+        page.ConvertRequested += format => Copy(true, format);
+        page.ExportRequested += () => panel.ExportItem(row, this);
+        page.OpenRequested += (value, file) => panel.OpenTarget(row, value, file, this);
+        return page;
     }
 
     private void LoadPicture(object sender, RoutedEventArgs e)
@@ -81,7 +86,13 @@ public partial class PinnedPreview : Window
         bool changed = item.Digest != row.Clip.Digest;
         if (changed && (item.Kind != Kind.Image || row.Clip.Kind != Kind.Image)) { Close(); return; }
         if (item == row.Clip) return;
+        bool reclassified = item.Kind != row.Clip.Kind;
         row = new Row(item, row.Terms, DateTime.Now);
+        if (reclassified)
+        {
+            Host.Content = Detail = PreviewPage();
+            return;
+        }
         Detail.UpdateInfo(row);
         if (changed) { Detail.UpdateImage(row); LoadCurrent(); }
     }

@@ -58,6 +58,9 @@
   <button id="selectLines">选中两行示例</button>
   <p id="bookmarks"><a href="#album">OC-WIN-621-山水相册</a><br><a href="#notes">湖畔 <b>手记</b> 🌿</a></p>
   <button id="selectBookmarks">选中整组链接</button>
+  <p><label for="hexSource">不带 # 的混合大小写色值</label></p>
+  <input id="hexSource" value="06cEBa" readonly autocomplete="off" spellcheck="false">
+  <button id="selectHex">选中六位色值</button>
 </section>
 <script>
   const $ = id => document.getElementById(id);
@@ -118,6 +121,7 @@
   $('selectSample').onclick = () => getSelection().selectAllChildren($('sample'));
   $('selectLines').onclick = () => getSelection().selectAllChildren($('lines'));
   $('selectBookmarks').onclick = () => getSelection().selectAllChildren($('bookmarks'));
+  $('selectHex').onclick = () => { $('hexSource').focus(); $('hexSource').select(); };
   // Only expose explicit demo-space navigation. No script navigates,
   // and actual clipboard content never becomes an arbitrary href.
   $('single').addEventListener('input', () => {

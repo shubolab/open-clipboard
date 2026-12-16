@@ -34,6 +34,14 @@ internal static partial class Program
         WaitFor(() => image.Detail.Picture.Source is BitmapSource { PixelWidth: 1280 }, "detached preview renders the original image");
         Check(image.IsVisible && color.IsVisible && color.Detail.HexCode.Text == "#7164E8" && image.Detail.Edit.IsVisible,
             "separate interactive windows for pictures and color samples");
+        color.Refresh(colorRow.Clip.WithColors(HexRecognition.Off));
+        Pump();
+        Check(color.IsVisible && color.Detail.Body.Text == "#7164E8" && color.Detail.Body.IsVisible &&
+            !color.Detail.ColorContainer.IsVisible, "visible detached color preview changes to text when disabled");
+        color.Refresh(colorRow.Clip);
+        Pump();
+        Check(color.Detail.ColorContainer.IsVisible && color.Detail.HexCode.Text == "#7164E8",
+            "restore the same pinned preview without duplicating it");
         if (screenshots)
         {
             var bitmap = new RenderTargetBitmap((int)image.Surface.ActualWidth, (int)image.Surface.ActualHeight, 96, 96, PixelFormats.Pbgra32);

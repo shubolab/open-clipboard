@@ -260,6 +260,12 @@ internal static partial class Program
         panel.Detail(new Row(Text("#7164E8").Item, [], DateTime.Now), false);
         Render("color");
         Check(panel.Page.Content is DetailPage { RgbCode.Text: "rgb(113, 100, 232)", ColorContainer.IsVisible: true }, "color values");
+        var literal = Text("  06cEBa ").Item.WithColors(HexRecognition.IncludeBare);
+        panel.Detail(new Row(literal, [], DateTime.Now), false);
+        Render("color-bare");
+        Check(panel.Page.Content is DetailPage { HexCode.Text: "#06CEBA", RgbCode.Text: "rgb(6, 206, 186)",
+            Swatch.Background: SolidColorBrush { Color.R: 6, Color.G: 206, Color.B: 186 } } hex &&
+            hex.Length.Text.Contains("06cEBa"), "bare hex displays a matching swatch and retains original spelling");
         panel.ShowHistory();
         Theme.Apply("Dark");
         Render("dark");
@@ -271,7 +277,7 @@ internal static partial class Program
         panel.Width = 436;
         panel.Height = 736;
         Theme.Apply("Light");
-        var settings = CheckSections(panel, Render);
+        var settings = CheckSections(panel, history, Render);
         Check(panel.Page.Content == settings, "settings");
         WaitFor(() => settings.Locate.IsEnabled && settings.Added.Text == "0", "storage size and per-device usage");
         settings.Shortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

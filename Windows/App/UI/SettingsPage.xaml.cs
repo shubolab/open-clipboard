@@ -104,6 +104,17 @@ public partial class SettingsPage : UserControl
         FileImages.IsEnabled = prefs.Files && prefs.Images;
         FileImages.ToolTip = FileImages.IsEnabled ? "快照总计最多 64 MiB，空间用完后只保留文件路径" : "请同时开启记录图片和记录文件路径";
         Excel.IsChecked = !prefs.KeepLargeExcel;
+        HexModeLabel.Text = HexChoices[(int)prefs.HexMode];
+        AutomationProperties.SetItemStatus(HexMode, HexModeLabel.Text);
+        HashSample.Visibility = ShortSample.Visibility = prefs.HexMode == HexRecognition.Off
+            ? Visibility.Collapsed : Visibility.Visible;
+        BareSample.Visibility = prefs.HexMode == HexRecognition.IncludeBare ? Visibility.Visible : Visibility.Collapsed;
+        HexNote.Text = prefs.HexMode switch
+        {
+            HexRecognition.Off => "颜色代码按文本显示。原文和格式都会保留。",
+            HexRecognition.IncludeBare => "六位数字也可能显示为色块。直接粘贴时保留原文。",
+            _ => "带 # 的三位或六位色值显示为色块，粘贴时保留原文。"
+        };
         ItemLimitLabel.Text = prefs.ItemMiB == 0 ? "按格式限制" : prefs.ItemMiB + " MiB";
         RuleCount.Text = prefs.Rules.Length == 0 ? "添加与测试" : $"已启用 {prefs.Rules.Count(r => r.Enabled)} 条";
         int count = ProcessNames.Read(prefs.Exclusions).Length;
@@ -160,6 +171,10 @@ public partial class SettingsPage : UserControl
     private void ChooseShortcut(object sender, RoutedEventArgs e) => panel.Shortcuts();
 
     private static readonly string[] AnchorChoices = ["上次位置", "鼠标旁", "任务栏旁", "屏幕中央"];
+    private static readonly string[] HexChoices = ["仅带 #", "带 # 或六位色值", "关闭"];
+    private void ChooseHexMode(object sender, RoutedEventArgs e) =>
+        Choose(HexMode, HexChoices, choice => Change(p => p.HexMode = (HexRecognition)Array.IndexOf(HexChoices, choice)));
+
     private void ChooseAnchor(object sender, RoutedEventArgs e) =>
         Choose(AnchorButton, AnchorChoices, choice => Change(p => p.Anchor = (PanelAnchor)Array.IndexOf(AnchorChoices, choice)));
 

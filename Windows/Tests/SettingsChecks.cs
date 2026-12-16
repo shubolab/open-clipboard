@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using OpenClipboard.Core;
 using OpenClipboard.UI;
 using OpenClipboard.Platform;
 
@@ -9,7 +10,7 @@ namespace OpenClipboard.Tests;
 
 internal static partial class Program
 {
-    private static SettingsPage CheckSections(MainWindow panel, Action<string> render)
+    private static SettingsPage CheckSections(MainWindow panel, History history, Action<string> render)
     {
         panel.Settings();
         Pump();
@@ -121,6 +122,29 @@ internal static partial class Program
         page.SelectSection(SettingsSection.Privacy);
         render("settings-wide");
         Check(page.ManageApps.IsVisible && page.Record.IsVisible && page.Navigation.ActualWidth > 150, "wide privacy page");
+        void ChooseColors(HexRecognition mode)
+        {
+            var next = history.Settings.Clone();
+            next.HexMode = mode;
+            var change = panel.SavePreferences(next);
+            WaitFor(() => change.IsCompleted && change.Result &&
+                (page.BareSample.IsVisible == (mode == HexRecognition.IncludeBare)) &&
+                (page.HashSample.IsVisible == (mode != HexRecognition.Off)) &&
+                (page.ShortSample.IsVisible == (mode != HexRecognition.Off)), "hex samples follow committed mode " + mode);
+        }
+        ChooseColors(HexRecognition.Off);
+        ChooseColors(HexRecognition.IncludeBare);
+        page.Scroll.ScrollToEnd();
+        render("hex-settings");
+        panel.Width = 366;
+        panel.Height = 418;
+        Pump();
+        page.HexMode.BringIntoView();
+        Pump();
+        Check(page.HexMode.ActualWidth > 118 && page.HexMode.ActualWidth < page.Scroll.ActualWidth - 117 &&
+            !string.IsNullOrWhiteSpace(page.HexNote.Text), "longest hex label fits in narrow settings");
+        ChooseColors(HexRecognition.WithHash);
+        page.Scroll.ScrollToTop();
         Theme.Apply("Light");
         panel.Width = 436;
         panel.Height = 736;

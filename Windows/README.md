@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.27.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.27.0-preview/Open-Clipboard-0.27.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.27.0-preview/Open-Clipboard-0.27.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.27.0-preview)
+[下载 0.28.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.28.0-preview/Open-Clipboard-0.28.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.28.0-preview/Open-Clipboard-0.28.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.28.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -80,7 +80,7 @@
 - **固定浮窗**时，收到新复制后按 Enter 仍取选中项。在顶部按 Alt + 1 取当前分组和搜索下的第一条。向下滚动后会尽量保持当前卡片位置，数字键按实际可见范围取用。恢复时记录缺失会提示重新选择。
 - 列表里的 Ctrl + A 一次最多全选 10,000 条。搜索框里的 Ctrl + A 仍选择文字。确认前会检查选中项是否仍然存在。
 - 收起后默认恢复分组、查询、滚动位置与选区，期间有新复制则返回全部历史。设置中可改为始终恢复或每次重置。搜索词和选区只在当前运行期间保留。
-- 搜索支持标题、正文、文件路径和来源应用，空格分隔的多个词都要匹配。文本记录中的十六进制颜色会显示色块。文件默认只记录路径。需要保留本机图片时，可在「设置 → 记录与隐私」开启快照。
+- 搜索支持标题、正文、文件路径和来源应用，空格分隔的多个词都要匹配。文件默认只记录路径。需要保留本机图片时，可在「设置 → 记录与隐私」开启快照。
 - 多条文字、链接和颜色按列表从上到下的顺序合并，用换行分隔，合并常见行内样式，一次粘贴，总量最多 524,288 个 UTF-16 单元。多组文件按同样顺序合并，最多 512 个路径。格式过大或无法识别时仍会保留文字。历史中各条原格式不变。多选时按回车、双击选区或用右键操作，数字快选仍只取一条。图片可多选后保存或拖出。粘贴图片时请单独选取。
 - 默认保留带有 Unicode 文本副本的 HTML、RTF 格式。设置可改为默认使用纯文本，也可以从右键菜单临时选择另一种格式。搜索框和编辑器中的 **Ctrl + V** 仍用于输入文字。预览中按 **Enter** 取用整条记录，选中文字后按 **Ctrl + C** 只复制选区。
 - 在[格式切换键](Docs/format-keys.png)里选择 Shift、Alt、Ctrl 或关闭。选取时按住该键双击或加 Enter，临时切换到另一种格式。切换键选 Shift 时，Shift + Enter 和 Ctrl + Shift + C 都会切换。选其他键或关闭时，这两个组合固定为纯文本。
@@ -131,6 +131,7 @@
 - **为本机图片保留快照** 默认关闭。开启后，复制资源管理器里的普通本机 PNG、JPEG、BMP 或 GIF 文件时，路径通过排除规则后才会加密保存原图数据，包含文件自身的元数据。需同时启用图片和文件记录。拖入、测试规则和导入不会读取路径指向的文件。
 - 每张快照最多 4 MiB，每次复制共用 8 MiB，受单条上限约束。超限、不可读、格式不符或本轮读取超时的图片仅保留路径。快照空间独立限 64 MiB，用满后不再新增快照。关闭开关不会移除已有快照。相同路径再次复制时，如无新快照，保留原有快照。删除对应记录会一并清理。
 - 有快照的文件可按 **F6** 直接查看保存的图片，再按一次或点「另存快照」以原格式保存，GIF 保留原始动画数据。**F4** 优先读取原文件。原图移走后可用 **F5** 刷新查看[对应快照](Docs/file-snapshot.png)，恢复原路径后再刷新即可切回原图。快照只在需要时逐张读取，普通粘贴、拖出仍使用原路径。
+- 在「设置 → 记录与隐私 → 内容处理」切换 [HEX 颜色识别](Docs/hex-settings.png)。默认识别带 # 的三位和六位色值。选「带 # 或六位色值」还能识别单独一行的六位十六进制代码（例如 `06cEBa`），六位纯数字也会显示色块。选「关闭」可恢复文本显示。已有历史、智能分组和独立预览同步更新。直接复制和粘贴保留[原始大小写和空格](Docs/color-bare.png)。
 - 在[颜色预览](Docs/color.png)点击 HEX 或 RGB 直接复制色值。**Ctrl + S** 另存完整 UTF-8 文本、文件路径或原尺寸 PNG。在编辑器中此快捷键仍为保存编辑。
 
 [文件组预览](Docs/files.png) · [链接组预览](Docs/links.png)
