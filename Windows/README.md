@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.17.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.17.0-preview/Open-Clipboard-0.17.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.17.0-preview/Open-Clipboard-0.17.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.17.0-preview)
+[下载 0.18.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.18.0-preview/Open-Clipboard-0.18.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.18.0-preview/Open-Clipboard-0.18.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.18.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -59,7 +59,7 @@
 | 在文件详情开启或停止本机预览、重新读取 | F4、F5 |
 | 快速取用 | 按住 Alt 查看编号，按 1–9 选前九条，0 选第十条，支持小键盘 |
 | 确认当前条目 | Enter、双击，或在列表单选时按 Ctrl + V |
-| 连选或间隔多选 | 在列表按 Shift + ↑ / ↓，或按住 Ctrl 点击多条 |
+| 全选、连选或间隔多选 | 在列表按 Ctrl + A、Shift + ↑ / ↓，或按住 Ctrl 点击多条 |
 | 临时切换原格式与纯文本 | Shift + Enter、Shift + 双击、数字快选加 Shift |
 | 明确粘贴纯文本 | 列表单选时按 Ctrl + Shift + V |
 | 只复制纯文本 | Ctrl + Shift + C |
@@ -73,6 +73,9 @@
 | 打开设置、返回或收起 | Ctrl + 逗号、Esc |
 
 - 各类别分别记住布局。默认在「文本」用简洁列表，在「图片」用网格。可在设置启用 Vim 导航键，浏览时用 J / K 上下移动、H / L 切换分组，在结果区按 / 进入搜索。
+- **正在搜索或读取剪贴板时**，可以先用方向键选择，再按空格、Enter、Ctrl + C、Ctrl + S、Ctrl + T、Ctrl + E 或 Ctrl + Shift + P。会等结果就绪再执行最后一个命令。按 Esc 取消等待中的预览，改词、切组、按 Ctrl + F 或重新复制会取消之前的取用。超过 180 毫秒会显示读取提示。
+- **固定浮窗**时，收到新复制后按 Enter 仍取选中项。在顶部按 Alt + 1 取当前分组和搜索下的第一条。向下滚动后会尽量保持当前卡片位置，数字键按实际可见范围取用。恢复时记录缺失会提示重新选择。
+- 列表里的 Ctrl + A 一次最多全选 10,000 条。搜索框里的 Ctrl + A 仍选择文字。确认前会检查选中项是否仍然存在。
 - 收起后默认恢复分组、查询、滚动位置与选区，期间有新复制则返回全部历史。设置中可改为始终恢复或每次重置。搜索词和选区只在当前运行期间保留。
 - 搜索支持标题、正文、文件路径和来源应用，空格分隔的多个词都要匹配。文本记录中的十六进制颜色会显示色块。文件只记录路径，原文件移动或删除后无法通过历史恢复。
 - 多条文字、链接和颜色按列表从上到下的顺序合并，用换行分隔，合并常见行内样式，一次粘贴，总量最多 524,288 个 UTF-16 单元。多组文件按同样顺序合并，最多 512 个路径。格式过大或无法识别时仍会保留文字。历史中各条原格式不变。多选时按回车、双击选区或用右键操作，数字快选仍只取一条。图片可多选后保存或拖出。粘贴图片时请单独选取。
@@ -224,11 +227,13 @@
 
 ```powershell
 .\Windows\build.ps1 -Test
+.\Windows\build.ps1 -Scale
 .\Windows\build.ps1 -Screenshots
 .\Windows\build.ps1 -Package
 ```
 
 - `-Test` 在临时目录验证加密持久化、去重、保留上限、窗口交互和搜索。真实剪贴板测试在单独的 Windows 窗口站和桌面执行。无法创建隔离环境时测试会失败，不会改写交互桌面的剪贴板。
+- `-Scale` 单独测量 10,000 条合成文本的导入、重开、搜索、反序取用、两种窗口的选区恢复和缩选。使用临时加密数据库和屏幕外的实际 WPF 控件。核对完整内容与顺序，耗时仅供本机对照。
 - 用记事本和 Chrome 实测时，可以运行 `node Windows/Tests/serve-paste-target.cjs`，在本机浏览器打开输出的回环地址。复制页面底部的示例，点击按钮选中输入框的占位文字，按呼出快捷键选取历史。检查原生粘贴事件计数只增加一次，括号两侧保留，普通回贴保留粗体，Shift + Enter 只发送纯文本。结束时按 Ctrl + C 停止本机服务。
 - `-Screenshots` 同时在 `Windows\.build\previews` 生成模拟数据界面图。修改应用图标后可运行 `Windows\Packaging\MakeIcon.ps1` 从矢量资源重新生成 ICO。
 - `-Package` 先运行测试，生成 `Windows\dist` 中的 MSI、ZIP 和 SHA-256。安装版和免安装版使用相同的应用二进制。当前实测环境为 Windows Server 2025 x64。
