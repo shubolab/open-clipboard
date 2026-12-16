@@ -15,7 +15,7 @@ internal sealed partial class History
     {
         var defaults = ClipGroup.Defaults();
         return groups.Length == defaults.Length && groups.Zip(defaults, (a, b) =>
-            a.Key == b.Key && a.Name == b.Name && a.Order.Length == 0 && a.Any == b.Any &&
+            a.Key == b.Key && a.Name == b.Name && !a.Removed && a.Order.Length == 0 && a.Any == b.Any &&
             a.Rules.Select(r => (r.Field, r.Value)).SequenceEqual(b.Rules.Select(r => (r.Field, r.Value)))).All(x => x);
     }
 
@@ -122,10 +122,8 @@ internal sealed partial class History
             }
             CheckImportCapacity(list);
             next = MergeGroups(Groups, definitions, localIds, pristine);
-            db.Execute("INSERT OR REPLACE INTO library (id, data) VALUES (1, ?)", Encode(next));
             token.ThrowIfCancellationRequested();
-        });
-        Groups = next;
+        }, () => next);
         return new ImportCounts(added, entries.Length - added);
     }
 }

@@ -69,6 +69,8 @@ internal sealed partial class History : IDisposable
                     items.Add(Clip.Deserialize(Unprotect(rows.Bytes(3)), rows.Number(0), rows.Number(1), rows.Number(2) != 0));
             ReadAnnotations();
             PrepareFileImages();
+            // An older client can create pins while the navigation tab is absent.
+            if (Groups.Any(g => g.Removed) && items.Any(c => c.Pinned)) SaveGroups(Groups);
             // No silent time-based deletion on upgrades, including pre-settings builds.
             if (firstRun) Save(new Preferences { Limit = 2000, Retention = 30, WelcomePending = true, Anchor = PanelAnchor.Taskbar });
             else if (!demo) Prune(DateTime.UtcNow);
@@ -157,10 +159,8 @@ internal sealed partial class History : IDisposable
                 long[] order = drop.Arrange(group, list, accepted.Select(c => c.Id).ToArray());
                 var ordered = new ClipGroup(group.Name, key: group.Key, order: order);
                 nextGroups = Groups.Select(g => g == group ? ordered : g).ToArray();
-                db.Execute("INSERT OR REPLACE INTO library (id, data) VALUES (1, ?)", Encode(nextGroups));
             }
-        });
-        Groups = nextGroups;
+        }, () => nextGroups);
         Usage = nextUsage;
         return accepted.ToArray();
     }
@@ -448,10 +448,19 @@ internal sealed partial class History : IDisposable
         list.RemoveAll(c => evicted.Contains(c.Id));
     }
 
-    private void Change(Action<List<Clip>> body)
+    private void Change(Action<List<Clip>> body, Func<ClipGroup[]>? updatedGroups = null)
     {
         var next = new List<Clip>(items);
-        db.Transaction(() => body(next));
+        var plan = Groups;
+        db.Transaction(() =>
+        {
+            body(next);
+            plan = ResolvePins(updatedGroups?.Invoke() ?? Groups, next);
+            if (plan == Groups) return;
+            ValidateGroups(plan);
+            db.Execute("INSERT OR REPLACE INTO library (id, data) VALUES (1, ?)", Encode(plan));
+        });
+        Groups = plan;
         items = next.OrderByDescending(c => c.CopiedUtc).ThenByDescending(c => c.Id).ToList();
     }
 

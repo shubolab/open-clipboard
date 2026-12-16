@@ -8,6 +8,54 @@ namespace OpenClipboard.Tests;
 
 internal static partial class Program
 {
+    private static void CheckPinRemoval(string path)
+    {
+        var group = new ClipGroup("旅途");
+        ClipGroup Pins(History history) => history.Groups.Single(g => g.Key == "Pinned");
+        long first, second;
+        using (var history = new History(path))
+        {
+            history.SaveGroup(group);
+            first = history.Add(Text("one"), group.Key).Id;
+            second = history.Add(Text("two")).Id;
+            history.Rename(first, "keep title");
+            history.SetMembership([first, second], "Pinned");
+            history.SaveGroup(new ClipGroup("重要", key: "Pinned", order: [second, first]));
+            var before = Pins(history);
+            var snapshot = history.Items;
+            history.SetOrder("Pinned", [first, second]);
+            Fails<InvalidOperationException>(() => history.RemovePins(before, snapshot), "stale pin layout cannot be removed");
+            history.Add(Text("three"));
+            Fails<InvalidOperationException>(() => history.RemovePins(Pins(history), snapshot), "changed history cancels unpin");
+            Check(history.Items.Count(c => c.Pinned) == 2 && !Pins(history).Removed, "failed unpin preserves pins and tab");
+            history.RemovePins(Pins(history), history.Items);
+            Check(history.Items.Length == 3 && history.Items.All(c => !c.Pinned) && Pins(history).Removed &&
+                Pins(history).Order.Length == 0 && Pins(history).Name == "置顶", "remove all pins, order and custom name only");
+            history.SaveGroup(new ClipGroup("置顶"));
+            Check(Pins(history).Name == "置顶 2" && Pins(history).Removed, "missing tabs cannot reserve visible names");
+        }
+        using (var history = new History(path))
+        {
+            var item = history.Get(first).Item;
+            Check(Pins(history).Removed && !item.Pinned && item.Groups.Single() == group.Key && item.Title == "keep title" &&
+                item.Text == "one" && !history.Get(second).Item.Pinned, "pin removal persists separately from other metadata");
+            history.RestoreDefaults();
+            Check(!Pins(history).Removed && Pins(history).Name == "置顶 2" && history.Items.All(c => !c.Pinned),
+                "restore only missing defaults without reinstating past pins");
+            history.RemovePins(Pins(history), history.Items);
+            history.SetMembership([first], "Pinned");
+            Check(!Pins(history).Removed && Pins(history).Order.Length == 0 && history.Items.Count(c => c.Pinned) == 1,
+                "direct pin restores missing tab");
+            var removed = history.DeleteMany([first]);
+            history.RemovePins(Pins(history), history.Items);
+            history.RestoreMany(removed);
+            Check(!Pins(history).Removed && history.Get(first).Item.Pinned, "undo of a pinned record restores the tab");
+        }
+        using var reloaded = new History(path);
+        Check(!Pins(reloaded).Removed && reloaded.Get(first).Item.Pinned && reloaded.Items.Length == 3,
+            "restored tab and membership commit in one transaction");
+    }
+
     private static void CheckGroups(string path)
     {
         const string title = "密封标题測試-901";

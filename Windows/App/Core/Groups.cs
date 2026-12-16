@@ -107,6 +107,9 @@ internal sealed class ClipGroup
     [DataMember] public SmartRule[] Rules { get; private set; }
     [DataMember] public bool Any { get; private set; }
     [DataMember] public long[] Order { get; private set; }
+    // Keep the reserved key for older databases and for pin commands in
+    // other views. Only its navigation entry is absent until the next pin.
+    [DataMember(EmitDefaultValue = false)] public bool Removed { get; private set; }
     public bool SystemGroup => Key is "All" or "Pinned";
     public bool Smart => Rules.Length > 0;
     public bool Regular => !Smart && !SystemGroup;
@@ -133,11 +136,14 @@ internal sealed class ClipGroup
         new("颜色", [new(RuleField.Kind, "颜色")], key: "Color")
     ];
 
+    internal static ClipGroup MissingPins(string name) => new(name, key: "Pinned") { Removed = true };
+
     public void Validate()
     {
         if (string.IsNullOrWhiteSpace(Key) || string.IsNullOrWhiteSpace(Name) || Name.Length > 40 || Name.Any(char.IsControl))
             throw new InvalidDataException("分组名称需要 1 到 40 个字符。");
-        if (Rules == null || Order == null || SystemGroup && Smart || Rules.Length > 32)
+        if (Rules == null || Order == null || SystemGroup && Smart || Rules.Length > 32 ||
+            Removed && (Key != "Pinned" || Order.Length != 0))
             throw new InvalidDataException("分组规则无效。");
         foreach (var rule in Rules) rule.Validate();
     }

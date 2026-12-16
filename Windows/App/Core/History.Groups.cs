@@ -87,16 +87,45 @@ internal sealed partial class History
             throw new InvalidOperationException("已有同名分组，请换一个名称。");
     }
 
-    private void SaveGroups(ClipGroup[] next, Action<List<Clip>>? update = null)
+    private static string AvailableName(IEnumerable<ClipGroup> groups, string title)
     {
-        ValidateGroups(next);
-        var blob = Encode(next);
-        Change(list =>
+        var existing = new HashSet<string>(groups.Select(g => g.Name), StringComparer.OrdinalIgnoreCase);
+        string name = title;
+        for (int suffix = 2; existing.Contains(name); ++suffix) name = title + " " + suffix;
+        return name;
+    }
+
+    // Called at transaction commit for every way pins can appear, including
+    // imports, undo and the database window. Keep the canonical plan intact
+    // for archive compatibility and restore the tab atomically on first use.
+    private static ClipGroup[] ResolvePins(ClipGroup[] plan, List<Clip> records)
+    {
+        if (plan.FirstOrDefault(g => g.Removed) is not { } missing) return plan;
+        bool restore = records.Any(c => c.Pinned);
+        if (!restore && !plan.Any(g => g != missing && string.Equals(g.Name, missing.Name, StringComparison.OrdinalIgnoreCase)))
+            return plan;
+        string name = AvailableName(plan.Where(g => g != missing), "置顶");
+        var tab = restore ? new ClipGroup(name, key: "Pinned") : ClipGroup.MissingPins(name);
+        return plan.Select(g => g == missing ? tab : g).ToArray();
+    }
+
+    private void SaveGroups(ClipGroup[] next, Action<List<Clip>>? update = null) =>
+        Change(list => update?.Invoke(list), () => next);
+
+    internal void RemovePins(ClipGroup expected, Clip[] snapshot)
+    {
+        if (expected.Key != "Pinned" || expected.Removed || expected != RequireGroup("Pinned") ||
+            !snapshot.SequenceEqual(items)) throw new InvalidOperationException("置顶分组或历史已变化，请重新核对。");
+        string name = AvailableName(Groups.Where(g => g != expected), "置顶");
+        var missing = ClipGroup.MissingPins(name);
+        SaveGroups(Groups.Select(g => g == expected ? missing : g).ToArray(), list =>
         {
-            update?.Invoke(list);
-            db.Execute("INSERT OR REPLACE INTO library (id, data) VALUES (1, ?)", blob);
+            // Pin state is a column. Never read or rewrite the underlying
+            // payloads, annotations or attachments when removing this tab.
+            db.Execute("UPDATE history SET pinned=0 WHERE pinned=1");
+            for (int i = 0; i < list.Count; ++i)
+                if (list[i].Pinned) list[i] = list[i].With(pinned: false);
         });
-        Groups = next;
     }
 
     private ClipGroup RequireGroup(string key) => Groups.FirstOrDefault(g => g.Key == key)
@@ -134,11 +163,13 @@ internal sealed partial class History
         var next = Groups.ToList();
         foreach (var group in ClipGroup.Defaults())
         {
-            if (next.Any(g => g.Key == group.Key)) continue;
-            string name = group.Name;
-            int serial = 2;
-            while (next.Any(g => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase)))
-                name = group.Name + " " + serial++;
+            int index = next.FindIndex(g => g.Key == group.Key);
+            if (index >= 0)
+            {
+                if (next[index].Removed) next[index] = new ClipGroup(next[index].Name, key: group.Key);
+                continue;
+            }
+            string name = AvailableName(next, group.Name);
             next.Add(new ClipGroup(name, group.Rules, group.Any, group.Key));
         }
         SaveGroups(next.ToArray());
