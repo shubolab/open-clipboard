@@ -73,12 +73,19 @@
       count++;
       const trusted = event.isTrusted;
       const formats = Array.from(event.clipboardData.types).join(', ');
+      // Compare with this event's text. Markdown starts with "[" and list
+      // conversions add markers before the test ID. Never display a copy of
+      // the pasted data in the trace.
+      const raw = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
+      const expected = id === 'single' ? raw.replace(/\n/g, '') : raw;
       requestAnimationFrame(() => {
         const value = id === 'rich' ? $('rich').innerText : $(id).value;
-        const match = value.startsWith('before[OC-WIN-') && value.endsWith(']after');
+        const match = value.startsWith('before[') && value.endsWith(']after') && value !== initial;
+        const exact = value === 'before[' + expected + ']after';
         $('status').textContent = '粘贴次数 ' + count + ' · ' + id + ' · ' + (trusted ? '原生事件' : '模拟事件') + ' · ' + (match ? '两侧保留' : '请核对');
         $('trace').textContent = '格式 ' + formats + ' · 焦点 ' + document.activeElement.id +
-          ' · 行数 ' + value.split(/\r\n|\r|\n/).length +
+          ' · 剪贴板 ' + raw.split('\n').length + ' 行 · 输入框 ' + value.split(/\r\n|\r|\n/).length + ' 行' +
+          ' · ' + (exact ? '逐字一致' : '请复核目标格式') +
           ' · 加粗 ' + (id === 'rich' && !!$('rich').querySelector('b,strong,[style*="font-weight: 700"],[style*="font-weight: bold"]'));
       });
     });
