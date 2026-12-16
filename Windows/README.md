@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.11.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.11.0-preview/Open-Clipboard-0.11.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.11.0-preview/Open-Clipboard-0.11.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.11.0-preview)
+[下载 0.12.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.12.0-preview/Open-Clipboard-0.12.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.12.0-preview/Open-Clipboard-0.12.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.12.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -120,7 +120,7 @@
 ## 在应用之间拖放
 
 - 固定窗口后，把浏览器里选中的文字、链接、图片或资源管理器的文件拖到历史区，也可以直接拖到「置顶」或普通分组。清空搜索后，组内的指示线标出插入位置。智能分组按规则匹配，不能直接指定成员。
-- 暂停监控时可以手动拖入，不会恢复监控。来源排除、私密标记、内容规则、图片与文件的采集设置、大小限制仍然生效。如果来源应用不提供可读数据，或不能确认来源，提示后停止导入。
+- 暂停监控时可以手动拖入，不会恢复监控。来源排除、私密标记、内容规则、图片与文件的采集设置、大小限制仍然生效。如果来源应用不提供可读数据，或设置排除项后不能确认来源，提示后停止导入。
 - 从列表、网格向外拖出时，不会改写系统剪贴板。文字按显示顺序以换行连接，格式遵循默认纯文本选项。多组文件按顺序展开，只请求复制。不同类型混选或超出上限时，仍可在面板内拖动整理。
 - 图片按需提供 PNG 文件，单张另提供 PNG 和 DIB。接收应用需支持相应的 [Windows Shell 拖放格式](https://learn.microsoft.com/en-us/windows/win32/shell/clipboard)。按 **Esc** 取消拖动。
 
@@ -166,6 +166,13 @@
 - 支持文本、网址、颜色文本、含正文副本的 HTML / RTF、PNG 及 JPEG 转 PNG。跨平台文件引用按文本保留，不访问原路径。Windows 标题最多 120 个字符，分组名最多 40 个字符，过长会缩短。
 - 支持日期、来源及「正文包含」智能条件。来源按显示名映射，跨平台后请复核应用名。无法等价表达的组合、文件扩展名和 Apple 类型标识等会整组跳过。Windows 的「文字包含」也匹配标题，JSON 需要只匹配正文时请选择「正文包含」。
 - 单文件最多 32 MiB、10,000 行、512 个分组，每行原始表示合计不超过 16 MiB。仍受 Windows 当前容量与单项大小限制。图片累计解码限制为 1.6 亿像素。遇到不支持的内容会在确认页计数，损坏或超限时整批取消。
+
+## [排除应用](Docs/apps.png)
+
+- 在「设置 → 不记录这些应用」中，可[从历史选择](Docs/apps-history.png)、多选 .exe 文件，或[逐行输入](Docs/apps-add.png)进程名。只匹配进程名，不运行所选程序，也不保存程序路径。同名进程都会受影响，来自其他平台的应用名称需核对。
+- 进程名不区分大小写，可以带 .exe。手动输入支持换行、逗号和分号分隔。列表最多 1,024 个应用、16,384 个字符。至少有一个排除项时，无法识别来源的复制也会被跳过。
+- 可按显示名或进程名搜索。按住 Ctrl 或 Shift [多选](Docs/apps-multiple.png)，按 Delete 移除。当前页面的「撤销」会回退最近一次增删，关闭页面后结束。已有历史保留。
+- [来源选择器](Docs/sources.png)也用于智能分组。搜索后点「全选结果」或「取消选择结果」，只影响本次结果。列表获得焦点后，Ctrl + A 和 Ctrl + Shift + A 分别执行这两个动作。搜索框中的 Ctrl + A 只选择文字。
 
 ## [内容排除规则](Docs/privacy.png)
 
