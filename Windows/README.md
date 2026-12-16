@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.2.2 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.2.2-preview/Open-Clipboard-0.2.2-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.2.2-preview/Open-Clipboard-0.2.2-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.2.2-preview)
+[下载 0.3.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.3.0-preview/Open-Clipboard-0.3.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.3.0-preview/Open-Clipboard-0.3.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.3.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -47,6 +47,7 @@
 | 新建、编辑、保存文本 | Ctrl + N、Ctrl + E、Ctrl + Enter 或 Ctrl + S |
 | 逐行导入 UTF-8 文本 | Ctrl + I |
 | 删除、撤销 | Del、Ctrl + Z 或提示条中的「撤销」 |
+| 打开当前分组的数据库视图 | Ctrl + D |
 | 打开设置、返回或收起 | Ctrl + 逗号、Esc |
 
 - 各类别分别记住布局。默认在「文本」用简洁列表，在「图片」用网格。可在设置启用 Vim 导航键，浏览时用 J / K 上下移动、H / L 切换分组，在结果区按 / 进入搜索。
@@ -77,6 +78,18 @@
 - 在「＋」中点「逐行导入文本」，或在普通分组和置顶标签上点右键导入。每个非空行成为一条，保留文件顺序、跳过重复行。已有内容会更新时间，保留标题和原分组。导入到智能分组时只显示符合条件的记录。仅支持有效 UTF-8，单文件最多 16 MiB、10,000 个非空行。[确认前可查看数量](Docs/lines.png)，空间不足时整批取消。
 
 [分组成员](Docs/membership.png) · [智能条件](Docs/smart.png) · [选择来源](Docs/sources.png) · [修改标题](Docs/title.png)
+
+## 数据库与备份
+
+[数据库视图](Docs/database.png) · [多选和删除](Docs/database-dark.png) · [侧边预览](Docs/database-preview.png) · [数据管理](Docs/storage.png)
+
+- 在历史面板按 **Ctrl + D**，或从托盘菜单、设置页、分组右键菜单打开独立窗口。点分组菜单可查看「全部记录」或「首页已隐藏」。点击表头按记录 ID、正文、时间、文本长度或分组排序，再点一次反向。悬停 ID 可查看来源与内容大小。
+- 默认按记录 ID 搜索，`12` 匹配编号中含 12 的条目，`#12` 和 `id:12` 只查编号 12。「文本」按连续短语检索正文，忽略大小写、全半角和变音符号。「内容或来源」支持空格分隔的多个关键词，还会查标题、类型和应用名。
+- 单选后按 **空格** 或双击查看，按 **Esc** 收起。支持 Ctrl 或 Shift 跨屏多选，右键调整分组，**Ctrl + C** 只复制。这里删除会从数据库和所有分组移除，每次最多 10,000 条，确认后有 12 秒可以撤销。关闭数据库窗口会结束该窗口的撤销机会。
+- **设置 → 数据管理** 可以刷新数据库占用、在资源管理器中定位数据库文件。内容用量与 SQLite 实际占用分别计算。重置数据库会清空所有记录、自建分组和累计统计，恢复默认分组，保留偏好设置、排除项和系统剪贴板。此操作无法撤销，建议先导出本机归档。
+- 数据库窗口和设置页都可导出或合并 **.ocwin 本机归档**。包含全库记录、标题、成员关系、隐藏和置顶、智能条件与手动排序，忽略当前选区和搜索词。文件记录仅有路径。导入时同内容合并分组与置顶，保留本机标题，采用较新的来源与时间。容量不足或文件损坏会取消整批操作。导入后按本机保留规则清理。
+- 归档使用当前 Windows 账户的 DPAPI 加密，适用于同一台电脑和同一用户配置。换账户或重装系统后可能无法解密。当前格式与 macOS 归档和 PasteNow JSON 不互通。归档上限为 256 MiB、100,000 条内容和 2,048 个分组，缩略图合计最多 96 MiB。
+- 设置底部的本机统计从 0.3.0 开始累计。新收录或手动新建的内容计入新增，重复内容、示例、导入和恢复不增加。取用一批条目只记一次，发出自动粘贴按键计为粘贴，其他成功写入剪贴板的取用计为复制。统计不验证目标应用是否接受按键。偏好和统计不进入归档。
 
 ## 隐私和保留范围
 
