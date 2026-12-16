@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 
 namespace OpenClipboard.Core;
 
-internal sealed class History : IDisposable
+internal sealed partial class History : IDisposable
 {
     private const long TextBudget = 24 * 1024 * 1024;
     private const long ImageBudget = 128 * 1024 * 1024;
@@ -48,6 +48,7 @@ internal sealed class History : IDisposable
             db.Execute("CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY AUTOINCREMENT, copied INTEGER NOT NULL," +
                 " pinned INTEGER NOT NULL, info BLOB NOT NULL, image BLOB)");
             db.Execute("CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY, data BLOB NOT NULL)");
+            PrepareGroups();
             using (var query = db.Prepare("SELECT data FROM preferences WHERE id=1"))
             {
                 if (query.Read())
@@ -57,9 +58,10 @@ internal sealed class History : IDisposable
                     Settings.Validate();
                 }
             }
-            using var rows = db.Prepare("SELECT id, copied, pinned, info FROM history ORDER BY copied DESC, id DESC");
-            while (rows.Read())
-                items.Add(Clip.Deserialize(Unprotect(rows.Bytes(3)), rows.Number(0), rows.Number(1), rows.Number(2) != 0));
+            using (var rows = db.Prepare("SELECT id, copied, pinned, info FROM history ORDER BY copied DESC, id DESC"))
+                while (rows.Read())
+                    items.Add(Clip.Deserialize(Unprotect(rows.Bytes(3)), rows.Number(0), rows.Number(1), rows.Number(2) != 0));
+            ReadAnnotations();
         }
         catch
         {
@@ -82,12 +84,22 @@ internal sealed class History : IDisposable
         Settings = next;
     }
 
-    public Clip Add(Entry entry)
+    public Clip Add(Entry entry, string? groupKey = null)
     {
         Clip added = entry.Item;
         Change(list =>
         {
             added = Upsert(list, entry);
+            if (groupKey != null)
+            {
+                var group = RequireGroup(groupKey);
+                if (group.CanAdd)
+                {
+                    var next = Membership(added, group, true);
+                    Replace(list, added, next);
+                    added = next;
+                }
+            }
             Trim(list, Settings.Limit, added.Id);
         });
         return added;
@@ -104,14 +116,14 @@ internal sealed class History : IDisposable
                 Upsert(list, entry);
                 count++;
             }
-            if (list.Count(c => !c.Pinned) > Settings.Limit || OverBudget(list))
+            if (list.Count(c => !c.Protected) > Settings.Limit || OverBudget(list))
                 throw new InvalidOperationException("历史空间不足，未添加示例。");
         });
         return count;
     }
 
     public void RemoveSamples() => RemoveWhere(c => c.Sample);
-    public void Clear() => RemoveWhere(c => !c.Pinned);
+    public void Clear() => RemoveWhere(c => !c.Protected);
 
     private void RemoveWhere(Predicate<Clip> predicate)
     {
@@ -156,21 +168,45 @@ internal sealed class History : IDisposable
         throw new InvalidOperationException("请选择多条文字或多组文件。图片需要单独选取。");
     }
 
-    public Entry Delete(long id)
+    public Entry Delete(long id) => DeleteMany([id])[0];
+
+    public Entry[] DeleteMany(long[] ids)
     {
-        var item = Get(id);
+        var selected = Resolve(ids);
+        var deleted = selected.Select(c => c.HasFormatting || c.Kind == Kind.Image ? Get(c.Id) : new Entry(c)).ToArray();
+        var removing = new HashSet<long>(ids);
         Change(list =>
         {
-            DeleteRow(id);
-            list.Remove(item.Item);
+            foreach (var id in ids) DeleteRow(id);
+            list.RemoveAll(c => removing.Contains(c.Id));
         });
-        return item;
+        return deleted;
     }
 
-    public void Restore(Entry deleted)
+    public void Restore(Entry deleted) => RestoreMany([deleted]);
+
+    public int RestoreMany(Entry[] entries)
     {
-        if (items.Any(c => c.Digest == deleted.Item.Digest)) return;
-        Add(deleted);
+        int restored = 0;
+        Change(list =>
+        {
+            var seen = new HashSet<string>(list.Select(c => c.Digest));
+            foreach (var entry in entries)
+            {
+                var clip = entry.Item;
+                // Do not overwrite an intervening copy or restore deleted groups.
+                if (!seen.Add(clip.Digest)) continue;
+                clip = clip.With(groups: ActiveGroups(clip.Groups));
+                db.Execute("INSERT INTO history (id,copied,pinned,info,image) VALUES (?,?,?,?,?)", clip.Id,
+                    clip.CopiedUtc.Ticks, clip.Pinned ? 1 : 0, Protect(clip.Serialize()),
+                    entry.Attachment == null ? null! : Protect(entry.Attachment));
+                if (clip.Title.Length > 0 || clip.Groups.Length > 0) WriteAnnotation(clip);
+                list.Add(clip);
+                restored++;
+            }
+            if (OverBudget(list)) throw new InvalidOperationException("空间不足，未恢复记录。");
+        });
+        return restored;
     }
 
     public void Pin(long id)
@@ -187,7 +223,7 @@ internal sealed class History : IDisposable
     {
         Clip old = Find(items, id);
         if (!old.Editable) throw new InvalidOperationException("这条记录无法编辑。");
-        var edited = Clip.FromText(text, "Open Clipboard").With(id, pinned: old.Pinned);
+        var edited = Clip.FromText(text, "Open Clipboard").With(id, pinned: old.Pinned, title: old.Title, groups: old.Groups);
         if (items.Any(c => c.Id != id && c.Digest == edited.Digest))
             throw new InvalidOperationException("历史中已有相同内容。");
         Change(list =>
@@ -225,7 +261,7 @@ internal sealed class History : IDisposable
         var existing = list.Find(i => i.Digest == clip.Digest);
         if (existing != null)
         {
-            clip = clip.With(id: existing.Id, pinned: existing.Pinned || clip.Pinned);
+            clip = clip.With(id: existing.Id, pinned: existing.Pinned || clip.Pinned, title: existing.Title, groups: existing.Groups);
             Replace(list, existing, clip);
             return clip;
         }
@@ -234,6 +270,7 @@ internal sealed class History : IDisposable
             clip.CopiedUtc.Ticks, clip.Pinned ? 1 : 0, Protect(clip.Serialize()),
             entry.Attachment == null ? null! : Protect(entry.Attachment));
         clip = clip.With(id: db.LastId);
+        if (clip.Title.Length > 0 || clip.Groups.Length > 0) WriteAnnotation(clip);
         list.Add(clip);
         return clip;
     }
@@ -242,6 +279,7 @@ internal sealed class History : IDisposable
     {
         db.Execute("UPDATE history SET copied=?, pinned=?, info=? WHERE id=?",
             next.CopiedUtc.Ticks, next.Pinned ? 1 : 0, Protect(next.Serialize()), old.Id);
+        if (old.Title != next.Title || !old.Groups.SequenceEqual(next.Groups)) WriteAnnotation(next);
         list[list.IndexOf(old)] = next;
     }
 
@@ -259,18 +297,18 @@ internal sealed class History : IDisposable
         {
             long excess = group.Sum(c => (long)c.Cost) - (group.Key ? ImageBudget : TextBudget);
             if (excess <= 0) continue;
-            foreach (var item in group.Where(c => !c.Pinned && c.Id != keep).OrderBy(c => c.CopiedUtc))
+            foreach (var item in group.Where(c => !c.Protected && c.Id != keep).OrderBy(c => c.CopiedUtc))
             {
                 list.Remove(item);
                 DeleteRow(item.Id);
                 excess -= item.Cost;
                 if (excess <= 0) break;
             }
-            if (excess > 0) throw new InvalidOperationException("置顶内容已占满空间，请先释放部分记录。");
+            if (excess > 0) throw new InvalidOperationException("置顶或已分组的内容已占满空间，请先释放部分记录。");
         }
-        int remove = list.Count(c => !c.Pinned) - limit;
+        int remove = list.Count(c => !c.Protected) - limit;
         if (remove <= 0) return;
-        foreach (var clip in list.Where(c => !c.Pinned && c.Id != keep).OrderBy(c => c.CopiedUtc).Take(remove).ToList())
+        foreach (var clip in list.Where(c => !c.Protected && c.Id != keep).OrderBy(c => c.CopiedUtc).Take(remove).ToList())
         {
             list.Remove(clip);
             DeleteRow(clip.Id);

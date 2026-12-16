@@ -19,6 +19,9 @@ internal sealed class Clip
     public bool Pinned { get; private set; }
     public bool Sample { get; private set; }
     public string Source { get; private set; } = "";
+    public string Title { get; private set; } = "";
+    public string[] Groups { get; private set; } = [];
+    public bool Protected => Pinned || Groups.Length > 0;
     public string Text { get; private set; } = "";
     public string Digest { get; private set; } = "";
     public Kind Kind { get; private set; }
@@ -99,13 +102,16 @@ internal sealed class Clip
         };
     }
 
-    public Clip With(long? id = null, DateTime? time = null, bool? pinned = null, bool? sample = null)
+    public Clip With(long? id = null, DateTime? time = null, bool? pinned = null, bool? sample = null,
+        string? title = null, string[]? groups = null)
     {
         var item = (Clip)MemberwiseClone();
         item.Id = id ?? Id;
         item.CopiedUtc = time ?? CopiedUtc;
         item.Pinned = pinned ?? Pinned;
         item.Sample = sample ?? Sample;
+        item.Title = title ?? Title;
+        item.Groups = groups ?? Groups;
         return item;
     }
 

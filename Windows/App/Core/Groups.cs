@@ -1,0 +1,154 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization;
+
+namespace OpenClipboard.Core;
+
+internal enum RuleField { Date, Kind, Contains, Excludes, Source, Extension }
+
+[DataContract]
+internal sealed class SmartRule
+{
+    [DataMember] public RuleField Field { get; private set; }
+    [DataMember] public string Value { get; private set; }
+    public static readonly string[] Dates = ["今天", "昨天", "本周", "本月", "今年"];
+    public static readonly string[] Kinds = ["文本", "富文本", "图片", "链接", "文件", "颜色"];
+    private static readonly CompareInfo Compare = CultureInfo.GetCultureInfo("zh-CN").CompareInfo;
+    private const CompareOptions Flags = CompareOptions.IgnoreCase | CompareOptions.IgnoreWidth | CompareOptions.IgnoreNonSpace;
+    public static int Index(string text, string term, int start = 0) => Compare.IndexOf(text, term, start, Flags);
+    public static int LastIndex(string text, string term, int start) => Compare.LastIndexOf(text, term, start, Flags);
+
+    public SmartRule(RuleField field, string value)
+    {
+        Field = field;
+        Value = value.Trim();
+    }
+
+    public static string SourceName(string process) => process.ToLowerInvariant() switch
+    {
+        "explorer" => "文件资源管理器", "msedge" => "Edge", "chrome" => "Chrome", "code" => "VS Code",
+        "firefox" => "Firefox", "notepad" => "记事本", "mspaint" => "画图", "winword" => "Word",
+        "excel" => "Excel", "powerpnt" => "PowerPoint", "wechat" or "weixin" => "微信",
+        "windowsterminal" => "终端", "snippingtool" or "screenclippinghost" => "截图工具", _ => process
+    };
+
+    private bool SpecificDate(out DateTime value) =>
+        DateTime.TryParseExact(Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out value);
+    private string[] Values() => Value.Split([',', '，', ';', '；', '\n'], StringSplitOptions.RemoveEmptyEntries)
+        .Select(s => s.Trim()).Where(s => s.Length > 0).ToArray();
+
+    public void Validate()
+    {
+        if (!Enum.IsDefined(typeof(RuleField), Field) || string.IsNullOrWhiteSpace(Value) || Value.Length > 1024)
+            throw new InvalidDataException("请填写每条筛选条件。");
+        if (Field == RuleField.Date && !Dates.Contains(Value) && !SpecificDate(out _))
+            throw new InvalidDataException("请使用有效日期，例如 2026-12-16。");
+        if (Field == RuleField.Kind && !Kinds.Contains(Value)) throw new InvalidDataException("请选择内容类型。");
+        if (Field is RuleField.Source or RuleField.Extension && Values().Length == 0)
+            throw new InvalidDataException("请填写应用或文件扩展名。");
+    }
+
+    public bool Matches(Clip item, DateTime today)
+    {
+        switch (Field)
+        {
+            case RuleField.Contains:
+            case RuleField.Excludes:
+                bool found = Index(item.Title, Value) >= 0 || Index(item.Text, Value) >= 0;
+                return Field == RuleField.Contains ? found : !found;
+            case RuleField.Source:
+                return Values().Any(v => string.Equals(v, item.Source, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(v, item.Source + ".exe", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(v, SourceName(item.Source), StringComparison.OrdinalIgnoreCase));
+            case RuleField.Kind:
+                return Value switch
+                {
+                    "文本" => item.Kind is Kind.Text or Kind.Color,
+                    "富文本" => item.HasFormatting,
+                    _ => item.KindName == Value
+                };
+            case RuleField.Extension:
+                if (item.Kind != Kind.Files) return false;
+                var extensions = Values().Select(v => "." + v.TrimStart('*', '.')).ToArray();
+                return item.Paths.Any(p => extensions.Any(ext => ext.Length > 1 && p.EndsWith(ext, StringComparison.OrdinalIgnoreCase)));
+            case RuleField.Date:
+                DateTime date = item.CopiedUtc.ToLocalTime().Date;
+                today = today.Date;
+                return Value switch
+                {
+                    "今天" => date == today,
+                    "昨天" => date == today.AddDays(-1),
+                    "本周" => (date - today).Days + ((int)today.DayOfWeek + 6) % 7 is >= 0 and < 7,
+                    "本月" => date.Year == today.Year && date.Month == today.Month,
+                    "今年" => date.Year == today.Year,
+                    _ => SpecificDate(out var wanted) && date == wanted
+                };
+            default: return false;
+        }
+    }
+}
+
+// Keys are independent of display names and locale. These immutable objects
+// can be used in a pending background query while a new rule is committed.
+[DataContract]
+internal sealed class ClipGroup
+{
+    [DataMember] public string Key { get; private set; }
+    [DataMember] public string Name { get; private set; }
+    [DataMember] public SmartRule[] Rules { get; private set; }
+    [DataMember] public bool Any { get; private set; }
+    [DataMember] public long[] Order { get; private set; }
+    public bool SystemGroup => Key is "All" or "Pinned";
+    public bool Smart => Rules.Length > 0;
+    public bool Regular => !Smart && !SystemGroup;
+    public bool CanAdd => Regular || Key == "Pinned";
+
+    public ClipGroup(string name, SmartRule[]? rules = null, bool any = false, string? key = null, long[]? order = null)
+    {
+        Key = key ?? Guid.NewGuid().ToString("N");
+        Name = name.Trim();
+        Rules = rules?.ToArray() ?? [];
+        Any = any;
+        Order = order?.ToArray() ?? [];
+    }
+
+    public static ClipGroup[] Defaults() =>
+    [
+        new("全部", key: "All"), new("置顶", key: "Pinned"),
+        new("今天", [new(RuleField.Date, "今天")], key: "Today"),
+        new("文本", [new(RuleField.Kind, "文本")], key: "Text"),
+        new("图片", [new(RuleField.Kind, "图片")], key: "Image"),
+        new("链接", [new(RuleField.Kind, "链接")], key: "Link"),
+        new("文件", [new(RuleField.Kind, "文件")], key: "Files"),
+        new("富文本", [new(RuleField.Kind, "富文本")], key: "Rich"),
+        new("颜色", [new(RuleField.Kind, "颜色")], key: "Color")
+    ];
+
+    public void Validate()
+    {
+        if (string.IsNullOrWhiteSpace(Key) || string.IsNullOrWhiteSpace(Name) || Name.Length > 40 || Name.Any(char.IsControl))
+            throw new InvalidDataException("分组名称需要 1 到 40 个字符。");
+        if (Rules == null || Order == null || SystemGroup && Smart || Rules.Length > 32)
+            throw new InvalidDataException("分组规则无效。");
+        foreach (var rule in Rules) rule.Validate();
+    }
+
+    public bool Matches(Clip item, DateTime now)
+    {
+        if (Key == "All") return true;
+        if (Key == "Pinned") return item.Pinned;
+        if (Regular) return item.Groups.Contains(Key);
+        return Any ? Rules.Any(rule => rule.Matches(item, now)) : Rules.All(rule => rule.Matches(item, now));
+    }
+
+    public IEnumerable<Clip> Arrange(IEnumerable<Clip> source)
+    {
+        if (!CanAdd || Order.Length == 0) return source;
+        var ranks = new Dictionary<long, int>();
+        foreach (var id in Order) ranks[id] = ranks.Count;
+        return source.OrderBy(c => ranks.TryGetValue(c.Id, out var rank) ? rank : -1);
+    }
+}
