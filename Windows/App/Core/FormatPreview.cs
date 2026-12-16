@@ -126,7 +126,7 @@ internal sealed class FormatPreview
             throw new InvalidDataException();
     }
 
-    private static string Decode(byte[] input, int start, int count, Encoding codec, bool truncated)
+    internal static string Decode(byte[] input, int start, int count, Encoding codec, bool truncated)
     {
         var decoder = codec.GetDecoder();
         var chars = new char[codec.GetMaxCharCount(count)];

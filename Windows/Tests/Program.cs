@@ -48,6 +48,7 @@ internal static partial class Program
             CheckStorage(Path.Combine(temp, "storage"));
             CheckOutputs();
             CheckFormatPreview();
+            CheckFilePreviews(Path.Combine(temp, "preview"));
             CheckImportDrop(Path.Combine(temp, "drops"));
             CheckExportDrop(Path.Combine(temp, "outgoing"));
             CheckExports(temp);

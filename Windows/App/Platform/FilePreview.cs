@@ -1,0 +1,79 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Media.Imaging;
+using OpenClipboard.Core;
+
+namespace OpenClipboard.Platform;
+
+internal enum FileContent { Path, Text, Image }
+
+internal sealed class FilePreview
+{
+    internal const int TextLimit = 65536;
+    private static readonly SemaphoreSlim Readers = new(2);
+    public string? Text { get; private set; }
+    public BitmapSource? Image { get; private set; }
+    public long Size { get; private set; }
+    public string Description { get; private set; } = "";
+
+    public static FileContent Identify(string path)
+    {
+        if (!LocalFile.Candidate(path)) return FileContent.Path;
+        return Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" => FileContent.Image,
+            ".txt" or ".md" or ".markdown" or ".log" or ".csv" or ".tsv" or ".ini" or ".toml" or ".json" or
+            ".yaml" or ".yml" or ".xml" or ".html" or ".htm" or ".css" or ".sql" or ".c" or ".h" or ".cpp" or
+            ".cs" or ".java" or ".js" or ".ts" or ".jsx" or ".tsx" or ".go" or ".rs" or ".py" or ".rb" or
+            ".sh" or ".ps1" or ".swift" or ".xaml" or ".diff" or ".patch" => FileContent.Text,
+            _ => FileContent.Path
+        };
+    }
+
+    public static async Task<FilePreview> Load(string path, CancellationToken token)
+    {
+        await Readers.WaitAsync(token).ConfigureAwait(false);
+        try { return await Task.Run(() => Read(path, token), token).ConfigureAwait(false); }
+        finally { Readers.Release(); }
+    }
+
+    internal static FilePreview Read(string path, CancellationToken token)
+    {
+        var kind = Identify(path);
+        if (kind == FileContent.Path) throw new InvalidDataException("此文件只显示路径。");
+        bool text = kind == FileContent.Text;
+        var (data, size) = LocalFile.Read(path, text ? TextLimit : Clip.MaxImage, text, token);
+        token.ThrowIfCancellationRequested();
+        var result = new FilePreview { Size = size };
+        if (size == 0) throw new InvalidDataException("文件为空。");
+        if (text)
+        {
+            bool prefix = size > data.Length;
+            Encoding encoding = data.Length >= 2 && data[0] == 255 && data[1] == 254 ? new UnicodeEncoding(false, true, true) :
+                data.Length >= 2 && data[0] == 254 && data[1] == 255 ? new UnicodeEncoding(true, true, true) : new UTF8Encoding(false, true);
+            try { result.Text = FormatPreview.Decode(data, 0, data.Length, encoding, prefix).TrimStart('\uFEFF'); }
+            catch (DecoderFallbackException) { throw new InvalidDataException("仅支持 UTF-8 或带字节序标记的 UTF-16。"); }
+            if (result.Text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
+                throw new InvalidDataException("文件含有二进制数据。");
+            result.Description = encoding.WebName.ToUpperInvariant() + (prefix ? "  ·  仅前 64 KiB" : "");
+        }
+        else
+        {
+            bool Starts(params byte[] signature) => data.Take(signature.Length).SequenceEqual(signature);
+            string type = Starts(137, 80, 78, 71, 13, 10, 26, 10) ? "PNG" :
+                Starts(255, 216, 255) ? "JPEG" :
+                Starts(66, 77) ? "BMP" :
+                Starts(71, 73, 70, 56, 55, 97) || Starts(71, 73, 70, 56, 57, 97) ? "GIF 首帧" :
+                throw new InvalidDataException("无法识别图片内容。");
+            var (width, height) = Pictures.Dimensions(data);
+            token.ThrowIfCancellationRequested();
+            result.Image = Pictures.Decode(data, 1600);
+            result.Description = $"{type}  ·  {width} × {height}";
+        }
+        return result;
+    }
+}
