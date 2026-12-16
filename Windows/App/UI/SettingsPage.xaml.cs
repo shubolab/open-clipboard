@@ -121,6 +121,8 @@ public partial class SettingsPage : UserControl
         AgeNote.Text = prefs.Retention == 0 ? "仅按条数和容量清理。置顶和普通分组中的内容会保留。"
             : "到期后删除普通记录，已分组的只从首页隐藏。置顶不受影响。";
         ResumeLabel.Text = ResumeChoices[(int)prefs.Resume];
+        LanguageLabel.Text = Languages[(int)prefs.Language];
+        AutomationProperties.SetItemStatus(LanguageButton, LanguageLabel.Text);
         Paste.IsChecked = prefs.AutoPaste;
         Promote.IsChecked = !prefs.KeepOrder;
         Plain.IsChecked = prefs.PlainText;
@@ -247,6 +249,10 @@ public partial class SettingsPage : UserControl
     }
 
     private void ChooseShortcut(object sender, RoutedEventArgs e) => panel.Shortcuts();
+
+    private static readonly string[] Languages = [Words.UseSystem, "简体中文", "English"];
+    private void ChooseLanguage(object sender, RoutedEventArgs e) =>
+        Choose(LanguageButton, Languages, choice => Change(p => p.Language = (UiLanguage)Array.IndexOf(Languages, choice)));
 
     private static readonly CaptureTone[] Tones = (CaptureTone[])Enum.GetValues(typeof(CaptureTone));
 

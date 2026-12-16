@@ -50,7 +50,7 @@ public partial class MainWindow
         DropPlace.Visibility = Visibility.Collapsed;
         if (skip != null) { DropLabel.Text = skip; return false; }
         e.Effects = DragDropEffects.Copy;
-        DropLabel.Text = (group.CanAdd ? $"添加到「{group.Name}」" : "添加到历史") +
+        DropLabel.Text = (group.CanAdd ? $"添加到「{group.Label}」" : "添加到历史") +
             (preferences.Paused ? "  ·  监控仍暂停" : "");
         if (list)
         {
@@ -130,7 +130,7 @@ public partial class MainWindow
             var targetGroup = groups.FirstOrDefault(g => g.Key == point.Group);
             if (Page.Content == null && ActiveGroup.Key == (point.Group ?? Filter.All) && Search.Text == "")
                 Refresh(added[0].Id, added.Select(c => c.Id).ToArray());
-            Notice($"已添加 {added.Length} 条到" + (targetGroup == null ? "历史" : $"「{targetGroup.Name}」") +
+            Notice($"已添加 {added.Length} 条到" + (targetGroup == null ? "历史" : $"「{targetGroup.Label}」") +
                 (report.Skipped == 0 ? "" : $"，跳过 {report.Skipped} 条"));
         }
         catch (Exception error) { ShowFailure(error); }

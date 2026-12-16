@@ -1,7 +1,8 @@
 <Window x:Class="OpenClipboard.UI.TextEditorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:OpenClipboard.UI"
-        Title="文本编辑器 · Open Clipboard" Width="714" Height="558" MinWidth="458" MinHeight="380"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:res="clr-namespace:OpenClipboard" xmlns:ui="clr-namespace:OpenClipboard.UI"
+        Title="{x:Static res:Words.TextEditorTitle}" Width="714" Height="558" MinWidth="458" MinHeight="380"
         WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="Manual"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" Background="{DynamicResource Surface}"
         FontFamily="{StaticResource Interface}" FontSize="13" Foreground="{DynamicResource Ink}" PreviewKeyDown="OnKey">
@@ -35,14 +36,14 @@
       <Grid.RowDefinitions><RowDefinition Height="67"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="51"/></Grid.RowDefinitions>
       <DockPanel Margin="18,0,12,0">
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" WindowChrome.IsHitTestVisibleInChrome="True">
-          <Button Style="{StaticResource Icon}" Click="MinimizeClicked" ToolTip="最小化"><ui:Symbol Kind="Minimize" Width="15"/></Button>
-          <Button Style="{StaticResource Icon}" Click="MaximizeClicked" ToolTip="最大化或还原"><ui:Symbol x:Name="SizeIcon" Kind="Maximize" Width="15"/></Button>
-          <Button Style="{StaticResource Icon}" Click="CloseClicked" ToolTip="关闭  Esc"><ui:Symbol Kind="Close" Width="15"/></Button>
+          <Button Style="{StaticResource Icon}" Click="MinimizeClicked" ToolTip="{x:Static res:Words.Minimize}"><ui:Symbol Kind="Minimize" Width="15"/></Button>
+          <Button Style="{StaticResource Icon}" Click="MaximizeClicked" ToolTip="{x:Static res:Words.ZoomWindow}"><ui:Symbol x:Name="SizeIcon" Kind="Maximize" Width="15"/></Button>
+          <Button Style="{StaticResource Icon}" Click="CloseClicked" ToolTip="{x:Static res:Words.CloseTip}"><ui:Symbol Kind="Close" Width="15"/></Button>
         </StackPanel>
         <Button x:Name="Commit" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="SaveClicked"
-                WindowChrome.IsHitTestVisibleInChrome="True" Height="34" Margin="8,0,14,0" ToolTip="保存并关闭  Ctrl+S">
+                WindowChrome.IsHitTestVisibleInChrome="True" Height="34" Margin="8,0,14,0" ToolTip="{x:Static res:Words.SaveCloseTip}">
           <StackPanel Orientation="Horizontal">
-            <ui:Symbol Kind="Check" Width="17" Margin="0,0,7,0"/><TextBlock Text="保存" VerticalAlignment="Center"/>
+            <ui:Symbol Kind="Check" Width="17" Margin="0,0,7,0"/><TextBlock Text="{x:Static res:Words.Save}" VerticalAlignment="Center"/>
           </StackPanel>
         </Button>
         <Border Width="37" Height="37" CornerRadius="11" Background="{DynamicResource AccentSoft}">
@@ -59,27 +60,27 @@
       <Grid x:Name="FindBar" Grid.Row="1" Margin="16,0,16,9" Visibility="Collapsed">
         <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <DockPanel>
-          <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="EndFind" ToolTip="结束查找  Esc" Margin="3,0,0,0">
+          <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="EndFind" ToolTip="{x:Static res:Words.EndFindTip}" Margin="3,0,0,0">
             <ui:Symbol Kind="Close" Width="16"/>
           </Button>
-          <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="Next" ToolTip="下一处  F3"><ui:Symbol Kind="Down" Width="16"/></Button>
-          <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="Previous" ToolTip="上一处  Shift+F3"><ui:Symbol Kind="Up" Width="16"/></Button>
-          <Button x:Name="ReplaceChoice" DockPanel.Dock="Right" Style="{StaticResource LabelButton}" Click="ToggleReplace" Content="替换" Margin="5,0,0,0"/>
+          <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="Next" ToolTip="{x:Static res:Words.NextF3}"><ui:Symbol Kind="Down" Width="16"/></Button>
+          <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="Previous" ToolTip="{x:Static res:Words.PreviousF3}"><ui:Symbol Kind="Up" Width="16"/></Button>
+          <Button x:Name="ReplaceChoice" DockPanel.Dock="Right" Style="{StaticResource LabelButton}" Click="ToggleReplace" Content="{x:Static res:Words.Replace}" Margin="5,0,0,0"/>
           <TextBlock x:Name="MatchCount" DockPanel.Dock="Right" FontSize="12" Margin="9,0,0,0" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center"/>
           <Grid>
             <TextBox x:Name="Query" Height="34" MaxLength="250" Padding="10,0" VerticalContentAlignment="Center"
-                     AutomationProperties.Name="查找内容" TextChanged="QueryChanged"/>
-            <TextBlock x:Name="QueryHint" Text="查找（区分大小写）" Foreground="{DynamicResource Muted}"
+                     AutomationProperties.Name="{x:Static res:Words.FindText}" TextChanged="QueryChanged"/>
+            <TextBlock x:Name="QueryHint" Text="{x:Static res:Words.FindCase}" Foreground="{DynamicResource Muted}"
                        IsHitTestVisible="False" Margin="12,0" VerticalAlignment="Center"/>
           </Grid>
         </DockPanel>
         <DockPanel Grid.Row="1" x:Name="ReplaceBar" Margin="0,6,0,0">
-          <Button x:Name="ReplaceMany" DockPanel.Dock="Right" Click="ReplaceAllClicked" Margin="6,0,0,0" Content="全部替换"/>
-          <Button x:Name="ReplaceOne" DockPanel.Dock="Right" Click="ReplaceClicked" Margin="6,0,0,0" Content="替换"/>
+          <Button x:Name="ReplaceMany" DockPanel.Dock="Right" Click="ReplaceAllClicked" Margin="6,0,0,0" Content="{x:Static res:Words.ReplaceAll}"/>
+          <Button x:Name="ReplaceOne" DockPanel.Dock="Right" Click="ReplaceClicked" Margin="6,0,0,0" Content="{x:Static res:Words.Replace}"/>
           <Grid>
             <TextBox x:Name="Replacement" Height="34" MaxLength="4096" Padding="10,0" VerticalContentAlignment="Center"
-                     AutomationProperties.Name="替换为" TextChanged="ReplacementChanged"/>
-            <TextBlock x:Name="ReplacementHint" Text="替换为" Foreground="{DynamicResource Muted}" IsHitTestVisible="False" Margin="12,0" VerticalAlignment="Center"/>
+                     AutomationProperties.Name="{x:Static res:Words.ReplaceWith}" TextChanged="ReplacementChanged"/>
+            <TextBlock x:Name="ReplacementHint" Text="{x:Static res:Words.ReplaceWith}" Foreground="{DynamicResource Muted}" IsHitTestVisible="False" Margin="12,0" VerticalAlignment="Center"/>
           </Grid>
         </DockPanel>
       </Grid>
@@ -88,40 +89,40 @@
           <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="9,7">
             <DockPanel x:Name="Toolbar">
               <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Top">
-                <Button Style="{StaticResource Tool}" Click="FindClicked" ToolTip="查找  Ctrl+F"><ui:Symbol Kind="Search" Width="17"/></Button>
-                <Button Style="{StaticResource Tool}" x:Name="Extra" Click="ShowMore" ToolTip="更多操作"><ui:Symbol Kind="More" Width="19"/></Button>
+                <Button Style="{StaticResource Tool}" Click="FindClicked" ToolTip="{x:Static res:Words.FindTip}"><ui:Symbol Kind="Search" Width="17"/></Button>
+                <Button Style="{StaticResource Tool}" x:Name="Extra" Click="ShowMore" ToolTip="{x:Static res:Words.More}"><ui:Symbol Kind="More" Width="19"/></Button>
               </StackPanel>
               <WrapPanel VerticalAlignment="Center">
-                <Button x:Name="Undo" Style="{StaticResource Tool}" Click="UndoClicked" ToolTip="撤销  Ctrl+Z"><ui:Symbol Kind="Undo" Width="17"/></Button>
-                <Button x:Name="Redo" Style="{StaticResource Tool}" Click="RedoClicked" ToolTip="重做  Ctrl+Y"><ui:Symbol Kind="Redo" Width="17"/></Button>
+                <Button x:Name="Undo" Style="{StaticResource Tool}" Click="UndoClicked" ToolTip="{x:Static res:Words.UndoTip}"><ui:Symbol Kind="Undo" Width="17"/></Button>
+                <Button x:Name="Redo" Style="{StaticResource Tool}" Click="RedoClicked" ToolTip="{x:Static res:Words.RedoTip}"><ui:Symbol Kind="Redo" Width="17"/></Button>
                 <Border Style="{StaticResource Rule}"/>
                 <Button x:Name="Mode" Style="{StaticResource LabelButton}" Foreground="{DynamicResource Accent}"
                         Background="{DynamicResource AccentSoft}" Click="ChangeMode"/>
                 <WrapPanel x:Name="Tools">
                   <Border x:Name="FamilyRule" Style="{StaticResource Rule}"/>
-                  <Button x:Name="Family" Style="{StaticResource LabelButton}" Click="ChooseFamily" ToolTip="选择字体" MaxWidth="90">
+                  <Button x:Name="Family" Style="{StaticResource LabelButton}" Click="ChooseFamily" ToolTip="{x:Static res:Words.FontFamily}" MaxWidth="90">
                     <DockPanel>
                       <ui:Symbol DockPanel.Dock="Right" Kind="Down" Width="12" Margin="5,0,0,0"/>
                       <TextBlock x:Name="FontName" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                     </DockPanel>
                   </Button>
-                  <Button x:Name="PointSize" Style="{StaticResource LabelButton}" Click="ChooseSize" ToolTip="字号  Ctrl + 加号或减号" MinWidth="45"/>
+                  <Button x:Name="PointSize" Style="{StaticResource LabelButton}" Click="ChooseSize" ToolTip="{x:Static res:Words.FontSizeTip}" MinWidth="45"/>
                   <Border Style="{StaticResource Rule}"/>
-                  <Button x:Name="Bold" Style="{StaticResource Tool}" Tag="bold" ToolTip="粗体  Ctrl+B" Click="StyleClicked" FontWeight="Bold" Content="B"/>
-                  <Button x:Name="Italic" Style="{StaticResource Tool}" Tag="italic" ToolTip="斜体  Ctrl+I" Click="StyleClicked" FontStyle="Italic" FontFamily="Georgia" Content="I"/>
-                  <Button x:Name="Underline" Style="{StaticResource Tool}" Tag="under" ToolTip="下划线  Ctrl+U" Click="StyleClicked">
+                  <Button x:Name="Bold" Style="{StaticResource Tool}" Tag="bold" ToolTip="{x:Static res:Words.BoldTip}" Click="StyleClicked" FontWeight="Bold" Content="B"/>
+                  <Button x:Name="Italic" Style="{StaticResource Tool}" Tag="italic" ToolTip="{x:Static res:Words.ItalicTip}" Click="StyleClicked" FontStyle="Italic" FontFamily="Georgia" Content="I"/>
+                  <Button x:Name="Underline" Style="{StaticResource Tool}" Tag="under" ToolTip="{x:Static res:Words.UnderlineTip}" Click="StyleClicked">
                     <TextBlock Text="U" TextDecorations="Underline"/>
                   </Button>
-                  <Button x:Name="Strike" Style="{StaticResource Tool}" Tag="strike" ToolTip="删除线" Click="StyleClicked">
+                  <Button x:Name="Strike" Style="{StaticResource Tool}" Tag="strike" ToolTip="{x:Static res:Words.Strike}" Click="StyleClicked">
                     <TextBlock Text="S" TextDecorations="Strikethrough"/>
                   </Button>
-                  <Button x:Name="Ink" Style="{StaticResource Tool}" ToolTip="文字颜色" Click="ChooseColor">
+                  <Button x:Name="Ink" Style="{StaticResource Tool}" ToolTip="{x:Static res:Words.TextColor}" Click="ChooseColor">
                     <StackPanel>
                       <TextBlock Text="A" FontSize="14" HorizontalAlignment="Center"/>
                       <Border x:Name="Swatch" Height="3" Width="16" CornerRadius="1" Background="{DynamicResource Accent}"/>
                     </StackPanel>
                   </Button>
-                  <Button x:Name="Paper" Style="{StaticResource Tool}" ToolTip="高亮颜色" Click="ChooseColor">
+                  <Button x:Name="Paper" Style="{StaticResource Tool}" ToolTip="{x:Static res:Words.HighlightColor}" Click="ChooseColor">
                     <Border x:Name="Marker" Width="20" Height="21" CornerRadius="4" Background="{DynamicResource Highlight}">
                       <ui:Symbol Kind="Edit" Width="14" Height="14"/>
                     </Border>
@@ -129,15 +130,15 @@
                 </WrapPanel>
                 <StackPanel x:Name="PlainTools" Orientation="Horizontal">
                   <Border Style="{StaticResource Rule}"/>
-                  <Button Style="{StaticResource Tool}" Content="A−" FontSize="12" ToolTip="缩小显示字号" Click="Smaller"/>
-                  <Button Style="{StaticResource Tool}" Content="A+" FontSize="13" ToolTip="增大显示字号" Click="Larger"/>
+                  <Button Style="{StaticResource Tool}" Content="A−" FontSize="12" ToolTip="{x:Static res:Words.SmallerFont}" Click="Smaller"/>
+                  <Button Style="{StaticResource Tool}" Content="A+" FontSize="13" ToolTip="{x:Static res:Words.LargerFont}" Click="Larger"/>
                 </StackPanel>
               </WrapPanel>
             </DockPanel>
           </Border>
           <Border DockPanel.Dock="Bottom" x:Name="Message" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}" Padding="15,9" Visibility="Collapsed">
             <DockPanel>
-              <Button DockPanel.Dock="Right" x:Name="SaveCopy" Content="另存为新记录" Click="SaveCopyClicked" Margin="8,0,0,0" Visibility="Collapsed"/>
+              <Button DockPanel.Dock="Right" x:Name="SaveCopy" Content="{x:Static res:Words.SaveAsNew}" Click="SaveCopyClicked" Margin="8,0,0,0" Visibility="Collapsed"/>
               <TextBlock x:Name="Feedback" Foreground="{DynamicResource Danger}" VerticalAlignment="Center" TextWrapping="Wrap"/>
             </DockPanel>
           </Border>
@@ -145,16 +146,16 @@
             <RichTextBox x:Name="Editor" Padding="14,11,13,12" VerticalScrollBarVisibility="Auto" Background="Transparent"
                          IsInactiveSelectionHighlightEnabled="True" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}"
                          BorderThickness="0" FontSize="16" SpellCheck.IsEnabled="False" UndoLimit="100"
-                         AcceptsReturn="True" AcceptsTab="True" AllowDrop="False" IsDocumentEnabled="False" AutomationProperties.Name="编辑内容"/>
-            <TextBlock x:Name="Hint" Text="在这里输入或粘贴内容…" Foreground="{DynamicResource Muted}" Margin="15,12,0,0" IsHitTestVisible="False" FontSize="16"/>
+                         AcceptsReturn="True" AcceptsTab="True" AllowDrop="False" IsDocumentEnabled="False" AutomationProperties.Name="{x:Static res:Words.EditContent}"/>
+            <TextBlock x:Name="Hint" Text="{x:Static res:Words.EditorPlaceholder}" Foreground="{DynamicResource Muted}" Margin="15,12,0,0" IsHitTestVisible="False" FontSize="16"/>
           </Grid>
         </DockPanel>
       </Border>
       <DockPanel Grid.Row="3" Margin="20,0,17,0">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-          <Button Content="−" Style="{StaticResource Tool}" ToolTip="缩小显示" Click="ZoomOut"/>
-          <Button x:Name="Scale" Style="{StaticResource LabelButton}" ToolTip="恢复显示大小  Ctrl+0" Click="ResetZoom"/>
-          <Button Content="+" Style="{StaticResource Tool}" ToolTip="放大显示" Click="ZoomIn"/>
+          <Button Content="−" Style="{StaticResource Tool}" ToolTip="{x:Static res:Words.ZoomOut}" Click="ZoomOut"/>
+          <Button x:Name="Scale" Style="{StaticResource LabelButton}" ToolTip="{x:Static res:Words.ResetZoomTip}" Click="ResetZoom"/>
+          <Button Content="+" Style="{StaticResource Tool}" ToolTip="{x:Static res:Words.ZoomIn}" Click="ZoomIn"/>
         </StackPanel>
         <TextBlock x:Name="Status" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
@@ -162,12 +163,12 @@
     <Grid x:Name="Prompt" Visibility="Collapsed" Background="#550A1024" WindowChrome.IsHitTestVisibleInChrome="True">
       <Border Style="{StaticResource Group}" CornerRadius="15" Width="392" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="23">
         <StackPanel>
-          <TextBlock Text="要保存这份草稿吗？" FontWeight="SemiBold" FontSize="18"/>
-          <TextBlock Text="关闭后，未保存的更改将丢失。" Margin="0,9,0,24" Foreground="{DynamicResource Secondary}"/>
+          <TextBlock Text="{x:Static res:Words.SaveDraft}" FontWeight="SemiBold" FontSize="18"/>
+          <TextBlock Text="{x:Static res:Words.DiscardWarning}" Margin="0,9,0,24" Foreground="{DynamicResource Secondary}"/>
           <DockPanel LastChildFill="False">
-            <Button x:Name="Discard" Content="不保存" Click="DiscardClicked" Foreground="{DynamicResource Danger}"/>
-            <Button DockPanel.Dock="Right" Content="保存" Click="SaveClicked" Style="{StaticResource Primary}" MinWidth="76"/>
-            <Button DockPanel.Dock="Right" x:Name="Stay" Content="取消" Click="StayClicked" Margin="0,0,9,0" MinWidth="76"/>
+            <Button x:Name="Discard" Content="{x:Static res:Words.DontSave}" Click="DiscardClicked" Foreground="{DynamicResource Danger}"/>
+            <Button DockPanel.Dock="Right" Content="{x:Static res:Words.Save}" Click="SaveClicked" Style="{StaticResource Primary}" MinWidth="76"/>
+            <Button DockPanel.Dock="Right" x:Name="Stay" Content="{x:Static res:Words.Cancel}" Click="StayClicked" Margin="0,0,9,0" MinWidth="76"/>
           </DockPanel>
         </StackPanel>
       </Border>

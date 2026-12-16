@@ -65,7 +65,7 @@ public partial class MainWindow
         else lines.Add("此次不会更改历史记录或分组。");
         if (batch.Skipped + batch.SkippedGroups > 0)
             lines.Add($"将跳过 {batch.Skipped:N0} 条不支持的记录和 {batch.SkippedGroups:N0} 个分组。");
-        string target = groups.FirstOrDefault(g => g.Key == PasteNow.HoldingKey)?.Name ?? "从 PasteNow 导入的条目";
+        string target = groups.FirstOrDefault(g => g.Key == PasteNow.HoldingKey)?.Label ?? "从 PasteNow 导入的条目";
         int groupsIncluded = batch.Groups.Count(g => !g.SystemGroup && g.Key != PasteNow.HoldingKey);
         string heading = batch.HasLibrary ? $"导入 {count:N0} 条记录和 {groupsIncluded:N0} 个分组" : "仅导入排除规则";
         string hint = count > 0 ? $"条目集中放在「{target}」并保留原日期。重复内容保留本地标题并合并分组和置顶。请仅导入可信文件。" :
@@ -119,7 +119,7 @@ public partial class MainWindow
         if (batch.Count == 0) lines.Add("当前没有历史记录。本次只导出兼容的排除规则。");
         else
         {
-            lines.Add(group == null ? "包含全部历史，忽略搜索词和选区。" : $"仅包含「{group.Name}」整个分组，忽略搜索词和选区。");
+            lines.Add(group == null ? "包含全部历史，忽略搜索词和选区。" : $"仅包含「{group.Label}」整个分组，忽略搜索词和选区。");
             lines.Add($"共 {batch.Groups:N0} 个分组，含 {batch.Hidden:N0} 条首页隐藏记录。");
         }
         if (batch.Rows > batch.Count) lines.Add($"多重分组会生成 {batch.Rows - batch.Count:N0} 个副本。");

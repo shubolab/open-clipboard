@@ -38,7 +38,7 @@ internal static class DatabaseQuery
     internal static DatabaseRow[] Find(Clip[] clips, ClipGroup[] groups, string key, string query, SearchBy by,
         Column column = Column.Copied, bool descending = true, CancellationToken token = default, bool demo = false)
     {
-        var names = groups.ToDictionary(g => g.Key, g => g.Name);
+        var names = groups.ToDictionary(g => g.Key, g => g.Label);
         var group = groups.FirstOrDefault(g => g.Key == key);
         var now = DateTime.Now;
         string term = query.Trim();

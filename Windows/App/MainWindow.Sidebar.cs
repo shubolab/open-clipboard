@@ -176,7 +176,7 @@ public partial class MainWindow
         var content = new DockPanel();
         content.Children.Add(icon);
         content.Children.Add(count);
-        content.Children.Add(new TextBlock { Text = group.Name, TextTrimming = TextTrimming.CharacterEllipsis });
+        content.Children.Add(new TextBlock { Text = group.Label, TextTrimming = TextTrimming.CharacterEllipsis });
         var tab = new Button
         {
             Style = (Style)FindResource("Flat"), Margin = new Thickness(0, 1, 0, 1), Content = content,

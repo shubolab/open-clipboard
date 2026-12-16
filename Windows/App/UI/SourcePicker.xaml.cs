@@ -59,9 +59,7 @@ public partial class SourcePicker : UserControl
         }
         else foreach (string value in requested)
         {
-            var matches = known.Where(s => string.Equals(s, value, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(s + ".exe", value, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(SmartRule.SourceName(s), value, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var matches = known.Where(s => SmartRule.MatchesSource(s, value)).ToArray();
             if (matches.Length == 0) selected.Add(value);
             else selected.UnionWith(matches);
         }
@@ -80,7 +78,8 @@ public partial class SourcePicker : UserControl
         if (composing) { Summary(); return; }
         var previous = (List.SelectedItem as Item)?.Process;
         string text = Search.Text.Trim();
-        var rows = applications.Where(s => Results.Index(s, text) >= 0 || Results.Index(SmartRule.SourceName(s), text) >= 0 ||
+        var rows = applications.Where(s => Results.Index(s, text) >= 0 || Results.Index(SmartRule.SourceNames(s).Zh, text) >= 0 ||
+                Results.Index(SmartRule.SourceNames(s).En, text) >= 0 ||
                 text.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && Results.Index(s + ".exe", text) >= 0)
             .Select(s => new Item(s, selected.Contains(s), counts.TryGetValue(s, out int count) ? count : 0, icons.Lookup(s))).ToArray();
         List.ItemsSource = rows;

@@ -1,30 +1,31 @@
 <UserControl x:Class="OpenClipboard.UI.SourcePicker"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="clr-namespace:OpenClipboard"
              xmlns:ui="clr-namespace:OpenClipboard.UI" Foreground="{DynamicResource Ink}" PreviewKeyDown="OnKey">
   <Grid Background="{DynamicResource Surface}">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel Margin="0,2,0,9">
-      <Button x:Name="Browse" Content="选择程序…" DockPanel.Dock="Right" Click="BrowseClicked" Height="30"
-              ToolTip="可一次选择多个 .exe，只使用进程名，不会启动程序"/>
-      <TextBlock x:Name="Heading" Text="选择来源应用" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      <Button x:Name="Browse" Content="{x:Static res:Words.BrowseApps}" DockPanel.Dock="Right" Click="BrowseClicked" Height="30"
+              ToolTip="{x:Static res:Words.BrowseSources}"/>
+      <TextBlock x:Name="Heading" Text="{x:Static res:Words.SelectSources}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
     </DockPanel>
     <Grid Grid.Row="1">
-      <TextBox x:Name="Search" Padding="12,10" AutomationProperties.Name="查找来源应用" MaxLength="128" TextChanged="QueryChanged"
-               ToolTip="Ctrl+F 查找应用，↓ 进入列表，空格切换选择"/>
-      <TextBlock x:Name="Hint" Foreground="{DynamicResource Muted}" Text="搜索应用名称或进程名…" IsHitTestVisible="False" Margin="13,0,0,0" VerticalAlignment="Center"/>
+      <TextBox x:Name="Search" Padding="12,10" AutomationProperties.Name="{x:Static res:Words.FindSources}" MaxLength="128" TextChanged="QueryChanged"
+               ToolTip="{x:Static res:Words.SearchSourcesTip}"/>
+      <TextBlock x:Name="Hint" Foreground="{DynamicResource Muted}" Text="{x:Static res:Words.SearchSources}" IsHitTestVisible="False" Margin="13,0,0,0" VerticalAlignment="Center"/>
     </Grid>
     <DockPanel Grid.Row="2" Margin="0,5,0,5">
       <Button x:Name="All" Style="{StaticResource Flat}" Foreground="{DynamicResource Accent}" Click="AllClicked" Height="29"
-              ToolTip="只选中当前结果，保留其他选择  ·  列表内 Ctrl+A"/>
+              ToolTip="{x:Static res:Words.SelectResults}"/>
       <Button x:Name="Clear" Style="{StaticResource Flat}" Click="ClearClicked" Height="29"
-              ToolTip="只取消当前结果  ·  列表内 Ctrl+Shift+A"/>
+              ToolTip="{x:Static res:Words.ClearResults}"/>
       <TextBlock x:Name="ResultCount" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource Small}" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
     <Border Grid.Row="3" Style="{StaticResource Group}" Padding="6" Margin="0">
       <Grid>
         <ListBox x:Name="List" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                 ScrollViewer.VerticalScrollBarVisibility="Auto" PreviewMouseLeftButtonUp="Clicked" AutomationProperties.Name="历史来源应用">
+                 ScrollViewer.VerticalScrollBarVisibility="Auto" PreviewMouseLeftButtonUp="Clicked" AutomationProperties.Name="{x:Static res:Words.HistorySources}">
           <ListBox.ItemContainerStyle>
             <Style TargetType="ListBoxItem">
               <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
@@ -70,12 +71,12 @@
           </ListBox.ItemContainerStyle>
         </ListBox>
         <TextBlock x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center" Style="{StaticResource Small}"
-                   Text="未找到应用，可以返回直接输入进程名。"/>
+                   Text="{x:Static res:Words.NoSources}"/>
       </Grid>
     </Border>
     <DockPanel Grid.Row="4" Margin="0,12,0,0">
-      <Button x:Name="Commit" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="Chosen" Content="选择" Width="74"/>
-      <Button DockPanel.Dock="Right" Content="取消" Margin="0,0,8,0" Click="Cancel"/>
+      <Button x:Name="Commit" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="Chosen" Content="{x:Static res:Words.Select}" Width="74"/>
+      <Button DockPanel.Dock="Right" Content="{x:Static res:Words.Cancel}" Margin="0,0,8,0" Click="Cancel"/>
       <TextBlock x:Name="Count" Style="{StaticResource Small}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
   </Grid>

@@ -121,7 +121,8 @@ internal static partial class PasteNow
         var sources = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var source in clips.Select(c => c.Source).Where(s => s.Length > 0).Distinct())
         {
-            foreach (var alias in new[] { source, source + ".exe", SmartRule.SourceName(source) })
+            var (zh, en) = SmartRule.SourceNames(source);
+            foreach (var alias in new[] { source, source + ".exe", zh, en }.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 if (!sources.TryGetValue(alias, out var values)) sources.Add(alias, values = []);
                 values.Add(source);

@@ -1,6 +1,7 @@
 <Window x:Class="OpenClipboard.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:res="clr-namespace:OpenClipboard"
         xmlns:ui="clr-namespace:OpenClipboard.UI"
         Title="Open Clipboard" Width="436" Height="736" MinWidth="366" MinHeight="418"
         WindowStyle="None" ShowInTaskbar="True" ResizeMode="CanResize"
@@ -26,50 +27,50 @@
                     AutomationProperties.AcceleratorKey="Ctrl+B" Click="QuickListClicked">
               <ui:Symbol Kind="Sidebar"/>
             </Button>
-            <Button x:Name="PreviousRecord" Style="{StaticResource Icon}" Click="PreviousRecordClicked" Focusable="False" ToolTip="上一条  ↑">
+            <Button x:Name="PreviousRecord" Style="{StaticResource Icon}" Click="PreviousRecordClicked" Focusable="False" ToolTip="{x:Static res:Words.PreviousClipTip}">
               <ui:Symbol Kind="Up"/>
             </Button>
-            <Button x:Name="NextRecord" Style="{StaticResource Icon}" Click="NextRecordClicked" Focusable="False" ToolTip="下一条  ↓">
+            <Button x:Name="NextRecord" Style="{StaticResource Icon}" Click="NextRecordClicked" Focusable="False" ToolTip="{x:Static res:Words.NextClipTip}">
               <ui:Symbol Kind="Down"/>
             </Button>
-            <Button x:Name="Detach" Style="{StaticResource Icon}" Click="DetachClicked" Focusable="False" ToolTip="在独立窗口预览  Ctrl+Shift+P">
+            <Button x:Name="Detach" Style="{StaticResource Icon}" Click="DetachClicked" Focusable="False" ToolTip="{x:Static res:Words.PopOutTip}">
               <ui:Symbol Kind="Detach"/>
             </Button>
           </StackPanel>
-          <Button x:Name="NewButton" Style="{StaticResource Icon}" Click="NewClicked" ToolTip="新建文本或分组">
+          <Button x:Name="NewButton" Style="{StaticResource Icon}" Click="NewClicked" ToolTip="{x:Static res:Words.NewClipOrGroup}">
             <ui:Symbol Kind="Add" Width="20" Height="20"/>
           </Button>
-          <Button x:Name="WindowMode" Style="{StaticResource Icon}" Click="ModeClicked" ToolTip="打开独立窗口  Ctrl+Shift+Space" AutomationProperties.AcceleratorKey="Ctrl+Shift+Space">
+          <Button x:Name="WindowMode" Style="{StaticResource Icon}" Click="ModeClicked" ToolTip="{x:Static res:Words.StandaloneTip}" AutomationProperties.AcceleratorKey="Ctrl+Shift+Space">
             <ui:Symbol x:Name="ModeIcon" Kind="Expand"/>
           </Button>
-          <Button x:Name="StayButton" Style="{StaticResource Icon}" Click="StayClicked" ToolTip="固定窗口">
+          <Button x:Name="StayButton" Style="{StaticResource Icon}" Click="StayClicked" ToolTip="{x:Static res:Words.PinWindow}">
             <ui:Symbol Kind="WindowPin"/>
           </Button>
           <Button x:Name="SettingsButton" Style="{StaticResource Icon}" Click="SettingsClicked" PreviewMouseRightButtonUp="SettingsMenuClicked"
-                  ToolTip="设置  Ctrl+,&#10;右键打开布局与更多操作" AutomationProperties.Name="设置" AutomationProperties.AcceleratorKey="Ctrl+,"
-                  AutomationProperties.HelpText="右键或 Shift+F10 打开布局与更多操作">
+                  ToolTip="{x:Static res:Words.SettingsTip}" AutomationProperties.Name="{x:Static res:Words.Settings}" AutomationProperties.AcceleratorKey="Ctrl+,"
+                  AutomationProperties.HelpText="{x:Static res:Words.MoreHelp}">
             <ui:Symbol Kind="Settings" Width="19" Height="19"/>
           </Button>
           <Border Background="{DynamicResource Edge}" Width="1" Height="16" Margin="6,0,6,0"/>
           <StackPanel x:Name="WindowCommands" Orientation="Horizontal" Visibility="Collapsed">
-            <Button x:Name="Minimize" Style="{StaticResource Icon}" Click="MinimizeClicked" Focusable="False" ToolTip="最小化" AutomationProperties.Name="最小化">
+            <Button x:Name="Minimize" Style="{StaticResource Icon}" Click="MinimizeClicked" Focusable="False" ToolTip="{x:Static res:Words.Minimize}" AutomationProperties.Name="{x:Static res:Words.Minimize}">
               <ui:Symbol Kind="Minimize" Width="16" Height="16"/>
             </Button>
-            <Button x:Name="Maximize" Style="{StaticResource Icon}" Click="MaximizeClicked" ToolTip="最大化">
+            <Button x:Name="Maximize" Style="{StaticResource Icon}" Click="MaximizeClicked" ToolTip="{x:Static res:Words.Maximize}">
               <ui:Symbol x:Name="MaximizeIcon" Kind="Maximize" Width="15" Height="15"/>
             </Button>
           </StackPanel>
-          <Button Style="{StaticResource Icon}" Click="CloseClicked" ToolTip="隐藏到托盘  Esc">
+          <Button Style="{StaticResource Icon}" Click="CloseClicked" ToolTip="{x:Static res:Words.HideTip}">
             <ui:Symbol Kind="Close"/>
           </Button>
         </StackPanel>
         <DockPanel>
-          <Button DockPanel.Dock="Right" x:Name="SidebarButton" Style="{StaticResource Icon}" Visibility="Collapsed" AutomationProperties.Name="切换分组侧栏" AutomationProperties.AcceleratorKey="Ctrl+B"
-                  Click="SidebarClicked" ToolTip="隐藏分组侧栏  Ctrl+B" Margin="0,0,6,0">
+          <Button DockPanel.Dock="Right" x:Name="SidebarButton" Style="{StaticResource Icon}" Visibility="Collapsed" AutomationProperties.Name="{x:Static res:Words.ToggleSidebar}" AutomationProperties.AcceleratorKey="Ctrl+B"
+                  Click="SidebarClicked" ToolTip="{x:Static res:Words.HideSidebarTip}" Margin="0,0,6,0">
             <ui:Symbol Kind="Sidebar"/>
           </Button>
           <Image x:Name="Brand" Width="27" Height="27" RenderOptions.BitmapScalingMode="HighQuality"/>
-          <Button x:Name="BackButton" Style="{StaticResource Icon}" Click="BackClicked" ToolTip="返回  Esc" Visibility="Collapsed">
+          <Button x:Name="BackButton" Style="{StaticResource Icon}" Click="BackClicked" ToolTip="{x:Static res:Words.BackTip}" Visibility="Collapsed">
             <ui:Symbol Kind="Back" Width="20" Height="20"/>
           </Button>
           <TextBlock x:Name="Heading" Text="Open Clipboard" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -84,23 +85,23 @@
         <Border x:Name="Sidebar" Style="{StaticResource Group}" Visibility="Collapsed" Width="182" Padding="7,6,7,7" Margin="16,0,0,14">
           <DockPanel>
             <DockPanel x:Name="SideHeading" DockPanel.Dock="Top" Margin="11,0,3,5">
-              <Button x:Name="FindGroupButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="FindGroupClicked" ToolTip="查找分组" AutomationProperties.Name="查找分组">
+              <Button x:Name="FindGroupButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="FindGroupClicked" ToolTip="{x:Static res:Words.FindGroup}" AutomationProperties.Name="{x:Static res:Words.FindGroup}">
                 <ui:Symbol Kind="Search" Width="16" Height="16"/>
               </Button>
-              <TextBlock x:Name="SideHeadingText" Text="分组" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center"/>
+              <TextBlock x:Name="SideHeadingText" Text="{x:Static res:Words.Group}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center"/>
             </DockPanel>
             <StackPanel DockPanel.Dock="Bottom">
               <Border Style="{StaticResource SeparatorLine}" Margin="8,6"/>
-              <Button x:Name="SideCreate" AutomationProperties.Name="新建分组" Style="{StaticResource Flat}" Click="CreateGroupClicked" HorizontalContentAlignment="Left" ToolTip="新建普通分组  Ctrl+Shift+N">
+              <Button x:Name="SideCreate" AutomationProperties.Name="{x:Static res:Words.NewGroup}" Style="{StaticResource Flat}" Click="CreateGroupClicked" HorizontalContentAlignment="Left" ToolTip="{x:Static res:Words.NewGroupTip}">
                 <StackPanel Orientation="Horizontal">
                   <ui:Symbol Kind="Add" Margin="5,0,10,0"/>
-                  <TextBlock x:Name="CreateLabel" Text="新建分组"/>
+                  <TextBlock x:Name="CreateLabel" Text="{x:Static res:Words.NewGroup}"/>
                 </StackPanel>
               </Button>
-              <Button x:Name="SideDatabase" AutomationProperties.Name="数据库视图" Style="{StaticResource Flat}" Click="DatabaseClicked" HorizontalContentAlignment="Left" ToolTip="在数据库中查看当前分组  Ctrl+D">
+              <Button x:Name="SideDatabase" AutomationProperties.Name="{x:Static res:Words.DatabaseView}" Style="{StaticResource Flat}" Click="DatabaseClicked" HorizontalContentAlignment="Left" ToolTip="{x:Static res:Words.ViewGroupTip}">
                 <StackPanel Orientation="Horizontal">
                   <ui:Symbol Kind="Database" Margin="5,0,10,0"/>
-                  <TextBlock x:Name="DatabaseLabel" Text="数据库视图"/>
+                  <TextBlock x:Name="DatabaseLabel" Text="{x:Static res:Words.DatabaseView}"/>
                 </StackPanel>
               </Button>
             </StackPanel>
@@ -125,7 +126,7 @@
                 <Border x:Name="SearchHint" Style="{StaticResource Key}" Background="{DynamicResource Surface}">
                   <TextBlock Text="Ctrl F" VerticalAlignment="Center"/>
                 </Border>
-                <Button x:Name="ClearSearch" Style="{StaticResource Icon}" ToolTip="清除搜索" Width="24" Height="24"
+                <Button x:Name="ClearSearch" Style="{StaticResource Icon}" ToolTip="{x:Static res:Words.ClearSearch}" Width="24" Height="24"
                         Click="ClearClicked" Visibility="Collapsed">
                   <ui:Symbol Kind="Close" Width="15" Height="15"/>
                 </Button>
@@ -134,17 +135,17 @@
                          Foreground="{DynamicResource Accent}" VerticalAlignment="Center" FontSize="12"
                          AutomationProperties.LiveSetting="Polite" IsHitTestVisible="False"/>
               <Grid>
-              <TextBlock x:Name="Placeholder" Text="搜索内容、来源或文件名" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+              <TextBlock x:Name="Placeholder" Text="{x:Static res:Words.SearchPlaceholder}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                            FontSize="14" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
                 <TextBox x:Name="Search" Padding="0" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center"
-                         MaxLength="160" FontSize="14" AutomationProperties.Name="搜索剪贴板历史" TextChanged="SearchChanged"
+                         MaxLength="160" FontSize="14" AutomationProperties.Name="{x:Static res:Words.SearchHistory}" TextChanged="SearchChanged"
                          GotKeyboardFocus="SearchFocus" LostKeyboardFocus="SearchFocus"/>
               </Grid>
             </DockPanel>
           </Border>
           <DockPanel Grid.Row="1" x:Name="TabBar" Margin="15,0,13,0" VerticalAlignment="Center" LastChildFill="True">
             <Button x:Name="GroupButton" Style="{StaticResource Icon}" DockPanel.Dock="Right" Click="GroupsClicked" Margin="3,0,0,0"
-                    ToolTip="切换分组" AutomationProperties.Name="切换分组">
+                    ToolTip="{x:Static res:Words.SwitchGroup}" AutomationProperties.Name="{x:Static res:Words.SwitchGroup}">
               <ui:Symbol Kind="Down" Width="17" Height="17"/>
             </Button>
             <ScrollViewer x:Name="TabStrip" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Hidden"
@@ -160,7 +161,7 @@
                    PreviewMouseRightButtonDown="BeforeListMenu" PreviewMouseRightButtonUp="ListMenu"
                    PreviewMouseMove="RowDrag" AllowDrop="True" DragEnter="RowDragOver" DragOver="RowDragOver"
                    DragLeave="RowsDragLeave" Drop="RowDrop"
-                   PreviewMouseDoubleClick="DoubleClick" AutomationProperties.Name="历史记录">
+                   PreviewMouseDoubleClick="DoubleClick" AutomationProperties.Name="{x:Static res:Words.History}">
             <ListBox.Template>
               <ControlTemplate TargetType="ListBox">
                 <ScrollViewer x:Name="ListScroll" Focusable="False" CanContentScroll="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -204,26 +205,26 @@
           <Border x:Name="Footer" Grid.Row="3" Height="44" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="10,0,16,0">
             <DockPanel TextElement.FontSize="12" TextElement.Foreground="{DynamicResource Secondary}">
               <Button x:Name="LayoutButton" Style="{StaticResource Icon}" Click="LayoutClicked" DockPanel.Dock="Left"
-                      Height="29" Width="28" AutomationProperties.Name="切换布局">
+                      Height="29" Width="28" AutomationProperties.Name="{x:Static res:Words.SwitchLayout}">
                 <ui:Symbol x:Name="LayoutIcon" Kind="Rich" Width="17" Height="17"/>
               </Button>
               <Button x:Name="RecordButton" Style="{StaticResource Flat}" Click="PauseClicked" Height="29" DockPanel.Dock="Left">
                 <StackPanel Orientation="Horizontal">
                   <Ellipse x:Name="RecordDot" Fill="{DynamicResource Success}" Width="7" Height="7" Margin="1,0,7,0"/>
-                  <TextBlock x:Name="RecordStatus" FontSize="12" Text="记录中"/>
+                  <TextBlock x:Name="RecordStatus" FontSize="12" Text="{x:Static res:Words.Recording}"/>
                 </StackPanel>
               </Button>
               <StackPanel x:Name="ImageTools" Orientation="Horizontal" DockPanel.Dock="Right" Visibility="Collapsed">
-                <Button x:Name="ChooseImage" Style="{StaticResource Flat}" Click="ChooseImageClicked" Height="30" ToolTip="选择一张图片标记  Ctrl+E">
+                <Button x:Name="ChooseImage" Style="{StaticResource Flat}" Click="ChooseImageClicked" Height="30" ToolTip="{x:Static res:Words.PickMarkupTip}">
                   <StackPanel Orientation="Horizontal">
                     <Border Style="{StaticResource Key}"><TextBlock Text="Ctrl+E" VerticalAlignment="Center"/></Border>
-                    <TextBlock Text="标记" VerticalAlignment="Center" Margin="5,0,0,0" FontSize="12"/>
+                    <TextBlock Text="{x:Static res:Words.Markup}" VerticalAlignment="Center" Margin="5,0,0,0" FontSize="12"/>
                   </StackPanel>
                 </Button>
-                <Button x:Name="SavePictures" Style="{StaticResource Flat}" Click="SavePicturesClicked" Height="30" ToolTip="按显示顺序保存所有选中图片  Ctrl+S">
+                <Button x:Name="SavePictures" Style="{StaticResource Flat}" Click="SavePicturesClicked" Height="30" ToolTip="{x:Static res:Words.SaveSelectionTip}">
                   <StackPanel Orientation="Horizontal">
                     <Border Style="{StaticResource Key}"><TextBlock Text="Ctrl+S" VerticalAlignment="Center"/></Border>
-                    <TextBlock Text="保存图片" VerticalAlignment="Center" Margin="5,0,0,0" FontSize="12"/>
+                    <TextBlock Text="{x:Static res:Words.SaveImage}" VerticalAlignment="Center" Margin="5,0,0,0" FontSize="12"/>
                   </StackPanel>
                 </Button>
                 <Button x:Name="PastePictures" Style="{StaticResource Flat}" Click="PastePicturesClicked" Height="30"
@@ -231,21 +232,21 @@
                         Padding="8,0" AutomationProperties.AcceleratorKey="Enter">
                   <StackPanel Orientation="Horizontal">
                     <ui:Symbol Kind="Return" Width="15" Height="15" Margin="0,0,6,0"/>
-                    <TextBlock x:Name="PicturesVerb" Text="逐张粘贴" MaxWidth="118" TextTrimming="CharacterEllipsis"
+                    <TextBlock x:Name="PicturesVerb" Text="{x:Static res:Words.PasteSequence}" MaxWidth="118" TextTrimming="CharacterEllipsis"
                                VerticalAlignment="Center" FontSize="12"/>
                   </StackPanel>
                 </Button>
               </StackPanel>
               <Button x:Name="MixedTools" Style="{StaticResource Flat}" Click="OrganizeClicked" Height="30" DockPanel.Dock="Right" Visibility="Collapsed"
-                      Content="整理到分组  Ctrl+M" FontSize="12"/>
+                      Content="{x:Static res:Words.OrganizeTip}" FontSize="12"/>
               <StackPanel x:Name="TakeTools" Orientation="Horizontal" DockPanel.Dock="Right">
                 <StackPanel Orientation="Horizontal" x:Name="ChooseHint">
                   <Border Style="{StaticResource Key}" Padding="2,0"><ui:Symbol Kind="Up" Width="14" Height="14"/></Border>
                   <Border Style="{StaticResource Key}" Padding="2,0" Margin="3,0,0,0"><ui:Symbol Kind="Down" Width="14" Height="14"/></Border>
-                  <TextBlock Text="选择" VerticalAlignment="Center" Margin="6,0,14,0"/>
+                  <TextBlock Text="{x:Static res:Words.Select}" VerticalAlignment="Center" Margin="6,0,14,0"/>
                 </StackPanel>
                 <Border Style="{StaticResource Key}" Padding="4,0"><ui:Symbol Kind="Return" Width="15" Height="15"/></Border>
-                <TextBlock x:Name="ConfirmVerb" Text="复制" VerticalAlignment="Center" Margin="6,0,0,0"
+                <TextBlock x:Name="ConfirmVerb" Text="{x:Static res:Words.Copy}" VerticalAlignment="Center" Margin="6,0,0,0"
                            MaxWidth="110" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
               <StackPanel Orientation="Horizontal">
@@ -277,7 +278,7 @@
                 VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
                 SelectionChanged="QuickListChanged" PreviewMouseDoubleClick="QuickListConfirmed"
-                AutomationProperties.Name="快速预览候选">
+                AutomationProperties.Name="{x:Static res:Words.PreviewClips}">
             <ListBox.ItemContainerStyle>
               <Style TargetType="ListBoxItem" BasedOn="{StaticResource HistoryItem}">
                 <Setter Property="Tag" Value="Preview"/>
@@ -288,7 +289,7 @@
         <GridSplitter x:Name="QuickDivider" Grid.Column="1" Width="10" Visibility="Collapsed" Background="Transparent"
                       HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
                       DragCompleted="QuickDividerMoved" PreviewMouseDoubleClick="QuickDividerReset" KeyUp="QuickDividerKey"
-                      ToolTip="拖动调整预览宽度，双击恢复默认" AutomationProperties.Name="调整预览宽度" KeyboardIncrement="12">
+                      ToolTip="{x:Static res:Words.ResizePreviewTip}" AutomationProperties.Name="{x:Static res:Words.ResizePreview}" KeyboardIncrement="12">
           <GridSplitter.Template>
             <ControlTemplate TargetType="GridSplitter">
               <Grid Background="Transparent" Margin="0,0,0,16">
@@ -309,7 +310,7 @@
         <ContentControl x:Name="Page" Grid.Column="2" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
       </Grid>
       <Button x:Name="TransferProgress" Grid.Row="2" Margin="16,3,16,12" Padding="12,0" Height="33"
-              Visibility="Collapsed" ToolTip="返回正在处理文件的窗口" Click="ReturnToTransfer"
+              Visibility="Collapsed" ToolTip="{x:Static res:Words.ReturnToTransfer}" Click="ReturnToTransfer"
               Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}"
               HorizontalContentAlignment="Stretch" AutomationProperties.LiveSetting="Polite">
         <DockPanel>
@@ -321,7 +322,7 @@
               Background="{DynamicResource Ink}" CornerRadius="9" Padding="13,8" Visibility="Collapsed">
         <DockPanel>
           <Button x:Name="UndoButton" DockPanel.Dock="Right" Style="{StaticResource Flat}" Foreground="{DynamicResource Card}"
-                  FontWeight="SemiBold" Height="22" Margin="9,0,0,0" Click="UndoClicked" Content="撤销"/>
+                  FontWeight="SemiBold" Height="22" Margin="9,0,0,0" Click="UndoClicked" Content="{x:Static res:Words.Undo}"/>
           <TextBlock x:Name="ToastText" Foreground="{DynamicResource Card}" VerticalAlignment="Center" TextWrapping="Wrap"/>
         </DockPanel>
       </Border>

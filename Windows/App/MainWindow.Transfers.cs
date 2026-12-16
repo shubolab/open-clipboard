@@ -170,7 +170,7 @@ public partial class MainWindow
         var batch = await Task.Run(() => TextLines.Read(path, token, limit), token);
         var known = new HashSet<string>(items.Select(c => c.Digest));
         int existing = batch.Items.Count(c => known.Contains(c.Digest));
-        string destination = group.CanAdd ? "「" + group.Name + "」" : "全部历史";
+        string destination = group.CanAdd ? "「" + group.Label + "」" : "全部历史";
         return new TransferPlan($"导入 {batch.Items.Length:N0} 条到{destination}",
             $"预计新增 {batch.Items.Length - existing:N0} 条，合并已有内容 {existing:N0} 条。\n已忽略空行和 {batch.DuplicateCount:N0} 个重复行。",
             "按原文顺序导入。已有内容会更新时间并保留标题和原分组。" +

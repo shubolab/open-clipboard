@@ -51,7 +51,7 @@ internal sealed class MembershipIndex
             bool join = n < Total;
             string verb = group.Key == Filter.Pinned ? join ? "置顶" : "取消置顶" : join ? "加入" : "移出";
             var hint = n == 0 ? "" : join ? $"−  {n:N0} / {Total:N0}" : "✓";
-            Option(group.Name, hint, $"{group.Name}   ·   已加入 {n:N0} / {Total:N0} 条，选择后{verb}",
+            Option(group.Label, hint, $"{group.Label}   ·   已加入 {n:N0} / {Total:N0} 条，选择后{verb}",
                 () => choose(group.Key, join), group.Key);
         }
 

@@ -1,12 +1,13 @@
 <UserControl x:Class="OpenClipboard.UI.DetailPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="clr-namespace:OpenClipboard"
              xmlns:ui="clr-namespace:OpenClipboard.UI" Foreground="{DynamicResource Ink}">
   <Grid Margin="16,0,16,16">
   <Grid x:Name="Preview">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel x:Name="Summary" Margin="2,0,2,14">
-      <Button x:Name="ViewChoice" DockPanel.Dock="Right" Content="显示格式" Click="SwitchStyle" Visibility="Collapsed"
+      <Button x:Name="ViewChoice" DockPanel.Dock="Right" Content="{x:Static res:Words.ShowFormatting}" Click="SwitchStyle" Visibility="Collapsed"
               Style="{StaticResource Flat}" Height="25" Padding="8,0" Margin="9,0,0,0" Foreground="{DynamicResource Accent}" FontSize="12"/>
       <Grid>
         <DockPanel>
@@ -16,7 +17,7 @@
           <TextBlock x:Name="Info" VerticalAlignment="Center" Foreground="{DynamicResource Secondary}" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
         <Thumb x:Name="DetachHandle" Visibility="Collapsed" Cursor="SizeAll" Focusable="False"
-               AutomationProperties.Name="拖出独立预览" AutomationProperties.AcceleratorKey="Ctrl+Shift+P">
+               AutomationProperties.Name="{x:Static res:Words.DragPreview}" AutomationProperties.AcceleratorKey="Ctrl+Shift+P">
           <Thumb.Template>
             <ControlTemplate TargetType="Thumb">
               <Border x:Name="Over" CornerRadius="4" Background="Transparent"/>
@@ -36,20 +37,20 @@
             BorderBrush="{DynamicResource Edge}" BorderThickness="1" Padding="9,3,3,3" Margin="0,0,0,10">
       <DockPanel>
         <ui:Symbol Kind="Search" Width="17" Height="17" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
-        <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="CloseFindClicked" ToolTip="结束查找  Esc" Focusable="False">
+        <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="CloseFindClicked" ToolTip="{x:Static res:Words.EndFindTip}" Focusable="False">
           <ui:Symbol Kind="Close" Width="15" Height="15"/>
         </Button>
-        <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" ToolTip="下一处  Enter" Click="Next" Focusable="False">
+        <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" ToolTip="{x:Static res:Words.NextMatchTip}" Click="Next" Focusable="False">
           <ui:Symbol Kind="Down" Width="16" Height="16"/>
         </Button>
-        <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" ToolTip="上一处  Shift+Enter" Click="Previous" Focusable="False">
+        <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" ToolTip="{x:Static res:Words.PreviousMatchTip}" Click="Previous" Focusable="False">
           <ui:Symbol Kind="Up" Width="16" Height="16"/>
         </Button>
         <TextBlock DockPanel.Dock="Right" x:Name="FindStatus" Style="{StaticResource Small}" Margin="5,0,5,0" VerticalAlignment="Center"/>
         <Grid>
-          <TextBlock Text="在内容中查找" Foreground="{DynamicResource Muted}" x:Name="FindHint" VerticalAlignment="Center" IsHitTestVisible="False"/>
+          <TextBlock Text="{x:Static res:Words.FindInClip}" Foreground="{DynamicResource Muted}" x:Name="FindHint" VerticalAlignment="Center" IsHitTestVisible="False"/>
           <TextBox x:Name="FindBox" MaxLength="160" VerticalContentAlignment="Center" Padding="0" Background="Transparent"
-                   BorderThickness="0" TextChanged="FindChanged" AutomationProperties.Name="在内容中查找"/>
+                   BorderThickness="0" TextChanged="FindChanged" AutomationProperties.Name="{x:Static res:Words.FindInClip}"/>
         </Grid>
       </DockPanel>
     </Border>
@@ -58,30 +59,30 @@
       <DockPanel>
         <ui:Symbol Kind="Return" Width="17" Height="17" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
         <Button x:Name="ReplaceAll" DockPanel.Dock="Right" Style="{StaticResource Flat}" Foreground="{DynamicResource Accent}"
-                Click="ReplaceAllClicked" Content="全部替换" Height="31" Padding="9,0" ToolTip="区分大小写，可按 Ctrl+Z 撤销"/>
+                Click="ReplaceAllClicked" Content="{x:Static res:Words.ReplaceAll}" Height="31" Padding="9,0" ToolTip="{x:Static res:Words.CaseSensitiveHelp}"/>
         <Button x:Name="Replace" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ReplaceClicked"
-                Content="替换" Height="31" Padding="9,0" ToolTip="替换当前匹配并查找下一处"/>
+                Content="{x:Static res:Words.Replace}" Height="31" Padding="9,0" ToolTip="{x:Static res:Words.ReplaceNextTip}"/>
         <Grid>
-          <TextBlock Text="替换为" Foreground="{DynamicResource Muted}" x:Name="ReplaceHint" VerticalAlignment="Center" IsHitTestVisible="False"/>
+          <TextBlock Text="{x:Static res:Words.ReplaceWith}" Foreground="{DynamicResource Muted}" x:Name="ReplaceHint" VerticalAlignment="Center" IsHitTestVisible="False"/>
           <TextBox x:Name="ReplaceBox" MaxLength="1024" VerticalContentAlignment="Center" Padding="0" Background="Transparent"
-                   BorderThickness="0" TextChanged="ReplacementChanged" AutomationProperties.Name="替换为"/>
+                   BorderThickness="0" TextChanged="ReplacementChanged" AutomationProperties.Name="{x:Static res:Words.ReplaceWith}"/>
         </Grid>
       </DockPanel>
     </Border>
     <Border x:Name="Paging" Visibility="Collapsed" CornerRadius="9" Background="{DynamicResource Overlay}" Margin="0,0,0,10" Padding="4">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-        <Button x:Name="FirstPage" Style="{StaticResource Icon}" Click="GoToStart" ToolTip="第一段" Focusable="False">
+        <Button x:Name="FirstPage" Style="{StaticResource Icon}" Click="GoToStart" ToolTip="{x:Static res:Words.FirstPart}" Focusable="False">
           <ui:Symbol Kind="First"/>
         </Button>
-        <Button x:Name="PrevPage" Style="{StaticResource Icon}" Click="GoBack" ToolTip="上一段  ←" Focusable="False"><ui:Symbol Kind="Left"/></Button>
+        <Button x:Name="PrevPage" Style="{StaticResource Icon}" Click="GoBack" ToolTip="{x:Static res:Words.PreviousPartTip}" Focusable="False"><ui:Symbol Kind="Left"/></Button>
         <Button x:Name="PageChoice" Click="ChoosePage" Style="{StaticResource Flat}" Focusable="False" MinWidth="112" Height="31">
           <StackPanel Orientation="Horizontal">
             <TextBlock x:Name="Position" VerticalAlignment="Center" TextAlignment="Center" Foreground="{DynamicResource Secondary}"/>
             <ui:Symbol x:Name="PickerSymbol" Width="12" Height="12" Kind="Down" Margin="5,0,0,0"/>
           </StackPanel>
         </Button>
-        <Button x:Name="NextPage" Style="{StaticResource Icon}" Click="GoNext" ToolTip="下一段  →" Focusable="False"><ui:Symbol Kind="Right"/></Button>
-        <Button x:Name="LastPage" Style="{StaticResource Icon}" Click="GoToEnd" ToolTip="最后一段" Focusable="False"><ui:Symbol Kind="Last"/></Button>
+        <Button x:Name="NextPage" Style="{StaticResource Icon}" Click="GoNext" ToolTip="{x:Static res:Words.NextPartTip}" Focusable="False"><ui:Symbol Kind="Right"/></Button>
+        <Button x:Name="LastPage" Style="{StaticResource Icon}" Click="GoToEnd" ToolTip="{x:Static res:Words.LastPart}" Focusable="False"><ui:Symbol Kind="Last"/></Button>
       </StackPanel>
     </Border>
     <Border x:Name="Address" Visibility="Collapsed" Background="{DynamicResource Card}" CornerRadius="11" Margin="0,0,0,10" Padding="12">
@@ -89,7 +90,7 @@
         <Button x:Name="Open" DockPanel.Dock="Right" Click="OpenClicked" Style="{StaticResource Flat}" Foreground="{DynamicResource Accent}"
                 Background="{DynamicResource AccentSoft}" Height="30" Margin="8,0,0,0" Padding="10,0" ToolTip="Ctrl + O"/>
         <Button x:Name="LocateOriginal" DockPanel.Dock="Right" Click="LocateClicked" Visibility="Collapsed" Style="{StaticResource Icon}"
-                ToolTip="在资源管理器中定位原文件  Ctrl+Shift+O" AutomationProperties.AcceleratorKey="Ctrl+Shift+O">
+                ToolTip="{x:Static res:Words.RevealFileTip}" AutomationProperties.AcceleratorKey="Ctrl+Shift+O">
           <ui:Symbol Kind="Files" Width="17" Height="17"/>
         </Button>
         <ui:Symbol Kind="Files" Width="20" Height="20" x:Name="AddressIcon" Foreground="{DynamicResource Accent}" Margin="0,0,10,0"/>
@@ -107,35 +108,35 @@
         </DockPanel>
         <DockPanel Margin="0,8,0,0" x:Name="WebActions">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-            <Button x:Name="OpenWeb" Content="浏览器打开" Click="OpenClicked" Style="{StaticResource Flat}" Height="31"
-                    Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}" Padding="9,0" ToolTip="在默认浏览器中打开  Ctrl+O"/>
+            <Button x:Name="OpenWeb" Content="{x:Static res:Words.OpenBrowser}" Click="OpenClicked" Style="{StaticResource Flat}" Height="31"
+                    Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}" Padding="9,0" ToolTip="{x:Static res:Words.OpenBrowserTip}"/>
             <Button x:Name="BrowserMenu" Click="BrowserClicked" Style="{StaticResource Icon}" Width="25" Margin="2,0,0,0"
-                    Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}" ToolTip="选择浏览器">
+                    Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}" ToolTip="{x:Static res:Words.ChooseBrowser}">
               <ui:Symbol Kind="Down" Width="13" Height="13"/>
             </Button>
           </StackPanel>
           <StackPanel Orientation="Horizontal">
-            <Button x:Name="WebToggle" Style="{StaticResource Flat}" Content="加载网页" Background="{DynamicResource Overlay}"
-                    Height="31" Padding="10,0" Click="WebClicked" ToolTip="用临时会话加载网页  F4"/>
+            <Button x:Name="WebToggle" Style="{StaticResource Flat}" Content="{x:Static res:Words.LoadPage}" Background="{DynamicResource Overlay}"
+                    Height="31" Padding="10,0" Click="WebClicked" ToolTip="{x:Static res:Words.LoadPageTip}"/>
             <Button x:Name="WebSound" Style="{StaticResource Icon}" Visibility="Collapsed" Margin="5,0,0,0"
-                    Click="SoundClicked" ToolTip="取消网页静音">
+                    Click="SoundClicked" ToolTip="{x:Static res:Words.UnmutePage}">
               <ui:Symbol x:Name="AudioIcon" Kind="Muted" Width="17" Height="17"/>
             </Button>
             <Button x:Name="WebTitle" Style="{StaticResource Icon}" Visibility="Collapsed" Margin="3,0,0,0"
-                    Click="WebTitleClicked" ToolTip="用网页标题命名  Ctrl+T" AutomationProperties.Name="用网页标题命名">
+                    Click="WebTitleClicked" ToolTip="{x:Static res:Words.PageTitleTip}" AutomationProperties.Name="{x:Static res:Words.UsePageTitle}">
               <ui:Symbol Kind="Text" Width="16" Height="16"/>
             </Button>
           </StackPanel>
         </DockPanel>
         <StackPanel x:Name="WebNaming" Visibility="Collapsed" Margin="0,7,0,0">
           <DockPanel>
-            <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" x:Name="DiscardWebTitle" ToolTip="取消  Esc"
+            <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" x:Name="DiscardWebTitle" ToolTip="{x:Static res:Words.CancelTip}"
                     Click="DiscardTitleClicked" Margin="3,0,0,0"><ui:Symbol Kind="Close" Width="16" Height="16"/></Button>
-            <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" x:Name="SaveWebTitle" Content="保存标题"
+            <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" x:Name="SaveWebTitle" Content="{x:Static res:Words.SaveTitle}"
                     Click="SaveTitleClicked" Background="{DynamicResource AccentSoft}" Foreground="{DynamicResource Accent}"
-                    Height="31" Padding="9,0" Margin="6,0,0,0" ToolTip="保存标题  Enter"/>
+                    Height="31" Padding="9,0" Margin="6,0,0,0" ToolTip="{x:Static res:Words.SaveTitleTip}"/>
             <TextBox x:Name="WebInput" MaxLength="120" Padding="6,3" FontSize="13" VerticalContentAlignment="Center"
-                     AutomationProperties.Name="记录标题"/>
+                     AutomationProperties.Name="{x:Static res:Words.ClipTitle}"/>
           </DockPanel>
           <TextBlock x:Name="NamingNote" Style="{StaticResource Small}" Margin="1,5,0,0" TextTrimming="CharacterEllipsis"
                      TextWrapping="NoWrap"/>
@@ -150,7 +151,7 @@
                       HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
       <TextBox x:Name="Body" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap" IsInactiveSelectionHighlightEnabled="True"
                ScrollViewer.VerticalScrollBarVisibility="Auto" FontSize="15" Padding="14"
-               AutomationProperties.Name="文本内容" TextChanged="Changed" SpellCheck.IsEnabled="False"/>
+               AutomationProperties.Name="{x:Static res:Words.TextContent}" TextChanged="Changed" SpellCheck.IsEnabled="False"/>
       <Border x:Name="WebCard" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"
               CornerRadius="10" Padding="5" Visibility="Collapsed">
         <ContentControl x:Name="WebSurface" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
@@ -159,11 +160,11 @@
               Background="{DynamicResource Card}" CornerRadius="10" Padding="3">
         <RichTextBox x:Name="RichBody" VerticalScrollBarVisibility="Auto" Background="Transparent"
                      IsReadOnly="True" BorderThickness="0" AllowDrop="False" FontSize="15" Padding="11"
-                     AutomationProperties.Name="带格式的预览" Foreground="{DynamicResource Ink}"
+                     AutomationProperties.Name="{x:Static res:Words.StyledPreview}" Foreground="{DynamicResource Ink}"
                      IsInactiveSelectionHighlightEnabled="True" IsDocumentEnabled="False"/>
       </Border>
       <ui:PreviewMatches x:Name="Highlights" IsHitTestVisible="False" ClipToBounds="True"/>
-      <TextBlock x:Name="Hint" Text="在这里输入内容…" Margin="15,15" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
+      <TextBlock x:Name="Hint" Text="{x:Static res:Words.EnterContent}" Margin="15,15" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
       <Border x:Name="PdfCard" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}"
               BorderThickness="1" CornerRadius="11" Visibility="Collapsed" Padding="5"/>
       <Border x:Name="ImageContainer" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}"
@@ -175,7 +176,7 @@
           <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <Border x:Name="Swatch" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource Line}"/>
           <StackPanel Grid.Row="1" Margin="0,12,0,0">
-            <Button x:Name="Hex" Style="{StaticResource Flat}" Click="HexClicked" HorizontalContentAlignment="Stretch" Height="39" ToolTip="复制 HEX">
+            <Button x:Name="Hex" Style="{StaticResource Flat}" Click="HexClicked" HorizontalContentAlignment="Stretch" Height="39" ToolTip="{x:Static res:Words.CopyHex}">
               <DockPanel>
                 <ui:Symbol DockPanel.Dock="Right" Kind="Copy" Width="17" Height="17"/>
                 <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" Text="HEX" Width="55" FontWeight="SemiBold"/>
@@ -183,7 +184,7 @@
               </DockPanel>
             </Button>
             <Border Background="{DynamicResource Line}" Height="1"/>
-            <Button x:Name="Rgb" Style="{StaticResource Flat}" Click="RgbClicked" HorizontalContentAlignment="Stretch" Height="39" ToolTip="复制 RGB">
+            <Button x:Name="Rgb" Style="{StaticResource Flat}" Click="RgbClicked" HorizontalContentAlignment="Stretch" Height="39" ToolTip="{x:Static res:Words.CopyRgb}">
               <DockPanel>
                 <ui:Symbol DockPanel.Dock="Right" Kind="Copy" Width="17" Height="17"/>
                 <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" Text="RGB" Width="55" FontWeight="SemiBold"/>
@@ -200,26 +201,26 @@
         <TextBlock x:Name="Destination" Foreground="White" TextTrimming="CharacterEllipsis" MaxWidth="140"/>
       </Button>
       <Button x:Name="CopyRecord" DockPanel.Dock="Right" Click="SubmitClicked" Visibility="Collapsed" Padding="9,0"
-              Margin="0,0,8,0" ToolTip="按原格式复制整条记录" AutomationProperties.Name="复制整条记录">
+              Margin="0,0,8,0" ToolTip="{x:Static res:Words.CopyOriginalTip}" AutomationProperties.Name="{x:Static res:Words.CopyWhole}">
         <ui:Symbol Kind="Copy" Width="17" Height="17"/>
       </Button>
       <Button x:Name="Commit" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="SubmitClicked" MinWidth="84"/>
-      <Button x:Name="Edit" DockPanel.Dock="Right" Content="编辑" Click="EditClicked" Margin="0,0,8,0"/>
-      <Button x:Name="Share" DockPanel.Dock="Right" Click="ShareClicked" Margin="0,0,8,0" ToolTip="共享整条记录  Alt+K"
-              Padding="9,0" AutomationProperties.Name="共享整条记录">
+      <Button x:Name="Edit" DockPanel.Dock="Right" Content="{x:Static res:Words.Edit}" Click="EditClicked" Margin="0,0,8,0"/>
+      <Button x:Name="Share" DockPanel.Dock="Right" Click="ShareClicked" Margin="0,0,8,0" ToolTip="{x:Static res:Words.ShareWholeTip}"
+              Padding="9,0" AutomationProperties.Name="{x:Static res:Words.ShareWhole}">
         <ui:Symbol Kind="Share" Width="17" Height="17"/>
       </Button>
-      <Button x:Name="Export" DockPanel.Dock="Right" Click="ExportClicked" Margin="0,0,8,0" ToolTip="另存为  Ctrl+S" Padding="9,0">
+      <Button x:Name="Export" DockPanel.Dock="Right" Click="ExportClicked" Margin="0,0,8,0" ToolTip="{x:Static res:Words.SaveAsTip}" Padding="9,0">
         <ui:Symbol Kind="Save" Width="17" Height="17"/>
       </Button>
-      <Button x:Name="FindButton" DockPanel.Dock="Right" Click="FindClicked" Margin="0,0,8,0" ToolTip="在内容中查找  Ctrl+F" Padding="9,0">
+      <Button x:Name="FindButton" DockPanel.Dock="Right" Click="FindClicked" Margin="0,0,8,0" ToolTip="{x:Static res:Words.FindInClipTip}" Padding="9,0">
         <ui:Symbol Kind="Search" Width="17" Height="17"/>
       </Button>
       <StackPanel x:Name="Matches" DockPanel.Dock="Left" Orientation="Horizontal" Margin="0,0,8,0" Visibility="Collapsed">
-        <Button Style="{StaticResource Icon}" ToolTip="上一处  Shift+F3" Background="{DynamicResource Card}" Click="Previous">
+        <Button Style="{StaticResource Icon}" ToolTip="{x:Static res:Words.PreviousF3}" Background="{DynamicResource Card}" Click="Previous">
           <ui:Symbol Kind="Up" Width="16" Height="16"/>
         </Button>
-        <Button Style="{StaticResource Icon}" ToolTip="下一处  F3" Background="{DynamicResource Card}" Margin="4,0,0,0" Click="Next">
+        <Button Style="{StaticResource Icon}" ToolTip="{x:Static res:Words.NextF3}" Background="{DynamicResource Card}" Margin="4,0,0,0" Click="Next">
           <ui:Symbol Kind="Down" Width="16" Height="16"/>
         </Button>
       </StackPanel>

@@ -11,7 +11,7 @@ public partial class GroupPicker : UserControl
 {
     private sealed class Option(ClipGroup? group, string state, int count)
     {
-        public string Label => group?.Name ?? "无";
+        public string Label => group?.Label ?? "无";
         public string Key => group?.Key ?? "";
         public int Members => count;
         public string State => state;

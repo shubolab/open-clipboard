@@ -77,7 +77,7 @@ public partial class MainWindow
                 QuickScope.ToolTip = null;
                 return;
             }
-            QuickScope.Text = Search.Text.Trim() is { Length: > 0 } term ? $"{ActiveGroup.Name} · {term}" : ActiveGroup.Name;
+            QuickScope.Text = Search.Text.Trim() is { Length: > 0 } term ? $"{ActiveGroup.Label} · {term}" : ActiveGroup.Label;
             QuickScope.ToolTip = QuickScope.Text;
             QuickPosition.Text = $"{quickIndex + 1:N0} / {List.Items.Count:N0}";
             QuickList.IsEnabled = !Busy;

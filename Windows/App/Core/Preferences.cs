@@ -5,6 +5,7 @@ using System.Runtime.Serialization;
 namespace OpenClipboard.Core;
 
 internal enum ViewMode { Rich, Compact, Grid }
+internal enum UiLanguage { System, Chinese, English }
 internal enum ResumeMode { UnlessCopied, Always, Reset }
 internal enum CaptureTone { Drop, Wood, Bell, Glass, Pluck, Bubble, Soft, Pair }
 internal enum WatchMode { Notifications, Adaptive, TenthSecond, HalfSecond, Second }
@@ -57,6 +58,7 @@ internal sealed class Preferences
     [DataMember] public int ItemMiB { get; set; } = 16;
     [DataMember] public Exclusion[] Rules { get; set; } = [];
     [DataMember] public string Theme { get; set; } = "System";
+    [DataMember(EmitDefaultValue = false)] public UiLanguage Language { get; set; }
     [DataMember(EmitDefaultValue = false)] public bool OriginalRichColors { get; set; }
     [DataMember] public int Limit { get; set; } = 300;
     // Older payloads deserialize the missing field to zero. Never tighten the
@@ -115,6 +117,7 @@ internal sealed class Preferences
         if (!Enum.IsDefined(typeof(PanelAnchor), Anchor)) Anchor = PanelAnchor.Previous;
         if (!Enum.IsDefined(typeof(HexRecognition), HexMode)) HexMode = HexRecognition.WithHash;
         if (Theme is not ("Light" or "Dark")) Theme = "System";
+        if (!Enum.IsDefined(typeof(UiLanguage), Language)) Language = UiLanguage.System;
         if (Limit is < 1 or > 10000) Limit = 300;
         if (HistoryMiB is < 0 or > Capacity.MaxMiB) HistoryMiB = 0;
         if (Retention > 36500 || Retention < 0 && Retention is not (-1 or -2 or -6 or -12)) Retention = 0;

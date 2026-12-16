@@ -1,7 +1,8 @@
 <Window x:Class="OpenClipboard.UI.DatabaseWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:OpenClipboard.UI"
-        Title="剪贴板数据库 · Open Clipboard" Width="962" Height="670" MinWidth="724" MinHeight="420"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:res="clr-namespace:OpenClipboard" xmlns:ui="clr-namespace:OpenClipboard.UI"
+        Title="{x:Static res:Words.DatabaseTitle}" Width="962" Height="670" MinWidth="724" MinHeight="420"
         WindowStyle="None" WindowStartupLocation="CenterScreen" ResizeMode="CanResize"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" Background="{DynamicResource Surface}"
         FontFamily="{StaticResource Interface}" FontSize="13" Foreground="{DynamicResource Ink}" PreviewKeyDown="OnKey">
@@ -97,30 +98,30 @@
         </Border>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <Button x:Name="TransferProgress" Click="ReturnToTransfer" Visibility="Collapsed" MaxWidth="240"
-                  Height="32" Padding="12,0" ToolTip="返回正在处理文件的窗口" AutomationProperties.LiveSetting="Polite"
+                  Height="32" Padding="12,0" ToolTip="{x:Static res:Words.ReturnToTransfer}" AutomationProperties.LiveSetting="Polite"
                   Background="{DynamicResource AccentSoft}" Foreground="{DynamicResource Accent}">
             <DockPanel>
               <ui:Symbol Kind="Detach" DockPanel.Dock="Right" Width="15" Height="15" Margin="8,0,0,0"/>
               <TextBlock x:Name="TransferStage" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
             </DockPanel>
           </Button>
-          <Button x:Name="Import" Height="32" Click="ImportClicked" Padding="12,0" Margin="0,0,8,0" AutomationProperties.Name="导入">
+          <Button x:Name="Import" Height="32" Click="ImportClicked" Padding="12,0" Margin="0,0,8,0" AutomationProperties.Name="{x:Static res:Words.Import}">
             <StackPanel Orientation="Horizontal">
-              <TextBlock Text="导入"/><ui:Symbol Kind="Down" Width="13" Height="13" Margin="7,0,0,0"/>
+              <TextBlock Text="{x:Static res:Words.Import}"/><ui:Symbol Kind="Down" Width="13" Height="13" Margin="7,0,0,0"/>
             </StackPanel>
           </Button>
-          <Button x:Name="Export" Click="ExportClicked" Height="32" Padding="12,0" AutomationProperties.Name="导出">
+          <Button x:Name="Export" Click="ExportClicked" Height="32" Padding="12,0" AutomationProperties.Name="{x:Static res:Words.Export}">
             <StackPanel Orientation="Horizontal">
-              <TextBlock Text="导出"/><ui:Symbol Kind="Down" Width="13" Height="13" Margin="7,0,0,0"/>
+              <TextBlock Text="{x:Static res:Words.Export}"/><ui:Symbol Kind="Down" Width="13" Height="13" Margin="7,0,0,0"/>
             </StackPanel>
           </Button>
           <Border Width="1" Height="18" Background="{DynamicResource Edge}" Margin="14,0,10,0"/>
-          <Button Style="{StaticResource Icon}" Click="MinimizeClicked" ToolTip="最小化"><ui:Symbol Kind="Minimize" Width="15"/></Button>
-          <Button Style="{StaticResource Icon}" Click="MaximizeClicked" ToolTip="最大化或还原"><ui:Symbol Kind="Maximize" Width="15"/></Button>
-          <Button Style="{StaticResource Icon}" Click="CloseClicked" ToolTip="关闭数据库  Esc"><ui:Symbol Kind="Close"/></Button>
+          <Button Style="{StaticResource Icon}" Click="MinimizeClicked" ToolTip="{x:Static res:Words.Minimize}"><ui:Symbol Kind="Minimize" Width="15"/></Button>
+          <Button Style="{StaticResource Icon}" Click="MaximizeClicked" ToolTip="{x:Static res:Words.ZoomWindow}"><ui:Symbol Kind="Maximize" Width="15"/></Button>
+          <Button Style="{StaticResource Icon}" Click="CloseClicked" ToolTip="{x:Static res:Words.CloseDatabaseTip}"><ui:Symbol Kind="Close"/></Button>
         </StackPanel>
         <StackPanel VerticalAlignment="Center">
-          <TextBlock x:Name="Heading" Text="剪贴板数据库" FontSize="18" FontWeight="SemiBold"/>
+          <TextBlock x:Name="Heading" Text="{x:Static res:Words.Database}" FontSize="18" FontWeight="SemiBold"/>
           <TextBlock x:Name="Totals" Margin="0,3,6,0" FontSize="12" Foreground="{DynamicResource Secondary}" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
       </DockPanel>
@@ -129,29 +130,29 @@
           <DockPanel>
             <ui:Symbol Kind="Down" DockPanel.Dock="Right" Width="14" Margin="6,0,0,0" Foreground="{DynamicResource Muted}"/>
             <ui:Symbol Kind="Files" DockPanel.Dock="Left" Width="16" Margin="0,0,8,0" Foreground="{DynamicResource Accent}"/>
-            <TextBlock x:Name="ScopeName" Text="全部记录" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <TextBlock x:Name="ScopeName" Text="{x:Static res:Words.AllClips}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
           </DockPanel>
         </Button>
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="10,0,0,0">
-          <Button x:Name="Eye" Style="{StaticResource Tool}" Click="PreviewClicked" ToolTip="预览所选记录  Space"><ui:Symbol Kind="Preview" Width="20" Height="20"/></Button>
-          <Button x:Name="Pin" Style="{StaticResource Tool}" Click="PinClicked" ToolTip="置顶或取消置顶  Ctrl+P"><ui:Symbol Kind="Pin"/></Button>
-          <Button x:Name="Membership" Style="{StaticResource Tool}" Click="MembersClicked" ToolTip="调整分组  Ctrl+M"><ui:Symbol Kind="Files"/></Button>
-          <Button x:Name="Delete" Style="{StaticResource Tool}" Click="DeleteClicked" ToolTip="从数据库删除  Del"><ui:Symbol Kind="Trash"/></Button>
+          <Button x:Name="Eye" Style="{StaticResource Tool}" Click="PreviewClicked" ToolTip="{x:Static res:Words.PreviewSelectionTip}"><ui:Symbol Kind="Preview" Width="20" Height="20"/></Button>
+          <Button x:Name="Pin" Style="{StaticResource Tool}" Click="PinClicked" ToolTip="{x:Static res:Words.PinSelectionTip}"><ui:Symbol Kind="Pin"/></Button>
+          <Button x:Name="Membership" Style="{StaticResource Tool}" Click="MembersClicked" ToolTip="{x:Static res:Words.ManageGroupsTip}"><ui:Symbol Kind="Files"/></Button>
+          <Button x:Name="Delete" Style="{StaticResource Tool}" Click="DeleteClicked" ToolTip="{x:Static res:Words.DeleteClipTip}"><ui:Symbol Kind="Trash"/></Button>
         </StackPanel>
         <Border BorderThickness="1" BorderBrush="{DynamicResource Edge}" Background="{DynamicResource Card}" CornerRadius="9">
           <DockPanel>
             <Button x:Name="Mode" DockPanel.Dock="Left" Style="{StaticResource Flat}" Click="ModeClicked" Padding="10,0" Margin="2,1">
               <StackPanel Orientation="Horizontal">
-                <TextBlock x:Name="ModeName" Text="记录 ID"/><ui:Symbol Kind="Down" Width="13" Height="13" Margin="6,0,0,0"/>
+                <TextBlock x:Name="ModeName" Text="{x:Static res:Words.ClipId}"/><ui:Symbol Kind="Down" Width="13" Height="13" Margin="6,0,0,0"/>
               </StackPanel>
             </Button>
             <Border Background="{DynamicResource Edge}" Width="1" Height="16" Margin="0,0,10,0"/>
             <ui:Symbol Kind="Search" Foreground="{DynamicResource Muted}" Width="16" Height="16" Margin="0,0,3,0"/>
-            <Button x:Name="Reset" Style="{StaticResource Icon}" DockPanel.Dock="Right" ToolTip="清除搜索" Visibility="Collapsed" Click="ClearClicked">
+            <Button x:Name="Reset" Style="{StaticResource Icon}" DockPanel.Dock="Right" ToolTip="{x:Static res:Words.ClearSearch}" Visibility="Collapsed" Click="ClearClicked">
               <ui:Symbol Kind="Close" Width="14" Height="14"/>
             </Button>
             <Grid>
-              <TextBox x:Name="Search" TextChanged="SearchChanged" AutomationProperties.Name="搜索数据库" MaxLength="1024" VerticalContentAlignment="Center"
+              <TextBox x:Name="Search" TextChanged="SearchChanged" AutomationProperties.Name="{x:Static res:Words.SearchDatabase}" MaxLength="1024" VerticalContentAlignment="Center"
                        Background="Transparent" BorderThickness="0" Padding="6,0" Margin="0,1,3,1"/>
               <TextBlock x:Name="Hint" Margin="8,0" IsHitTestVisible="False" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
             </Grid>
@@ -167,14 +168,14 @@
                     Background="{DynamicResource Card}" BorderThickness="0" Foreground="{DynamicResource Ink}" RowHeight="53"
                     VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" ColumnHeaderHeight="34"
                     Sorting="Sort" SelectionChanged="SelectionChanged" PreviewMouseDoubleClick="DoubleClick"
-                    PreviewMouseRightButtonDown="PrepareMenu" PreviewMouseRightButtonUp="RightClick" AutomationProperties.Name="剪贴记录">
+                    PreviewMouseRightButtonDown="PrepareMenu" PreviewMouseRightButtonUp="RightClick" AutomationProperties.Name="{x:Static res:Words.Clips}">
             <DataGrid.Columns>
               <DataGridTemplateColumn Header="ID" SortMemberPath="Id" Width="72" MinWidth="57" CanUserSort="True">
                 <DataGridTemplateColumn.CellTemplate><DataTemplate>
                   <TextBlock Text="{Binding Id}" FontFamily="Consolas" Foreground="{DynamicResource Secondary}" ToolTip="{Binding Info}" TextTrimming="CharacterEllipsis"/>
                 </DataTemplate></DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTemplateColumn Header="文本" SortMemberPath="Text" Width="*" MinWidth="185" CanUserSort="True">
+              <DataGridTemplateColumn Header="{x:Static res:Words.Text}" SortMemberPath="Text" Width="*" MinWidth="185" CanUserSort="True">
                 <DataGridTemplateColumn.CellTemplate><DataTemplate>
                   <DockPanel DataContext="{Binding Row}">
                     <Border x:Name="Tile" DockPanel.Dock="Left" Width="31" Height="31" CornerRadius="8" Background="{DynamicResource TextTile}" Margin="0,0,10,0">
@@ -209,17 +210,17 @@
                   </DataTemplate.Triggers>
                 </DataTemplate></DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTemplateColumn Header="复制时间" SortMemberPath="Copied" Width="164" MinWidth="105" CanUserSort="True" SortDirection="Descending">
+              <DataGridTemplateColumn Header="{x:Static res:Words.Copied}" SortMemberPath="Copied" Width="164" MinWidth="105" CanUserSort="True" SortDirection="Descending">
                 <DataGridTemplateColumn.CellTemplate><DataTemplate>
                   <TextBlock Text="{Binding Time}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Time}" FontSize="12" Foreground="{DynamicResource Secondary}"/>
                 </DataTemplate></DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTemplateColumn Header="文本长度" SortMemberPath="Length" Width="95" MinWidth="78" CanUserSort="True">
+              <DataGridTemplateColumn Header="{x:Static res:Words.TextLength}" SortMemberPath="Length" Width="95" MinWidth="78" CanUserSort="True">
                 <DataGridTemplateColumn.CellTemplate><DataTemplate>
                   <TextBlock Text="{Binding Length, StringFormat={}{0:N0}}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Secondary}"/>
                 </DataTemplate></DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTemplateColumn Header="分组" SortMemberPath="Groups" Width="145" MinWidth="86" CanUserSort="True">
+              <DataGridTemplateColumn Header="{x:Static res:Words.Group}" SortMemberPath="Groups" Width="145" MinWidth="86" CanUserSort="True">
                 <DataGridTemplateColumn.CellTemplate><DataTemplate>
                   <DockPanel>
                     <ui:Symbol Kind="Pin" Width="14" Height="14" Foreground="{DynamicResource Accent}" Visibility="{Binding Row.PinVisible}" Margin="0,0,5,0"/>
@@ -232,7 +233,7 @@
         </Border>
         <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
           <ui:Symbol Kind="Search" Width="29" Height="29" Foreground="{DynamicResource Muted}"/>
-          <TextBlock x:Name="EmptyText" Text="没有匹配的记录" FontSize="15" FontWeight="SemiBold" Margin="0,13,0,2" HorizontalAlignment="Center"/>
+          <TextBlock x:Name="EmptyText" Text="{x:Static res:Words.NoMatches}" FontSize="15" FontWeight="SemiBold" Margin="0,13,0,2" HorizontalAlignment="Center"/>
           <TextBlock x:Name="EmptyHint" Style="{StaticResource Small}" HorizontalAlignment="Center"/>
         </StackPanel>
         <Border x:Name="Inspector" Width="410" HorizontalAlignment="Right" Visibility="Collapsed" CornerRadius="12"
@@ -240,8 +241,8 @@
           <Border.Effect><DropShadowEffect Color="#13162D" Direction="180" BlurRadius="24" Opacity="0.16" ShadowDepth="5"/></Border.Effect>
           <DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="16,8,12,8">
-              <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="DismissPreview" ToolTip="关闭预览  Esc"><ui:Symbol Kind="Close" Width="16"/></Button>
-              <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="DetachClicked" ToolTip="在独立窗口预览  Ctrl+Shift+P"><ui:Symbol Kind="Detach"/></Button>
+              <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="DismissPreview" ToolTip="{x:Static res:Words.ClosePreviewTip}"><ui:Symbol Kind="Close" Width="16"/></Button>
+              <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="DetachClicked" ToolTip="{x:Static res:Words.PopOutTip}"><ui:Symbol Kind="Detach"/></Button>
               <TextBlock x:Name="InspectorTitle" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </DockPanel>
             <ContentControl x:Name="PreviewContent" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
@@ -250,11 +251,11 @@
       </Grid>
       <DockPanel Grid.Row="3" LastChildFill="True">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="14,0,0,0">
-          <Button x:Name="Dismiss" Click="CancelDelete" Content="取消" Height="29" Margin="0,0,8,0" Visibility="Collapsed"/>
-          <Button x:Name="Action" Click="ActionClicked" Height="29" Content="撤销" Visibility="Collapsed"/>
+          <Button x:Name="Dismiss" Click="CancelDelete" Content="{x:Static res:Words.Cancel}" Height="29" Margin="0,0,8,0" Visibility="Collapsed"/>
+          <Button x:Name="Action" Click="ActionClicked" Height="29" Content="{x:Static res:Words.Undo}" Visibility="Collapsed"/>
           <StackPanel x:Name="FooterHint" Orientation="Horizontal" VerticalAlignment="Center">
             <ui:Symbol Kind="Shield" Foreground="{DynamicResource Muted}" Width="14" Height="14" Margin="0,0,5,0"/>
-            <TextBlock Text="仅保存在本机" Foreground="{DynamicResource Muted}" FontSize="12"/>
+            <TextBlock Text="{x:Static res:Words.StoredLocally}" Foreground="{DynamicResource Muted}" FontSize="12"/>
           </StackPanel>
         </StackPanel>
         <TextBlock x:Name="Status" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis"/>

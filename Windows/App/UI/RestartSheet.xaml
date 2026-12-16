@@ -1,6 +1,7 @@
 <UserControl x:Class="OpenClipboard.UI.RestartSheet"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="clr-namespace:OpenClipboard"
              xmlns:ui="clr-namespace:OpenClipboard.UI"
              Background="#850E1121" Foreground="{DynamicResource Ink}"
              KeyboardNavigation.TabNavigation="Cycle" FontFamily="{StaticResource Interface}" UseLayoutRounding="True">
@@ -12,17 +13,17 @@
           <Border Width="38" Height="38" Margin="0,0,12,0" Background="{DynamicResource AccentSoft}" CornerRadius="10">
             <ui:Symbol Kind="Refresh" Width="21" Height="21" Foreground="{DynamicResource Accent}"/>
           </Border>
-          <TextBlock FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Text="上次可能未正常退出"/>
+          <TextBlock FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Text="{x:Static res:Words.PossiblyInterrupted}"/>
         </DockPanel>
         <TextBlock Margin="0,14,0,8" TextWrapping="Wrap" LineHeight="22"
-                   Text="要在应用意外退出或无响应时，让 Windows 提示重新打开吗？确认后，应用将在托盘中继续运行。"/>
+                   Text="{x:Static res:Words.RestartOffer}"/>
         <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap"
-                   Text="运行至少 1 分钟后，系统才可能提示。暂停记录会保持暂停，未保存的编辑内容无法恢复。"/>
+                   Text="{x:Static res:Words.RestartHelp}"/>
         <Border Style="{StaticResource SeparatorLine}" Margin="0,14,0,0"/>
-        <CheckBox x:Name="Never" Style="{StaticResource Switch}" Content="不再显示此建议" Margin="0,2,0,10"/>
+        <CheckBox x:Name="Never" Style="{StaticResource Switch}" Content="{x:Static res:Words.DismissRestart}" Margin="0,2,0,10"/>
         <UniformGrid Columns="2">
-          <Button x:Name="Later" Content="暂不开启" Margin="0,0,4,0" IsDefault="True" ToolTip="保持关闭  Enter"/>
-          <Button x:Name="Enable" Content="开启提示" Margin="4,0,0,0" Style="{StaticResource Primary}"/>
+          <Button x:Name="Later" Content="{x:Static res:Words.NotNow}" Margin="0,0,4,0" IsDefault="True" ToolTip="{x:Static res:Words.KeepOffTip}"/>
+          <Button x:Name="Enable" Content="{x:Static res:Words.EnableRestart}" Margin="4,0,0,0" Style="{StaticResource Primary}"/>
         </UniformGrid>
       </StackPanel>
     </ScrollViewer>

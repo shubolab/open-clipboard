@@ -1,6 +1,7 @@
 <UserControl x:Class="OpenClipboard.UI.GroupChoiceSheet"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="clr-namespace:OpenClipboard"
              xmlns:ui="clr-namespace:OpenClipboard.UI"
              Foreground="{DynamicResource Ink}" Background="#850E1121"
              KeyboardNavigation.TabNavigation="Cycle" UseLayoutRounding="True">
@@ -9,7 +10,7 @@
     <DockPanel>
       <DockPanel DockPanel.Dock="Top" Margin="18,12,12,12">
         <Button DockPanel.Dock="Right" Click="CancelClicked" Style="{StaticResource Icon}"
-                ToolTip="取消  Esc" AutomationProperties.Name="取消">
+                ToolTip="{x:Static res:Words.CancelTip}" AutomationProperties.Name="{x:Static res:Words.Cancel}">
           <ui:Symbol Kind="Close" Width="16"/>
         </Button>
         <ui:Symbol Kind="Files" Width="18" Height="18" Foreground="{DynamicResource Accent}" Margin="0,0,9,0"/>

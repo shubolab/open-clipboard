@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:res="clr-namespace:OpenClipboard"
                     xmlns:ui="clr-namespace:OpenClipboard.UI"
                     x:Class="OpenClipboard.UI.HistoryList">
   <ResourceDictionary.MergedDictionaries>
@@ -54,13 +55,13 @@
             <Border x:Name="Tools" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Right"
                     CornerRadius="7" Margin="0,0,8,6" Background="{DynamicResource Card}" BorderThickness="1" BorderBrush="{DynamicResource Line}">
               <StackPanel Orientation="Horizontal">
-                <Button Style="{StaticResource CardAction}" ToolTip="复制  Ctrl+C" Tag="Copy" Click="ActionClick">
+                <Button Style="{StaticResource CardAction}" ToolTip="{x:Static res:Words.CopyTip}" Tag="Copy" Click="ActionClick">
                   <ui:Symbol Kind="Copy" Width="16" Height="16"/>
                 </Button>
-                <Button x:Name="Pin" Style="{StaticResource CardAction}" ToolTip="置顶  Ctrl+P" Tag="Pin" Click="ActionClick">
+                <Button x:Name="Pin" Style="{StaticResource CardAction}" ToolTip="{x:Static res:Words.PinTip}" Tag="Pin" Click="ActionClick">
                   <ui:Symbol Kind="Pin" Width="16" Height="16"/>
                 </Button>
-                <Button Style="{StaticResource CardAction}" ToolTip="更多操作" Tag="More" Click="ActionClick">
+                <Button Style="{StaticResource CardAction}" ToolTip="{x:Static res:Words.More}" Tag="More" Click="ActionClick">
                   <ui:Symbol Kind="More" Width="17" Height="17"/>
                 </Button>
               </StackPanel>
@@ -151,7 +152,7 @@
               <Setter TargetName="Tile" Property="Background" Value="{Binding FileImage}"/>
             </DataTrigger>
             <DataTrigger Binding="{Binding Clip.Pinned}" Value="True">
-              <Setter TargetName="Pin" Property="ToolTip" Value="取消置顶  Ctrl+P"/>
+              <Setter TargetName="Pin" Property="ToolTip" Value="{x:Static res:Words.UnpinTip}"/>
               <Setter TargetName="Pin" Property="Foreground" Value="{DynamicResource Accent}"/>
             </DataTrigger>
             <Trigger Property="IsMouseOver" Value="True">
@@ -217,10 +218,10 @@
             <Border x:Name="Tools" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Right"
                     CornerRadius="7" Margin="0,0,7,5" Background="{DynamicResource Card}" BorderThickness="1" BorderBrush="{DynamicResource Line}">
               <StackPanel Orientation="Horizontal">
-                <Button Style="{StaticResource CardAction}" ToolTip="复制  Ctrl+C" Tag="Copy" Click="ActionClick">
+                <Button Style="{StaticResource CardAction}" ToolTip="{x:Static res:Words.CopyTip}" Tag="Copy" Click="ActionClick">
                   <ui:Symbol Kind="Copy" Width="16" Height="16"/>
                 </Button>
-                <Button Style="{StaticResource CardAction}" ToolTip="更多操作" Tag="More" Click="ActionClick">
+                <Button Style="{StaticResource CardAction}" ToolTip="{x:Static res:Words.More}" Tag="More" Click="ActionClick">
                   <ui:Symbol Kind="More" Width="17" Height="17"/>
                 </Button>
               </StackPanel>

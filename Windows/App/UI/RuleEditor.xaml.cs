@@ -23,10 +23,11 @@ public partial class RuleEditor : UserControl
         ("RTF", "public.rtf"), ("颜色", "com.apple.cocoa.pasteboard.color")
     ];
     private RuleField field;
+    private string selectedValue = "";
     internal event Action? Removed;
     internal event Action? Changed;
     internal event Action? ChooseSource;
-    internal SmartRule Rule => new(field, Input.Visibility == Visibility.Visible ? Input.Text : ValueName.Text);
+    internal SmartRule Rule => new(field, Input.Visibility == Visibility.Visible ? Input.Text : selectedValue);
 
     internal RuleEditor(SmartRule rule)
     {
@@ -34,12 +35,12 @@ public partial class RuleEditor : UserControl
         Set(rule);
     }
 
-    internal static void Pick(Button owner, IEnumerable<string> options, Action<string> select)
+    internal static void Pick(Button owner, IEnumerable<string> options, Action<string> select, Func<string, string>? label = null)
     {
         var menu = new ContextMenu { PlacementTarget = owner, Placement = PlacementMode.Bottom };
         foreach (string option in options)
         {
-            var entry = new MenuItem { Header = new TextBlock { Text = option } };
+            var entry = new MenuItem { Header = new TextBlock { Text = label?.Invoke(option) ?? option } };
             entry.Click += (_, _) => select(option);
             menu.Items.Add(entry);
         }
@@ -59,7 +60,8 @@ public partial class RuleEditor : UserControl
         Input.MaxLength = SmartRule.ValueLimit(field);
         AutomationProperties.SetName(Input, Fields[(int)field] + " · 条件内容");
         AutomationProperties.SetName(Field, Fields[(int)field] + " · 更改条件");
-        ValueName.Text = dropdown ? rule.Value : "";
+        selectedValue = dropdown ? rule.Value : "";
+        ValueName.Text = Words.RuleValue(selectedValue);
         Hint.Text = field switch
         {
             RuleField.Body => "保留两端空格",
@@ -112,7 +114,7 @@ public partial class RuleEditor : UserControl
         if (next == field && (field is not (RuleField.Date or RuleField.PortableDate) || Choice.IsVisible)) return;
         Set(new SmartRule(next, next switch
         {
-            RuleField.Kind => "文本", RuleField.Date or RuleField.PortableDate => "今天",
+            RuleField.Kind => SmartRule.Kinds[0], RuleField.Date or RuleField.PortableDate => SmartRule.Dates[0],
             RuleField.PastDays => "7", _ => ""
         }));
         if (Input.IsVisible) { Input.Focus(); Input.SelectAll(); }
@@ -147,7 +149,7 @@ public partial class RuleEditor : UserControl
         {
             Set(new SmartRule(field, value == "指定日期…" ? DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : value));
             if (Input.IsVisible) { Input.Focus(); Input.SelectAll(); }
-        });
+        }, Words.RuleValue);
 
     private void UpdateHint() => Hint.Visibility = Input.Visibility == Visibility.Visible && Input.Text.Length == 0
         ? Visibility.Visible : Visibility.Collapsed;

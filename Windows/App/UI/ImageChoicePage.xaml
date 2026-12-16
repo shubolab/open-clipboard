@@ -1,6 +1,7 @@
 <UserControl x:Class="OpenClipboard.UI.ImageChoicePage"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:OpenClipboard.UI"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:res="clr-namespace:OpenClipboard" xmlns:ui="clr-namespace:OpenClipboard.UI"
         Background="#850E1121" KeyboardNavigation.TabNavigation="Cycle" WindowChrome.IsHitTestVisibleInChrome="True"
         FontFamily="{StaticResource Interface}" FontSize="13"
         Foreground="{DynamicResource Ink}" TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
@@ -12,9 +13,9 @@
       </Grid.RowDefinitions>
       <DockPanel Margin="18,0,12,0">
         <Button DockPanel.Dock="Right" Style="{StaticResource Icon}"
-                Click="CancelClicked" ToolTip="取消  Esc"><ui:Symbol Kind="Close"/></Button>
+                Click="CancelClicked" ToolTip="{x:Static res:Words.CancelTip}"><ui:Symbol Kind="Close"/></Button>
         <ui:Symbol Kind="Image" Width="20" Height="20" Foreground="{DynamicResource Accent}"/>
-        <TextBlock Text="选择要标记的图片" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" Margin="9,0,12,0"/>
+        <TextBlock Text="{x:Static res:Words.ChooseMarkup}" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" Margin="9,0,12,0"/>
         <TextBlock x:Name="Number" FontSize="12" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center"/>
       </DockPanel>
       <Border Grid.Row="1" Style="{StaticResource Group}" Margin="16,0" Padding="8">
@@ -26,23 +27,23 @@
       </Border>
       <Grid Grid.Row="2" Margin="16,4,16,0" MaxWidth="486">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <Button x:Name="Previous" Style="{StaticResource Icon}" Click="PreviousClicked" ToolTip="上一张  ←">
+        <Button x:Name="Previous" Style="{StaticResource Icon}" Click="PreviousClicked" ToolTip="{x:Static res:Words.PreviousImageTip}">
           <ui:Symbol Kind="Left"/>
         </Button>
         <Viewbox Grid.Column="1" StretchDirection="DownOnly" Margin="8,0">
           <StackPanel x:Name="Strip" Orientation="Horizontal"/>
         </Viewbox>
-        <Button x:Name="Next" Grid.Column="2" Style="{StaticResource Icon}" Click="NextClicked" ToolTip="下一张  →">
+        <Button x:Name="Next" Grid.Column="2" Style="{StaticResource Icon}" Click="NextClicked" ToolTip="{x:Static res:Words.NextImageTip}">
           <ui:Symbol Kind="Right"/>
         </Button>
       </Grid>
       <Border Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="18,0">
         <DockPanel>
           <Button x:Name="Choose" DockPanel.Dock="Right" Click="ConfirmClicked" Style="{StaticResource Primary}"
-                  MinWidth="110" Margin="14,0,0,0" ToolTip="标记当前图片  Enter">
+                  MinWidth="110" Margin="14,0,0,0" ToolTip="{x:Static res:Words.AnnotateTip}">
             <StackPanel Orientation="Horizontal">
               <ui:Symbol Kind="Edit" Width="16" Height="16"/>
-              <TextBlock Text="标记图片" Margin="6,0,0,0" VerticalAlignment="Center"/>
+              <TextBlock Text="{x:Static res:Words.Annotate}" Margin="6,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
           <StackPanel VerticalAlignment="Center">

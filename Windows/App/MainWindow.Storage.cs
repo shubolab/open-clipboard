@@ -142,7 +142,7 @@ public partial class MainWindow
         choosingFile = true;
         try
         {
-            var plan = new TransferPlan($"移除「{group.Name}」分组？",
+            var plan = new TransferPlan($"移除「{group.Label}」分组？",
                 pinned > 0 ? $"取消 {pinned:N0} 条记录的置顶并清除手动排序。原记录保留。{retention}" :
                 "这个分组中没有置顶记录。其他分组和剪贴板内容都会保留。",
                 "再次置顶或恢复默认分组可找回标签，原有名称和置顶关系会丢失。",

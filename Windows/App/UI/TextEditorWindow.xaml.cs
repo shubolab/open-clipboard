@@ -51,7 +51,7 @@ public partial class TextEditorWindow : Window
         Title = Heading.Text + (source == null ? "" : " #" + source.Id) + " · Open Clipboard";
         Subtitle.Text = (demo ? "示例空间  ·  " : "") + (source != null
             ? "#" + source.Id + "  ·  " + (source.Title.Length != 0 ? source.Title : Row.DisplaySource(source.Source))
-            : "保存到  ·  " + (group?.CanAdd == true ? group.Name : "全部"));
+            : "保存到  ·  " + (group?.CanAdd == true ? group.Label : "全部"));
         Subtitle.ToolTip = Subtitle.Text;
         initial = content.WindowsLines();
         RichFlow.Show(Editor, initial);

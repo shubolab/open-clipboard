@@ -1,7 +1,8 @@
 <Window x:Class="OpenClipboard.UI.InspectorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:OpenClipboard.UI"
-        Title="剪贴板查看器 · Open Clipboard" Width="1000" Height="622" MinWidth="610" MinHeight="414"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:res="clr-namespace:OpenClipboard" xmlns:ui="clr-namespace:OpenClipboard.UI"
+        Title="{x:Static res:Words.InspectorTitle}" Width="1000" Height="622" MinWidth="610" MinHeight="414"
         WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="Manual"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" Background="{DynamicResource Surface}"
         FontFamily="{StaticResource Interface}" FontSize="13" Foreground="{DynamicResource Ink}" PreviewKeyDown="OnKey">
@@ -31,15 +32,15 @@
       <Grid.RowDefinitions><RowDefinition Height="68"/><RowDefinition/><RowDefinition Height="42"/></Grid.RowDefinitions>
       <DockPanel Margin="19,0,13,0">
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" WindowChrome.IsHitTestVisibleInChrome="True">
-          <Button Style="{StaticResource Icon}" Click="MinimizeClicked" ToolTip="最小化"><ui:Symbol Kind="Minimize" Width="15"/></Button>
-          <Button Style="{StaticResource Icon}" Click="MaximizeClicked" ToolTip="最大化或还原"><ui:Symbol x:Name="SizeIcon" Kind="Maximize" Width="15"/></Button>
-          <Button Style="{StaticResource Icon}" Click="CloseClicked" ToolTip="关闭  Esc"><ui:Symbol Kind="Close" Width="15"/></Button>
+          <Button Style="{StaticResource Icon}" Click="MinimizeClicked" ToolTip="{x:Static res:Words.Minimize}"><ui:Symbol Kind="Minimize" Width="15"/></Button>
+          <Button Style="{StaticResource Icon}" Click="MaximizeClicked" ToolTip="{x:Static res:Words.ZoomWindow}"><ui:Symbol x:Name="SizeIcon" Kind="Maximize" Width="15"/></Button>
+          <Button Style="{StaticResource Icon}" Click="CloseClicked" ToolTip="{x:Static res:Words.CloseTip}"><ui:Symbol Kind="Close" Width="15"/></Button>
         </StackPanel>
         <Border Width="37" Height="37" CornerRadius="11" Background="{DynamicResource AccentSoft}">
           <ui:Symbol Kind="Inspect" Width="22" Height="22" Foreground="{DynamicResource Accent}"/>
         </Border>
         <StackPanel Margin="11,0,14,0" VerticalAlignment="Center">
-          <TextBlock x:Name="Heading" Text="剪贴板查看器" FontSize="18" FontWeight="SemiBold"/>
+          <TextBlock x:Name="Heading" Text="{x:Static res:Words.Inspector}" FontSize="18" FontWeight="SemiBold"/>
           <TextBlock x:Name="Subtitle" Foreground="{DynamicResource Secondary}" TextTrimming="CharacterEllipsis" FontSize="12" Margin="0,2,0,0"/>
         </StackPanel>
       </DockPanel>
@@ -51,12 +52,12 @@
           <Grid.RowDefinitions><RowDefinition Height="43"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <DockPanel>
             <Button x:Name="Reload" DockPanel.Dock="Right" Margin="7,0,0,9" Width="35" Padding="0" Click="ReloadClicked"
-                    ToolTip="刷新系统剪贴板  F5" AutomationProperties.Name="刷新系统剪贴板"><ui:Symbol Kind="Refresh" Width="17"/></Button>
+                    ToolTip="{x:Static res:Words.RefreshClipboardTip}" AutomationProperties.Name="{x:Static res:Words.RefreshClipboard}"><ui:Symbol Kind="Refresh" Width="17"/></Button>
             <Button x:Name="Origin" Click="ChooseOrigin" Margin="0,0,0,9" Padding="11,0" HorizontalContentAlignment="Stretch">
               <DockPanel>
                 <ui:Symbol Kind="Down" DockPanel.Dock="Right" Width="14"/>
                 <ui:Symbol Kind="Files" x:Name="OriginIcon" Width="16" Margin="0,0,8,0" Foreground="{DynamicResource Accent}"/>
-                <TextBlock x:Name="OriginName" VerticalAlignment="Center" Text="系统剪贴板" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="OriginName" VerticalAlignment="Center" Text="{x:Static res:Words.Clipboard}" TextTrimming="CharacterEllipsis"/>
               </DockPanel>
             </Button>
           </DockPanel>
@@ -64,10 +65,10 @@
             <DockPanel>
               <DockPanel DockPanel.Dock="Top" Margin="10,9,10,11">
                 <TextBlock x:Name="Count" DockPanel.Dock="Right" Foreground="{DynamicResource Accent}" FontWeight="SemiBold"/>
-                <TextBlock Text="可用格式" FontWeight="SemiBold"/>
+                <TextBlock Text="{x:Static res:Words.AvailableFormats}" FontWeight="SemiBold"/>
               </DockPanel>
               <ListBox x:Name="Formats" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                       SelectionChanged="SelectionChanged" PreviewMouseDoubleClick="InspectDoubleClick" AutomationProperties.Name="数据格式">
+                       SelectionChanged="SelectionChanged" PreviewMouseDoubleClick="InspectDoubleClick" AutomationProperties.Name="{x:Static res:Words.DataFormats}">
                 <ListBox.ItemContainerStyle>
                   <Style TargetType="ListBoxItem">
                     <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
@@ -99,25 +100,25 @@
               </ListBox>
             </DockPanel>
           </Border>
-          <Border Grid.Row="2" Padding="8,10" Margin="0,8,0,0" Background="{DynamicResource Overlay}" CornerRadius="9" ToolTip="只用于检查，不会写入历史或系统剪贴板">
-            <TextBlock FontSize="12" HorizontalAlignment="Center" Foreground="{DynamicResource Secondary}" Text="拖入文本、图片或文件"/>
+          <Border Grid.Row="2" Padding="8,10" Margin="0,8,0,0" Background="{DynamicResource Overlay}" CornerRadius="9" ToolTip="{x:Static res:Words.InspectorPrivacy}">
+            <TextBlock FontSize="12" HorizontalAlignment="Center" Foreground="{DynamicResource Secondary}" Text="{x:Static res:Words.DragToInspect}"/>
           </Border>
           <Border Grid.RowSpan="3" x:Name="DropHint" Visibility="Collapsed" IsHitTestVisible="False" CornerRadius="12" BorderBrush="{DynamicResource Accent}"
                   Background="{DynamicResource AccentSoft}" BorderThickness="1.5">
             <TextBlock Foreground="{DynamicResource Accent}" TextWrapping="Wrap" TextAlignment="Center" Margin="20" VerticalAlignment="Center"
-                       Text="松开以查看拖入内容的格式" FontSize="15" FontWeight="SemiBold"/>
+                       Text="{x:Static res:Words.DropToInspect}" FontSize="15" FontWeight="SemiBold"/>
           </Border>
         </Grid>
         <Border Grid.Column="2" Style="{StaticResource Group}" Padding="0" Margin="0">
           <Grid>
             <Grid.RowDefinitions><RowDefinition Height="56"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="36"/></Grid.RowDefinitions>
             <DockPanel Margin="13,0,12,0">
-              <Button x:Name="Copy" DockPanel.Dock="Right" ToolTip="复制当前预览  Ctrl+C" AutomationProperties.Name="复制预览"
+              <Button x:Name="Copy" DockPanel.Dock="Right" ToolTip="{x:Static res:Words.CopyPreviewTip}" AutomationProperties.Name="{x:Static res:Words.CopyPreview}"
                       Style="{StaticResource Icon}" Click="CopyClicked" IsEnabled="False" Margin="7,0,0,0"><ui:Symbol Kind="Copy" Width="17"/></Button>
               <Border DockPanel.Dock="Right" CornerRadius="9" Background="{DynamicResource Overlay}" VerticalAlignment="Center" Padding="3">
                 <StackPanel Orientation="Horizontal">
-                  <Button x:Name="View" Content="预览" IsEnabled="False" Click="ViewClicked" Style="{StaticResource Tab}"/>
-                  <Button x:Name="Raw" ToolTip="十六进制  Ctrl+H" Content="# 字节" IsEnabled="False" Click="HexClicked" Style="{StaticResource Tab}"/>
+                  <Button x:Name="View" Content="{x:Static res:Words.Preview}" IsEnabled="False" Click="ViewClicked" Style="{StaticResource Tab}"/>
+                  <Button x:Name="Raw" ToolTip="{x:Static res:Words.HexTip}" Content="{x:Static res:Words.HexBytes}" IsEnabled="False" Click="HexClicked" Style="{StaticResource Tab}"/>
                 </StackPanel>
               </Border>
               <TextBlock x:Name="FormatName" Margin="2,0,7,0" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
@@ -125,19 +126,19 @@
             <DockPanel Grid.Row="1" x:Name="Actions" Visibility="Collapsed" Margin="14,0,12,9">
               <Button x:Name="QuickToggle" DockPanel.Dock="Right" Visibility="Collapsed" Click="QuickClicked"
                       Style="{StaticResource Tab}" Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}"
-                      ToolTip="切换本机文件内容和路径  F4" Margin="6,0,0,0" Content="快速查看" Focusable="False"/>
-              <Button x:Name="Visit" DockPanel.Dock="Right" Visibility="Collapsed" Content="在浏览器中打开"
+                      ToolTip="{x:Static res:Words.ToggleLocalTip}" Margin="6,0,0,0" Content="{x:Static res:Words.QuickLook}" Focusable="False"/>
+              <Button x:Name="Visit" DockPanel.Dock="Right" Visibility="Collapsed" Content="{x:Static res:Words.OpenInBrowser}"
                       Click="VisitClicked" Style="{StaticResource Tab}" Margin="6,0,0,0"
                       Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}"/>
               <StackPanel x:Name="FileNavigation" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed">
                 <Button x:Name="PreviousFile" Click="FileBack" Style="{StaticResource Icon}" Height="28" Width="27"
-                        Focusable="False" ToolTip="上一个文件  ←">
+                        Focusable="False" ToolTip="{x:Static res:Words.PreviousFileTip}">
                   <ui:Symbol Kind="Left" Width="15" Height="15"/>
                 </Button>
                 <TextBlock x:Name="FileNumber" VerticalAlignment="Center" FontSize="12" Margin="4,0"
                            Foreground="{DynamicResource Secondary}" Typography.NumeralAlignment="Tabular"/>
                 <Button x:Name="NextFile" Click="FileNext" Style="{StaticResource Icon}" Height="28" Width="27"
-                        Focusable="False" ToolTip="下一个文件  →">
+                        Focusable="False" ToolTip="{x:Static res:Words.NextFileTip}">
                   <ui:Symbol Kind="Right" Width="15" Height="15"/>
                 </Button>
               </StackPanel>
@@ -148,7 +149,7 @@
               <Grid Margin="4">
                 <TextBox x:Name="Body" FontFamily="{StaticResource Monospace}" FontSize="14" IsReadOnly="True" IsUndoEnabled="False"
                          Background="Transparent" BorderThickness="0" Padding="12,11" TextWrapping="Wrap" AcceptsReturn="True" ContextMenu="{x:Null}"
-                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="格式内容" Visibility="Collapsed"/>
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="{x:Static res:Words.FormatContent}" Visibility="Collapsed"/>
                 <ContentControl x:Name="QuickHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
                 <ui:DocumentPages x:Name="Pdf" Visibility="Collapsed"/>
                 <Image x:Name="Picture" Margin="12" Stretch="Uniform" StretchDirection="DownOnly" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed"/>
@@ -158,7 +159,7 @@
                   </Border>
                   <TextBlock x:Name="Prompt" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap" TextAlignment="Center" Margin="0,14,0,5"/>
                   <TextBlock x:Name="Explanation" Style="{StaticResource Small}" TextAlignment="Center" TextWrapping="Wrap"/>
-                  <Button x:Name="Read" Content="查看内容" Click="ReadClicked" HorizontalAlignment="Center"
+                  <Button x:Name="Read" Content="{x:Static res:Words.ViewContent}" Click="ReadClicked" HorizontalAlignment="Center"
                           Style="{StaticResource Primary}" Margin="0,16,0,0" Padding="20,0" Visibility="Collapsed"/>
                 </StackPanel>
                 <ProgressBar x:Name="Progress" Visibility="Collapsed" IsIndeterminate="True" Height="3" VerticalAlignment="Top"
@@ -172,23 +173,23 @@
         <Border x:Name="Info" Grid.Column="3" Style="{StaticResource Group}" Width="174" Padding="14,15,8,12" Margin="12,0,0,0">
           <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="0,0,6,0">
-              <TextBlock Text="格式信息" FontSize="14" FontWeight="SemiBold"/>
-              <TextBlock Text="来源" Style="{StaticResource Field}"/>
+              <TextBlock Text="{x:Static res:Words.FormatInfo}" FontSize="14" FontWeight="SemiBold"/>
+              <TextBlock Text="{x:Static res:Words.Source}" Style="{StaticResource Field}"/>
               <TextBlock x:Name="SourceLabel" Style="{StaticResource Value}"/>
-              <TextBlock Text="格式名称" Style="{StaticResource Field}"/>
+              <TextBlock Text="{x:Static res:Words.FormatName}" Style="{StaticResource Field}"/>
               <TextBlock x:Name="TypeName" Style="{StaticResource Value}"/>
-              <TextBlock Text="格式编号" Style="{StaticResource Field}"/>
+              <TextBlock Text="{x:Static res:Words.FormatId}" Style="{StaticResource Field}"/>
               <TextBlock x:Name="Code" Style="{StaticResource Value}"/>
-              <TextBlock Text="数据大小" Style="{StaticResource Field}"/>
+              <TextBlock Text="{x:Static res:Words.Size}" Style="{StaticResource Field}"/>
               <TextBlock x:Name="DataSize" Style="{StaticResource Value}"/>
-              <TextBlock Text="格式顺序" Style="{StaticResource Field}"/>
+              <TextBlock Text="{x:Static res:Words.FormatOrder}" Style="{StaticResource Field}"/>
               <TextBlock x:Name="Position" Style="{StaticResource Value}"/>
             </StackPanel>
           </ScrollViewer>
         </Border>
       </Grid>
       <DockPanel Grid.Row="2" Margin="20,0,18,0">
-        <Button DockPanel.Dock="Right" x:Name="Export" Content="导出原始数据…" Height="29" Visibility="Collapsed" Click="ExportClicked"/>
+        <Button DockPanel.Dock="Right" x:Name="Export" Content="{x:Static res:Words.ExportRaw}" Height="29" Visibility="Collapsed" Click="ExportClicked"/>
         <TextBlock x:Name="Status" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"
                    Foreground="{DynamicResource Secondary}"/>
       </DockPanel>

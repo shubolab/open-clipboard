@@ -1,11 +1,12 @@
 <UserControl x:Class="OpenClipboard.UI.TargetPane"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="clr-namespace:OpenClipboard"
              xmlns:ui="clr-namespace:OpenClipboard.UI"
              Foreground="{DynamicResource Ink}">
   <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="11" Padding="5">
     <ListBox x:Name="Links" BorderThickness="0" Background="Transparent" SelectionMode="Single"
-             AutomationProperties.Name="整组链接，选择后查看网址，Ctrl + O 选择要打开的链接"
+             AutomationProperties.Name="{x:Static res:Words.GroupLinksTip}"
              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
              VirtualizingStackPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
              SelectionChanged="Selected">

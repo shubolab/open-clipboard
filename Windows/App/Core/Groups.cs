@@ -68,13 +68,31 @@ internal sealed class SmartRule
     private string[]? queryTerms;
     private const CompareOptions Literal = CompareOptions.IgnoreCase | CompareOptions.IgnoreWidth;
 
-    public static string SourceName(string process) => process.ToLowerInvariant() switch
+    // Existing groups can contain either a process id or its friendly
+    // name. Index both localized names even when the UI language changes.
+    internal static (string Zh, string En) SourceNames(string process) => process.ToLowerInvariant() switch
     {
-        "explorer" => "文件资源管理器", "msedge" => "Edge", "chrome" => "Chrome", "code" => "VS Code",
-        "firefox" => "Firefox", "notepad" => "记事本", "mspaint" => "画图", "winword" => "Word",
-        "excel" => "Excel", "powerpnt" => "PowerPoint", "wechat" or "weixin" => "微信",
-        "windowsterminal" => "终端", "snippingtool" or "screenclippinghost" => "截图工具", _ => process
+        "explorer" => ("文件资源管理器", "File Explorer"), "msedge" => ("Edge", "Edge"),
+        "chrome" => ("Chrome", "Chrome"), "code" => ("VS Code", "VS Code"), "firefox" => ("Firefox", "Firefox"),
+        "notepad" => ("记事本", "Notepad"), "mspaint" => ("画图", "Paint"), "winword" => ("Word", "Word"),
+        "excel" => ("Excel", "Excel"), "powerpnt" => ("PowerPoint", "PowerPoint"), "wechat" or "weixin" => ("微信", "WeChat"),
+        "windowsterminal" => ("终端", "Terminal"), "snippingtool" or "screenclippinghost" => ("截图工具", "Snipping Tool"),
+        _ => (process, process)
     };
+
+    public static string SourceName(string process)
+    {
+        var names = SourceNames(process);
+        return Words.IsChinese ? names.Zh : names.En;
+    }
+
+    internal static bool MatchesSource(string source, string value)
+    {
+        const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
+        if (string.Equals(source, value, comparison) || string.Equals(source + ".exe", value, comparison)) return true;
+        var names = SourceNames(source);
+        return string.Equals(value, names.Zh, comparison) || string.Equals(value, names.En, comparison);
+    }
 
     private bool SpecificDate(out DateTime value) =>
         DateTime.TryParseExact(Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out value);
@@ -129,9 +147,7 @@ internal sealed class SmartRule
                         Index(link.Description, Value) >= 0);
                 return Field == RuleField.Contains ? found : !found;
             case RuleField.Source:
-                return Values().Any(v => string.Equals(v, item.Source, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(v, item.Source + ".exe", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(v, SourceName(item.Source), StringComparison.OrdinalIgnoreCase));
+                return Values().Any(v => MatchesSource(item.Source, v));
             case RuleField.Kind:
                 return Value switch
                 {
@@ -208,6 +224,17 @@ internal sealed class ClipGroup
     internal bool Rolling => Rules.Any(rule => rule.Field == RuleField.PastDays);
     public bool Regular => !Smart && !SystemGroup;
     public bool CanAdd => Regular || Key == "Pinned";
+
+    // Never translate arbitrary names. A renamed group retains its user's
+    // title, even if it is identical to another built-in group's label.
+    public string Label => Words.IsChinese ? Name : (Key, Name) switch
+    {
+        ("All", "全部") => "All", ("Pinned", "置顶") => "Pinned",
+        ("Today", "今天") => "Today", ("Text", "文本") => "Text", ("Image", "图片") => "Images",
+        ("Link", "链接") => "Links", ("Files", "文件") => "Files", ("Rich", "富文本") => "Rich text",
+        ("Color", "颜色") => "Colors", (PasteNow.HoldingKey, "从 PasteNow 导入的条目") => "Imported from PasteNow",
+        _ => Name
+    };
 
     // On Windows built-in smart groups can be renamed or repurposed. Only
     // untouched optional filters participate in the navigation preference.

@@ -655,7 +655,7 @@ public partial class MainWindow : Window
         bool help = query.Length == 0 && filter == Filter.All;
         string key = Shortcut.Length == 0 ? "点击托盘图标" : "按 " + Shortcut;
         EmptyTitle.Text = query.Length > 0 ? "没有匹配的记录"
-            : !help ? filter == Filter.Pinned ? "还没有置顶内容" : "「" + ActiveGroup.Name + "」暂无记录"
+            : !help ? filter == Filter.Pinned ? "还没有置顶内容" : "「" + ActiveGroup.Label + "」暂无记录"
             : preferences.Paused ? "已暂停记录" : "剪贴板还是空的";
         EmptyText.Text = query.Length > 0 ? "试试更短的关键词，或清除当前搜索。"
             : !help ? filter == Filter.Pinned ? "选中常用内容按 Ctrl + P，就能在这里快速找到。" : ActiveGroup.Regular ? "将记录拖到分组，或在这里按 Ctrl + N 新建文本。" : "符合筛选条件的记录会自动出现在这里。"

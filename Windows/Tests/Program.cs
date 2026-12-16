@@ -15,6 +15,8 @@ internal static partial class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // Keep existing fixtures deterministic on English and Chinese hosts.
+        Words.Configure(args.Contains("--english") ? UiLanguage.English : UiLanguage.Chinese);
         var temp = Path.Combine(Path.GetTempPath(), "OpenClipboard.Tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
         try
@@ -30,6 +32,12 @@ internal static partial class Program
             {
                 CheckCommands();
                 Console.WriteLine($"PASS capture commands ({checks} assertions)");
+                return 0;
+            }
+            if (args.Contains("--languages"))
+            {
+                CheckLanguages(Path.Combine(temp, "languages"));
+                Console.WriteLine($"PASS language and persistence ({checks} assertions)");
                 return 0;
             }
             if (args.Contains("--svg") && !args.Contains("--panel"))
@@ -192,6 +200,7 @@ internal static partial class Program
             CheckPanelKeys(Path.Combine(temp, "panel-keys"));
             CheckDelivery();
             CheckDiagnostics(temp);
+            RunIsolated("--languages", 40);
             RunIsolated("--clipboard", 80);
             RunIsolated(args.Contains("--screenshots") ? "--panel --screenshots" : "--panel", 180);
             Console.WriteLine($"PASS core and integration ({checks} assertions)");

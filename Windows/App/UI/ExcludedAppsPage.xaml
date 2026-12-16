@@ -1,6 +1,7 @@
 <UserControl x:Class="OpenClipboard.UI.ExcludedAppsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="clr-namespace:OpenClipboard"
              xmlns:ui="clr-namespace:OpenClipboard.UI" Foreground="{DynamicResource Ink}" PreviewKeyDown="OnKey">
   <Grid Margin="17,0,17,15">
     <Grid x:Name="Home">
@@ -10,23 +11,23 @@
       </Grid.RowDefinitions>
       <TextBlock x:Name="Description" Style="{StaticResource Small}" Margin="2,1,3,11"/>
       <UniformGrid Grid.Row="1" Columns="3" Margin="0,0,0,12">
-        <Button x:Name="FromHistory" Margin="0,0,4,0" Padding="3,0" Click="FromHistoryClicked" Content="从历史选择"/>
-        <Button x:Name="FromFiles" Margin="2,0" Padding="3,0" Click="FromFilesClicked" Content="选择程序…"
-                ToolTip="一次选择一个或多个 .exe 文件，只保留进程名"/>
-        <Button x:Name="Manual" Margin="4,0,0,0" Padding="3,0" Click="ManualClicked" Content="输入进程名"/>
+        <Button x:Name="FromHistory" Margin="0,0,4,0" Padding="3,0" Click="FromHistoryClicked" Content="{x:Static res:Words.FromHistory}"/>
+        <Button x:Name="FromFiles" Margin="2,0" Padding="3,0" Click="FromFilesClicked" Content="{x:Static res:Words.BrowseApps}"
+                ToolTip="{x:Static res:Words.BrowseAppsHint}"/>
+        <Button x:Name="Manual" Margin="4,0,0,0" Padding="3,0" Click="ManualClicked" Content="{x:Static res:Words.EnterProcesses}"/>
       </UniformGrid>
       <Grid Grid.Row="2" Margin="0,0,0,12">
-        <TextBox x:Name="Search" Padding="36,10,32,10" MaxLength="255" AutomationProperties.Name="搜索排除的应用" TextChanged="SearchChanged"/>
+        <TextBox x:Name="Search" Padding="36,10,32,10" MaxLength="255" AutomationProperties.Name="{x:Static res:Words.SearchExcluded}" TextChanged="SearchChanged"/>
         <ui:Symbol Kind="Search" Foreground="{DynamicResource Muted}" HorizontalAlignment="Left" Margin="11,0,0,0"/>
-        <TextBlock x:Name="Hint" Text="筛选排除列表…" IsHitTestVisible="False" Foreground="{DynamicResource Muted}" Margin="37,0,0,0" VerticalAlignment="Center"/>
-        <Button x:Name="ResetFilter" HorizontalAlignment="Right" Style="{StaticResource Icon}" Click="ResetFilterClicked" ToolTip="清除搜索" Margin="0,0,3,0" Visibility="Collapsed">
+        <TextBlock x:Name="Hint" Text="{x:Static res:Words.FilterExcluded}" IsHitTestVisible="False" Foreground="{DynamicResource Muted}" Margin="37,0,0,0" VerticalAlignment="Center"/>
+        <Button x:Name="ResetFilter" HorizontalAlignment="Right" Style="{StaticResource Icon}" Click="ResetFilterClicked" ToolTip="{x:Static res:Words.ClearSearch}" Margin="0,0,3,0" Visibility="Collapsed">
           <ui:Symbol Kind="Close" Width="14" Height="14"/>
         </Button>
       </Grid>
       <Border Grid.Row="3" Style="{StaticResource Group}" Padding="6" Margin="0,0,0,11">
         <Grid>
           <ListBox x:Name="List" BorderThickness="0" Background="Transparent" SelectionMode="Extended" SelectionChanged="SelectionChanged"
-                   AutomationProperties.Name="不记录这些应用" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                   AutomationProperties.Name="{x:Static res:Words.ExcludedApps}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                    ScrollViewer.VerticalScrollBarVisibility="Auto" VirtualizingPanel.VirtualizationMode="Recycling">
             <ListBox.ItemContainerStyle>
               <Style TargetType="ListBoxItem">
@@ -66,22 +67,22 @@
         </Grid>
       </Border>
       <DockPanel Grid.Row="4">
-        <Button x:Name="Remove" DockPanel.Dock="Right" Padding="10,0" Foreground="{DynamicResource Danger}" Click="RemoveClicked" Content="移除" ToolTip="移除所选的应用  Delete"/>
-        <Button x:Name="Undo" DockPanel.Dock="Right" Margin="0,0,7,0" Padding="10,0" Content="撤销" Click="UndoClicked" ToolTip="撤销最近一次增删  Ctrl+Z"/>
+        <Button x:Name="Remove" DockPanel.Dock="Right" Padding="10,0" Foreground="{DynamicResource Danger}" Click="RemoveClicked" Content="{x:Static res:Words.Remove}" ToolTip="{x:Static res:Words.RemoveAppsTip}"/>
+        <Button x:Name="Undo" DockPanel.Dock="Right" Margin="0,0,7,0" Padding="10,0" Content="{x:Static res:Words.Undo}" Click="UndoClicked" ToolTip="{x:Static res:Words.UndoAppsTip}"/>
         <TextBlock x:Name="Status" Style="{StaticResource Small}" VerticalAlignment="Center" Margin="0,0,5,0" AutomationProperties.LiveSetting="Polite"/>
       </DockPanel>
     </Grid>
     <Grid x:Name="Editor" Background="{DynamicResource Surface}" Visibility="Collapsed">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <StackPanel Margin="2,3,2,12">
-        <TextBlock Text="添加进程名" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,7"/>
-        <TextBlock Style="{StaticResource Small}" Text="每行一个，也可以用逗号或分号分隔。可带 .exe，不区分大小写。使用进程名，例如 notepad、msedge，不能使用程序路径。"/>
+        <TextBlock Text="{x:Static res:Words.AddProcesses}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,7"/>
+        <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.ProcessHelp}"/>
       </StackPanel>
       <TextBox x:Name="Names" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top"
-               Padding="13,12" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="输入要排除的进程名" TextChanged="NamesChanged"/>
+               Padding="13,12" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{x:Static res:Words.ProcessPlaceholder}" TextChanged="NamesChanged"/>
       <DockPanel Grid.Row="2" Margin="0,12,0,0">
-        <Button x:Name="Save" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="添加" ToolTip="添加到排除列表  Ctrl+Enter" Click="SaveClicked"/>
-        <Button DockPanel.Dock="Right" Margin="6,0,7,0" Content="取消" Click="CancelClicked"/>
+        <Button x:Name="Save" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="{x:Static res:Words.Add}" ToolTip="{x:Static res:Words.AddToExclusionsTip}" Click="SaveClicked"/>
+        <Button DockPanel.Dock="Right" Margin="6,0,7,0" Content="{x:Static res:Words.Cancel}" Click="CancelClicked"/>
         <TextBlock x:Name="Check" Style="{StaticResource Small}" VerticalAlignment="Center"/>
       </DockPanel>
     </Grid>

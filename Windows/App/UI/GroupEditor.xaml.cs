@@ -21,7 +21,7 @@ public partial class GroupEditor : UserControl
     private CancellationTokenSource? counting;
     internal event Action<ClipGroup>? Save;
     private RuleEditor[] Editors => Rules.Children.Cast<RuleEditor>().ToArray();
-    internal bool Dirty => GroupName.Text.Trim() != initial.Name || any != initial.Any ||
+    internal bool Dirty => GroupName.Text.Trim() != initial.Label || any != initial.Any ||
         !Editors.Select(c => (c.Rule.Field, c.Rule.Value)).SequenceEqual(initial.Rules.Select(r => (r.Field, r.Value)));
 
     internal GroupEditor(ClipGroup? existing, bool smart, string name, Clip[] items, SourceIcons icons)
@@ -29,7 +29,7 @@ public partial class GroupEditor : UserControl
         this.icons = icons;
         this.smart = smart;
         this.items = items;
-        initial = existing ?? new ClipGroup(name, smart ? [new SmartRule(RuleField.Date, "今天")] : []);
+        initial = existing ?? new ClipGroup(name, smart ? [new SmartRule(RuleField.Date, SmartRule.Dates[0])] : []);
         any = initial.Any;
         InitializeComponent();
         Smart.Visibility = smart ? Visibility.Visible : Visibility.Collapsed;
@@ -40,7 +40,7 @@ public partial class GroupEditor : UserControl
             Purpose.Text = "置顶分组";
             Guidance.Text = "改名会保留已置顶的记录和手动排序。将记录拖到此分组或按 Ctrl + P 即可置顶。";
         }
-        GroupName.Text = initial.Name;
+        GroupName.Text = initial.Label;
         foreach (var rule in initial.Rules) Add(rule);
         Refresh();
         Loaded += (_, _) => { GroupName.Focus(); GroupName.SelectAll(); };
@@ -98,7 +98,8 @@ public partial class GroupEditor : UserControl
         Editors.Last().Input.Focus();
     }
 
-    private ClipGroup Value() => new(GroupName.Text, Editors.Select(r => r.Rule).ToArray(), any, initial.Key, initial.Order);
+    private ClipGroup Value() => new(GroupName.Text.Trim() == initial.Label ? initial.Name : GroupName.Text,
+        Editors.Select(r => r.Rule).ToArray(), any, initial.Key, initial.Order);
 
     private async void Refresh()
     {

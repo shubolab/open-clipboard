@@ -61,8 +61,11 @@ public partial class App : Application
             catch (Exception fault) when (fault is IOException or UnauthorizedAccessException)
             { /* Local search remains usable if IPC is unavailable. */ }
             worker = new SerialWorker();
+            if (demo) Words.Configure(e.Args.Contains("--lang=en") ? UiLanguage.English :
+                e.Args.Contains("--lang=zh") ? UiLanguage.Chinese : UiLanguage.System);
             var samples = demo ? Examples.Demo(DateTime.Now) : null;
             history = await worker.Run(() => samples == null ? new History(path) : History.Demo(samples));
+            if (!demo) Words.Configure(history.Settings.Language);
             Theme.Apply(history.Settings.Theme);
             if (!demo && link == null && !history.Settings.OfferRestart && !history.Settings.SkipRestartSuggestions)
                 run = await worker.Run(() => RunMarker.Begin(path));

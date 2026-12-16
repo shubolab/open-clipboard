@@ -60,7 +60,7 @@ public partial class MainWindow
             {
                 Style = (Style)FindResource("Flat"), Height = 30,
                 MinWidth = 54, MaxWidth = 138, Padding = new Thickness(11, 0, 11, 0), Margin = new Thickness(1, 0, 1, 0),
-                Content = new TextBlock { Text = group.Name, TextTrimming = TextTrimming.CharacterEllipsis }
+                Content = new TextBlock { Text = group.Label, TextTrimming = TextTrimming.CharacterEllipsis }
             };
             ConfigureTab(tab, group);
             Tabs.Children.Add(tab);
@@ -71,14 +71,14 @@ public partial class MainWindow
     }
 
     private string TabHint(ClipGroup group) =>
-        group.Name + (group.Smart ? "  ·  智能分组" : group.CanAdd ? "  ·  可拖入记录" :
+        group.Label + (group.Smart ? "  ·  智能分组" : group.CanAdd ? "  ·  可拖入记录" :
             visibleGroups.Length > 1 ? "  ·  Alt + 右键可临时隐藏" : "");
 
     private void ConfigureTab(Button tab, ClipGroup group)
     {
         tab.Tag = group.Key;
         tab.ToolTip = TabHint(group);
-        AutomationProperties.SetName(tab, group.Name);
+        AutomationProperties.SetName(tab, group.Label);
         tab.Click += (_, _) => ChangeFilter(group.Key);
         tab.PreviewMouseRightButtonUp += (_, e) =>
         {
@@ -254,7 +254,7 @@ public partial class MainWindow
         Command(menu, "查找分组…", () => PickGroup(), GroupShortcut);
         menu.Items.Add(new Separator());
         foreach (var item in visibleGroups)
-            Command(menu, item.Name, () => ChangeFilter(item.Key), item.Key == filter ? "✓" : item.Smart ? "智能" : "");
+            Command(menu, item.Label, () => ChangeFilter(item.Key), item.Key == filter ? "✓" : item.Smart ? "智能" : "");
         if (keyboard)
         {
             int selected = Array.FindIndex(visibleGroups, g => g.Key == filter);
@@ -277,7 +277,7 @@ public partial class MainWindow
             {
                 menu.Items.Add(new Separator());
                 foreach (var item in visibleGroups)
-                    Command(menu, item.Name, () => ChangeFilter(item.Key), item.Key == filter ? "✓" : item.Smart ? "智能" : "");
+                    Command(menu, item.Label, () => ChangeFilter(item.Key), item.Key == filter ? "✓" : item.Smart ? "智能" : "");
             }
             OpenPopup(menu);
             return;
@@ -314,7 +314,7 @@ public partial class MainWindow
 
     private async void DeleteGroup(ClipGroup group)
     {
-        if (!Ask($"删除分组「{group.Name}」吗？\n记录会保留，未被其他分组或置顶保护的条目将遵循普通清理规则。")) return;
+        if (!Ask($"删除分组「{group.Label}」吗？\n记录会保留，未被其他分组或置顶保护的条目将遵循普通清理规则。")) return;
         if (await Update(() => history.DeleteGroup(group.Key), first: filter == group.Key)) Notice("已删除分组，记录已保留");
     }
 
@@ -360,7 +360,7 @@ public partial class MainWindow
     {
         bool added = false;
         bool leaving = filter == key || key == null && ActiveGroup.CanAdd;
-        string name = groups.FirstOrDefault(g => g.Key == key)?.Name ?? "";
+        string name = groups.FirstOrDefault(g => g.Key == key)?.Label ?? "";
         if (!await Update(() => added = history.SetMembership(ids, key, include), ids[0], first: leaving,
             offset: leaving ? null : Scroller?.VerticalOffset)) return;
         Notice(key == null ? $"已移出所有分组并取消置顶，共 {ids.Length} 条" :
@@ -379,7 +379,7 @@ public partial class MainWindow
             if (!ok || Page.Content != editor) return;
             ShowHistory();
             if (add == null) ChangeFilter(group.Key);
-            Notice(add == null ? $"已保存「{group.Name}」" : $"已将 {add.Length} 条记录加入「{group.Name}」");
+            Notice(add == null ? $"已保存「{group.Label}」" : $"已将 {add.Length} 条记录加入「{group.Label}」");
         };
         ShowPage(editor, old?.Key == Filter.Pinned ? "修改置顶分组名称" :
             (old == null ? "新建" : "编辑") + (smart ? "智能分组" : "分组"));

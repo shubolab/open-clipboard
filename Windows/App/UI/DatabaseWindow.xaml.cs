@@ -155,7 +155,7 @@ public partial class DatabaseWindow : Window
         loading = true;
         Table.IsHitTestVisible = false;
         ScopeName.Text = scope == Filter.All ? "全部记录" : scope == DatabaseQuery.Hidden ? "首页已隐藏" :
-            groups.First(g => g.Key == scope).Name;
+            groups.First(g => g.Key == scope).Label;
         Scope.ToolTip = ScopeName.Text;
         RefreshActions();
         try
@@ -264,7 +264,7 @@ public partial class DatabaseWindow : Window
         Option(menu, "首页已隐藏", () => SetScope(DatabaseQuery.Hidden), scope == DatabaseQuery.Hidden ? "✓" : "");
         menu.Items.Add(new Separator());
         foreach (var group in groups.Where(g => !g.Removed && g.Key != Filter.All))
-            Option(menu, group.Name, () => SetScope(group.Key), scope == group.Key ? "✓" : group.Smart ? "智能" : "");
+            Option(menu, group.Label, () => SetScope(group.Key), scope == group.Key ? "✓" : group.Smart ? "智能" : "");
         menu.IsOpen = true;
     }
 
@@ -299,7 +299,7 @@ public partial class DatabaseWindow : Window
         Option(menu, "导出全部为 PasteNow 格式…", async () =>
             { if (await panel.ExportPortable(this) is string result) Notice(result); }, "JSON");
         if (groups.FirstOrDefault(g => g.Key == scope && g.CanAdd) is ClipGroup group)
-            Option(menu, $"仅导出「{group.Name}」…", async () =>
+            Option(menu, $"仅导出「{group.Label}」…", async () =>
                 { if (await panel.ExportPortable(this, group) is string result) Notice(result); }, "JSON");
         menu.IsOpen = true;
     }

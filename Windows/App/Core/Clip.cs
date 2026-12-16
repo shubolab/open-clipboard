@@ -72,9 +72,16 @@ internal sealed partial class Clip
     public bool Editable => Kind is Kind.Text or Kind.Link or Kind.Color;
     public string[] Paths => Kind == Kind.Files ? Text.Split(["\r\n"], StringSplitOptions.None) : [];
     public int FileCount { get; private set; }
-    public string KindName => Kind switch
+    public string KindName => Words.IsChinese ? ChineseKind : EnglishKind;
+    internal string ChineseKind => Kind switch
     {
         Kind.Link => "链接", Kind.Files => "文件", Kind.Image => Vector ? "SVG 图片" : "图片", Kind.Pdf => "PDF", Kind.Color => "颜色", _ => HasFormatting ? "富文本" : "文本"
+    };
+
+    internal string EnglishKind => Kind switch
+    {
+        Kind.Link => "Link", Kind.Files => "File", Kind.Image => Vector ? "SVG image" : "Image",
+        Kind.Pdf => "PDF", Kind.Color => "Color", _ => HasFormatting ? "Rich text" : "Text"
     };
 
     private static readonly Regex Hex = new(@"\A#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{6})\z");

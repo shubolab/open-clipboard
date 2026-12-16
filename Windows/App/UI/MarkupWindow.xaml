@@ -1,7 +1,8 @@
 <Window x:Class="OpenClipboard.UI.MarkupWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:OpenClipboard.UI"
-        Title="标记图片 · Open Clipboard" Width="900" Height="688" MinWidth="632" MinHeight="448"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:res="clr-namespace:OpenClipboard" xmlns:ui="clr-namespace:OpenClipboard.UI"
+        Title="{x:Static res:Words.MarkupTitle}" Width="900" Height="688" MinWidth="632" MinHeight="448"
         WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen" Background="{DynamicResource Surface}"
         FontFamily="{StaticResource Interface}" FontSize="13" Foreground="{DynamicResource Ink}"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" PreviewKeyDown="OnKey">
@@ -25,22 +26,22 @@
     <Rectangle Grid.RowSpan="4" Fill="{DynamicResource Wash}" Height="196" VerticalAlignment="Top" IsHitTestVisible="False"/>
     <DockPanel Margin="18,0,12,0">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
-        <Button x:Name="Undo" Style="{StaticResource Icon}" Click="UndoClicked" ToolTip="撤销  Ctrl+Z">
+        <Button x:Name="Undo" Style="{StaticResource Icon}" Click="UndoClicked" ToolTip="{x:Static res:Words.UndoTip}">
           <ui:Symbol Kind="Undo"/>
         </Button>
-        <Button x:Name="Redo" Style="{StaticResource Icon}" Click="RedoClicked" ToolTip="重做  Ctrl+Y">
+        <Button x:Name="Redo" Style="{StaticResource Icon}" Click="RedoClicked" ToolTip="{x:Static res:Words.RedoTip}">
           <ui:Symbol Kind="Redo"/>
         </Button>
-        <Button x:Name="Reset" Style="{StaticResource Flat}" Click="ResetClicked" Content="还原" ToolTip="还原为打开时的图片"/>
+        <Button x:Name="Reset" Style="{StaticResource Flat}" Click="ResetClicked" Content="{x:Static res:Words.Reset}" ToolTip="{x:Static res:Words.ResetImageTip}"/>
         <Border Width="1" Height="18" Background="{DynamicResource Edge}" Margin="7,0,12,0"/>
-        <Button x:Name="Save" Style="{StaticResource Primary}" Content="保存" Click="SaveClicked" MinWidth="75"
-                Margin="0,0,10,0" ToolTip="保存到当前历史记录  Ctrl+S"/>
-        <Button x:Name="ExitEditor" Style="{StaticResource Icon}" Click="CloseClicked" ToolTip="取消  Esc">
+        <Button x:Name="Save" Style="{StaticResource Primary}" Content="{x:Static res:Words.Save}" Click="SaveClicked" MinWidth="75"
+                Margin="0,0,10,0" ToolTip="{x:Static res:Words.SaveToClipTip}"/>
+        <Button x:Name="ExitEditor" Style="{StaticResource Icon}" Click="CloseClicked" ToolTip="{x:Static res:Words.CancelTip}">
           <ui:Symbol Kind="Close"/>
         </Button>
       </StackPanel>
       <ui:Symbol Kind="Edit" Width="20" Height="20" Foreground="{DynamicResource Accent}"/>
-      <TextBlock Text="标记图片" FontWeight="SemiBold" FontSize="17" Margin="10,0,12,0" VerticalAlignment="Center"/>
+      <TextBlock Text="{x:Static res:Words.Annotate}" FontWeight="SemiBold" FontSize="17" Margin="10,0,12,0" VerticalAlignment="Center"/>
       <TextBlock x:Name="Dimensions" VerticalAlignment="Center" Foreground="{DynamicResource Secondary}"/>
     </DockPanel>
     <Border Grid.Row="1" x:Name="Tools" Style="{StaticResource Group}" Margin="16,0,16,12" Padding="7,6">
@@ -54,8 +55,8 @@
             <StackPanel Orientation="Horizontal" x:Name="Widths" VerticalAlignment="Center"/>
             <Grid x:Name="TextOption" Visibility="Collapsed" Margin="15,0,0,0" Width="154">
               <TextBox x:Name="LabelText" Padding="8,2" MaxLength="100" TextChanged="LabelChanged"
-                       VerticalContentAlignment="Center" AutomationProperties.Name="标注文字"/>
-              <TextBlock x:Name="LabelHint" IsHitTestVisible="False" Text="输入标注文字" Margin="9,0"
+                       VerticalContentAlignment="Center" AutomationProperties.Name="{x:Static res:Words.Annotation}"/>
+              <TextBlock x:Name="LabelHint" IsHitTestVisible="False" Text="{x:Static res:Words.EnterAnnotation}" Margin="9,0"
                          VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
             </Grid>
           </StackPanel>
@@ -73,16 +74,16 @@
             <ui:MarkupCanvas x:Name="Canvas" Focusable="True" FocusVisualStyle="{x:Null}" RenderOptions.BitmapScalingMode="HighQuality"/>
           </Border>
         </ScrollViewer>
-        <TextBlock x:Name="Busy" Text="正在读取图片…" HorizontalAlignment="Center" VerticalAlignment="Center"
+        <TextBlock x:Name="Busy" Text="{x:Static res:Words.ReadingImage}" HorizontalAlignment="Center" VerticalAlignment="Center"
                    Foreground="{DynamicResource Secondary}"/>
       </Grid>
     </Border>
     <DockPanel Grid.Row="3" Margin="20,0,16,0">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" x:Name="ZoomBar">
-        <Button Style="{StaticResource Icon}" Click="Smaller" ToolTip="缩小  Ctrl+−"><ui:Symbol Kind="Minimize"/></Button>
-        <Button Style="{StaticResource Flat}" x:Name="Percentage" Click="Original" MinWidth="54" ToolTip="原始尺寸  Ctrl+1"/>
-        <Button Style="{StaticResource Icon}" Click="Larger" ToolTip="放大  Ctrl++"><ui:Symbol Kind="Add"/></Button>
-        <Button Style="{StaticResource Flat}" Click="FitClicked" Content="适应窗口" ToolTip="适应窗口  Ctrl+0" Margin="6,0,0,0"/>
+        <Button Style="{StaticResource Icon}" Click="Smaller" ToolTip="{x:Static res:Words.ZoomOutTip}"><ui:Symbol Kind="Minimize"/></Button>
+        <Button Style="{StaticResource Flat}" x:Name="Percentage" Click="Original" MinWidth="54" ToolTip="{x:Static res:Words.OriginalTip}"/>
+        <Button Style="{StaticResource Icon}" Click="Larger" ToolTip="{x:Static res:Words.ZoomInTip}"><ui:Symbol Kind="Add"/></Button>
+        <Button Style="{StaticResource Flat}" Click="FitClicked" Content="{x:Static res:Words.Fit}" ToolTip="{x:Static res:Words.FitTip}" Margin="6,0,0,0"/>
       </StackPanel>
       <TextBlock x:Name="Hint" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
     </DockPanel>

@@ -13,15 +13,17 @@ internal static class HistorySearch
 
     internal static bool Matches(Clip c, string[] terms)
     {
-        string? source = null;
+        (string Zh, string En)? names = null;
         foreach (var term in terms)
         {
             if (c.Text.Length <= 1024 && Index(c.Text, term) >= 0) continue;
-            if (Index(c.Source, term) >= 0 || Index(c.KindName, term) >= 0 || Index(c.Title, term) >= 0) continue;
+            if (Index(c.Source, term) >= 0 || Index(c.ChineseKind, term) >= 0 || Index(c.EnglishKind, term) >= 0 ||
+                Index(c.Title, term) >= 0) continue;
             if (c.Bookmarks.Length != 0 && c.Bookmarks.Any(link =>
                 Index(link.Title, term) >= 0 || Index(link.Address, term) >= 0 || Index(link.Description, term) >= 0)) continue;
-            source ??= SourceName(c.Source);
-            if (source != c.Source && Index(source, term) >= 0) continue;
+            names ??= SourceNames(c.Source);
+            var (zh, en) = names.Value;
+            if (zh != c.Source && Index(zh, term) >= 0 || en != zh && en != c.Source && Index(en, term) >= 0) continue;
             if (c.Text.Length <= 1024 || Index(c.Text, term) < 0) return false;
         }
         return true;

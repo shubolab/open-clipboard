@@ -1,6 +1,7 @@
 <UserControl x:Class="OpenClipboard.UI.DiagnosticsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="clr-namespace:OpenClipboard"
              xmlns:ui="clr-namespace:OpenClipboard.UI" Foreground="{DynamicResource Ink}">
   <Grid Margin="0,0,0,14">
     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -8,32 +9,32 @@
       <StackPanel>
         <DockPanel Margin="2,0,2,12">
           <ui:Symbol Kind="Shield" Width="18" Height="18" Foreground="{DynamicResource Accent}" Margin="0,2,9,0" VerticalAlignment="Top"/>
-          <TextBlock Style="{StaticResource Small}" Text="只在本机生成。导出仅包含下方字段和状态变化，不含剪贴内容、文件路径、应用列表或按键组合。"/>
+          <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.ReportPrivacy}"/>
         </DockPanel>
         <Border Style="{StaticResource Group}">
           <StackPanel x:Name="Rows"/>
         </Border>
         <DockPanel Margin="2,0,2,6">
           <Button x:Name="Clear" DockPanel.Dock="Right" Style="{StaticResource Flat}" Padding="8,0" Height="27"
-                  Click="ClearClicked" Content="清除变化" FontSize="12" ToolTip="仅清除本次报告中的状态变化"/>
-          <TextBlock Text="最近状态变化" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  Click="ClearClicked" Content="{x:Static res:Words.ClearChanges}" FontSize="12" ToolTip="{x:Static res:Words.ClearChangesTip}"/>
+          <TextBlock Text="{x:Static res:Words.RecentChanges}" FontWeight="SemiBold" VerticalAlignment="Center"/>
           <TextBlock x:Name="Count" Margin="8,0,0,0" Style="{StaticResource Small}" VerticalAlignment="Center"/>
         </DockPanel>
         <TextBox x:Name="Changes" IsReadOnly="True" AllowDrop="False" IsUndoEnabled="False" TextWrapping="Wrap" FontSize="12"
-                 Padding="11" MinHeight="74" MaxHeight="206" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="最近状态变化"/>
+                 Padding="11" MinHeight="74" MaxHeight="206" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{x:Static res:Words.RecentChanges}"/>
         <TextBlock Style="{StaticResource Small}" Margin="3,8,3,0"
-                   Text="仅保留本次运行的最近 100 次变化。收录检查完成时，部分内容仍可能被排除。已发送按键不代表目标应用已接收。"/>
+                   Text="{x:Static res:Words.ReportHelp}"/>
       </StackPanel>
     </ScrollViewer>
     <DockPanel Grid.Row="1" Margin="16,12,16,0">
       <StackPanel DockPanel.Dock="Right" x:Name="AfterExport" Visibility="Collapsed" Orientation="Horizontal">
-        <Button x:Name="ShareReport" Content="共享报告…" Click="ShareClicked" Margin="0,0,8,0"
-                ToolTip="核对已导出的报告后打开 Windows 共享"/>
-        <Button x:Name="Done" Style="{StaticResource Primary}" Content="完成" MinWidth="70" Click="DoneClicked"/>
+        <Button x:Name="ShareReport" Content="{x:Static res:Words.ShareReport}" Click="ShareClicked" Margin="0,0,8,0"
+                ToolTip="{x:Static res:Words.ShareReportTip}"/>
+        <Button x:Name="Done" Style="{StaticResource Primary}" Content="{x:Static res:Words.Done}" MinWidth="70" Click="DoneClicked"/>
       </StackPanel>
-      <Button DockPanel.Dock="Right" x:Name="Save" Style="{StaticResource Primary}" Content="导出报告…" Padding="13,0"
-              Click="SaveClicked" ToolTip="导出屏幕中的报告  Ctrl+S"/>
-      <Button DockPanel.Dock="Right" x:Name="Refresh" Content="刷新" Padding="12,0" Click="RefreshClicked" Margin="0,0,8,0" ToolTip="刷新报告  F5"/>
+      <Button DockPanel.Dock="Right" x:Name="Save" Style="{StaticResource Primary}" Content="{x:Static res:Words.ExportReport}" Padding="13,0"
+              Click="SaveClicked" ToolTip="{x:Static res:Words.ExportReportTip}"/>
+      <Button DockPanel.Dock="Right" x:Name="Refresh" Content="{x:Static res:Words.Refresh}" Padding="12,0" Click="RefreshClicked" Margin="0,0,8,0" ToolTip="{x:Static res:Words.RefreshReportTip}"/>
       <TextBlock x:Name="Status" Style="{StaticResource Small}" VerticalAlignment="Center" Margin="0,0,6,0" TextWrapping="Wrap"/>
     </DockPanel>
   </Grid>

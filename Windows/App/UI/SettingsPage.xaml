@@ -1,6 +1,7 @@
 <UserControl x:Class="OpenClipboard.UI.SettingsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="clr-namespace:OpenClipboard"
              xmlns:ui="clr-namespace:OpenClipboard.UI" Foreground="{DynamicResource Ink}">
   <Grid Margin="0,0,0,8" MaxWidth="884">
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -11,10 +12,10 @@
         <StackPanel x:Name="Signature" DockPanel.Dock="Bottom" Margin="0,8,0,0" Visibility="Collapsed">
           <Border Style="{StaticResource SeparatorLine}" Margin="6,0,6,8"/>
           <Button x:Name="QuitWide" Style="{StaticResource Flat}" Click="ExitClicked" HorizontalContentAlignment="Left"
-                  Height="36" Padding="10,0" AutomationProperties.Name="退出 Open Clipboard">
+                  Height="36" Padding="10,0" AutomationProperties.Name="{x:Static res:Words.Quit}">
             <StackPanel Orientation="Horizontal">
               <ui:Symbol Kind="Exit" Width="16" Height="16" Margin="0,0,9,0"/>
-              <TextBlock Text="退出应用"/>
+              <TextBlock Text="{x:Static res:Words.QuitApp}"/>
             </StackPanel>
           </Button>
         </StackPanel>
@@ -25,49 +26,63 @@
                   HorizontalScrollBarVisibility="Disabled" Style="{StaticResource PageScroll}">
       <Grid Margin="0,1,0,0">
         <StackPanel x:Name="General">
-          <TextBlock Style="{StaticResource Label}" Text="外观与快捷键"/>
+          <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.AppearanceKeys}"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
               <DockPanel Margin="0,4">
                 <UniformGrid x:Name="Themes" DockPanel.Dock="Right" Columns="3" HorizontalAlignment="Right"/>
-                <TextBlock Text="外观" VerticalAlignment="Center"/>
+                <TextBlock Text="{x:Static res:Words.Appearance}" VerticalAlignment="Center"/>
+              </DockPanel>
+              <DockPanel Margin="0,4">
+                <Button x:Name="LanguageButton" DockPanel.Dock="Right" Style="{StaticResource Flat}" Padding="10,0"
+                        Background="{DynamicResource Overlay}" Foreground="{DynamicResource Accent}" Click="ChooseLanguage"
+                        AutomationProperties.Name="{x:Static res:Words.DisplayLanguage}" ToolTip="{x:Static res:Words.LanguageTip}">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="LanguageLabel"/>
+                    <ui:Symbol Kind="Down" Width="14" Height="14" Margin="6,0,0,0"/>
+                  </StackPanel>
+                </Button>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Text="{x:Static res:Words.DisplayLanguage}"/>
+                  <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.RestartForLanguage}" TextWrapping="Wrap"/>
+                </StackPanel>
               </DockPanel>
               <CheckBox x:Name="AdaptRich" Style="{StaticResource Switch}" Click="SwitchChanged"
-                        Content="深色模式下调整富文本配色" ToolTip="自动提高文字对比度，减弱亮色底纹。仅用于预览。"/>
+                        Content="{x:Static res:Words.RichDark}" ToolTip="{x:Static res:Words.RichDarkHelp}"/>
               <WrapPanel Margin="0,0,0,6">
                 <TextBlock x:Name="RichSample" FontSize="13" Margin="0,0,10,0" VerticalAlignment="Center"
-                           AutomationProperties.Name="富文本配色示例"/>
-                <TextBlock Style="{StaticResource Small}" Text="复制时保留原色" VerticalAlignment="Center"/>
+                           AutomationProperties.Name="{x:Static res:Words.RichExample}"/>
+                <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.CopyOriginalColors}" VerticalAlignment="Center"/>
               </WrapPanel>
               <Border Style="{StaticResource SeparatorLine}"/>
               <DockPanel Margin="0,4">
-                <Button x:Name="Shortcut" AutomationProperties.Name="快捷键与快贴" DockPanel.Dock="Right" Style="{StaticResource Flat}" Background="{DynamicResource Overlay}"
+                <Button x:Name="Shortcut" AutomationProperties.Name="{x:Static res:Words.ShortcutsQuick}" DockPanel.Dock="Right" Style="{StaticResource Flat}" Background="{DynamicResource Overlay}"
                         Foreground="{DynamicResource Accent}" Click="ChooseShortcut" Padding="10,0">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="KeyLabel"/>
                     <ui:Symbol Kind="Right" Width="14" Height="14" Margin="6,0,0,0"/>
                   </StackPanel>
                 </Button>
-                <TextBlock Text="快捷键与快贴" VerticalAlignment="Center"/>
+                <TextBlock Text="{x:Static res:Words.ShortcutsQuick}" VerticalAlignment="Center"/>
               </DockPanel>
               <TextBlock x:Name="ShortcutNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6" Visibility="Collapsed"/>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Label}" Text="启动、窗口与导航"/>
+          <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.StartupWindow}"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
-              <CheckBox x:Name="Login" Style="{StaticResource Switch}" Content="登录 Windows 时启动"
+              <CheckBox x:Name="Login" Style="{StaticResource Switch}" Content="{x:Static res:Words.LaunchAtLogin}"
                         ToolTipService.ShowOnDisabled="True" IsEnabled="False"/>
               <TextBlock x:Name="LoginNote" Style="{StaticResource Small}" Margin="0,0,0,6"
                          AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
               <Border Style="{StaticResource SeparatorLine}"/>
-              <CheckBox x:Name="Restart" Style="{StaticResource Switch}" Content="意外退出后提示重新打开"
+              <CheckBox x:Name="Restart" Style="{StaticResource Switch}" Content="{x:Static res:Words.OfferRestart}"
                         ToolTipService.ShowOnDisabled="True"/>
               <TextBlock x:Name="RestartNote" Style="{StaticResource Small}" Margin="0,0,0,6"
                          AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
-              <Button x:Name="RetryRestart" HorizontalAlignment="Left" Margin="0,0,0,6" Content="重试" Visibility="Collapsed"/>
+              <Button x:Name="RetryRestart" HorizontalAlignment="Left" Margin="0,0,0,6" Content="{x:Static res:Words.Retry}" Visibility="Collapsed"/>
               <Button x:Name="RestoreSuggestions" HorizontalAlignment="Left" Margin="0,0,0,6"
-                      Content="恢复异常退出建议" Visibility="Collapsed"/>
+                      Content="{x:Static res:Words.ResetRestartHint}" Visibility="Collapsed"/>
               <Border Style="{StaticResource SeparatorLine}"/>
               <DockPanel Margin="0,4">
                 <Button x:Name="Resume" DockPanel.Dock="Right" Style="{StaticResource Flat}" Background="{DynamicResource Overlay}"
@@ -77,145 +92,145 @@
                     <ui:Symbol Kind="Down" Width="14" Height="14" Margin="6,0,0,0"/>
                   </StackPanel>
                 </Button>
-                <TextBlock Text="再次呼出时" VerticalAlignment="Center"/>
+                <TextBlock Text="{x:Static res:Words.OnReopen}" VerticalAlignment="Center"/>
               </DockPanel>
               <Border Style="{StaticResource SeparatorLine}"/>
               <DockPanel Margin="0,5">
                 <Button x:Name="AnchorButton" DockPanel.Dock="Right" Style="{StaticResource Flat}" Background="{DynamicResource Overlay}"
-                        Click="ChooseAnchor" Padding="10,0" AutomationProperties.Name="浮窗打开位置">
+                        Click="ChooseAnchor" Padding="10,0" AutomationProperties.Name="{x:Static res:Words.FloatPosition}">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="AnchorLabel"/>
                     <ui:Symbol Kind="Down" Width="14" Height="14" Margin="6,0,0,0"/>
                   </StackPanel>
                 </Button>
-                <TextBlock Text="浮窗打开位置" VerticalAlignment="Center"/>
+                <TextBlock Text="{x:Static res:Words.FloatPosition}" VerticalAlignment="Center"/>
               </DockPanel>
               <TextBlock x:Name="AnchorNote" Style="{StaticResource Small}" Margin="0,0,0,5"/>
               <Border Style="{StaticResource SeparatorLine}"/>
               <CheckBox x:Name="RecallStandalone" Style="{StaticResource Switch}" Click="SwitchChanged"
-                        Content="快捷键优先唤回独立窗口" AutomationProperties.HelpText="{Binding Text,ElementName=RecallNote}"/>
+                        Content="{x:Static res:Words.PreferStandalone}" AutomationProperties.HelpText="{Binding Text,ElementName=RecallNote}"/>
               <TextBlock x:Name="RecallNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,6"/>
               <Border Style="{StaticResource SeparatorLine}"/>
               <CheckBox x:Name="ExtraGroups" Style="{StaticResource Switch}" Click="SwitchChanged"
-                        Content="显示富文本、文件和颜色分组" ToolTip="仅影响默认分组的显示。改过名称或规则的分组会保留。"/>
+                        Content="{x:Static res:Words.ShowExtraGroups}" ToolTip="{x:Static res:Words.ExtraGroupsHelp}"/>
               <CheckBox x:Name="Vim" Style="{StaticResource Switch}" Click="SwitchChanged"
-                        Content="使用 Vim 导航键" ToolTip="在结果区按 J、K 上下移动，H、L 切换分组。按 / 搜索。"/>
+                        Content="{x:Static res:Words.VimKeys}" ToolTip="{x:Static res:Words.VimHelp}"/>
               <CheckBox x:Name="ShowFooter" Style="{StaticResource Switch}" Click="SwitchChanged"
-                        Content="显示底部状态栏" ToolTip="Ctrl + /"/>
+                        Content="{x:Static res:Words.ShowFooter}" ToolTip="Ctrl + /"/>
               <CheckBox x:Name="FloatInTaskbar" Style="{StaticResource Switch}" Click="SwitchChanged"
-                        Content="在任务栏显示浮窗" ToolTip="下次呼出浮窗时生效，便于使用 Alt + Tab 和辅助工具"/>
+                        Content="{x:Static res:Words.FloatInTaskbar}" ToolTip="{x:Static res:Words.TaskbarHelp}"/>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Label}" Text="复制与粘贴"/>
+          <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.CopyPaste}"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
-              <CheckBox x:Name="Paste" Style="{StaticResource Switch}" Click="SwitchChanged" Content="选取后自动粘贴"/>
-              <TextBlock Style="{StaticResource Small}" Text="在目标应用按呼出快捷键。只想复制时按 Ctrl + C。" Margin="0,0,0,6"/>
+              <CheckBox x:Name="Paste" Style="{StaticResource Switch}" Click="SwitchChanged" Content="{x:Static res:Words.AutoPasteSelection}"/>
+              <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.AutoPasteHelp}" Margin="0,0,0,6"/>
               <Border Style="{StaticResource SeparatorLine}"/>
               <CheckBox x:Name="Promote" Style="{StaticResource Switch}" Click="SwitchChanged"
-                        Content="再次取用时移到历史顶部" ToolTip="复制或粘贴历史记录时更新时间。分组的手动顺序保持不变。"/>
+                        Content="{x:Static res:Words.PromoteReused}" ToolTip="{x:Static res:Words.PromoteHelp}"/>
               <Border Style="{StaticResource SeparatorLine}"/>
-              <CheckBox x:Name="Plain" Style="{StaticResource Switch}" Click="SwitchChanged" Content="默认使用纯文本"/>
+              <CheckBox x:Name="Plain" Style="{StaticResource Switch}" Click="SwitchChanged" Content="{x:Static res:Words.PlainByDefault}"/>
               <Border Style="{StaticResource SeparatorLine}"/>
               <DockPanel Margin="0,5">
                 <UniformGrid x:Name="FormatChoices" DockPanel.Dock="Right" Columns="4" HorizontalAlignment="Right">
                   <Button x:Name="UseShift" Style="{StaticResource Flat}" Content="Shift" Height="30" Click="FormatClicked"/>
                   <Button x:Name="UseAlt" Style="{StaticResource Flat}" Content="Alt" Height="30" Click="FormatClicked"/>
                   <Button x:Name="UseCtrl" Style="{StaticResource Flat}" Content="Ctrl" Height="30" Click="FormatClicked"/>
-                  <Button x:Name="UseNone" Style="{StaticResource Flat}" Content="关闭" Height="30" Click="FormatClicked"/>
+                  <Button x:Name="UseNone" Style="{StaticResource Flat}" Content="{x:Static res:Words.Off}" Height="30" Click="FormatClicked"/>
                 </UniformGrid>
-                <TextBlock Text="格式切换键" VerticalAlignment="Center"/>
+                <TextBlock Text="{x:Static res:Words.FormatModifier}" VerticalAlignment="Center"/>
               </DockPanel>
               <TextBlock x:Name="FormatNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,6"/>
             </StackPanel>
           </Border>
         </StackPanel>
         <StackPanel x:Name="Privacy" Visibility="Collapsed">
-          <TextBlock Style="{StaticResource Label}" Text="记录与隐私"/>
+          <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.Privacy}"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
-              <CheckBox x:Name="Record" Style="{StaticResource Switch}" Click="SwitchChanged" Content="记录剪贴板"
-                        ToolTip="可从托盘暂停或继续，也可为此操作设置快捷键。"/>
+              <CheckBox x:Name="Record" Style="{StaticResource Switch}" Click="SwitchChanged" Content="{x:Static res:Words.CaptureClipboard}"
+                        ToolTip="{x:Static res:Words.CaptureHelp}"/>
               <TextBlock x:Name="PauseNote" Style="{StaticResource Small}" Margin="0,0,0,6" TextWrapping="Wrap"
                          Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
-                         Text="已暂停记录。恢复后只收录新复制的内容。"/>
-              <CheckBox x:Name="Images" Style="{StaticResource Switch}" Click="SwitchChanged" Content="记录图片"/>
-              <CheckBox x:Name="Files" Style="{StaticResource Switch}" Click="SwitchChanged" Content="记录文件路径与原生 PDF"
-                        ToolTip="文件按路径记录。仅当来源直接提供 PDF 数据且没有文件路径和文本时，才保存原始 PDF，最多 12 MiB。"/>
+                         Text="{x:Static res:Words.CapturePaused}"/>
+              <CheckBox x:Name="Images" Style="{StaticResource Switch}" Click="SwitchChanged" Content="{x:Static res:Words.CaptureImages}"/>
+              <CheckBox x:Name="Files" Style="{StaticResource Switch}" Click="SwitchChanged" Content="{x:Static res:Words.CaptureFiles}"
+                        ToolTip="{x:Static res:Words.CaptureFilesHelp}"/>
               <Border Style="{StaticResource SeparatorLine}"/>
               <DockPanel Margin="0,4,0,3">
                 <Button x:Name="Exclusions" DockPanel.Dock="Right" Click="RulesClicked" Style="{StaticResource Flat}"
-                        AutomationProperties.Name="内容排除规则" AutomationProperties.HelpText="{Binding Text, ElementName=RuleCount}"
+                        AutomationProperties.Name="{x:Static res:Words.ContentRules}" AutomationProperties.HelpText="{Binding Text, ElementName=RuleCount}"
                         Background="{DynamicResource AccentSoft}" Foreground="{DynamicResource Accent}" Padding="10,0">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="RuleCount"/>
                     <ui:Symbol Kind="Right" Width="14" Height="14" Margin="6,0,0,0"/>
                   </StackPanel>
                 </Button>
-                <TextBlock Text="内容排除规则" VerticalAlignment="Center"/>
+                <TextBlock Text="{x:Static res:Words.ContentRules}" VerticalAlignment="Center"/>
               </DockPanel>
               <Border Style="{StaticResource SeparatorLine}"/>
               <DockPanel Margin="0,7,0,6">
-                <Button x:Name="ManageApps" AutomationProperties.Name="排除应用" ToolTip="管理不记录的应用" DockPanel.Dock="Right" Style="{StaticResource Flat}" Height="31"
+                <Button x:Name="ManageApps" AutomationProperties.Name="{x:Static res:Words.ExcludeApps}" ToolTip="{x:Static res:Words.ManageExcluded}" DockPanel.Dock="Right" Style="{StaticResource Flat}" Height="31"
                         Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}" Padding="11,0">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="AppCount"/>
                     <ui:Symbol Kind="Right" Width="13" Height="13" Margin="5,0,0,0"/>
                   </StackPanel>
                 </Button>
-                <TextBlock Text="不记录这些应用" VerticalAlignment="Center"/>
+                <TextBlock Text="{x:Static res:Words.ExcludedApps}" VerticalAlignment="Center"/>
               </DockPanel>
               <TextBlock x:Name="AppHint" Style="{StaticResource Small}" Margin="0,0,0,6"/>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Label}" Text="监视与反馈"/>
+          <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.MonitorFeedback}"/>
           <Border x:Name="MonitorPreferences" Style="{StaticResource Group}">
             <StackPanel>
               <DockPanel Margin="0,5,0,4">
                 <Button x:Name="Interval" DockPanel.Dock="Right" Style="{StaticResource Flat}" Padding="10,0"
-                        Click="ChooseInterval" AutomationProperties.Name="监视间隔" Background="{DynamicResource Overlay}">
+                        Click="ChooseInterval" AutomationProperties.Name="{x:Static res:Words.WatchInterval}" Background="{DynamicResource Overlay}">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="IntervalLabel"/>
                     <ui:Symbol Kind="Down" Width="14" Height="14" Margin="6,0,0,0"/>
                   </StackPanel>
                 </Button>
-                <TextBlock Text="监视间隔" VerticalAlignment="Center"/>
+                <TextBlock Text="{x:Static res:Words.WatchInterval}" VerticalAlignment="Center"/>
               </DockPanel>
               <TextBlock x:Name="IntervalNote" Style="{StaticResource Small}" Margin="0,0,0,6"/>
               <Border Style="{StaticResource SeparatorLine}"/>
-              <CheckBox x:Name="PlayCaptureSound" Style="{StaticResource Switch}" Click="SwitchChanged" Content="收录成功后播放提示音"/>
+              <CheckBox x:Name="PlayCaptureSound" Style="{StaticResource Switch}" Click="SwitchChanged" Content="{x:Static res:Words.CaptureSound}"/>
               <DockPanel Margin="0,4,0,6">
                 <Button x:Name="Audition" DockPanel.Dock="Right" Style="{StaticResource Flat}" Margin="6,0,0,0"
-                        Padding="9,0" Click="PreviewTone" AutomationProperties.Name="试听提示音" ToolTip="试听一次，不改变开关"
+                        Padding="9,0" Click="PreviewTone" AutomationProperties.Name="{x:Static res:Words.PreviewSound}" ToolTip="{x:Static res:Words.PlayOnce}"
                         Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}">
                   <StackPanel Orientation="Horizontal">
                     <ui:Symbol Kind="Sound" Width="15" Height="15" Margin="0,0,5,0"/>
-                    <TextBlock x:Name="PlayLabel" Text="试听"/>
+                    <TextBlock x:Name="PlayLabel" Text="{x:Static res:Words.Listen}"/>
                   </StackPanel>
                 </Button>
                 <Button x:Name="Tone" DockPanel.Dock="Right" Style="{StaticResource Flat}" Padding="10,0"
-                        Click="ChooseTone" AutomationProperties.Name="提示音" Background="{DynamicResource Overlay}">
+                        Click="ChooseTone" AutomationProperties.Name="{x:Static res:Words.Tone}" Background="{DynamicResource Overlay}">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="ToneLabel"/>
                     <ui:Symbol Kind="Down" Width="14" Height="14" Margin="6,0,0,0"/>
                   </StackPanel>
                 </Button>
-                <TextBlock Text="提示音" VerticalAlignment="Center"/>
+                <TextBlock Text="{x:Static res:Words.Tone}" VerticalAlignment="Center"/>
               </DockPanel>
               <TextBlock x:Name="SoundNote" Style="{StaticResource Small}" Margin="0,0,0,5" AutomationProperties.LiveSetting="Polite"
-                         Text="选择音效可试听。一次复制多项只响一次。"/>
+                         Text="{x:Static res:Words.ToneHelp}"/>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Label}" Text="内容处理"/>
+          <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.ContentHandling}"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
-              <CheckBox x:Name="Split" Style="{StaticResource Switch}" Click="SwitchChanged" Content="多个文件分别保存"/>
-              <CheckBox x:Name="FileImages" Style="{StaticResource Switch}" Click="SwitchChanged" Content="为本机图片保留快照"/>
+              <CheckBox x:Name="Split" Style="{StaticResource Switch}" Click="SwitchChanged" Content="{x:Static res:Words.SplitFiles}"/>
+              <CheckBox x:Name="FileImages" Style="{StaticResource Switch}" Click="SwitchChanged" Content="{x:Static res:Words.FileSnapshots}"/>
               <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,6"
-                         Text="从资源管理器复制时加密存图。每次共 8 MiB，位图和 ICO 各限 4 MiB，SVG 限 512 KiB。"/>
+                         Text="{x:Static res:Words.FileSnapshotsHelp}"/>
               <Border Style="{StaticResource SeparatorLine}"/>
-              <CheckBox x:Name="Excel" Style="{StaticResource Switch}" Click="SwitchChanged" Content="精简 Excel 大表格"/>
-              <TextBlock Style="{StaticResource Small}" Text="Excel 的 HTML 超过 100,000 字节时只保存纯文本。" Margin="0,0,0,6"/>
+              <CheckBox x:Name="Excel" Style="{StaticResource Switch}" Click="SwitchChanged" Content="{x:Static res:Words.CompactExcel}"/>
+              <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.CompactExcelHelp}" Margin="0,0,0,6"/>
               <Border Style="{StaticResource SeparatorLine}"/>
               <DockPanel Margin="0,5,0,3">
                 <Button x:Name="ItemLimit" Style="{StaticResource Flat}" Background="{DynamicResource Overlay}" DockPanel.Dock="Right"
@@ -225,19 +240,19 @@
                     <ui:Symbol Kind="Down" Width="14" Height="14" Margin="6,0,0,0"/>
                   </StackPanel>
                 </Button>
-                <TextBlock Text="单条大小上限" VerticalAlignment="Center"/>
+                <TextBlock Text="{x:Static res:Words.ItemSize}" VerticalAlignment="Center"/>
               </DockPanel>
-              <TextBlock Style="{StaticResource Small}" Text="超出上限会跳过记录。图片最多 12 MiB，逐行导入按整个文件计算，最多 16 MiB。" Margin="0,0,0,5"/>
+              <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.ItemSizeHelp}" Margin="0,0,0,5"/>
               <Border Style="{StaticResource SeparatorLine}"/>
               <DockPanel Margin="0,5,0,4">
                 <Button x:Name="HexMode" Style="{StaticResource Flat}" Background="{DynamicResource Overlay}" DockPanel.Dock="Right"
-                        Click="ChooseHexMode" Padding="10,0" AutomationProperties.Name="HEX 颜色识别">
+                        Click="ChooseHexMode" Padding="10,0" AutomationProperties.Name="{x:Static res:Words.HexMode}">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="HexModeLabel"/>
                     <ui:Symbol Kind="Down" Width="14" Height="14" Margin="6,0,0,0"/>
                   </StackPanel>
                 </Button>
-                <TextBlock Text="HEX 颜色识别" VerticalAlignment="Center"/>
+                <TextBlock Text="{x:Static res:Words.HexMode}" VerticalAlignment="Center"/>
               </DockPanel>
               <WrapPanel Margin="0,1,0,6">
                 <Border CornerRadius="6" Background="{DynamicResource Overlay}" Padding="8,5" Margin="0,0,6,2">
@@ -262,38 +277,38 @@
               <TextBlock x:Name="HexNote" Style="{StaticResource Small}" Margin="0,0,0,5"/>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Label}" Text="链接与网络"/>
+          <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.LinksNetwork}"/>
           <Border Style="{StaticResource Group}" x:Name="WebPreferences">
             <StackPanel>
-              <CheckBox x:Name="LoadWebPages" Style="{StaticResource Switch}" Click="SwitchChanged" Content="预览时自动加载 HTTPS 网页"/>
+              <CheckBox x:Name="LoadWebPages" Style="{StaticResource Switch}" Click="SwitchChanged" Content="{x:Static res:Words.LoadHttps}"/>
               <TextBlock Style="{StaticResource Small}" Margin="0,0,0,6"
-                         Text="开启后，预览单个网址会访问对应网站。关闭时按 F4 手动加载。链接组、IP 地址和自定义端口不会自动加载。"/>
+                         Text="{x:Static res:Words.LoadHttpsHelp}"/>
               <Border Style="{StaticResource SeparatorLine}"/>
-              <CheckBox x:Name="FetchLinkTitles" Style="{StaticResource Switch}" Click="SwitchChanged" Content="在线补全链接标题"/>
+              <CheckBox x:Name="FetchLinkTitles" Style="{StaticResource Switch}" Click="SwitchChanged" Content="{x:Static res:Words.FetchLinkTitles}"/>
               <TextBlock Style="{StaticResource Small}" Margin="0,0,0,6"
-                         Text="仅对新复制且缺少标题的单个 HTTPS 网址发送请求。网站会收到路径。跳过查询参数、片段和内网地址。"/>
+                         Text="{x:Static res:Words.FetchLinkHelp}"/>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Label}" Text="剪贴板工具"/>
+          <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.ClipboardTools}"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
               <DockPanel Margin="0,5,0,3">
                 <Button x:Name="ClearCurrent" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ClearBoardClicked"
-                        Background="{DynamicResource Overlay}" Content="清空…" Padding="10,0"/>
+                        Background="{DynamicResource Overlay}" Content="{x:Static res:Words.ClearMore}" Padding="10,0"/>
                 <Button x:Name="SaveCurrent" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="SaveBoardClicked"
-                        Foreground="{DynamicResource Accent}" Content="保存到历史" Margin="0,0,7,0"/>
-                <TextBlock Text="当前剪贴板" VerticalAlignment="Center"/>
+                        Foreground="{DynamicResource Accent}" Content="{x:Static res:Words.SaveHistory}" Margin="0,0,7,0"/>
+                <TextBlock Text="{x:Static res:Words.CurrentClipboard}" VerticalAlignment="Center"/>
               </DockPanel>
               <DockPanel Margin="0,2,0,5">
-                <Button x:Name="Inspect" DockPanel.Dock="Right" Click="InspectClicked" Content="剪贴板查看器" Padding="12,0"
+                <Button x:Name="Inspect" DockPanel.Dock="Right" Click="InspectClicked" Content="{x:Static res:Words.Inspector}" Padding="12,0"
                         Style="{StaticResource Flat}" Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}"/>
-                <TextBlock Text="查看数据格式和字节" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{x:Static res:Words.ViewFormats}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
               </DockPanel>
             </StackPanel>
           </Border>
         </StackPanel>
         <StackPanel x:Name="Data" Visibility="Collapsed">
-          <TextBlock Style="{StaticResource Label}" Text="历史保留"/>
+          <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.Retention}"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
               <DockPanel Margin="0,5">
@@ -304,21 +319,21 @@
                     <ui:Symbol Kind="Down" Width="14" Height="14" Margin="6,0,0,0"/>
                   </StackPanel>
                 </Button>
-                <TextBlock Text="普通历史上限" VerticalAlignment="Center"/>
+                <TextBlock Text="{x:Static res:Words.HistoryLimit}" VerticalAlignment="Center"/>
               </DockPanel>
               <DockPanel Margin="0,3,0,6">
                 <Button x:Name="Budget" Style="{StaticResource Flat}" DockPanel.Dock="Right" Click="ChooseBudget"
-                        AutomationProperties.Name="历史内容容量" Background="{DynamicResource Overlay}" Padding="10,0">
+                        AutomationProperties.Name="{x:Static res:Words.Capacity}" Background="{DynamicResource Overlay}" Padding="10,0">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="BudgetLabel"/>
                     <ui:Symbol Kind="Down" Width="14" Height="14" Margin="6,0,0,0"/>
                   </StackPanel>
                 </Button>
-                <TextBlock Text="历史内容容量" VerticalAlignment="Center"/>
+                <TextBlock Text="{x:Static res:Words.Capacity}" VerticalAlignment="Center"/>
               </DockPanel>
               <StackPanel x:Name="CustomLimit" Visibility="Collapsed" Margin="0,2,0,8">
                 <DockPanel>
-                  <Button x:Name="ApplyLimit" DockPanel.Dock="Right" Content="应用" Foreground="{DynamicResource Accent}"
+                  <Button x:Name="ApplyLimit" DockPanel.Dock="Right" Content="{x:Static res:Words.Apply}" Foreground="{DynamicResource Accent}"
                           Style="{StaticResource Flat}" Click="ApplyCustomLimit"/>
                   <TextBlock x:Name="CustomUnit" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="6,0"/>
                   <TextBox x:Name="CustomValue" DockPanel.Dock="Right" Width="74" MaxLength="6" Padding="7,4"/>
@@ -363,69 +378,69 @@
                     <ui:Symbol Kind="Down" Width="14" Height="14" Margin="6,0,0,0"/>
                   </StackPanel>
                 </Button>
-                <TextBlock Text="历史保留时长" VerticalAlignment="Center"/>
+                <TextBlock Text="{x:Static res:Words.RetentionTime}" VerticalAlignment="Center"/>
               </DockPanel>
               <DockPanel x:Name="CustomAge" Visibility="Collapsed" Margin="0,3,0,6">
-                <Button DockPanel.Dock="Right" Content="应用" Foreground="{DynamicResource Accent}" Style="{StaticResource Flat}" Click="ApplyAge"/>
-                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Text="天" Margin="6,0"/>
-                <TextBox x:Name="Days" Width="72" MaxLength="5" DockPanel.Dock="Right" Padding="7,4" AutomationProperties.Name="自定义保留天数"/>
-                <TextBlock Style="{StaticResource Small}" Text="0 表示不按时间清理" VerticalAlignment="Center"/>
+                <Button DockPanel.Dock="Right" Content="{x:Static res:Words.Apply}" Foreground="{DynamicResource Accent}" Style="{StaticResource Flat}" Click="ApplyAge"/>
+                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Text="{x:Static res:Words.Days}" Margin="6,0"/>
+                <TextBox x:Name="Days" Width="72" MaxLength="5" DockPanel.Dock="Right" Padding="7,4" AutomationProperties.Name="{x:Static res:Words.CustomDays}"/>
+                <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.UnlimitedAge}" VerticalAlignment="Center"/>
               </DockPanel>
               <TextBlock x:Name="AgeNote" Style="{StaticResource Small}" Margin="0,0,0,6"/>
               <Border Style="{StaticResource SeparatorLine}"/>
               <DockPanel Margin="0,5,0,4">
                 <Button x:Name="Clear" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ClearClicked"
-                        Background="{DynamicResource DangerBg}" Foreground="{DynamicResource Danger}" Content="清空历史" Padding="10,0"/>
-                <TextBlock Style="{StaticResource Small}" Text="保留置顶和普通分组中的记录" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        Background="{DynamicResource DangerBg}" Foreground="{DynamicResource Danger}" Content="{x:Static res:Words.ClearHistory}" Padding="10,0"/>
+                <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.RetainGrouped}" VerticalAlignment="Center" Margin="0,0,10,0"/>
               </DockPanel>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Label}" Text="数据库"/>
+          <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.DataBaseLabel}"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
               <DockPanel Margin="0,4,0,6">
                 <Button x:Name="Database" DockPanel.Dock="Right" Style="{StaticResource Flat}" Foreground="{DynamicResource Accent}"
-                        Background="{DynamicResource AccentSoft}" Click="DatabaseClicked" Content="数据库视图" Padding="12,0"/>
-                <TextBlock Text="检索和整理全部记录" VerticalAlignment="Center"/>
+                        Background="{DynamicResource AccentSoft}" Click="DatabaseClicked" Content="{x:Static res:Words.DatabaseView}" Padding="12,0"/>
+                <TextBlock Text="{x:Static res:Words.SearchOrganize}" VerticalAlignment="Center"/>
               </DockPanel>
               <DockPanel Margin="0,4,0,1">
-                <Button DockPanel.Dock="Right" x:Name="Locate" Click="LocateClicked" Style="{StaticResource Flat}" Height="28" Content="定位文件" IsEnabled="False"/>
-                <Button DockPanel.Dock="Right" Click="RefreshClicked" Style="{StaticResource Flat}" Height="28" Content="刷新"/>
-                <TextBlock x:Name="Store" VerticalAlignment="Center" Text="正在读取数据库大小…" TextTrimming="CharacterEllipsis"/>
+                <Button DockPanel.Dock="Right" x:Name="Locate" Click="LocateClicked" Style="{StaticResource Flat}" Height="28" Content="{x:Static res:Words.ShowFile}" IsEnabled="False"/>
+                <Button DockPanel.Dock="Right" Click="RefreshClicked" Style="{StaticResource Flat}" Height="28" Content="{x:Static res:Words.Refresh}"/>
+                <TextBlock x:Name="Store" VerticalAlignment="Center" Text="{x:Static res:Words.ReadDbSize}" TextTrimming="CharacterEllipsis"/>
               </DockPanel>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Label}" Text="备份与迁移"/>
+          <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.BackupMigration}"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
               <DockPanel Margin="0,6,0,9">
                 <ui:Symbol Kind="Shield" Width="18" Height="18" Margin="0,0,7,0" Foreground="{DynamicResource Accent}"/>
-                <TextBlock FontWeight="SemiBold" Text="本机加密归档" VerticalAlignment="Center"/>
+                <TextBlock FontWeight="SemiBold" Text="{x:Static res:Words.LocalArchive}" VerticalAlignment="Center"/>
               </DockPanel>
-              <TextBlock Style="{StaticResource Small}" Text="备份全部记录和分组，仅用于本机当前 Windows 账户。导入会与现有内容合并。" Margin="0,0,0,10"/>
+              <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.LocalArchiveHelp}" Margin="0,0,0,10"/>
               <UniformGrid Columns="2" Margin="0,0,0,6">
-                <Button x:Name="Backup" Click="BackupClicked" Content="导出归档…" Margin="0,0,4,0"/>
-                <Button x:Name="Restore" Click="RestoreClicked" Content="导入归档…" Margin="4,0,0,0"/>
+                <Button x:Name="Backup" Click="BackupClicked" Content="{x:Static res:Words.ExportArchive}" Margin="0,0,4,0"/>
+                <Button x:Name="Restore" Click="RestoreClicked" Content="{x:Static res:Words.ImportArchive}" Margin="4,0,0,0"/>
               </UniformGrid>
                 <Border Style="{StaticResource SeparatorLine}"/>
                 <DockPanel Margin="0,6,0,9">
                   <ui:Symbol Kind="Database" Width="18" Height="18" Margin="0,0,7,0" Foreground="{DynamicResource Accent}"/>
-                  <TextBlock FontWeight="SemiBold" Text="跨平台迁移" VerticalAlignment="Center"/>
+                  <TextBlock FontWeight="SemiBold" Text="{x:Static res:Words.CrossPlatform}" VerticalAlignment="Center"/>
                 </DockPanel>
-                <TextBlock Style="{StaticResource Small}" Text="用 PasteNow JSON 与 Mac 版交换历史。可选带上兼容的排除规则。文件未加密，单个分组可在数据库中导出。" Margin="0,0,0,10"/>
+                <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.MigrationHelp}" Margin="0,0,0,10"/>
                 <UniformGrid Columns="2" Margin="0,0,0,6">
-                  <Button x:Name="ExportJson" Click="ExportJsonClicked" Content="导出 JSON…" Margin="0,0,4,0"/>
-                  <Button x:Name="ImportJson" Click="ImportJsonClicked" Content="导入 JSON…" Margin="4,0,0,0"/>
+                  <Button x:Name="ExportJson" Click="ExportJsonClicked" Content="{x:Static res:Words.ExportJson}" Margin="0,0,4,0"/>
+                  <Button x:Name="ImportJson" Click="ImportJsonClicked" Content="{x:Static res:Words.ImportJson}" Margin="4,0,0,0"/>
                 </UniformGrid>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Label}" Text="重置"/>
+          <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.ResetLabel}"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
               <DockPanel Margin="0,3,0,4">
-                <Button x:Name="ResetData" Content="重置数据库…" Click="ResetClicked" Style="{StaticResource Flat}" Foreground="{DynamicResource Danger}"
+                <Button x:Name="ResetData" Content="{x:Static res:Words.ResetDatabase}" Click="ResetClicked" Style="{StaticResource Flat}" Foreground="{DynamicResource Danger}"
                         DockPanel.Dock="Right" Height="29"/>
-                <TextBlock Style="{StaticResource Small}" VerticalAlignment="Center" Text="删除所有记录、分组及使用统计"/>
+                <TextBlock Style="{StaticResource Small}" VerticalAlignment="Center" Text="{x:Static res:Words.ResetWarning}"/>
               </DockPanel>
             </StackPanel>
           </Border>
@@ -440,56 +455,56 @@
                   <TextBlock x:Name="Version" Margin="0,2,0,0" Style="{StaticResource Small}"/>
                 </StackPanel>
               </DockPanel>
-              <TextBlock x:Name="PrivacyNote" Style="{StaticResource Small}" Text="历史内容使用当前 Windows 账户加密，仅保存在本机。"/>
+              <TextBlock x:Name="PrivacyNote" Style="{StaticResource Small}" Text="{x:Static res:Words.EncryptedStorage}"/>
               <Border CornerRadius="9" Padding="1,10" Margin="0,11,0,8" Background="{DynamicResource Overlay}">
                 <UniformGrid Columns="3" TextElement.Foreground="{DynamicResource Accent}">
                   <StackPanel HorizontalAlignment="Center">
                     <TextBlock x:Name="Added" Text="—" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                    <TextBlock Style="{StaticResource Small}" HorizontalAlignment="Center" Text="新增条目"/>
+                    <TextBlock Style="{StaticResource Small}" HorizontalAlignment="Center" Text="{x:Static res:Words.AddedClips}"/>
                   </StackPanel>
                   <StackPanel HorizontalAlignment="Center">
                     <TextBlock x:Name="Copies" Text="—" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                    <TextBlock Style="{StaticResource Small}" HorizontalAlignment="Center" Text="复制"/>
+                    <TextBlock Style="{StaticResource Small}" HorizontalAlignment="Center" Text="{x:Static res:Words.Copy}"/>
                   </StackPanel>
                   <StackPanel HorizontalAlignment="Center">
                     <TextBlock x:Name="Pastes" Text="—" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                    <TextBlock Style="{StaticResource Small}" HorizontalAlignment="Center" Text="自动粘贴"/>
+                    <TextBlock Style="{StaticResource Small}" HorizontalAlignment="Center" Text="{x:Static res:Words.AutoPaste}"/>
                   </StackPanel>
                 </UniformGrid>
               </Border>
-              <TextBlock Style="{StaticResource Small}" Text="本机累计次数。自动粘贴按已发送的按键计数，无法确认目标应用是否接受。"/>
+              <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.CountsHelp}"/>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Label}" Text="帮助与更新"/>
+          <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.HelpUpdates}"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
               <Button x:Name="Diagnostics" Style="{StaticResource Flat}" HorizontalContentAlignment="Stretch"
                       Margin="0,4,0,0" Background="{DynamicResource Overlay}" Height="36" Padding="10,0"
-                      AutomationProperties.Name="本机诊断报告">
+                      AutomationProperties.Name="{x:Static res:Words.Diagnostics}">
                 <DockPanel>
                   <ui:Symbol Kind="Right" DockPanel.Dock="Right" Width="15" Height="15"/>
                   <ui:Symbol Kind="Inspect" Foreground="{DynamicResource Accent}" Width="17" Height="17" Margin="0,0,8,0"/>
-                  <TextBlock Text="本机诊断报告" VerticalAlignment="Center"/>
+                  <TextBlock Text="{x:Static res:Words.Diagnostics}" VerticalAlignment="Center"/>
                 </DockPanel>
               </Button>
               <TextBlock x:Name="KeyHelp" Style="{StaticResource Small}" Margin="0,8"/>
               <UniformGrid Columns="3" Margin="0,0,0,8">
-                <Button x:Name="Welcome" Margin="0,0,4,0" Content="快速开始" Padding="4,0"/>
-                <Button x:Name="Keys" Margin="2,0" Content="常用操作" ToolTip="F1" Padding="4,0"/>
-                <Button x:Name="Updates" Margin="4,0,0,0" Content="更新记录" Padding="4,0"/>
+                <Button x:Name="Welcome" Margin="0,0,4,0" Content="{x:Static res:Words.QuickStart}" Padding="4,0"/>
+                <Button x:Name="Keys" Margin="2,0" Content="{x:Static res:Words.CommonActions}" ToolTip="F1" Padding="4,0"/>
+                <Button x:Name="Updates" Margin="4,0,0,0" Content="{x:Static res:Words.Changes}" Padding="4,0"/>
               </UniformGrid>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Label}" Text="示例内容"/>
+          <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.SampleContent}"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
               <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                <Button x:Name="Samples" Click="SamplesClicked" Content="添加示例" Margin="0,0,8,0"/>
-                <Button x:Name="RemoveSamples" Click="RemoveClicked" Content="移除未使用的示例"/>
+                <Button x:Name="Samples" Click="SamplesClicked" Content="{x:Static res:Words.AddSamples}" Margin="0,0,8,0"/>
+                <Button x:Name="RemoveSamples" Click="RemoveClicked" Content="{x:Static res:Words.RemoveSamples}"/>
               </StackPanel>
             </StackPanel>
           </Border>
-          <Button x:Name="Quit" Content="退出 Open Clipboard" Click="ExitClicked" Height="38" Margin="0,0,0,10"/>
+          <Button x:Name="Quit" Content="{x:Static res:Words.Quit}" Click="ExitClicked" Height="38" Margin="0,0,0,10"/>
         </StackPanel>
       </Grid>
     </ScrollViewer>
