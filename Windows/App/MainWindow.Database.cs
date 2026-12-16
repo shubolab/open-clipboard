@@ -72,7 +72,7 @@ public partial class MainWindow
         if (writing) throw new InvalidOperationException("正在使用剪贴板，请稍后再试。");
         var sequence = SystemClipboard.Sequence;
         var ids = selected.Select(c => c.Id).ToArray();
-        bool asText = (plain ?? preferences.PlainText) && selected.All(item => item.Editable);
+        bool asText = (plain ?? preferences.PlainText) && selected.Any(item => item.Editable);
         bool wrote = false;
         writing = true;
         try
@@ -80,12 +80,11 @@ public partial class MainWindow
             await ModifyLibrary(store =>
             {
                 var current = store.Items.ToDictionary(c => c.Id);
-                if (selected.Any(c => !current.TryGetValue(c.Id, out var item) || item.Digest != c.Digest))
+                if (selected.Any(c => !current.TryGetValue(c.Id, out var item) || item.Digest != c.Digest ||
+                    style == OutputFormat.SnapshotPictures && item.FileImages != c.FileImages))
                     throw new InvalidOperationException("选区已改变，请重试。");
-                if (style is OutputFormat output)
-                    SystemClipboard.WriteText(handle, store.ConvertSelection(ids, output, token), sequence, () => token.IsCancellationRequested);
-                else SystemClipboard.WriteSelection(handle, store, ids, sequence, asText, false,
-                    () => token.IsCancellationRequested, token);
+                SystemClipboard.WriteSelection(handle, store, ids, sequence, asText, false,
+                    () => token.IsCancellationRequested, token, style);
                 wrote = true;
                 store.Used(ids);
                 return true;

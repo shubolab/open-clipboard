@@ -16,7 +16,7 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
     internal byte[] Rtf { get; } = rtf;
 
     internal const int MaxImages = 64, MaxBytes = 24 * 1024 * 1024;
-    private const int MaxPixels = 96_000_000;
+    internal const int MaxPixels = 96_000_000;
 
     internal static bool Supports(Clip[] rows) => rows.Length > 1 && rows.Any(c => c.Kind == Kind.Image) &&
         rows.All(c => c.Kind == Kind.Image || c.Editable);
@@ -44,7 +44,7 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
             if (clip.Kind == Kind.Image)
             {
                 if (entry.Image is not byte[] png || !clip.MatchesImage(png) ||
-                    !IsPng(png) || Pictures.Dimensions(png) != (clip.Width, clip.Height))
+                    Raster.Identify(png) != RasterKind.Png || Pictures.Dimensions(png) != (clip.Width, clip.Height))
                     throw new InvalidDataException("图片已改变，请重新选择。");
                 string label = FormattableString.Invariant($"[图片 {clip.Width} × {clip.Height}]");
                 text.Append(label);
@@ -58,6 +58,7 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
                 blocks.Add(block);
                 runs += block.Pieces.Count;
             }
+            if (text.Length > Clip.MaxText) throw new InvalidOperationException("合并图文中的文字超过 524,288 个字符，请分批复制。");
             if (runs + blocks.Count - 1 > StyledText.MaxPieces)
                 throw new InvalidDataException("图文样式过多，请减少选中的条目。");
         }
@@ -73,9 +74,6 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
         Fill(rtf, rtfPositions, pictures, rich, 0, false, token);
         return new PictureDocument(text.ToString(), body, rich);
     }
-
-    private static bool IsPng(byte[] png) => png.Length > 8 && png[0] == 137 && png[1] == 80 && png[2] == 78 &&
-        png[3] == 71 && png[4] == 13 && png[5] == 10 && png[6] == 26 && png[7] == 10;
 
     private static void Fill(string source, List<int> positions, List<Figure> images, byte[] buffer,
         int offset, bool html, CancellationToken token)

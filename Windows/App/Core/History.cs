@@ -248,14 +248,43 @@ internal sealed partial class History : IDisposable
         return MergeSelection(Resolve(ids), plain, token);
     }
 
-    internal (Entry? Value, PictureDocument? Document) PrepareOutput(long[] ids, bool plain, bool editor, CancellationToken token)
+    internal (Entry? Value, PictureDocument? Document) PrepareOutput(long[] ids, bool plain, bool editor, CancellationToken token,
+        Func<Clip[], Dictionary<Clip, Entry[]>>? readPictures = null)
     {
         token.ThrowIfCancellationRequested();
         var selected = Resolve(ids);
-        if (PictureDocument.Supports(selected))
+        if (readPictures != null || PictureDocument.Supports(selected))
         {
             if (editor) throw new InvalidOperationException("编辑器暂不支持嵌入图片。可按 Ctrl+C 合并复制到外部应用。");
-            return (null, PictureDocument.Create(selected, LoadAttachment, token));
+            Dictionary<Clip, Entry>? expanded = null;
+            if (readPictures != null)
+            {
+                var files = readPictures(selected);
+                var blocks = new List<Clip>();
+                expanded = [];
+                foreach (var item in selected)
+                {
+                    if (item.Kind != Kind.Files) { blocks.Add(item); continue; }
+                    if (!files.TryGetValue(item, out var images) || images.Length != item.FileCount)
+                        throw new InvalidDataException("未能读取全部图片，请重新选择。");
+                    foreach (var image in images)
+                    {
+                        blocks.Add(image.Item);
+                        expanded.Add(image.Item, image);
+                    }
+                }
+                // A single file should paste into image-only targets too.
+                if (blocks.Count == 1) return (expanded[blocks[0]], null);
+                selected = blocks.ToArray();
+            }
+            Entry Load(Clip clip)
+            {
+                if (expanded != null && expanded.TryGetValue(clip, out var image)) return image;
+                if (plain && clip.Editable)
+                    return new Entry(Clip.FromText(TextOutput.Plain(PlainSource(clip)), clip.Source));
+                return LoadAttachment(clip);
+            }
+            return (null, PictureDocument.Create(selected, Load, token));
         }
         var value = MergeSelection(selected, plain, token);
         if (editor && value.Item.Editable && value.Item.Text.Length > Clip.MaxText)

@@ -8,7 +8,7 @@ using System.Threading;
 
 namespace OpenClipboard.Core;
 
-internal enum OutputFormat { Numbered, Dash, Star, RemoveMarkers, Markdown, Paths, Hex, Rgb, RecordLink, WebAddresses, WebTitles }
+internal enum OutputFormat { Numbered, Dash, Star, RemoveMarkers, Markdown, Paths, Hex, Rgb, RecordLink, WebAddresses, WebTitles, FilePictures, SnapshotPictures }
 
 // Selection order comes from the visible results. Never write an intermediate
 // format to history or the clipboard. Each conversion either succeeds in full
@@ -28,6 +28,8 @@ internal static class TextOutput
         OutputFormat.WebAddresses => "仅网址",
         OutputFormat.WebTitles => "标题和网址",
         OutputFormat.Paths => "完整路径",
+        OutputFormat.FilePictures => "嵌入图片文件",
+        OutputFormat.SnapshotPictures => "嵌入图片快照",
         OutputFormat.RecordLink => "条目链接",
         OutputFormat.Hex => "HEX 颜色",
         OutputFormat.Rgb => "RGB 颜色",

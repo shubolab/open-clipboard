@@ -204,9 +204,13 @@ internal static partial class SystemClipboard
         WriteFormats(window, NativeFormats(entry, asText, includeDib: true, includePdfAliases: true), sequence, cancelled);
 
     internal static uint WriteSelection(IntPtr owner, History history, long[] ids, uint sequence,
-        bool plain, bool editor, Func<bool> cancelled, CancellationToken token)
+        bool plain, bool editor, Func<bool> cancelled, CancellationToken token, OutputFormat? format = null)
     {
-        var (value, document) = history.PrepareOutput(ids, plain, editor, token);
+        if (format is OutputFormat output && !FilePictures.Embeds(output))
+            return WriteText(owner, history.ConvertSelection(ids, output, token), sequence, cancelled);
+        var (value, document) = history.PrepareOutput(ids, plain, editor, token,
+            format == null ? null : selected => FilePictures.Read(history, selected,
+                format == OutputFormat.SnapshotPictures, token));
         if (document == null) return Write(owner, value!, sequence, plain, cancelled);
         if (Html == 0 || Rtf == 0) throw new InvalidOperationException("无法创建图文剪贴板格式。");
         var formats = new Dictionary<uint, byte[]>

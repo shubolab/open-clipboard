@@ -157,7 +157,8 @@ public partial class MainWindow
             }
         }
         _ = WriteSelection(ids, SystemClipboard.Sequence, copyOnly ? null : target,
-            copyOnly, row.Clip.Editable && (ids.Length > 1 || row.Clip.HasFormatting) && (asText ?? preferences.PlainText), format);
+            copyOnly, (ids.Length > 1 || row.Clip.HasFormatting) && (asText ?? preferences.PlainText), format,
+            expected: FilePictures.Embeds(format) ? items : null);
     }
 
     private async Task WriteSelection(long[] ids, uint sequence, Desktop.Destination? destination,
@@ -179,11 +180,8 @@ public partial class MainWindow
             var result = await worker.Run(() =>
             {
                 if (expected != null && !expected.SequenceEqual(history.Items)) throw new OperationCanceledException();
-                uint written;
-                if (format is OutputFormat output)
-                    written = SystemClipboard.WriteText(handle, history.ConvertSelection(ids, output, token), sequence, Cancelled);
-                else written = SystemClipboard.WriteSelection(handle, history, ids, sequence, plain,
-                    draft != null && automatic, Cancelled, token);
+                uint written = SystemClipboard.WriteSelection(handle, history, ids, sequence, plain,
+                    draft != null && automatic, Cancelled, token, format);
                 wrote = true;
                 history.Used(ids);
                 return (written, history.Items);
