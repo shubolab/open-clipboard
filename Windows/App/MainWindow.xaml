@@ -82,7 +82,7 @@
                  PreviewMouseDoubleClick="DoubleClick" AutomationProperties.Name="历史记录">
           <ListBox.Template>
             <ControlTemplate TargetType="ListBox">
-              <ScrollViewer Focusable="False" CanContentScroll="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+              <ScrollViewer x:Name="ListScroll" Focusable="False" CanContentScroll="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                 <ScrollViewer.Template>
                   <ControlTemplate TargetType="ScrollViewer">
                     <Grid>

@@ -71,8 +71,8 @@ public partial class MainWindow : Window
             }
             CancelSelection();
         };
-        Search.PreviewMouseLeftButtonDown += (_, _) => CancelSelection();
-        TextCompositionManager.AddPreviewTextInputStartHandler(Search, (_, _) => CancelSelection());
+        Search.PreviewMouseLeftButtonDown += (_, _) => { CancelSelection(); pending?.Cancel(); };
+        TextCompositionManager.AddPreviewTextInputStartHandler(Search, (_, _) => { CancelSelection(); pending?.Cancel(); });
         Brand.Source = Examples.Art("Brand");
         Illustration.Source = Examples.Art("Welcome");
         for (int i = 0; i < Results.Labels.Length; i++)
@@ -214,7 +214,8 @@ public partial class MainWindow : Window
         if (Page.Content == null)
         {
             CancelSelection();
-            Refresh(resuming ? null : SelectedId);
+            if (resuming) Reopen();
+            else Refresh(SelectedId);
             Search.Focus();
             Search.SelectAll();
         }
@@ -224,9 +225,10 @@ public partial class MainWindow : Window
             Notice(Shortcut == "" ? "快捷键已被占用，请从托盘打开" : "当前使用 " + Shortcut);
     }
 
-    private void Dismiss()
+    private void Dismiss(long[]? confirmed = null)
     {
         if (!MayDiscard()) return;
+        if (IsVisible) RememberView(confirmed);
         pending?.Cancel();
         target = null;
         followTarget = false;
@@ -277,7 +279,7 @@ public partial class MainWindow : Window
 
     private static readonly DependencyProperty ShapeFill = System.Windows.Shapes.Shape.FillProperty;
 
-    internal async void Refresh(long? select = null, long[]? confirmed = null)
+    internal async void Refresh(long? select = null, long[]? confirmed = null, double? resumeOffset = null)
     {
         searchToken?.Cancel();
         int version = ++request;
@@ -322,7 +324,15 @@ public partial class MainWindow : Window
         loading = false;
         List.IsHitTestVisible = true;
         List.ItemsSource = rows;
-        RestoreRows(rows, select, group);
+        if (resumeOffset != null && confirmed is { Length: > 0 } &&
+            confirmed.Except(rows.Select(r => r.Clip.Id)).Any())
+        {
+            CancelSelection();
+            List.UnselectAll();
+            Notice("上次选中的记录已变化，请重新选择。");
+        }
+        else RestoreRows(rows, select, group);
+        if (resumeOffset != null) RestoreOffset(resumeOffset.Value, version);
         UpdateCount();
         Empty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (rows.Length == 0) UpdateEmpty(query);
@@ -367,7 +377,7 @@ public partial class MainWindow : Window
         pending?.Cancel();
         Placeholder.Visibility = SearchHint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         ClearSearch.Visibility = Search.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        if (IsVisible) Refresh();
+        if (IsVisible && !restoring) Refresh();
     }
 
     private void SearchFocus(object sender, KeyboardFocusChangedEventArgs e) =>

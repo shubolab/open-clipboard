@@ -49,6 +49,7 @@ public partial class SettingsPage : UserControl
         ShortcutNote.Text = panel.ActiveKey == "" ? "快捷键均不可用，请从托盘打开历史。"
             : prefs.HotKey + " 已被占用，正使用备用组合。下次打开时会重试。";
         LimitLabel.Text = prefs.Limit + " 条";
+        ResumeLabel.Text = ResumeChoices[(int)prefs.Resume];
         Paste.IsChecked = prefs.AutoPaste;
         Plain.IsChecked = prefs.PlainText;
         FormatNote.Text = prefs.PlainText
@@ -107,6 +108,10 @@ public partial class SettingsPage : UserControl
 
     private void ChooseShortcut(object sender, RoutedEventArgs e) =>
         Choose(Shortcut, HotKeys.Options, key => Change(p => p.HotKey = key));
+
+    private static readonly string[] ResumeChoices = ["有新复制时重置", "始终恢复上次位置", "始终回到全部"];
+    private void ChooseResume(object sender, RoutedEventArgs e) =>
+        Choose(Resume, ResumeChoices, choice => Change(p => p.Resume = (ResumeMode)Array.IndexOf(ResumeChoices, choice)));
 
     private void ChooseLimit(object sender, RoutedEventArgs e) =>
         Choose(Limit, ["100", "300", "500", "1000"], value =>

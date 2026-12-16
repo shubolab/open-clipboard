@@ -70,6 +70,7 @@ public partial class MainWindow
                 return;
             }
             items = snapshot;
+            ++revision;
             if (IsVisible) Refresh(!Multiple && List.SelectedIndex <= 0 ? null : SelectedId);
             if (manual) Notice("已保存到历史记录");
         }
@@ -117,7 +118,7 @@ public partial class MainWindow
                 if (!Topmost)
                 {
                     pending = null;
-                    Dismiss();
+                    Dismiss(ids);
                     pending = cancellation;
                 }
                 bool delivered = delivery != null && await delivery;

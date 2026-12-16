@@ -1,0 +1,60 @@
+using System;
+using System.Linq;
+using System.Windows.Controls;
+using OpenClipboard.Core;
+using OpenClipboard.UI;
+
+namespace OpenClipboard;
+
+public partial class MainWindow
+{
+    // Search text is intentionally session-only. No row, bitmap, window
+    // handle or paste target is retained by the snapshot.
+    private sealed class ViewState(Filter filter, string search, long[] ids, double offset, long revision)
+    {
+        public Filter Section { get; } = filter;
+        public string Search { get; } = search;
+        public long[] Ids { get; } = ids;
+        public double Offset { get; } = offset;
+        public long Revision { get; } = revision;
+    }
+
+    private ViewState? prior;
+    private long revision;
+    private bool restoring;
+    private ScrollViewer? Scroller => List.Template?.FindName("ListScroll", List) as ScrollViewer;
+
+    private void RememberView(long[]? confirmed)
+    {
+        var ids = confirmed ?? (loading ? [] : OrderedSelection().Select(r => r.Clip.Id).ToArray());
+        prior = new ViewState(filter, Search.Text, ids, loading ? 0 : Scroller?.VerticalOffset ?? 0, revision);
+    }
+
+    private void Reopen()
+    {
+        var saved = prior;
+        prior = null;
+        if (saved == null || preferences.Resume == ResumeMode.Reset ||
+            preferences.Resume == ResumeMode.UnlessCopied && saved.Revision != revision)
+        {
+            ResetView();
+            return;
+        }
+        restoring = true;
+        try
+        {
+            filter = saved.Section;
+            Search.Text = saved.Search;
+        }
+        finally { restoring = false; }
+        Refresh(saved.Ids.Length == 0 ? null : saved.Ids[0], saved.Ids, saved.Offset);
+    }
+
+    private void RestoreOffset(double offset, int version)
+    {
+        var viewer = Scroller;
+        if (viewer == null || !IsVisible || version != request || offset < 0) return;
+        List.UpdateLayout();
+        viewer.ScrollToVerticalOffset(Math.Min(viewer.ScrollableHeight, offset));
+    }
+}

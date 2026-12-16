@@ -188,6 +188,7 @@ internal static partial class Program
             CheckFormatActions(panel, history, io);
             CheckTrayModes(panel, history, io);
             CheckPanelBatch(panel, history, io);
+            CheckSession(panel, history, io);
             Check(Desktop.Destination.Capture(IntPtr.Zero, IntPtr.Zero) == null, "never paste without a valid target");
             panel.RecordButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             WaitFor(() => history.Settings.Paused, "pause saved");
@@ -200,6 +201,31 @@ internal static partial class Program
             panel.Close();
         }
         finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
+    }
+
+    private static void CheckSession(MainWindow panel, History history, SerialWorker io)
+    {
+        panel.Search.Text = "note";
+        Check(panel.List.Items.Count == 2, "two results before hiding");
+        panel.MoveSelection(1, true);
+        var ids = panel.SelectionFor((UI.Row)panel.List.SelectedItem);
+        panel.Close();
+        Pump();
+        Check(!panel.IsVisible && panel.List.Items.Count == 0, "hidden window releases item views");
+        panel.Open();
+        Pump();
+        Check(panel.Search.Text == "note" && panel.List.Items.Count == 2 && panel.List.SelectedItems.Count == 2 &&
+            panel.SelectionFor((UI.Row)panel.List.SelectedItem).SequenceEqual(ids), "reopen restores search and selection");
+        panel.Close();
+        Clipboard.SetText("while hidden");
+        Pump();
+        io.Run(() => true).Wait();
+        Pump();
+        panel.Open();
+        Pump();
+        Check(panel.Search.Text == "" && ((UI.Row)panel.List.SelectedItem).Clip.Text == "while hidden",
+            "re-copy of older item resets search and group");
+        Check(history.Settings.Resume == ResumeMode.UnlessCopied, "resume default");
     }
 
     private static void CheckPanelBatch(MainWindow panel, History history, SerialWorker io)

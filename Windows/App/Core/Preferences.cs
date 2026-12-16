@@ -6,6 +6,7 @@ using System.Runtime.Serialization;
 namespace OpenClipboard.Core;
 
 internal enum ViewMode { Rich, Compact, Grid }
+internal enum ResumeMode { UnlessCopied, Always, Reset }
 
 [DataContract]
 internal sealed class Preferences
@@ -17,6 +18,7 @@ internal sealed class Preferences
     [DataMember] public bool FloatInTaskbar { get; set; }
     [DataMember] public Dictionary<string, ViewMode>? Views { get; set; }
     [DataMember] public bool Vim { get; set; }
+    [DataMember] public ResumeMode Resume { get; set; }
     [DataMember] public bool Images { get; set; } = true;
     [DataMember] public bool Files { get; set; } = true;
     [DataMember] public string Theme { get; set; } = "System";
@@ -46,6 +48,7 @@ internal sealed class Preferences
 
     public void Validate()
     {
+        if (!Enum.IsDefined(typeof(ResumeMode), Resume)) Resume = ResumeMode.UnlessCopied;
         if (Theme is not ("Light" or "Dark")) Theme = "System";
         if (Limit is not (100 or 300 or 500 or 1000)) Limit = 300;
         if (!HotKeys.Options.Contains(HotKey)) HotKey = HotKeys.Default;
