@@ -272,6 +272,15 @@
           <TextBlock Style="{StaticResource Label}" Text="帮助与更新"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
+              <Button x:Name="Diagnostics" Style="{StaticResource Flat}" HorizontalContentAlignment="Stretch"
+                      Margin="0,4,0,0" Background="{DynamicResource Overlay}" Height="36" Padding="10,0"
+                      AutomationProperties.Name="本机诊断报告">
+                <DockPanel>
+                  <ui:Symbol Kind="Right" DockPanel.Dock="Right" Width="15" Height="15"/>
+                  <ui:Symbol Kind="Inspect" Foreground="{DynamicResource Accent}" Width="17" Height="17" Margin="0,0,8,0"/>
+                  <TextBlock Text="本机诊断报告" VerticalAlignment="Center"/>
+                </DockPanel>
+              </Button>
               <TextBlock x:Name="KeyHelp" Style="{StaticResource Small}" Margin="0,8"/>
               <UniformGrid Columns="3" Margin="0,0,0,8">
                 <Button x:Name="Welcome" Margin="0,0,4,0" Content="快速开始" Padding="4,0"/>

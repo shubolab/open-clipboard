@@ -27,7 +27,7 @@ public partial class MainWindow
 
     private void Back()
     {
-        if (Page.Content is GuidePage { FromSettings: true }) { Settings(); return; }
+        if (Page.Content is DiagnosticsPage or GuidePage { FromSettings: true }) { Settings(); return; }
         if (Page.Content is ExcludedAppsPage apps)
         {
             if (!apps.IsEnabled || !MayDiscard()) return;

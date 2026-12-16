@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using OpenClipboard.UI;
+using OpenClipboard.Platform;
 
 namespace OpenClipboard.Tests;
 
@@ -52,6 +53,45 @@ internal static partial class Program
         Check(page.About.IsVisible && page.Sections.Columns == 1 && page.QuitWide.IsVisible &&
             !page.Quit.IsVisible && page.Version.Text.Contains(ReleaseNumber()), "sidebar navigation at large size");
         render("settings-about");
+        page.Diagnostics.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        var report = (DiagnosticsPage)panel.Page.Content;
+        Check(!report.Clear.IsEnabled && report.Count.Text == "0 / 100" && report.Save.IsEnabled, "empty diagnostic snapshot");
+        var log = new DiagnosticLog();
+        log.Settings(true, false, true, true, true);
+        log.Capture(true);
+        log.Settings(true, true, true, true, true);
+        log.Settings(true, false, true, true, true);
+        log.Delivery(PasteOutcome.Sent);
+        panel.Page.Content = report = new DiagnosticsPage(panel, log);
+        panel.Width = 436;
+        panel.Height = 736;
+        render("diagnostics");
+        Check(report.Changes.Text.Contains("按键已发送") && report.Count.Text == "4 / 100",
+            "show categorized history with snapshot");
+        log.Delivery(PasteOutcome.FocusChanged);
+        report.Clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        KeyDown(panel, Key.Escape);
+        Check(panel.Page.Content == report && !report.Changes.Text.Contains("焦点已改变") && log.Take().Events.Count == 5,
+            "escape cancels clear and keeps the report unchanged");
+        report.Clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        report.Clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(report.Count.Text == "1 / 100" && report.Changes.Text.Contains("焦点已改变"), "only remove displayed events");
+        log.Delivery(PasteOutcome.Sent);
+        KeyDown(panel, Key.F5);
+        Check(report.Count.Text == "2 / 100" && report.Changes.Text.Contains("按键已发送"), "explicit refresh");
+        panel.Width = 366;
+        panel.Height = 418;
+        Pump();
+        report.Scroll.ScrollToEnd();
+        render("diagnostics-compact");
+        Check(report.Scroll.ScrollableHeight > 0 && report.Save.ActualWidth > 75, "diagnostic actions in small windows");
+        KeyDown(panel, Key.Escape);
+        panel.Width = 806;
+        panel.Height = 654;
+        Pump();
+        page = (SettingsPage)panel.Page.Content;
+        Check(page.About.IsVisible, "return from diagnostics to about");
         Theme.Apply("Dark");
         page.SelectSection(SettingsSection.Privacy);
         render("settings-wide");
