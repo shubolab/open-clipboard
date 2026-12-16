@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Controls;
+using OpenClipboard.Core;
 using OpenClipboard.Platform;
 using OpenClipboard.UI;
 
@@ -9,6 +10,32 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
+    internal Capacity CurrentUsage => new(items);
+
+    private async Task<bool> ReviewCapacity(Clip[] snapshot, Preferences next)
+    {
+        var usage = new Capacity(snapshot);
+        var affected = usage.Evictions(snapshot, next);
+        if (affected.Length == 0) return true;
+        if (choosingFile || writing || exiting) return false;
+        choosingFile = true;
+        try
+        {
+            long freed = affected.Sum(c => (long)c.Cost);
+            var proposal = new TransferPlan($"清理 {affected.Length:N0} 条普通记录？",
+                $"历史内容将减少 {DatabaseRow.Size(freed)}，剩余 {DatabaseRow.Size(usage.Total - freed)}。" +
+                $"置顶和普通分组中的 {snapshot.Length - usage.Ordinary:N0} 条记录都会保留。",
+                "清理无法撤销。若确认期间历史有变化，将取消本次调整。",
+                "应用并清理", _ => Task.FromResult("confirmed"));
+            var sheet = new TransferSheet("调整历史上限", $"普通记录 {next.Limit:N0} 条 · 容量 {DatabaseRow.Size(next.HistoryBytes)}",
+                "Database", _ => Task.FromResult(proposal));
+            sheet.Apply.SetResourceReference(Control.BackgroundProperty, "DangerBg");
+            sheet.Apply.SetResourceReference(Control.ForegroundProperty, "Danger");
+            return await Present(Workspace, TransferHost, sheet) != null;
+        }
+        finally { choosingFile = false; }
+    }
+
     private async void RecordUse(bool pasted)
     {
         if (exiting) return;

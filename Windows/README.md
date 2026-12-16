@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.23.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.23.0-preview/Open-Clipboard-0.23.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.23.0-preview/Open-Clipboard-0.23.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.23.0-preview)
+[下载 0.24.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.24.0-preview/Open-Clipboard-0.24.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.24.0-preview/Open-Clipboard-0.24.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.24.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -228,8 +228,10 @@
 - 托盘和面板底部可暂停记录。默认排除部分密码管理器，跳过明确要求不记录的剪贴板格式。可在设置中追加进程名。排除列表非空时，来源不明的内容也会跳过。普通应用复制的敏感内容未必带有隐私标记，必要时请先暂停。
 - 在「设置 → 记录与隐私 → 当前剪贴板」或托盘菜单可以手动保存当前内容，也可以单独清空系统剪贴板，历史记录保留。「清空历史」只处理应用历史，当前系统剪贴板保持不变。两项清空操作均需确认，确认期间目标内容变化时会取消。
 - 原始格式可能包含来源网址或链接，和正文一样以加密形式保存在本机。每条附加格式最多 2 MiB，优先保留 HTML。无法读取或过大的格式会跳过，有可用文本时仍保留正文。
-- 新数据库默认按 30 天和 2,000 条普通记录清理，可调至 10,000 条。旧版升级保留原条数上限和不按时间清理的行为。设置可选按天、周、自然月、年或自定义天数。天按 24 小时计算，月末取目标月的最后一天。启动及运行期间每小时检查到期内容，缩短保留时间会先提示本次清理数量。清空历史或按时间清理会删除普通记录、隐藏未置顶的已分组记录，置顶内容保留。
+- 新数据库默认保留 30 天、2,000 条普通历史和 128 MiB 内容。升级保留原条数和时长，0.24.0 之前建的库继续按类型限制容量。设置可选按天、周、自然月、年或自定义天数。天按 24 小时计算，月末取目标月的最后一天。启动及运行期间每小时检查到期内容，缩短保留时间会先提示本次清理数量。清空历史或按时间清理会删除普通记录、隐藏未置顶的已分组记录，置顶内容保留。
+- 在「设置 → 数据管理」的[容量面板](Docs/capacity.png)可分别查看已用与受保护的内容大小。[自定义上限](Docs/capacity-small.png)可设为 1 到 10,000 条和 0 到 152 MiB。0 MiB 表示只按各类型的硬上限清理。调小上限如需删除记录，应用会[先显示影响](Docs/capacity-confirm.png)，按 Esc 可取消。确认期间历史发生变化时，本次调整会取消。
 - 置顶和普通分组中的记录不占普通条数，仍占容量。文本、附加格式和路径合计上限 24 MiB，剪贴板图片合计 128 MiB，文件快照另计 64 MiB。单条文本最多 524,288 个 UTF-16 单元，图片最多 12 MiB、2400 万像素，一组最多 512 条文件路径。容量按内容计算，数据库文件还包括加密和索引等开销。
+- 清理时会先扣除置顶和普通分组已占用的容量。单条就放不下的普通记录不占条数和空间，剩余记录按时间从新到旧保留。新内容无法放入时不改动已有历史。调小容量时不能低于受保护内容的实际用量。
 - MSI 按当前用户安装到 `%LOCALAPPDATA%\Programs\Open Clipboard`。升级前保存编辑内容并从托盘退出，运行新版 MSI 即可。卸载会移除程序和开始菜单入口，保留历史和偏好。如需彻底清理，在退出并卸载后删除上面的数据目录。ZIP 和 MSI 使用同一份历史。
 
 ## 开发与验证

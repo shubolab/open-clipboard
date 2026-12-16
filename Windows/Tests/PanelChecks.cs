@@ -412,6 +412,7 @@ internal static partial class Program
         Check(Results.Find(history.Items, Filter.Pinned, "记事本", DateTime.Now).Length == 1, "pin and app search");
         Check(Results.Find(history.Items, Filter.Link, "github Edge", DateTime.Now).Length == 1, "multi-term search");
         CheckQuickRules(worker, screenshots);
+        CheckCapacityPanel(worker, screenshots);
         CheckFileLabels(worker, screenshots);
         CheckBulkGroups(worker, screenshots);
         CheckMany(history, worker);

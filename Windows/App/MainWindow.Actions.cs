@@ -40,6 +40,7 @@ public partial class MainWindow
     private void ApplySnapshot(Clip[] currentItems, ClipGroup[] currentGroups)
     {
         items = currentItems;
+        if (Page.Content is SettingsPage settings) settings.ShowUsage(CurrentUsage);
         database?.Update(currentItems, currentGroups);
         inspector?.CheckHistory(currentItems);
         RefreshPreviews();
@@ -259,6 +260,16 @@ public partial class MainWindow
     internal async Task<bool> SavePreferences(Preferences next)
     {
         var old = preferences;
+        Clip[]? reviewed = null;
+        if (next.HistoryBytes < old.HistoryBytes || next.Limit < old.Limit)
+        {
+            reviewed = items;
+            try
+            {
+                if (!await ReviewCapacity(reviewed, next) || exiting || old != preferences) return false;
+            }
+            catch (Exception error) { ShowFailure(error); return false; }
+        }
         foreach (var action in HotKeys.Actions)
         {
             var value = HotKeys.Get(next, action);
@@ -285,7 +296,7 @@ public partial class MainWindow
         preferences = next;
         UpdateStatus();
         if (old.Theme != next.Theme) Theme.Apply(next.Theme);
-        if (await Update(() => history.Save(next))) return true;
+        if (await Update(() => history.Save(next, reviewed))) return true;
         if (preferences != next) return false;
         preferences = old;
         RegisterShortcuts(old);

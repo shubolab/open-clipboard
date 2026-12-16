@@ -67,7 +67,8 @@ public partial class SettingsPage : UserControl
         ShortcutNote.Visibility = panel.ActiveKey == prefs.HotKey ? Visibility.Collapsed : Visibility.Visible;
         ShortcutNote.Text = panel.ActiveKey == "" ? "快捷键均不可用，请从托盘打开历史。"
             : prefs.HotKey + " 暂不可用，正使用备用组合。";
-        LimitLabel.Text = prefs.Limit + " 条";
+        LimitLabel.Text = prefs.Limit.ToString("N0") + " 条";
+        ShowUsage(panel.CurrentUsage);
         AgeLabel.Text = Ages.TryGetValue(prefs.Retention, out var label) ? label : prefs.Retention + " 天";
         AgeNote.Text = prefs.Retention == 0 ? "仅按条数和容量清理。置顶和普通分组中的内容会保留。"
             : "到期后删除普通记录，已分组的只从首页隐藏。置顶不受影响。";
@@ -160,14 +161,6 @@ public partial class SettingsPage : UserControl
         Choose(ItemLimit, ["1 MiB", "2 MiB", "4 MiB", "8 MiB", "12 MiB", "16 MiB", "按格式限制"],
             value => Change(p => p.ItemMiB = value.StartsWith("按", StringComparison.Ordinal) ? 0 : int.Parse(value.Split(' ')[0])));
 
-    private void ChooseLimit(object sender, RoutedEventArgs e) =>
-        Choose(Limit, ["100", "300", "500", "1000", "2000", "5000", "10000"], value =>
-        {
-            int limit = int.Parse(value);
-            if (limit >= prefs.Limit || panel.Ask("缩小上限会立即清理超出的普通记录。继续吗？"))
-                Change(p => p.Limit = limit);
-        });
-
     private static readonly Dictionary<int, string> Ages = new()
     {
         [0] = "不按时间清理", [1] = "1 天", [2] = "2 天", [3] = "3 天", [7] = "1 周", [14] = "2 周",
@@ -179,6 +172,7 @@ public partial class SettingsPage : UserControl
         {
             if (choice == "自定义天数…")
             {
+                CustomLimit.Visibility = Visibility.Collapsed;
                 Days.Text = prefs.Retention < 0 ? "" : prefs.Retention.ToString();
                 CustomAge.Visibility = Visibility.Visible;
                 Days.Focus();

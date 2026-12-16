@@ -103,6 +103,7 @@ public partial class SettingsPage
 
     internal bool HandleKey(Key key, ModifierKeys mods)
     {
+        if (HandleCustomInput(key, mods)) return true;
         bool ctrl = mods == ModifierKeys.Control;
         int index = (int)position.Current;
         if (key == Key.Tab && (ctrl || mods == (ModifierKeys.Control | ModifierKeys.Shift)))
