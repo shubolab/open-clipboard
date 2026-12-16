@@ -23,7 +23,7 @@ internal static partial class Program
         Dispatcher.PushFrame(frame);
     }
 
-    private static void CheckUi(string path, bool screenshots)
+    private static void CheckUi(string path, bool screenshots, SerialWorker worker)
     {
         var screen = new System.Drawing.Rectangle(-1920, -50, 1920, 1040);
         var size = new System.Drawing.Size(545, 920);
@@ -50,7 +50,6 @@ internal static partial class Program
         }
         using (var demo = History.Demo([])) Check(demo.Items.Length == 0, "fresh demo has no prior history");
         using var history = new History(path);
-        using var worker = new SerialWorker();
         var panel = new MainWindow(history, worker)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
@@ -468,7 +467,7 @@ internal static partial class Program
             RoutedEvent = Keyboard.PreviewKeyDownEvent
         };
         panel.RaiseEvent(e);
-        Check(e.Handled, "handled " + key);
+        Check(e.Handled, "handled " + key + " with " + Keyboard.Modifiers + " by " + panel.GetType().Name);
     }
 
     private static void CheckMany(History history, SerialWorker worker)

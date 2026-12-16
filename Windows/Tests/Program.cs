@@ -28,7 +28,13 @@ internal static partial class Program
             }
             if (args.Contains("--clipboard"))
             {
-                CheckClipboard();
+                OnTestDesktop(CheckPrivateDesktop);
+                return 0;
+            }
+            if (args.Contains("--panel"))
+            {
+                OnTestDesktop((worker, _) => CheckUi(Path.Combine(temp, "panel"), args.Contains("--screenshots"), worker));
+                Console.WriteLine($"PASS isolated WPF ({checks} assertions)");
                 return 0;
             }
             if (args.Contains("--scale"))
@@ -89,9 +95,9 @@ internal static partial class Program
             CheckPanelKeys(Path.Combine(temp, "panel-keys"));
             CheckDelivery();
             CheckDiagnostics(temp);
-            RunIsolated();
-            CheckUi(Path.Combine(temp, "panel"), args.Contains("--screenshots"));
-            Console.WriteLine($"PASS ({checks} assertions)");
+            RunIsolated("--clipboard", 80);
+            RunIsolated(args.Contains("--screenshots") ? "--panel --screenshots" : "--panel", 180);
+            Console.WriteLine($"PASS core and integration ({checks} assertions)");
             return 0;
         }
         catch (Exception e)

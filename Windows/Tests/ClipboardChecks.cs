@@ -14,25 +14,31 @@ namespace OpenClipboard.Tests;
 
 internal static partial class Program
 {
-    private static void RunIsolated()
+    private static void RunIsolated(string mode, int seconds)
     {
         using var current = Process.GetCurrentProcess();
-        using var child = Process.Start(new ProcessStartInfo(current.MainModule.FileName, "--clipboard")
+        using var child = Process.Start(new ProcessStartInfo(current.MainModule.FileName, mode)
         {
-            UseShellExecute = false
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true
         });
-        if (!child.WaitForExit(40000))
+        var output = child.StandardOutput.ReadToEndAsync();
+        var errors = child.StandardError.ReadToEndAsync();
+        if (!child.WaitForExit(seconds * 1000))
         {
             child.Kill();
-            throw new TimeoutException("Clipboard test exceeded 40s.");
+            throw new TimeoutException($"{mode} exceeded {seconds}s.");
         }
-        Check(child.ExitCode == 0, "isolated clipboard process");
+        Console.Write(output.GetAwaiter().GetResult());
+        Console.Error.Write(errors.GetAwaiter().GetResult());
+        Check(child.ExitCode == 0, "isolated process " + mode);
     }
 
-    private static void CheckClipboard()
+    private static void OnTestDesktop(Action<SerialWorker, Guid> test)
     {
-        // A separate window station has its own clipboard. Never fall back to
-        // the interactive station, even when running in unattended builds.
+        // A separate window station has its own clipboard. Its desktop also
+        // keeps UI key routing independent of physical modifiers pressed in
+        // other applications. Never fall back to the interactive station.
         var stationId = Guid.NewGuid();
         var station = CreateWindowStation(TestStation(stationId), 0, 0x37f, IntPtr.Zero);
         if (station == IntPtr.Zero || !SetProcessWindowStation(station) || GetProcessWindowStation() != station)
@@ -49,7 +55,9 @@ internal static partial class Program
             try
             {
                 if (!SetThreadDesktop(desktop)) throw new Win32Exception(Marshal.GetLastWin32Error());
-                CheckPrivateDesktop(io, stationId);
+                Check(GetThreadDesktop(GetCurrentThreadId()) == desktop && GetProcessWindowStation() == station,
+                    "isolated WPF desktop and station");
+                test(io, stationId);
             }
             catch (Exception e) { error = e; }
         });
