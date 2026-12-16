@@ -37,6 +37,12 @@ internal static partial class Program
                 Console.WriteLine($"PASS large history ({checks} assertions)");
                 return 0;
             }
+            CheckPdfRendering();
+            if (args.Contains("--pdf"))
+            {
+                Console.WriteLine($"PASS native PDF ({checks} assertions)");
+                return 0;
+            }
             CheckHistory(temp);
             CheckIntroduction(Path.Combine(temp, "introduction"));
             CheckProcessNames(Path.Combine(temp, "app-preferences"));

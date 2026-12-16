@@ -20,6 +20,7 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.Length == 1 && e.Args[0] == "--pdf-page") { Shutdown(PdfWorker.Run()); return; }
         var link = ClipLink.FromArguments(e.Args);
         if (e.Args.Contains("--open-link") && link == null) { Shutdown(2); return; }
         bool demo = e.Args.Contains("--demo");
