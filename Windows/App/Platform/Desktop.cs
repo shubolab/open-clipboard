@@ -13,10 +13,10 @@ internal sealed class Desktop : IDisposable
 {
     private readonly HwndSource source;
     private readonly IntPtr handle;
-    private int hotKeyId;
     private uint? lastNotification;
-    public string Shortcut { get; private set; } = "";
-    public event Action? Toggle;
+    internal ShortcutBindings Bindings { get; }
+    public string Shortcut => Bindings[GlobalAction.History];
+    public event Action<GlobalAction>? ShortcutPressed;
     public event Action<uint>? Changed;
     public event Action? ThemeChanged;
     public event Action<IntPtr>? Activating;
@@ -24,25 +24,14 @@ internal sealed class Desktop : IDisposable
     public Desktop(IntPtr window)
     {
         handle = window;
+        Bindings = new ShortcutBindings((id, mods, key) => RegisterHotKey(handle, id, mods, key),
+            id => UnregisterHotKey(handle, id));
         source = HwndSource.FromHwnd(window);
         source.AddHook(Message);
         if (!AddClipboardFormatListener(window)) throw new Win32Exception();
         int preference = 2;
         try { DwmSetWindowAttribute(handle, 33, ref preference, sizeof(int)); }
         catch (DllNotFoundException) { }
-    }
-
-    public bool Register(string key)
-    {
-        if (key == Shortcut) return true;
-        int next = hotKeyId == 1 ? 2 : 1;
-        uint modifiers = key.StartsWith("Alt", StringComparison.Ordinal) ? 0x0005u : 0x0003u;
-        uint vk = key.EndsWith("Space", StringComparison.Ordinal) ? 0x20u : key[key.Length - 1];
-        if (!RegisterHotKey(handle, next, modifiers | 0x4000, vk)) return false;
-        if (hotKeyId != 0) UnregisterHotKey(handle, hotKeyId);
-        hotKeyId = next;
-        Shortcut = key;
-        return true;
     }
 
     private IntPtr Message(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -56,9 +45,9 @@ internal sealed class Desktop : IDisposable
                 // WM_ACTIVATE supplies the previous window for keyboard activation.
                 Activating?.Invoke(lParam);
                 break;
-            case 0x0312 when wParam.ToInt32() == hotKeyId:
+            case 0x0312 when Bindings.Resolve(wParam.ToInt32(), unchecked((uint)lParam.ToInt64()) & ~0x4000u) is { } action:
                 handled = true;
-                Toggle?.Invoke();
+                ShortcutPressed?.Invoke(action);
                 break;
             case 0x031D:
                 // Some owners flush several formats before we pump the queue.
@@ -77,7 +66,7 @@ internal sealed class Desktop : IDisposable
 
     public void Dispose()
     {
-        if (hotKeyId != 0) UnregisterHotKey(handle, hotKeyId);
+        Bindings.Dispose();
         RemoveClipboardFormatListener(handle);
         source.RemoveHook(Message);
     }

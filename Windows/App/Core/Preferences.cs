@@ -35,6 +35,11 @@ internal sealed class Preferences
         _ => utcNow.ToLocalTime().AddMonths(Retention).ToUniversalTime()
     };
     [DataMember] public string HotKey { get; set; } = HotKeys.Default;
+    [DataMember] public string QuickKey { get; set; } = "";
+    [DataMember] public string PauseKey { get; set; } = "";
+    [DataMember] public string PointerKey { get; set; } = "";
+    [DataMember] public NumberModifier Numbers { get; set; }
+    [DataMember] public bool QuickFromView { get; set; }
     [DataMember] public string Exclusions { get; set; } = "1Password, KeePass, KeePassXC, Bitwarden, Enpass, LastPass";
 
     public Preferences Clone()
@@ -63,13 +68,8 @@ internal sealed class Preferences
         if (Theme is not ("Light" or "Dark")) Theme = "System";
         if (Limit is not (100 or 300 or 500 or 1000 or 2000 or 5000 or 10000)) Limit = 300;
         if (Retention > 36500 || Retention < 0 && Retention is not (-1 or -2 or -6 or -12)) Retention = 0;
-        if (!HotKeys.Options.Contains(HotKey)) HotKey = HotKeys.Default;
+        if (!Enum.IsDefined(typeof(NumberModifier), Numbers)) Numbers = NumberModifier.Alt;
+        HotKeys.Normalize(this);
         Exclusions ??= "";
     }
-}
-
-internal static class HotKeys
-{
-    public const string Default = "Ctrl + Alt + V";
-    public static readonly string[] Options = [Default, "Ctrl + Alt + C", "Ctrl + Alt + Space", "Alt + Shift + V"];
 }

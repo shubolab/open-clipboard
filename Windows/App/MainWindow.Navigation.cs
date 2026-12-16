@@ -11,7 +11,7 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
-    private enum Pick { None, Take, Copy, Preview, Plain, CopyPlain }
+    private enum Pick { None, Take, Copy, Preview, Alternate, Single, SinglePlain, CopyPlain }
     private readonly List<(int Delta, bool Extend)> deferredMoves = [];
     private Pick deferredAction;
     private int deferredIndex = -1;
@@ -54,10 +54,11 @@ public partial class MainWindow
             if (List.Tag == null) NumberVisibleRows();
             row = numbered.ElementAtOrDefault(index);
         }
-        if (row == null) return;
+        if (row == null || Multiple && action is Pick.Single or Pick.SinglePlain) return;
         if (action == Pick.Preview) Detail(row, false);
         else Confirm(row, action is Pick.Copy or Pick.CopyPlain,
-            action is Pick.Plain or Pick.CopyPlain ? true : null, ids: index >= 0 ? [row.Clip.Id] : null);
+            action is Pick.SinglePlain or Pick.CopyPlain ? true : action == Pick.Alternate ? !preferences.PlainText : null,
+            ids: index >= 0 ? [row.Clip.Id] : null);
     }
 
     private void ResumeSelection()
@@ -93,13 +94,13 @@ public partial class MainWindow
             .Where(item => item.IsVisible && item.DataContext is Row)
             .Select(item => (Item: item, Top: item.TranslatePoint(new Point(), List).Y))
             .Where(pair => pair.Top + pair.Item.ActualHeight >= 32 && pair.Top + 32 <= List.ActualHeight)
-            .OrderBy(pair => pair.Top).ThenBy(pair => pair.Item.TranslatePoint(new Point(), List).X).Take(9);
+            .OrderBy(pair => pair.Top).ThenBy(pair => pair.Item.TranslatePoint(new Point(), List).X).Take(10);
         foreach (var pair in visible)
         {
             var row = (Row)pair.Item.DataContext;
             numbered.Add(row);
             row.NumberOffset = Math.Max(0, -pair.Top);
-            row.Position = numbered.Count.ToString();
+            row.Position = (numbered.Count % 10).ToString();
         }
     }
 }

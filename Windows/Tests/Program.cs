@@ -35,6 +35,7 @@ internal static partial class Program
             CheckStorage(Path.Combine(temp, "storage"));
             CheckOutputs();
             CheckExports(temp);
+            CheckShortcuts(Path.Combine(temp, "keys"));
             CheckDelivery();
             RunIsolated();
             CheckUi(Path.Combine(temp, "panel"), args.Contains("--screenshots"));

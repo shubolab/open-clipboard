@@ -10,6 +10,7 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
+    private ModifierKeys LayoutModifier => preferences.Numbers == NumberModifier.Control ? ModifierKeys.Alt : ModifierKeys.Control;
     private ViewMode? appliedView;
     private string ViewKey => filter;
     internal ViewMode CurrentView => preferences.ViewFor(ViewKey);
@@ -66,7 +67,7 @@ public partial class MainWindow
             var icon = new Symbol { Kind = view.ToString(), Width = 17, Height = 17, Margin = new Thickness(0, 0, 9, 0) };
             header.Children.Add(icon);
             header.Children.Add(new TextBlock { Text = ViewTitles[i] });
-            var choice = new MenuItem { Header = header, InputGestureText = $"Ctrl+{i + 1}" };
+            var choice = new MenuItem { Header = header, InputGestureText = $"{HotKeys.ModifierName(LayoutModifier)}+{i + 1}" };
             if (view == CurrentView)
             {
                 header.Children.Add(new Symbol { Kind = "Check", Width = 15, Height = 15, Margin = new Thickness(9, 0, 0, 0) });

@@ -35,9 +35,10 @@ internal sealed class Tray : IDisposable
         };
     }
 
-    public void Update(string shortcut, bool paused)
+    public void Update(string shortcut, bool paused, string pauseKey)
     {
         show.ShortcutKeyDisplayString = shortcut;
+        pause.ShortcutKeyDisplayString = pauseKey;
         pause.Text = paused ? "继续记录" : "暂停记录";
         tray.Text = "Open Clipboard" + (paused ? " · 已暂停" : " · " + shortcut);
     }

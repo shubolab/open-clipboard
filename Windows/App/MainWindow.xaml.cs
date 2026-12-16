@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMinutes(1) };
     private readonly DispatcherTimer retention = new() { Interval = TimeSpan.FromHours(1) };
     private readonly DispatcherTimer follow = new() { Interval = TimeSpan.FromMilliseconds(220) };
+    private readonly DispatcherTimer retryKeys = new() { Interval = TimeSpan.FromSeconds(30) };
     private Preferences preferences;
     private Clip[] items;
     private string filter = Filter.All;
@@ -148,11 +149,12 @@ public partial class MainWindow : Window
         };
         retention.Start();
         var listener = AttachClipboard();
-        if (!listener.Register(preferences.HotKey))
-            foreach (var key in HotKeys.Options)
-                if (listener.Register(key)) break;
-
-        listener.Toggle += () => Toggle(true);
+        retryKeys.Tick += (_, _) =>
+        {
+            if (!exiting && RegisterShortcuts(preferences)) UpdateStatus();
+        };
+        RegisterShortcuts(preferences);
+        listener.ShortcutPressed += OnShortcut;
         listener.ThemeChanged += () =>
         {
             if (preferences.Theme == "System") Theme.Apply(preferences.Theme);
@@ -194,9 +196,29 @@ public partial class MainWindow : Window
         tray = null;
         clock.Stop();
         retention.Stop();
+        retryKeys.Stop();
         follow.Stop();
         toastTimer.Stop();
         undoTimer.Stop();
+    }
+
+    private bool RegisterShortcuts(Preferences next, Preferences? previous = null)
+    {
+        if (desktop == null) return true;
+        if (!desktop.Bindings.Apply(next, previous)) return false;
+        retryKeys.IsEnabled = desktop.Bindings.NeedsRetry(next);
+        return true;
+    }
+
+    private void OnShortcut(GlobalAction action)
+    {
+        if (exiting || choosingFile || menuOpen) return;
+        switch (action)
+        {
+            case GlobalAction.History: Toggle(true); break;
+            case GlobalAction.Pause: TogglePause(); break;
+            case GlobalAction.Pointer: Open(true, forcePointer: true); break;
+        }
     }
 
     private void Toggle(bool fromKeyboard)
@@ -211,7 +233,7 @@ public partial class MainWindow : Window
         Open(fromKeyboard, !fromKeyboard);
     }
 
-    internal void Open(bool rememberTarget = false, bool fromTray = false)
+    internal void Open(bool rememberTarget = false, bool fromTray = false, bool forcePointer = false)
     {
         if (exiting) return;
         if (choosingFile) { if (TransferHost.Content != null) Activate(); else database?.ActivateTransfer(); return; }
@@ -222,12 +244,12 @@ public partial class MainWindow : Window
         if (!rememberTarget || !Topmost || previous != handle)
             target = rememberTarget ? Desktop.Destination.Capture(previous, handle) : null;
         bool resuming = !IsVisible;
-        if (resuming)
+        if (resuming || forcePointer)
         {
             if (handle != IntPtr.Zero)
             {
-                bool nearPointer = transient && preferences.NearPointer;
-                ShowInTaskbar = !transient || preferences.FloatInTaskbar;
+                bool nearPointer = forcePointer || transient && preferences.NearPointer;
+                if (resuming) ShowInTaskbar = !transient || preferences.FloatInTaskbar;
                 PanelPlacement.Apply(handle, target?.Handle ?? IntPtr.Zero, Width, Height, nearPointer, IsLoaded && !nearPointer);
             }
             Show();
@@ -242,7 +264,7 @@ public partial class MainWindow : Window
             else Refresh(SelectedId);
             FocusBrowser(selectSearch: true);
         }
-        if (desktop != null && Shortcut != preferences.HotKey) desktop.Register(preferences.HotKey);
+        if (retryKeys.IsEnabled) RegisterShortcuts(preferences);
         UpdateStatus();
         if (Shortcut != preferences.HotKey)
             Notice(Shortcut == "" ? "快捷键已被占用，请从托盘打开" : "当前使用 " + Shortcut);
@@ -295,7 +317,7 @@ public partial class MainWindow : Window
         RecordDot.SetResourceReference(ShapeFill, preferences.Paused ? "Amber" : "Success");
         RecordStatus.Text = preferences.Paused ? "已暂停" : "记录中";
         RecordButton.ToolTip = preferences.Paused ? "继续记录剪贴板" : "暂停记录剪贴板";
-        tray?.Update(Shortcut, preferences.Paused);
+        tray?.Update(Shortcut, preferences.Paused, desktop?.Bindings[GlobalAction.Pause] ?? "");
         if (Page.Content is SettingsPage settings) settings.Sync(preferences);
         ConfirmVerb.Text = CanPaste ? "粘贴至 " + TargetName : "复制";
         ConfirmVerb.ToolTip = CanPaste ? ConfirmVerb.Text : "复制到剪贴板";

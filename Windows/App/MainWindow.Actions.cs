@@ -205,7 +205,16 @@ public partial class MainWindow
     private async Task<bool> SavePreferences(Preferences next)
     {
         var old = preferences;
-        if (desktop != null && next.HotKey != preferences.HotKey && !desktop.Register(next.HotKey))
+        foreach (var action in HotKeys.Actions)
+        {
+            var value = HotKeys.Get(next, action);
+            if (value != HotKeys.Get(old, action) && HotKeys.Conflict(next, action, value) is string error)
+            {
+                Notice(error);
+                return false;
+            }
+        }
+        if (!RegisterShortcuts(next, old))
         {
             Notice("快捷键已被占用，请选择其他组合。");
             return false;
@@ -214,8 +223,9 @@ public partial class MainWindow
         UpdateStatus();
         if (old.Theme != next.Theme) Theme.Apply(next.Theme);
         if (await Update(() => history.Save(next))) return true;
+        if (preferences != next) return false;
         preferences = old;
-        desktop?.Register(old.HotKey);
+        RegisterShortcuts(old);
         UpdateStatus();
         Theme.Apply(old.Theme);
         return false;
@@ -347,7 +357,7 @@ public partial class MainWindow
                 Add("粘贴至 " + TargetName, "Confirm", "Enter");
                 if (row.Clip.HasFormatting)
                 {
-                    if (preferences.PlainText) Add("粘贴原格式", "Original");
+                    if (preferences.PlainText) Add("粘贴原格式", "Original", "Shift+Enter");
                     else Add("粘贴纯文本", "Plain", "Shift+Enter");
                 }
             }
@@ -397,12 +407,12 @@ public partial class MainWindow
             Notice("选区已变化，请重新选择。");
             return;
         }
-        Confirm(row, asText: Keyboard.Modifiers == ModifierKeys.Shift ? true : null, ids: doubleSelection);
+        Confirm(row, asText: Keyboard.Modifiers == ModifierKeys.Shift ? !preferences.PlainText : null, ids: doubleSelection);
     }
 
     private void OnKeyUp(object sender, KeyEventArgs e)
     {
-        if ((Keyboard.Modifiers & ModifierKeys.Alt) == 0) List.Tag = null;
+        if (!HotKeys.IsNumberCombo(preferences.Numbers, Keyboard.Modifiers)) List.Tag = null;
     }
 
     private void OnKey(object sender, KeyEventArgs e)
@@ -469,17 +479,18 @@ public partial class MainWindow
             return;
         }
         bool bare = mods == ModifierKeys.None;
-        if (key is Key.LeftAlt or Key.RightAlt)
+        bool numberCombo = HotKeys.IsNumberCombo(preferences.Numbers, mods);
+        if (key is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift)
         {
-            if (!e.IsRepeat && !Busy) NumberVisibleRows();
+            if (numberCombo && List.Tag == null && !Busy) NumberVisibleRows();
+            if (!numberCombo) List.Tag = null;
             return;
         }
-        if (mods == ModifierKeys.Alt && key is >= Key.D1 and <= Key.D9 or >= Key.NumPad1 and <= Key.NumPad9)
+        if (numberCombo && HotKeys.NumberIndex(key) is int index && index >= 0)
         {
-            int index = key >= Key.NumPad1 ? key - Key.NumPad1 : key - Key.D1;
-            if (!e.IsRepeat) SelectOrDefer(Pick.Take, index);
+            if (!e.IsRepeat) SelectOrDefer((mods & ModifierKeys.Shift) != 0 ? Pick.Alternate : Pick.Take, index);
         }
-        else if (ctrl && key is >= Key.D1 and <= Key.D3)
+        else if (mods == LayoutModifier && key is >= Key.D1 and <= Key.D3)
         {
             if (!e.IsRepeat) SwitchView((ViewMode)(key - Key.D1));
         }
@@ -521,11 +532,11 @@ public partial class MainWindow
         else if (bare && key == Key.Enter && Keyboard.FocusedElement is Button) return;
         else if ((bare || shift) && key == Key.Enter)
         {
-            if (!e.IsRepeat) SelectOrDefer(shift ? Pick.Plain : Pick.Take);
+            if (!e.IsRepeat) SelectOrDefer(shift ? Pick.Alternate : Pick.Take);
         }
         else if ((ctrl || ctrlShift) && key == Key.V && (List.IsKeyboardFocusWithin || deferredMoves.Count > 0))
         {
-            if (!e.IsRepeat) SelectOrDefer(ctrlShift ? Pick.Plain : Pick.Take);
+            if (!e.IsRepeat) SelectOrDefer(ctrlShift ? Pick.SinglePlain : Pick.Single);
         }
         else if (bare && key == Key.Space && (!Search.IsFocused || Search.Text == "" || deferredMoves.Count > 0)
                  && Keyboard.FocusedElement is not Button)

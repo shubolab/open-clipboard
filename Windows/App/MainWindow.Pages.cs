@@ -94,7 +94,7 @@ public partial class MainWindow
         detail.EditRequested += () => Detail(row, true);
         detail.TakeRequested += (plain, copy) =>
         {
-            if (row != null) Confirm(row, copy, plain ? true : null);
+            if (row != null) Confirm(row, copy, plain ? copy || !preferences.PlainText : null);
         };
         detail.Save += async text =>
         {

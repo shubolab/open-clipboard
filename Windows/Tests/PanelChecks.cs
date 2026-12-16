@@ -315,6 +315,13 @@ internal static partial class Program
             "resizing grid keeps selection visible");
         panel.NumberVisibleRows();
         Check(((Row)panel.List.Items[0]).Position == "", "offscreen grid item never gets a quick pick");
+        panel.Height = 936;
+        Pump();
+        panel.NumberVisibleRows();
+        var visible = panel.List.Items.Cast<Row>().Where(r => r.Position.Length > 0).ToArray();
+        Check(visible.Length == 10 && visible[9].Position == "0" && visible[0].Position == "1",
+            "ten quick picks with zero for the last visible cell");
+        panel.Height = 736;
         panel.Search.Text = "github";
         WaitFor(() => panel.List.Items.Count == 1, "reduce virtualized grid to one");
         panel.Search.Clear();
