@@ -143,6 +143,7 @@ public partial class SettingsPage : UserControl
         Vim.IsChecked = prefs.Vim;
         ShowFooter.IsChecked = !prefs.HideFooter;
         FloatInTaskbar.IsChecked = prefs.FloatInTaskbar;
+        ExtraGroups.IsChecked = !prefs.HideExtraGroups;
         RecallStandalone.IsChecked = prefs.RecallStandalone;
         RecallNote.Text = prefs.RecallStandalone
             ? "按 Ctrl + Shift + Space 切回浮窗粘贴。单击托盘图标可隐藏或还原独立窗口。"
@@ -223,6 +224,7 @@ public partial class SettingsPage : UserControl
         p.HideFooter = ShowFooter.IsChecked != true;
         p.FloatInTaskbar = FloatInTaskbar.IsChecked == true;
         p.RecallStandalone = RecallStandalone.IsChecked == true;
+        p.HideExtraGroups = ExtraGroups.IsChecked != true;
         p.Images = Images.IsChecked == true;
         p.Files = Files.IsChecked == true;
         p.SplitFiles = Split.IsChecked == true;

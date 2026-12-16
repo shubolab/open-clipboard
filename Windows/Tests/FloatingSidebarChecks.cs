@@ -17,6 +17,9 @@ internal static partial class Program
     {
         if (screenshots) Directory.CreateDirectory(".build/previews");
         using var store = History.Demo(Examples.Create(DateTime.Now));
+        var prefs = store.Settings.Clone();
+        prefs.HideExtraGroups = false; // Exercise overflow even on short displays.
+        store.Save(prefs);
         var panel = new MainWindow(store, worker)
         {
             WindowStartupLocation = WindowStartupLocation.Manual, Left = -21000, Top = -21000,

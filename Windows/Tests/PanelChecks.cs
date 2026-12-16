@@ -43,6 +43,11 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--groups"))
+        {
+            CheckExtraGroups(path, worker, screenshots);
+            return;
+        }
         if (options.Contains("--suspend"))
         {
             CheckSuspendedHistory(worker);
@@ -128,6 +133,8 @@ internal static partial class Program
         Render("history");
         Check(panel.List.Items.Count == 8, "sample count");
         CheckExcludedAppsUi(panel, history, Render);
+        Check(history.Settings.HideExtraGroups && panel.Tabs.Children.Count == 6, "first launch offers six tabs");
+        ShowExtraGroups(panel, history, true);
         CheckSidebar(panel, history, worker, Render);
         CheckTransfer(panel, Render);
         CheckInspectorWindow(panel, history, screenshots, path);
@@ -502,6 +509,7 @@ internal static partial class Program
         CheckTargetOpener(path, worker);
         CheckFileLabels(worker, screenshots);
         CheckFloatingSidebar(worker, screenshots);
+        CheckExtraGroups(Path.Combine(path, "groups"), worker, screenshots);
         CheckSuspendedHistory(worker);
         CheckRecall(worker, screenshots);
         CheckSearchCaptions(worker, screenshots);

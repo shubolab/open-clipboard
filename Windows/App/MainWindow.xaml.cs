@@ -76,6 +76,7 @@ public partial class MainWindow : Window
         if (preferences.OfferRestart) ApplyRestart(true);
         items = history.Items;
         groups = history.Groups;
+        hideExtraGroups = preferences.HideExtraGroups;
         visibleGroups = NavigationGroups();
         layout = history.Layout;
         filter = StartGroup;

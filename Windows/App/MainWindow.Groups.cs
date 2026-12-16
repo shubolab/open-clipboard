@@ -15,12 +15,13 @@ public partial class MainWindow
 {
     // Navigation can omit special tabs without losing the underlying group
     // plan used for archives, memberships and full-library searches.
-    private bool allHidden;
+    private bool allHidden, hideExtraGroups;
     private ClipGroup[] NavigationGroups()
     {
-        if (allHidden && !groups.Any(g => !g.Removed && g.Key != Filter.All)) allHidden = false;
-        if (!allHidden && !groups.Any(g => g.Removed)) return groups;
-        return groups.Where(g => !g.Removed && (!allHidden || g.Key != Filter.All)).ToArray();
+        bool Visible(ClipGroup g) => !g.Removed && (!hideExtraGroups || !g.ExtraFilter);
+        if (allHidden && !groups.Any(g => Visible(g) && g.Key != Filter.All)) allHidden = false;
+        if (!allHidden && groups.All(Visible)) return groups;
+        return groups.Where(g => Visible(g) && (!allHidden || g.Key != Filter.All)).ToArray();
     }
 
     internal void HideAll()
@@ -196,6 +197,23 @@ public partial class MainWindow
         menu.Items.Add(option);
     }
 
+    private void ExtraGroupsOption(ContextMenu menu)
+    {
+        var option = new MenuItem
+        {
+            Header = "显示富文本、文件和颜色分组", IsCheckable = true,
+            IsChecked = !hideExtraGroups, InputGestureText = hideExtraGroups ? "" : "✓",
+            ToolTip = "仅影响默认分组的显示。改过名称或规则的分组会保留。"
+        };
+        option.Click += async (_, _) =>
+        {
+            var next = preferences.Clone();
+            next.HideExtraGroups = !next.HideExtraGroups;
+            if (await SavePreferences(next) && Page.Content == null && IsActive) FocusBrowser();
+        };
+        menu.Items.Add(option);
+    }
+
     private void NewMenu()
     {
         var menu = new ContextMenu { PlacementTarget = NewButton, Placement = PlacementMode.Bottom };
@@ -214,6 +232,7 @@ public partial class MainWindow
         }
         menu.Items.Add(new Separator());
         Command(menu, "查找分组…", () => PickGroup(), GroupShortcut);
+        ExtraGroupsOption(menu);
         Command(menu, "数据库视图", () => ShowDatabase(ActiveGroup.Key), "Ctrl+D");
         Command(menu, "剪贴板查看器", () => ShowInspector(), "Ctrl+Shift+I");
         if (allHidden) Command(menu, "显示「全部」", () => ChangeFilter(Filter.All));
@@ -251,6 +270,7 @@ public partial class MainWindow
         if (group.Key == Filter.All)
         {
             Command(menu, "查找分组…", () => PickGroup(), GroupShortcut);
+            ExtraGroupsOption(menu);
             if (alternate && visibleGroups.Length > 1) Command(menu, "临时隐藏「全部」", HideAll);
             if (visibleGroups.Length <= 20)
             {

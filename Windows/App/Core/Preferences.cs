@@ -40,6 +40,8 @@ internal sealed class Preferences
     }
     [DataMember] public bool FloatInTaskbar { get; set; }
     [DataMember(EmitDefaultValue = false)] public bool RecallStandalone { get; set; }
+    // Missing on upgrades, which have always shown all nine defaults.
+    [DataMember(EmitDefaultValue = false)] public bool HideExtraGroups { get; set; }
     [DataMember] public Dictionary<string, ViewMode>? Views { get; set; }
     [DataMember] public bool Vim { get; set; }
     [DataMember] public bool HideFooter { get; set; }

@@ -24,10 +24,17 @@ public partial class MainWindow
             var snapshot = await worker.Run(() =>
             {
                 action();
-                return (history.Items, history.Groups);
+                return (history.Items, history.Groups, history.Settings.HideExtraGroups);
             });
             if (exiting) return false;
-            ApplySnapshot(snapshot.Items, snapshot.Groups);
+            // Apply navigation changes only after a successful storage commit.
+            if (hideExtraGroups != snapshot.HideExtraGroups)
+            {
+                pending?.Cancel();
+                CancelSelection();
+                if (!snapshot.HideExtraGroups || !ActiveGroup.ExtraFilter) offset ??= Scroller?.VerticalOffset;
+            }
+            ApplySnapshot(snapshot.Items, snapshot.Groups, snapshot.HideExtraGroups);
             Refresh(first ? null : select ?? SelectedId, reselect, offset);
             return true;
         }
@@ -38,7 +45,7 @@ public partial class MainWindow
         }
     }
 
-    private void ApplySnapshot(Clip[] currentItems, ClipGroup[] currentGroups)
+    private void ApplySnapshot(Clip[] currentItems, ClipGroup[] currentGroups, bool? compactGroups = null)
     {
         items = currentItems;
         if (lookups.Count > 0) CheckTitles(currentItems);
@@ -49,7 +56,14 @@ public partial class MainWindow
         database?.Update(currentItems, currentGroups);
         inspector?.CheckHistory(currentItems);
         RefreshPreviews();
-        if (groups == currentGroups) return;
+        bool hide = compactGroups ?? hideExtraGroups;
+        if (groups == currentGroups && hide == hideExtraGroups) return;
+        if (hide && !hideExtraGroups && ActiveGroup.ExtraFilter)
+        {
+            allHidden = false;
+            filter = Filter.All;
+        }
+        hideExtraGroups = hide;
         groups = currentGroups;
         BuildTabs();
     }

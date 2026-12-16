@@ -96,6 +96,8 @@
                         Content="快捷键优先唤回独立窗口" AutomationProperties.HelpText="{Binding Text,ElementName=RecallNote}"/>
               <TextBlock x:Name="RecallNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,6"/>
               <Border Style="{StaticResource SeparatorLine}"/>
+              <CheckBox x:Name="ExtraGroups" Style="{StaticResource Switch}" Click="SwitchChanged"
+                        Content="显示富文本、文件和颜色分组" ToolTip="仅影响默认分组的显示。改过名称或规则的分组会保留。"/>
               <CheckBox x:Name="Vim" Style="{StaticResource Switch}" Click="SwitchChanged"
                         Content="使用 Vim 导航键" ToolTip="在结果区按 J、K 上下移动，H、L 切换分组。按 / 搜索。"/>
               <CheckBox x:Name="ShowFooter" Style="{StaticResource Switch}" Click="SwitchChanged"

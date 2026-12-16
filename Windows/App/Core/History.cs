@@ -32,7 +32,7 @@ internal sealed partial class History : IDisposable
         var demo = new History("", true);
         try
         {
-            demo.Save(new Preferences { Paused = true, FloatInTaskbar = true });
+            demo.Save(new Preferences { Paused = true, FloatInTaskbar = true, HideExtraGroups = true });
             demo.AddSamples(examples);
             return demo;
         }
@@ -73,7 +73,10 @@ internal sealed partial class History : IDisposable
             // An older client can create pins while the navigation tab is absent.
             if (Groups.Any(g => g.Removed) && items.Any(c => c.Pinned)) SaveGroups(Groups);
             // No silent time-based deletion on upgrades, including pre-settings builds.
-            if (firstRun) Save(new Preferences { Limit = 2000, Retention = 30, WelcomePending = true, Anchor = PanelAnchor.Taskbar });
+            if (firstRun) Save(new Preferences
+            {
+                Limit = 2000, Retention = 30, WelcomePending = true, Anchor = PanelAnchor.Taskbar, HideExtraGroups = true
+            });
             else if (!demo) Prune(DateTime.UtcNow);
         }
         catch

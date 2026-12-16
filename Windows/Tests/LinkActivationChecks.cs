@@ -85,7 +85,7 @@ internal static partial class Program
         Check(!Visible(Filter.All) && panel.QuickQuery().Key == Filter.Pinned && panel.List.Items.Count == 1 &&
             store.Groups.Any(g => g.Key == Filter.All), "temporary hide jumps to next visible tab without modifying storage");
         panel.DispatchPanelKey(ModifierKeys.Control | ModifierKeys.Shift, Key.Tab, false);
-        Check(panel.QuickQuery().Key == store.Groups.Last().Key, "previous wraps over hidden tab");
+        Check(panel.QuickQuery().Key == Filter.Link && store.Groups.Last().ExtraFilter, "previous skips all hidden tabs");
         panel.DispatchPanelKey(ModifierKeys.Control, Key.R, false);
         Check(panel.QuickQuery().Key == Filter.Pinned, "reset honors first visible tab");
         panel.ChangeFilter(Filter.Link);

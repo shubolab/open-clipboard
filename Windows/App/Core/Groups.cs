@@ -135,6 +135,11 @@ internal sealed class ClipGroup
     public bool Regular => !Smart && !SystemGroup;
     public bool CanAdd => Regular || Key == "Pinned";
 
+    // On Windows built-in smart groups can be renamed or repurposed. Only
+    // untouched optional filters participate in the navigation preference.
+    public bool ExtraFilter => Rules.Length == 1 && Rules[0].Field == RuleField.Kind && Rules[0].Value == Name &&
+        (Key, Name) is ("Files", "文件") or ("Rich", "富文本") or ("Color", "颜色");
+
     public ClipGroup(string name, SmartRule[]? rules = null, bool any = false, string? key = null, long[]? order = null)
     {
         Key = key ?? Guid.NewGuid().ToString("N");
