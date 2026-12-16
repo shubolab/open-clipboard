@@ -136,7 +136,7 @@ public partial class MainWindow
 
     private void FitFooter()
     {
-        var narrow = ActualWidth < 410;
+        var narrow = ResultsSurface.ActualWidth < 410;
         ChooseHint.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
     }
 }

@@ -117,7 +117,9 @@ public partial class MainWindow : Window
             UpdateStatus();
         };
         Activated += (_, _) => follow.Stop();
-        SizeChanged += (_, _) => { AdjustEmpty(); FitFooter(); };
+        SizeChanged += (_, _) => { AdjustEmpty(); UpdateFrame(); };
+        ResultsSurface.SizeChanged += (_, _) => FitFooter();
+        StateChanged += (_, _) => UpdateFrame();
         Deactivated += (_, _) =>
         {
             CancelSelection();
@@ -193,6 +195,7 @@ public partial class MainWindow : Window
         database?.Stop();
         pending?.Cancel();
         searchToken?.Cancel();
+        countWork?.Cancel();
         desktop?.Dispose();
         desktop = null;
         tray?.Dispose();
@@ -270,10 +273,14 @@ public partial class MainWindow : Window
                         IsLoaded && !changing && !nearPointer);
             }
             if (resuming) Show();
+            UpdateFrame();
         }
         finally { switchingMode = false; }
-        Activate();
-        if (handle != IntPtr.Zero) Desktop.SetForegroundWindow(handle);
+        if (handle != IntPtr.Zero)
+        {
+            Activate();
+            Desktop.SetForegroundWindow(handle);
+        }
         if (Page.Content == null)
         {
             CancelSelection();
@@ -292,6 +299,8 @@ public partial class MainWindow : Window
         if (TransferHost.Content is TransferSheet sheet) { sheet.RequestCancel(); return; }
         if (!MayDiscard()) return;
         if (IsVisible) RememberView(confirmed);
+        countWork?.Cancel();
+        countedItems = null;
         pending?.Cancel();
         target = null;
         followTarget = false;
@@ -361,7 +370,7 @@ public partial class MainWindow : Window
         var group = confirmed ?? (select != null && Multiple ? OrderedSelection().Select(r => r.Clip.Id).ToArray() : null);
         bool reversed = reverse ?? (Multiple && lead < anchor);
         string query = Search.Text.Trim();
-        foreach (Button tab in Tabs.Children)
+        foreach (var tab in Tabs.Children.OfType<Button>().Concat(SideTabs.Children.OfType<Button>()))
         {
             bool active = (string)tab.Tag == category.Key;
             tab.SetResourceReference(ForegroundProperty, active ? "Accent" : "Secondary");
@@ -369,6 +378,7 @@ public partial class MainWindow : Window
             else tab.ClearValue(BackgroundProperty);
             tab.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         }
+        CountSidebar();
         RevealGroup();
         Row[] rows;
         if (entries.Length > 50 || entries.Any(c => c.Text.Length > 32768))
@@ -479,7 +489,9 @@ public partial class MainWindow : Window
 
     private void DragTitle(object sender, MouseButtonEventArgs e)
     {
-        if (e.LeftButton == MouseButtonState.Pressed && Ancestor<Button>(e.OriginalSource) == null) DragMove();
+        if (e.LeftButton != MouseButtonState.Pressed || Ancestor<Button>(e.OriginalSource) != null) return;
+        if (standalone && e.ClickCount == 2) ToggleMaximize();
+        else DragMove();
     }
 
     private static T? Ancestor<T>(object source) where T : DependencyObject

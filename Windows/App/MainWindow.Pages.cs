@@ -55,6 +55,8 @@ public partial class MainWindow
         PreviewNavigation.Visibility = content is DetailPage { Editing: false } ? Visibility.Visible : Visibility.Collapsed;
         Heading.Text = heading;
         Page.Content = content;
+        Page.MaxWidth = content is DetailPage ? double.PositiveInfinity : 620;
+        UpdateFrame();
         UpdatePreviewNavigation();
     }
 

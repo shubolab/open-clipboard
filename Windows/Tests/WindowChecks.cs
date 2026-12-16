@@ -1,12 +1,77 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
+using System.Windows;
+using System.Windows.Controls;
 using OpenClipboard.Core;
+using OpenClipboard.Platform;
+using OpenClipboard.UI;
 
 namespace OpenClipboard.Tests;
 
 internal static partial class Program
 {
+    private static void CheckSidebar(MainWindow panel, History history, SerialWorker worker, Action<string> render)
+    {
+        void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        string Count(string key)
+        {
+            var tab = panel.SideTabs.Children.Cast<Button>().Single(b => (string)b.Tag == key);
+            return ((TextBlock)((DockPanel)tab.Content).Children[1]).Text;
+        }
+        panel.Width = 806;
+        Pump();
+        Check(panel.TabBar.IsVisible && !panel.Sidebar.IsVisible, "wide shortcut panel remains compact");
+        panel.Open();
+        WaitFor(() => panel.Sidebar.IsVisible && Count("All") == "8" && Count("Pinned") == "1",
+            "standalone sidebar and unfiltered group counts");
+        Check(!panel.TabBar.IsVisible && panel.SideTabs.Children.Count == panel.Tabs.Children.Count,
+            "one set of groups in both layouts");
+        render("standalone");
+        Click(panel.SideTabs.Children.Cast<Button>().Single(b => (string)b.Tag == "Image"));
+        worker.Run(() => true).Wait();
+        Pump();
+        Check(history.Layout.LastGroup == "Image" && panel.List.Items.Count == 1, "sidebar switches and remembers group");
+        panel.Search.Text = "__no_match__";
+        Pump();
+        Check(panel.List.Items.Count == 0 && Count("Image") == "1", "sidebar count ignores live search");
+        panel.Search.Clear();
+        panel.ChangeFilter(Filter.All);
+        panel.MoveSelection(1, true);
+        var ids = panel.SelectionFor((Row)panel.List.SelectedItem);
+        Click(panel.SidebarButton);
+        worker.Run(() => true).Wait();
+        Pump();
+        Check(panel.TabBar.IsVisible && history.Layout.HideSidebar, "collapse sidebar without changing width");
+        Click(panel.SidebarButton);
+        panel.Width = 599;
+        Pump();
+        Check(panel.TabBar.IsVisible && !panel.SidebarButton.IsVisible, "narrow window temporarily falls back to tabs");
+        panel.Width = 600;
+        panel.Height = 418;
+        Pump();
+        Check(panel.Sidebar.IsVisible && panel.SideScroll.ScrollableHeight > 0 && panel.List.ActualWidth > 382,
+            "reveal sidebar at threshold with scrollable groups");
+        panel.ChangeFilter("Color");
+        render("standalone-small");
+        Check(panel.SideScroll.VerticalOffset > 0, "selecting the last sidebar group brings it into view");
+        panel.Width = 806;
+        panel.Height = 736;
+        panel.ChangeFilter(Filter.All);
+        panel.MoveSelection(1, true);
+        Click(panel.WindowMode);
+        Pump();
+        Check(!panel.Sidebar.IsVisible && panel.TabBar.IsVisible && panel.List.SelectedItems.Count == 2 &&
+            ids.SequenceEqual(panel.SelectionFor((Row)panel.List.SelectedItem)), "mode switch preserves selection");
+        panel.Width = 436;
+        Click(panel.WindowMode);
+        panel.Refresh();
+        Pump();
+        Check(panel.ModeIcon.Kind == "Collapse" && !panel.Sidebar.IsVisible && !panel.WindowCommands.IsVisible,
+            "switch back to narrow standalone before opening secondary windows");
+    }
+
     private static void CheckWindowLayout(string path)
     {
         var layout = new WindowLayout();

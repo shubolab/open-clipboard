@@ -14,22 +14,35 @@ public partial class MainWindow
 {
     private void BuildTabs()
     {
+        countWork?.Cancel();
+        countedItems = null;
+        sideCounts.Clear();
         Tabs.Children.Clear();
+        SideTabs.Children.Clear();
         foreach (var group in groups)
         {
             var tab = new Button
             {
-                Style = (Style)FindResource("Flat"), Tag = group.Key, Height = 30,
+                Style = (Style)FindResource("Flat"), Height = 30,
                 MinWidth = 54, MaxWidth = 138, Padding = new Thickness(11, 0, 11, 0), Margin = new Thickness(1, 0, 1, 0),
-                Content = new TextBlock { Text = group.Name, TextTrimming = TextTrimming.CharacterEllipsis },
-                ToolTip = group.Name + (group.Smart ? "  ·  智能分组" : group.CanAdd ? "  ·  可拖入记录" : "")
+                Content = new TextBlock { Text = group.Name, TextTrimming = TextTrimming.CharacterEllipsis }
             };
-            AutomationProperties.SetName(tab, group.Name);
-            tab.Click += (_, _) => ChangeFilter(group.Key);
-            tab.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; TabMenu(tab, group); };
-            BindTabDrag(tab, group);
+            ConfigureTab(tab, group);
             Tabs.Children.Add(tab);
+            var side = SideTab(group);
+            ConfigureTab(side, group);
+            SideTabs.Children.Add(side);
         }
+    }
+
+    private void ConfigureTab(Button tab, ClipGroup group)
+    {
+        tab.Tag = group.Key;
+        tab.ToolTip = group.Name + (group.Smart ? "  ·  智能分组" : group.CanAdd ? "  ·  可拖入记录" : "");
+        AutomationProperties.SetName(tab, group.Name);
+        tab.Click += (_, _) => ChangeFilter(group.Key);
+        tab.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; TabMenu(tab, group); };
+        BindTabDrag(tab, group);
     }
 
     private void TabScrollChanged(object sender, ScrollChangedEventArgs e)
@@ -42,14 +55,21 @@ public partial class MainWindow
 
     private void RevealGroup()
     {
-        if (TabStrip.ViewportWidth < 1 || !TabStrip.IsVisible) return;
-        var active = Tabs.Children.OfType<Button>().FirstOrDefault(b => (string)b.Tag == filter);
+        bool vertical = Sidebar.IsVisible;
+        var strip = vertical ? SideScroll : TabStrip;
+        var tabs = vertical ? SideTabs : Tabs;
+        double viewport = vertical ? strip.ViewportHeight : strip.ViewportWidth;
+        if (viewport < 1 || !strip.IsVisible) return;
+        var active = tabs.Children.OfType<Button>().FirstOrDefault(b => (string)b.Tag == filter);
         if (active == null || active.ActualWidth < 1) return;
-        double left = active.TranslatePoint(new Point(), Tabs).X;
-        double end = left + active.ActualWidth;
-        if (left < TabStrip.HorizontalOffset) TabStrip.ScrollToHorizontalOffset(Math.Max(0, left - 4));
-        else if (end > TabStrip.HorizontalOffset + TabStrip.ViewportWidth)
-            TabStrip.ScrollToHorizontalOffset(end + 4 - TabStrip.ViewportWidth);
+        var point = active.TranslatePoint(new Point(), tabs);
+        double start = vertical ? point.Y : point.X;
+        double end = start + (vertical ? active.ActualHeight : active.ActualWidth);
+        double offset = vertical ? strip.VerticalOffset : strip.HorizontalOffset;
+        if (start >= offset && end <= offset + viewport) return;
+        double dest = start < offset ? Math.Max(0, start - 4) : end + 4 - viewport;
+        if (vertical) strip.ScrollToVerticalOffset(dest);
+        else strip.ScrollToHorizontalOffset(dest);
     }
 
     private void TabWheel(object sender, MouseWheelEventArgs e)
@@ -125,8 +145,8 @@ public partial class MainWindow
             Command(menu, "逐行导入到此分组…", async () => await ImportText(this, group));
         }
         int index = Array.IndexOf(groups, group);
-        if (index > 0) Command(menu, "向左移动", () => MoveGroup(group.Key, index - 1));
-        if (index + 1 < groups.Length) Command(menu, "向右移动", () => MoveGroup(group.Key, index + 1));
+        if (index > 0) Command(menu, anchor.Parent == SideTabs ? "向上移动" : "向左移动", () => MoveGroup(group.Key, index - 1));
+        if (index + 1 < groups.Length) Command(menu, anchor.Parent == SideTabs ? "向下移动" : "向右移动", () => MoveGroup(group.Key, index + 1));
         if (!group.SystemGroup)
         {
             menu.Items.Add(new Separator());

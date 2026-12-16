@@ -47,8 +47,12 @@ public partial class MainWindow
                 tab.SetResourceReference(BackgroundProperty, "AccentSoft");
                 tab.SetResourceReference(ForegroundProperty, "Accent");
             }
-            var x = e.GetPosition(TabStrip).X;
-            Nudge(x < 24 ? -15 : x > TabStrip.ActualWidth - 24 ? 15 : 0, true);
+            bool vertical = tab.Parent == SideTabs;
+            var strip = vertical ? SideScroll : TabStrip;
+            var point = e.GetPosition(strip);
+            double offset = vertical ? point.Y : point.X;
+            double end = vertical ? strip.ActualHeight : strip.ActualWidth;
+            Nudge(offset < 24 ? -15 : offset > end - 24 ? 15 : 0, strip);
         };
         tab.DragLeave += (_, _) => ResetDrop();
         tab.Drop += (_, e) =>
@@ -93,12 +97,12 @@ public partial class MainWindow
         }
     }
 
-    private void Nudge(int delta, bool horizontal)
+    private void Nudge(int delta, ScrollViewer? viewer)
     {
         if (delta == 0 || (DateTime.UtcNow - lastDragScroll).TotalMilliseconds < 42) return;
         lastDragScroll = DateTime.UtcNow;
-        if (horizontal) TabStrip.ScrollToHorizontalOffset(TabStrip.HorizontalOffset + delta);
-        else if (Scroller is ScrollViewer viewer) viewer.ScrollToVerticalOffset(viewer.VerticalOffset + delta);
+        if (viewer == TabStrip) TabStrip.ScrollToHorizontalOffset(TabStrip.HorizontalOffset + delta);
+        else viewer?.ScrollToVerticalOffset(viewer.VerticalOffset + delta);
     }
 
     private void RowDrag(object sender, MouseEventArgs e)
@@ -126,7 +130,7 @@ public partial class MainWindow
         e.Effects = CanReorder ? DragDropEffects.Move : DragDropEffects.None;
         if (!CanReorder) return;
         double y = e.GetPosition(List).Y;
-        Nudge(y < 35 ? -24 : y > List.ActualHeight - 35 ? 24 : 0, false);
+        Nudge(y < 35 ? -24 : y > List.ActualHeight - 35 ? 24 : 0, Scroller);
     }
 
     internal static long[] Reorder(long[] source, long[] moving, long? target, bool after)

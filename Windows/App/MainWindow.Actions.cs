@@ -519,6 +519,8 @@ public partial class MainWindow
             if (!e.IsRepeat) SwitchView((ViewMode)(key - Key.D1));
         }
         else if (ctrl && key == Key.R) ResetView();
+        else if (ctrl && key == Key.B) { if (!e.IsRepeat) ToggleSidebar(); }
+        else if (ctrlShift && key == Key.Space) { if (!e.IsRepeat) SwitchWindowMode(); }
         else if (ctrl && key == Key.OemQuestion) { if (!e.IsRepeat) ToggleFooter(); }
         else if (ctrl && key == Key.F || bare && key == Key.OemQuestion && !Search.IsFocused)
         { CancelSelection(); pending?.Cancel(); Search.Focus(); Search.SelectAll(); }

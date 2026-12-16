@@ -1,0 +1,143 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using OpenClipboard.Core;
+using OpenClipboard.UI;
+
+namespace OpenClipboard;
+
+public partial class MainWindow
+{
+    private readonly Dictionary<string, TextBlock> sideCounts = [];
+    private CancellationTokenSource? countWork;
+    private Clip[]? countedItems;
+    private DateTime countedDate;
+
+    private bool RoomForSidebar => standalone && ActualWidth >= 600;
+
+    private void UpdateFrame()
+    {
+        bool home = Page.Content == null;
+        bool sidebar = RoomForSidebar && !layout.HideSidebar;
+        bool changed = sidebar != (Sidebar.Visibility == Visibility.Visible);
+        Sidebar.Visibility = sidebar ? Visibility.Visible : Visibility.Collapsed;
+        TabBar.Visibility = sidebar ? Visibility.Collapsed : Visibility.Visible;
+        TabRow.Height = new GridLength(sidebar ? 13 : 55);
+        SidebarButton.Visibility = home && RoomForSidebar ? Visibility.Visible : Visibility.Collapsed;
+        SidebarButton.ToolTip = (sidebar ? "隐藏" : "显示") + "分组侧栏  Ctrl+B";
+        WindowMode.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
+        ModeIcon.Kind = standalone ? "Collapse" : "Expand";
+        WindowMode.ToolTip = (standalone ? "切换到浮窗" : "打开独立窗口") + "  Ctrl+Shift+Space";
+        WindowCommands.Visibility = standalone && ActualWidth >= 450 ? Visibility.Visible : Visibility.Collapsed;
+        bool maximized = WindowState == WindowState.Maximized;
+        MaximizeIcon.Kind = maximized ? "Restore" : "Maximize";
+        Maximize.ToolTip = maximized ? "向下还原" : "最大化";
+        CountSidebar();
+        if (changed && IsVisible) Dispatcher.BeginInvoke(new Action(RevealGroup));
+    }
+
+    private void SideScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0) RevealGroup();
+    }
+
+    private void FindGroupClicked(object sender, RoutedEventArgs e) => PickGroup();
+    private void CreateGroupClicked(object sender, RoutedEventArgs e) => EditGroup(null, false);
+    private void DatabaseClicked(object sender, RoutedEventArgs e) => ShowDatabase(ActiveGroup.Key);
+    private void SidebarClicked(object sender, RoutedEventArgs e) => ToggleSidebar();
+    private void ModeClicked(object sender, RoutedEventArgs e) => SwitchWindowMode();
+    private void MinimizeClicked(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void MaximizeClicked(object sender, RoutedEventArgs e) => ToggleMaximize();
+
+    private void ToggleMaximize() =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void SwitchWindowMode()
+    {
+        // An explicit mode change is not a request to paste into the last app.
+        if (!writing && !choosingFile) Open(fromTray: standalone);
+    }
+
+    private void ToggleSidebar()
+    {
+        if (!RoomForSidebar)
+        {
+            Notice(standalone ? "拉宽独立窗口即可使用分组侧栏" : "在独立窗口中可使用分组侧栏");
+            return;
+        }
+        RememberLayout(layout.With(hideSidebar: !layout.HideSidebar));
+        UpdateFrame();
+        FocusBrowser();
+    }
+
+    private Button SideTab(ClipGroup group)
+    {
+        string symbol = group.Key switch
+        {
+            Filter.All => "Clock", Filter.Pinned => "Pin", "Today" => "Calendar",
+            "Text" or "Image" or "Link" or "Files" or "Rich" or "Color" => group.Key,
+            _ => group.Smart ? "Smart" : "Files"
+        };
+        var icon = new Symbol { Kind = symbol, Width = 17, Height = 17, Margin = new Thickness(0, 0, 10, 0) };
+        var count = sideCounts[group.Key] = new TextBlock
+        {
+            FontSize = 12, Opacity = .8, Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center
+        };
+        DockPanel.SetDock(count, Dock.Right);
+        var content = new DockPanel();
+        content.Children.Add(icon);
+        content.Children.Add(count);
+        content.Children.Add(new TextBlock { Text = group.Name, TextTrimming = TextTrimming.CharacterEllipsis });
+        return new Button
+        {
+            Style = (Style)FindResource("Flat"), Height = 36, Padding = new Thickness(11, 0, 11, 0),
+            Margin = new Thickness(0, 1, 0, 1), Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch
+        };
+    }
+
+    // Counts reflect the entire group, independent of the search box. Keep
+    // potentially expensive smart rules off both the UI and clipboard queues.
+    private async void CountSidebar()
+    {
+        if (!Sidebar.IsVisible || exiting || countedItems == items && countedDate == DateTime.Today) return;
+        var snapshot = countedItems = items;
+        var plan = groups;
+        var now = countedDate = DateTime.Today;
+        countWork?.Cancel();
+        using var source = countWork = new CancellationTokenSource();
+        var token = source.Token;
+        try
+        {
+            var values = await Task.Run(() =>
+            {
+                var counts = new int[plan.Length];
+                for (int i = 0; i < plan.Length; ++i)
+                {
+                    var group = plan[i];
+                    foreach (var clip in snapshot)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (group.Key == Filter.All ? !clip.Hidden : group.Matches(clip, now)) counts[i]++;
+                    }
+                }
+                return counts;
+            }, token);
+            if (exiting || plan != groups || source != countWork || token.IsCancellationRequested) return;
+            for (int i = 0; i < plan.Length; ++i) sideCounts[plan[i].Key].Text = values[i].ToString("N0");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { ShowFailure(error); }
+        finally
+        {
+            if (source == countWork)
+            {
+                if (source.IsCancellationRequested) countedItems = null;
+                countWork = null;
+            }
+        }
+    }
+}

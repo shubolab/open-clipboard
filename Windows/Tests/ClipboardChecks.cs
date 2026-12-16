@@ -400,6 +400,31 @@ internal static partial class Program
 
     private static void CheckTrayModes(MainWindow panel, History history, SerialWorker io)
     {
+        panel.Open();
+        Pump();
+        var hwnd = new WindowInteropHelper(panel).Handle;
+        var screen = PanelPlacement.Device(hwnd);
+        var current = history.Layout;
+        var oldSize = current.Desired(screen, false, 900);
+        panel.Width = 667;
+        panel.Height = 532;
+        Pump();
+        SendMessage(hwnd, 0x0232, IntPtr.Zero, IntPtr.Zero);
+        io.Run(() => true).Wait();
+        Check(history.Layout == current, "a move alone does not override saved sizes");
+        SendMessage(hwnd, 0x0214, IntPtr.Zero, IntPtr.Zero);
+        SendMessage(hwnd, 0x0232, IntPtr.Zero, IntPtr.Zero);
+        io.Run(() => true).Wait();
+        Pump();
+        var saved = history.Layout.Desired(screen, true, 900);
+        Check(saved == (panel.ActualWidth, panel.ActualHeight) && saved != current.Desired(screen, true, 900) &&
+            history.Layout.Desired(screen, false, 900) == oldSize, "interactive resizing affects one mode only");
+        var before = SystemClipboard.Sequence;
+        KeyDown(panel, System.Windows.Input.Key.Enter);
+        WaitFor(() => SystemClipboard.Sequence != before, "standalone Enter writes to the clipboard");
+        io.Run(() => true).Wait();
+        Pump();
+        Check(panel.IsVisible && panel.ShowInTaskbar, "standalone Enter keeps the window available");
         for (int run = 0; run < 2; run++)
         {
             bool show = run != 0;
