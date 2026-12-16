@@ -319,11 +319,11 @@ public partial class DatabaseWindow
         {
             if (Current()) panel.ShareItems(this, [Selected!.Clip], () => Ready && Current());
         };
-        detail.OpenRequested += async (address, file, edge) =>
+        detail.OpenRequested += async (address, action) =>
         {
             if (!Current() || !Ready) return;
             var sameTarget = detail.TargetScope();
-            try { await panel.Targets.Open(this, address, file, edge, () => Ready && Current() && sameTarget()); }
+            try { await panel.Targets.Open(this, address, action, () => Ready && Current() && sameTarget()); }
             catch (Exception error) { Failure(error); }
         };
         (PreviewContent.Content as DetailPage)?.CancelPicture();

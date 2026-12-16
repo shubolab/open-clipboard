@@ -186,7 +186,7 @@ public partial class MainWindow
                 }
                 Confirm(row, asText: PasteKeys.ForPointer(Keyboard.Modifiers));
             };
-            detail.OpenRequested += (address, file, edge) => _ = OpenTarget(row, address, file, edge: edge, detail: detail);
+            detail.OpenRequested += (address, action) => _ = OpenTarget(row, address, action, detail: detail);
             detail.ConvertRequested += style => { if (Page.Content == detail) TakeFormat(row, true, style); };
             detail.ExportRequested += () => ExportItem(detail.DisplayedRow ?? row);
             detail.ShareRequested += () => ShareItems(this, [(detail.DisplayedRow ?? row).Clip], () => Page.Content == detail);

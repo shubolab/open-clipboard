@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -14,15 +13,21 @@ internal sealed class TargetOpener
 {
     private readonly Dictionary<Window, CancellationTokenSource> pending = new();
     private readonly SemaphoreSlim files = new(2);
-    private readonly Func<string, bool, bool, ProcessStartInfo> prepare;
-    private readonly Action<ProcessStartInfo> launch;
+    internal delegate Task<Func<Task>> Preparation(string value, TargetAction action, CancellationToken token);
+    private readonly Preparation prepare;
 
-    internal TargetOpener() : this(Exports.Prepare, Exports.Launch) { }
+    internal TargetOpener() : this(Prepare) { }
+    internal TargetOpener(Preparation prepare) => this.prepare = prepare;
 
-    internal TargetOpener(Func<string, bool, bool, ProcessStartInfo> prepare, Action<ProcessStartInfo> launch)
+    private static Task<Func<Task>> Prepare(string value, TargetAction action, CancellationToken token)
     {
-        this.prepare = prepare;
-        this.launch = launch;
+        if (action == TargetAction.Document) return DocumentOpening.Prepare(value, token);
+        var info = Exports.Prepare(value, action == TargetAction.Locate, action == TargetAction.Edge);
+        return Task.FromResult<Func<Task>>(() => Task.Run(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            Exports.Launch(info);
+        }, token));
     }
 
     internal void Cancel(Window owner)
@@ -34,7 +39,7 @@ internal sealed class TargetOpener
         }
     }
 
-    internal async Task Open(Window owner, string value, bool file, bool edge, Func<bool> current)
+    internal async Task Open(Window owner, string value, TargetAction action, Func<bool> current)
     {
         owner.Dispatcher.VerifyAccess();
         Cancel(owner);
@@ -49,20 +54,17 @@ internal sealed class TargetOpener
         owner.IsVisibleChanged += VisibilityChanged;
         try
         {
+            bool file = action is TargetAction.Document or TargetAction.Locate;
             if (file) await files.WaitAsync(token);
-            ProcessStartInfo info;
-            try { info = await Task.Run(() => prepare(value, file, edge), token); }
+            Func<Task> launch;
+            try { launch = await Task.Run(() => prepare(value, action, token), token); }
             finally { if (file) files.Release(); }
 
-            // Give queued input (including a new selection) priority over
-            // invoking the OS. ShellExecute itself may block, so keep it off UI.
+            // Windows.System.Launcher must be invoked on the dispatcher.
+            // ShellExecute and Explorer still run on a worker.
             await Dispatcher.Yield(DispatcherPriority.Background);
             if (!Valid()) return;
-            await Task.Run(() =>
-            {
-                token.ThrowIfCancellationRequested();
-                launch(info);
-            }, token);
+            await launch();
         }
         catch (Exception) when (!Valid()) { }
         finally

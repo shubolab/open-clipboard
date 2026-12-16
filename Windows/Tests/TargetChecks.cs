@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Concurrent;
-using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,6 +15,31 @@ internal static partial class Program
 {
     private static void CheckTargetOpener(string folder, SerialWorker worker)
     {
+        Directory.CreateDirectory(folder);
+        foreach (string name in new[] { @"C:\目录\文本.TXT", @"D:\a b.pdf", @"D:\资料.xlsx", @"D:\图.jpg", @"C:\曲目.mp3" })
+            Check(DocumentOpening.ActionFor(name, true) == TargetAction.Document &&
+                DocumentOpening.ActionFor(name, true, locate: true) == TargetAction.Locate,
+                "separate original and location for " + name);
+        foreach (string name in new[] { @"\\share\docs\name.txt", @"\\?\C:\name.txt", @"file:///C:/example.txt",
+            @"C:\docs\..\x.txt", @"C:\CON.txt", @"C:\example.txt:stream.txt", @"C:\image.png.", @"C:\document",
+            @"C:\doc.pdf.lnk", @"C:\file.url", @"C:\file.scr", @"C:\file.cmd", @"C:\file.exe", @"C:\item.msi",
+            @"C:\file.bat", @"C:\file.htm", @"C:\file.js", @"C:\file.ps1", @"C:\file.docm", @"C:\file.svg" })
+        {
+            Check(DocumentOpening.ActionFor(name, true) == TargetAction.Locate, "location only for " + name);
+            Fails<InvalidOperationException>(() => DocumentOpening.Prepare(name, default).GetAwaiter().GetResult(),
+                "even direct requests reject unsupported documents");
+        }
+        string local = Path.Combine(folder, "带 空格 & 逗号, .txt");
+        File.WriteAllText(local, "sample");
+        var prepared = Task.Run(() => DocumentOpening.Prepare(local, default));
+        WaitFor(() => prepared.IsCompleted, "broker reads a temporary file with a Unicode path");
+        Check(prepared.GetAwaiter().GetResult() != null, "prepare storage file without launching it");
+        Fails<OperationCanceledException>(() => DocumentOpening.Prepare(local, new CancellationToken(true)).GetAwaiter().GetResult(),
+            "cancelled requests never access the original");
+        Fails<InvalidOperationException>(() => Task.Run(() => DocumentOpening.Prepare(local + ".txt", default))
+            .GetAwaiter().GetResult(), "report a missing file before launch");
+        Check(DocumentOpening.Association(@"C:\file.lnk", true) == null &&
+            DocumentOpening.Association("file:///C:/file.txt", false) == null, "only known extensions and protocols get application hints");
         // No contact with a real browser or network drive. Block only the
         // validation step, while the actual panel continues processing input.
         var explorer = Exports.Prepare(folder, true, false);
@@ -38,16 +63,25 @@ internal static partial class Program
         var opened = new ConcurrentQueue<string>();
         int entered = 0;
         bool missing = false;
-        var opener = new TargetOpener((value, file, edge) =>
+        int dispatcherThread = Environment.CurrentManagedThreadId;
+        var actions = new ConcurrentQueue<TargetAction>();
+        var opener = new TargetOpener((value, action, token) =>
         {
-            if (file)
+            if (Environment.CurrentManagedThreadId == dispatcherThread) throw new Exception("probe on UI thread");
+            if (action is TargetAction.Document or TargetAction.Locate)
             {
                 Interlocked.Increment(ref entered);
                 if (!release.Wait(6000)) throw new TimeoutException();
                 if (missing) throw new InvalidOperationException("无法定位文件，可能已被移动或删除。");
             }
-            return new ProcessStartInfo(value);
-        }, info => opened.Enqueue(info.FileName));
+            return Task.FromResult<Func<Task>>(() =>
+            {
+                Check(Environment.CurrentManagedThreadId == dispatcherThread, "dispatch broker call on UI thread");
+                actions.Enqueue(action);
+                opened.Enqueue(value);
+                return Task.CompletedTask;
+            });
+        });
         var panel = new MainWindow(history, worker, opener)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
@@ -67,7 +101,7 @@ internal static partial class Program
             var row = Select(group ? 2 : 1);
             if (group) { panel.Detail(row, false); Pump(); }
             int before = Volatile.Read(ref entered);
-            var pending = panel.OpenTarget(row, a, true, detail: panel.Page.Content as DetailPage);
+            var pending = panel.OpenTarget(row, a, TargetAction.Document, detail: panel.Page.Content as DetailPage);
             WaitFor(() => Volatile.Read(ref entered) > before, "file probe started off dispatcher");
             return pending;
         }
@@ -105,14 +139,15 @@ internal static partial class Program
         panel.Show();
         Cancelled(hidden, "hiding and restoring the same panel");
         var slow = Start();
-        var link = opener.Open(panel, site, false, false, () => true);
+        var link = opener.Open(panel, site, TargetAction.Browser, () => true);
         WaitFor(() => link.IsCompleted, "links do not wait behind slow files");
         Check(opened.TryDequeue(out string? openedLink) && openedLink == site, "replacement request launches once");
         Cancelled(slow, "replacement request");
         var success = Start();
         release.Set();
         WaitFor(() => success.IsCompleted, "current file request completes");
-        Check(opened.TryDequeue(out string? path) && path == a && opened.IsEmpty, "only the requested file is revealed");
+        Check(opened.TryDequeue(out string? path) && path == a && opened.IsEmpty &&
+            actions.SequenceEqual([TargetAction.Browser, TargetAction.Document]), "only the requested file is opened");
         missing = true;
         var failure = Start();
         release.Set();

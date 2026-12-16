@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using OpenClipboard.Core;
+using OpenClipboard.Platform;
 
 namespace OpenClipboard.UI;
 
@@ -44,7 +45,7 @@ public partial class DetailPage : UserControl
     internal event Action<OutputFormat>? ConvertRequested;
     internal event Action? ExportRequested;
     internal event Action? ShareRequested;
-    internal event Action<string, bool, bool>? OpenRequested;
+    internal event Action<string, TargetAction>? OpenRequested;
     internal string? CurrentTarget => targets?.Values[current];
 
     private DateTime? copiedUtc;
@@ -429,7 +430,8 @@ public partial class DetailPage : UserControl
 
     internal void OpenTarget(bool edge = false)
     {
-        if (targets != null) OpenRequested?.Invoke(webAddress?.AbsoluteUri ?? targets.Values[current], targets.Files, edge);
+        if (targets != null) OpenRequested?.Invoke(webAddress?.AbsoluteUri ?? targets.Values[current],
+            targets.Files ? TargetAction.Locate : edge ? TargetAction.Edge : TargetAction.Browser);
     }
     internal void ExportItem() => ExportRequested?.Invoke();
     private void OpenClicked(object sender, RoutedEventArgs e) => OpenTarget();

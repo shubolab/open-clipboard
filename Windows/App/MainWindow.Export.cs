@@ -142,13 +142,17 @@ public partial class MainWindow
     private void ChooseTarget(Row row)
     {
         if (row.Targets is not { Count: > 0 } targets || Busy || writing) return;
-        if (targets.Count == 1) { _ = OpenTarget(row, targets.Values[0], targets.Files); return; }
+        if (targets.Count == 1)
+        {
+            _ = OpenTarget(row, targets.Values[0], targets.Files ? TargetAction.Locate : TargetAction.Browser);
+            return;
+        }
         Detail(row, false);
         if (Page.Content is DetailPage detail)
             detail.Loaded += (_, _) => { if (Page.Content == detail) detail.ChooseTarget(open: true, cancel: ShowHistory); };
     }
 
-    internal async Task OpenTarget(Row row, string value, bool file, Window? owner = null, bool edge = false,
+    internal async Task OpenTarget(Row row, string value, TargetAction action, Window? owner = null,
         DetailPage? detail = null)
     {
         if (Busy || writing || choosingFile || exiting) return;
@@ -161,9 +165,10 @@ public partial class MainWindow
             var sameView = detail?.TargetScope() ?? MenuValid(row);
             bool Current() => !exiting && !writing && !choosingFile && sameView() &&
                 items.Any(c => c.Id == row.Clip.Id && c.Digest == row.Clip.Digest);
-            await Targets.Open(owner ?? this, value, file, edge, Current);
+            await Targets.Open(owner ?? this, value, action, Current);
         }
-        catch (Win32Exception) { ReportExport(owner, file ? "无法定位文件。" : "未找到可用的浏览器。"); }
+        catch (Win32Exception) { ReportExport(owner, action is TargetAction.Locate or TargetAction.Document
+            ? "无法打开或定位文件。" : "未找到可用的浏览器。"); }
         catch (Exception error) { ReportExport(owner, FailureMessage(error)); }
     }
 }

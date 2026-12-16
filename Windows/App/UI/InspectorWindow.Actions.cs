@@ -129,7 +129,7 @@ public partial class InspectorWindow
         var source = preview;
         openingUrl = true;
         Visit.IsEnabled = false;
-        try { await panel.Targets.Open(this, address, false, false,
+        try { await panel.Targets.Open(this, address, TargetAction.Browser,
             () => !closed && preview == source && !stale && !showBytes); }
         catch (Exception)
         {
