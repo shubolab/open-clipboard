@@ -13,7 +13,7 @@ namespace OpenClipboard.Tests;
 
 internal static partial class Program
 {
-    private static void CheckInspectorWindow(MainWindow panel, History history, bool screenshots)
+    private static void CheckInspectorWindow(MainWindow panel, History history, bool screenshots, string root)
     {
         var view = panel.GetInspector();
         view.ShowActivated = view.ShowInTaskbar = false;
@@ -132,6 +132,68 @@ internal static partial class Program
         view.Raw.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(view.Copy.IsEnabled && view.Body.Text.Contains("%PDF-"), "corrupt pages still have byte fallback");
         Theme.Apply("Light");
+        const string url = "https://example.org/field-notes/summer";
+        var links = new DroppedFormats();
+        var urlBytes = System.Text.Encoding.Unicode.GetBytes(url + "\0");
+        links.Add(new ClipFormat(13, "CF_UNICODETEXT"), ((ulong)urlBytes.Length, urlBytes));
+        var urlFormat = "UniformResourceLocatorW";
+        links.Add(new ClipFormat(SystemClipboard.RegisterClipboardFormat(urlFormat), urlFormat), ((ulong)urlBytes.Length, urlBytes));
+        view.DroppedSource(links);
+        KeyDown(view, Key.Return);
+        WaitFor(() => view.Body.Text == url, "plain URL contents are readable");
+        Check(!view.Visit.IsVisible && !view.Actions.IsVisible, "do not promote a plain-text URL to a link");
+        KeyDown(view, Key.Down);
+        Check(!view.Visit.IsVisible, "no link action on mere selection");
+        KeyDown(view, Key.Return);
+        WaitFor(() => view.Visit.IsVisible && (string)view.Visit.ToolTip == url, "explicit URL action");
+        Check(view.ActionCaption.Text == "example.org" && !view.QuickToggle.IsVisible, "show destination before opening");
+        Render("inspector-url");
+        view.Raw.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!view.Visit.IsVisible && !view.Actions.IsVisible, "URL action disabled in hex mode");
+
+        string directory = Directory.CreateDirectory(Path.Combine(root, "剪贴板查看器样本-测试自动换行后选中的路径")).FullName;
+        string first = Path.Combine(directory, "山海手记.pdf"), second = Path.Combine(directory, "山谷.md");
+        File.WriteAllBytes(first, pdf);
+        File.WriteAllText(second, "山谷 • 01\r\n\r\n清晨的小路。");
+        var paths = new DroppedFormats();
+        byte[] files = SystemClipboard.NativeFormats(new Entry(Clip.FromFiles([first, second], "explorer")))[15];
+        paths.Add(new ClipFormat(15, "CF_HDROP"), ((ulong)files.Length, files));
+        paths.Add(new ClipFormat(13, "CF_UNICODETEXT"), ((ulong)note.Length, note));
+        view.DroppedSource(paths);
+        KeyDown(view, Key.Return);
+        WaitFor(() => view.QuickToggle.IsVisible && view.Body.Text.Contains(second), "quick action for native paths");
+        Check(view.QuickFile == null && !view.Visit.IsVisible, "file contents not loaded with the path list");
+        view.Body.Select(view.Body.Text.Length - 2, 0);
+        KeyDown(view, Key.F4);
+        WaitFor(() => view.QuickFile?.Document.Text.Contains("清晨") == true && view.Copy.IsEnabled,
+            "F4 selects the correct wrapped path");
+        Check(view.FileNumber.Text == "2 / 2" && !view.Body.IsVisible && !view.QuickFile!.Toggle.IsVisible &&
+            view.PreviousFile.IsEnabled && !view.NextFile.IsEnabled, "compact quick look path controls");
+        Render("inspector-local-text");
+        KeyDown(view, Key.Left);
+        WaitFor(() => view.QuickFile?.Pdf.Current?.Page == 0, "switch to a local PDF");
+        Check(!view.QuickFile!.Pdf.CopyPage.IsVisible && view.Copy.IsEnabled, "copy through one action in inspector");
+        view.Width = 1000;
+        view.Height = 622;
+        KeyDown(view, Key.PageDown);
+        WaitFor(() => view.QuickFile?.Pdf.Current?.Page == 1 && view.Copy.IsEnabled, "second page of a local PDF");
+        Render("inspector-local");
+        KeyDown(view, Key.F4);
+        Check(view.QuickFile == null && view.Body.IsVisible && view.Body.Text.Contains(first) && view.Copy.IsEnabled,
+            "return to original file addresses without a new read");
+        File.Delete(first);
+        view.Body.Select(0, 0);
+        view.QuickToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitFor(() => view.QuickFile?.Detail.Text.Contains("未找到") == true && !view.Copy.IsEnabled, "missing file fallback");
+        view.Raw.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(view.QuickFile == null && !view.QuickToggle.IsVisible && view.Body.Text.StartsWith("0000") &&
+            view.Copy.IsEnabled, "hex restores native DROPFILES bytes");
+        view.View.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(view.QuickFile == null && view.Body.IsVisible && view.QuickToggle.IsVisible, "return to paths, no automatic file access");
+        File.WriteAllBytes(first, pdf);
+        KeyDown(view, Key.F4);
+        KeyDown(view, Key.Down);
+        Check(view.QuickFile == null && !view.QuickToggle.IsVisible && !view.Copy.IsEnabled, "format switch clears file in flight");
         KeyDown(view, Key.Escape);
         Check(!view.IsVisible && view.Picture.Source == null, "close viewer independently");
     }

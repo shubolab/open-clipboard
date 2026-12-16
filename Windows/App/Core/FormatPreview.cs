@@ -24,6 +24,7 @@ internal sealed class ClipFormat(uint id, string name)
     public bool Pdf => Id is >= 0xc000 and <= 0xffff &&
         Array.Exists(PdfNames, value => string.Equals(value, Name, StringComparison.OrdinalIgnoreCase));
     public bool Files => Id == 15;
+    public bool Url => Id is >= 0xc000 and <= 0xffff && Name is "UniformResourceLocator" or "UniformResourceLocatorW" or "text/uri-list";
     public bool Text => Id is 1 or 7 or 13 || Name is "HTML Format" or "Rich Text Format" or
         "UniformResourceLocator" or "UniformResourceLocatorW" or "text/plain" or "text/html" or "text/uri-list";
     // Only these predefined IDs and registered clipboard formats carry
@@ -31,7 +32,7 @@ internal sealed class ClipFormat(uint id, string name)
     public bool Memory => Id is 1 or 4 or 5 or 6 or 7 or 8 or 10 or 11 or 12 or 13 or 15 or 16 or 17 or >= 0xc000 and <= 0xffff;
     public string Icon => Image ? "Image" : Files ? "Files" : Text || Pdf ? "Text" : "Database";
     public string Category => Pdf ? "PDF" : Image ? "图像" : Files ? "文件列表" : Id == 16 ? "区域设置" :
-        Name == "HTML Format" ? "HTML" : Name == "Rich Text Format" ? "RTF" :
+        Url ? "网址" : Name == "HTML Format" ? "HTML" : Name == "Rich Text Format" ? "RTF" :
         Text ? "文本" : Memory ? "二进制" : "系统对象";
     public string Label => Category + "  ·  " + Code;
     public int Limit => Pdf ? PdfData.Limit : Image ? FormatPreview.ImageLimit : Files || Text ? FormatPreview.TextLimit : FormatPreview.HexLimit;
@@ -45,6 +46,8 @@ internal sealed class FormatPreview
     public string Hex { get; }
     public string? Text { get; }
     public BitmapSource? Picture { get; }
+    public string? WebAddress { get; private set; }
+    public string[] FilePaths { get; private set; } = [];
     public byte[]? PdfBytes { get; private set; }
     public string? Note { get; }
     public bool HexOnly => Picture == null && Text == null && PdfBytes == null;
@@ -62,7 +65,8 @@ internal sealed class FormatPreview
     public static FormatPreview Create(ClipFormat format, byte[] data, ulong? allocation = null)
     {
         ulong size = allocation ?? (ulong)data.Length;
-        string? text = null, note = null;
+        string? text = null, note = null, address = null;
+        string[] files = [];
         BitmapSource? picture = null;
         if (size == 0 || data.Length == 0) throw new InvalidDataException("这个格式没有可读取的数据。");
         if (format.Pdf)
@@ -106,7 +110,7 @@ internal sealed class FormatPreview
         {
             int limit = Math.Min(data.Length, TextLimit);
             if (size > (ulong)limit) note = "仅显示前 48,000 字节";
-            if (format.Files) text = Paths(data, limit);
+            if (format.Files) text = Paths(data, limit, out files);
             else
             {
                 Encoding codec = format.Id switch
@@ -123,8 +127,14 @@ internal sealed class FormatPreview
                 };
                 text = Decode(data, 0, limit, codec, size > (ulong)limit);
                 int end = text.IndexOf('\0');
+                bool oneValue = end < 0 || text.TrimEnd('\0').Length == end;
                 if (end >= 0) text = text.Substring(0, end);
                 text = text.TrimStart('\uFEFF');
+                if (format.Url && oneValue && size == (ulong)limit)
+                {
+                    string url = format.Name == "text/uri-list" ? text.TrimEnd('\r', '\n') : text;
+                    if (url.IndexOf('\uFFFD') < 0 && Bookmark.ValidAddress(url)) address = url;
+                }
             }
             if (string.IsNullOrEmpty(text)) text = null;
         }
@@ -134,7 +144,11 @@ internal sealed class FormatPreview
             try { text = CultureInfo.GetCultureInfo(locale).DisplayName + $"  ·  0x{locale:X4}"; }
             catch (ArgumentException) { }
         }
-        return new FormatPreview(format, size, data, text, picture, note);
+        return new FormatPreview(format, size, data, text, picture, note)
+        {
+            FilePaths = size == (ulong)data.Length && size <= TextLimit ? files : [],
+            WebAddress = address
+        };
     }
 
     private static void CheckPixels(long width, long height)
@@ -153,15 +167,23 @@ internal sealed class FormatPreview
         return new string(chars, 0, written);
     }
 
-    private static string? Paths(byte[] input, int limit)
+    private static string? Paths(byte[] input, int limit, out string[] files)
     {
+        files = [];
         if (limit < 20) return null;
         int offset = BitConverter.ToInt32(input, 0);
         if (offset < 20 || offset >= limit) return null;
         bool wide = BitConverter.ToInt32(input, 16) != 0;
         var paths = Decode(input, offset, limit - offset, wide ? Encoding.Unicode : Encoding.Default, true);
         int end = paths.IndexOf("\0\0", StringComparison.Ordinal);
-        if (end >= 0) paths = paths.Substring(0, end);
+        if (end >= 0)
+        {
+            paths = paths.Substring(0, end);
+            // A text excerpt or ambiguous path must never become a file action.
+            // Split the native double-NUL list before translating it for display.
+            if (end > 0 && (!wide || offset % 2 == 0) && paths.IndexOfAny(['\r', '\n', '\uFFFD']) < 0)
+                files = paths.Split('\0');
+        }
         return paths.TrimEnd('\0').Replace("\0", "\r\n");
     }
 

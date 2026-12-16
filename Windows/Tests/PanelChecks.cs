@@ -94,7 +94,7 @@ internal static partial class Program
         CheckExcludedAppsUi(panel, history, Render);
         CheckSidebar(panel, history, worker, Render);
         CheckTransfer(panel, Render);
-        CheckInspectorWindow(panel, history, screenshots);
+        CheckInspectorWindow(panel, history, screenshots, path);
         var first = (Row)panel.List.Items[0];
         Check(first.Clip.Pinned, "pinned sample");
         panel.MoveSelection(1, true);

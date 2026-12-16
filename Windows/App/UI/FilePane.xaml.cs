@@ -18,6 +18,8 @@ public partial class FilePane : UserControl
     private string? expandedSummary;
     private CancellationTokenSource? request, copy;
     private int startPage;
+    private readonly bool inspecting;
+    internal event Action? PreviewChanged;
     private string pdfInfo = "";
     internal bool EnabledForGroup { get; private set; }
 
@@ -28,11 +30,12 @@ public partial class FilePane : UserControl
     private bool HasSnapshot => panel != null && clip?.FileImages.Any(s => s.Index == slot) == true;
     internal FileSnapshot? Shown { get; private set; }
 
-    internal FilePane(bool enabled, bool snapshotOnly, int resumePage = 0)
+    internal FilePane(bool enabled, bool snapshotOnly, int resumePage = 0, bool inspecting = false)
     {
         InitializeComponent();
         startPage = resumePage;
-        Pdf.CopyRequested += CopyPage;
+        this.inspecting = inspecting;
+        if (!inspecting) Pdf.CopyRequested += CopyPage;
         Pdf.Changed += () =>
         {
             copy?.Cancel();
@@ -72,7 +75,7 @@ public partial class FilePane : UserControl
         Render();
     }
 
-    private void Reset()
+    internal void Reset()
     {
         request?.Cancel();
         request = null;
@@ -82,6 +85,7 @@ public partial class FilePane : UserControl
         Picture.Source = null;
         Document.Clear();
         Document.Visibility = Visibility.Collapsed;
+        PreviewChanged?.Invoke();
     }
 
     private void Resize(object sender, SizeChangedEventArgs e)
@@ -103,6 +107,7 @@ public partial class FilePane : UserControl
         Detail.Text = text;
         Summary.Text = summary;
         UpdateTip();
+        PreviewChanged?.Invoke();
     }
 
     private async void Render()
@@ -113,7 +118,7 @@ public partial class FilePane : UserControl
         Stored.Content = "查看快照";
         Stored.IsEnabled = true;
         Stored.ToolTip = "仅查看保存的图片，不读取原文件  F6";
-        Toggle.Visibility = kind != FileContent.Path || EnabledForGroup ? Visibility.Visible : Visibility.Collapsed;
+        Toggle.Visibility = !inspecting && (kind != FileContent.Path || EnabledForGroup) ? Visibility.Visible : Visibility.Collapsed;
         Toggle.Content = EnabledForGroup ? "停止预览" : SnapshotOnly ? "读取原图  F4" : "预览内容  F4";
         Toggle.ToolTip = EnabledForGroup ? "停止读取本组文件  F4" : "按需读取本机文件，组内翻页也会预览  F4";
         Refresh.Visibility = EnabledForGroup && kind != FileContent.Path ? Visibility.Visible : Visibility.Collapsed;
@@ -193,7 +198,7 @@ public partial class FilePane : UserControl
         }
         finally
         {
-            if (request == source) { request = null; Refresh.IsEnabled = Stored.IsEnabled = true; }
+            if (request == source) { request = null; Refresh.IsEnabled = Stored.IsEnabled = true; PreviewChanged?.Invoke(); }
         }
     }
 

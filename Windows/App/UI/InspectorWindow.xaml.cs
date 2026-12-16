@@ -91,6 +91,7 @@ public partial class InspectorWindow : Window
     private void ClearView()
     {
         preview = null;
+        ResetActions();
         Pdf.Reset();
         Copy.ToolTip = "复制当前预览  Ctrl+C";
         Picture.Source = null;
@@ -322,8 +323,6 @@ public partial class InspectorWindow : Window
             if (token.IsCancellationRequested || Selected != format || stale) return;
             preview = result;
             Display(false);
-            Status.Text = result.PdfBytes != null ? "← → 翻页    ·    Ctrl + C 复制当前页图片    ·    Ctrl + H 切换字节" :
-                "Ctrl + C 复制预览    ·    Ctrl + H 切换字节    ·    F5 刷新剪贴板";
         }
         catch (Exception error)
         {
@@ -345,6 +344,7 @@ public partial class InspectorWindow : Window
     private void Display(bool hex)
     {
         if (preview == null) return;
+        ResetActions();
         showBytes = hex || preview.HexOnly;
         SetTab(View, !showBytes);
         SetTab(Raw, showBytes);
@@ -373,12 +373,19 @@ public partial class InspectorWindow : Window
             UpdatePdf();
         }
         else Pdf.Visibility = Visibility.Collapsed;
+        ShowActions();
+        if (!stale) Status.Text = showBytes ? preview.HexOnly ? "Ctrl + C 复制字节摘录    ·    F5 刷新剪贴板" :
+            "Ctrl + C 复制字节摘录    ·    Ctrl + H 恢复预览" :
+            paths.Length > 0 ? "F4 快速查看    ·    Ctrl + C 复制路径    ·    Ctrl + H 切换字节" :
+            pdf ? "← → 翻页    ·    Ctrl + C 复制当前页图片    ·    Ctrl + H 切换字节" :
+            "Ctrl + C 复制预览    ·    Ctrl + H 切换字节    ·    F5 刷新剪贴板";
     }
 
     private void UpdatePdf()
     {
         if (showBytes || preview?.PdfBytes == null) return;
         var frame = Pdf.Current;
+        if (frame == null) copying?.Cancel();
         Copy.IsEnabled = frame != null;
         Caption.Text = DataSize.Text + "  ·  PDF" + (frame == null ? "" :
             $"  ·  {frame.Picture.PixelWidth:N0} × {frame.Picture.PixelHeight:N0} 像素");
@@ -388,9 +395,12 @@ public partial class InspectorWindow : Window
     private async void CopyShown(bool selection)
     {
         if (Busy || preview == null || !Copy.IsEnabled || copying != null) return;
-        var frame = showBytes ? null : Pdf.Current;
-        var image = frame?.Picture ?? (Picture.Source == null ? null : preview.Picture);
-        string text = selection && Body.SelectionLength > 0 ? Body.SelectedText : Body.Text;
+        var file = QuickFile;
+        var frame = showBytes ? null : file?.Pdf.Current ?? Pdf.Current;
+        var image = frame?.Picture ?? file?.Picture.Source as System.Windows.Media.Imaging.BitmapSource ??
+            (Picture.Source == null ? null : preview.Picture);
+        var content = file?.Document ?? Body;
+        string text = selection && content.SelectionLength > 0 ? content.SelectedText : content.Text;
         using var next = copying = new CancellationTokenSource();
         try
         {
@@ -422,7 +432,7 @@ public partial class InspectorWindow : Window
         bool ctrl = mods == ModifierKeys.Control, none = mods == ModifierKeys.None;
         if (none && e.Key == Key.Escape || ctrl && e.Key == Key.W) Close();
         else if (none && e.Key == Key.F5 || ctrl && e.Key == Key.R) { if (!e.IsRepeat) SystemSource(true); }
-        else if (none && Pdf.Handle(e.Key, e.IsRepeat, true)) { }
+        else if (none && (HandleFileKey(e.Key, e.IsRepeat) || Pdf.Handle(e.Key, e.IsRepeat, true))) { }
         else if (none && e.Key == Key.Return && Keyboard.FocusedElement is not Button)
         {
             if (!e.IsRepeat) InspectSelected();
@@ -430,10 +440,11 @@ public partial class InspectorWindow : Window
         else if (ctrl && e.Key == Key.H) { if (!e.IsRepeat) Display(!showBytes); }
         else if (ctrl && e.Key is Key.C or Key.Insert)
         {
-            if (!e.IsRepeat) CopyShown(Body.IsKeyboardFocusWithin);
+            if (!e.IsRepeat) CopyShown(Body.IsKeyboardFocusWithin || QuickFile?.Document.IsKeyboardFocusWithin == true);
         }
         else if (ctrl && e.Key == Key.S && Export.IsVisible) { if (!e.IsRepeat) ExportClicked(Export, e); }
-        else if (none && e.Key is Key.Up or Key.Down && !Body.IsKeyboardFocusWithin && Formats.Items.Count > 0)
+        else if (none && e.Key is Key.Up or Key.Down && !Body.IsKeyboardFocusWithin &&
+                 QuickFile?.Document.IsKeyboardFocusWithin != true && Formats.Items.Count > 0)
         {
             Formats.SelectedIndex = Math.Max(0, Math.Min(Formats.Items.Count - 1, Formats.SelectedIndex + (e.Key == Key.Up ? -1 : 1)));
             Formats.ScrollIntoView(Formats.SelectedItem);

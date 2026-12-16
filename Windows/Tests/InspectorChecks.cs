@@ -22,6 +22,30 @@ internal static partial class Program
         var html = new ClipFormat(0xc000, "HTML Format");
         var utf8 = FormatPreview.Create(html, Encoding.UTF8.GetBytes(new string('a', 47999) + "文"));
         Check(utf8.Text == new string('a', 47999), "preview does not split a UTF-8 scalar");
+        const string address = "https://example.org/notes?day=4#morning";
+        var link = new ClipFormat(0xca12, "UniformResourceLocatorW");
+        var linkAnsi = new ClipFormat(0xca13, "UniformResourceLocator");
+        var uriList = new ClipFormat(0xca14, "text/uri-list");
+        byte[] Url(string value) => Encoding.Unicode.GetBytes(value + "\0");
+        Check(FormatPreview.Create(link, Url(address)).WebAddress == address &&
+            FormatPreview.Create(linkAnsi, Encoding.Default.GetBytes(address)).WebAddress == address &&
+            FormatPreview.Create(uriList, Encoding.UTF8.GetBytes(address + "\r\n")).WebAddress == address,
+            "web actions are available on explicit URI formats");
+        foreach (string invalid in new[] { "file:///E:/demo.txt", "openclipboard://demo/1", "javascript:alert(1)",
+            "https://name@host.test/", "https://example.org/ profile", "https://example.org/\u202ecba",
+            "http://host.test\0" + address, address + "\n" + address, address + " bad", "https://host.test/\ufffd" })
+            Check(FormatPreview.Create(link, Url(invalid)).WebAddress == null, "no unsafe or ambiguous URL actions");
+        Check(FormatPreview.Create(unicode, Url(address)).WebAddress == null &&
+            FormatPreview.Create(link, Url(address), 99999).WebAddress == null &&
+            FormatPreview.Create(uriList, Encoding.UTF8.GetBytes(address + "\r\n" + address)).WebAddress == null,
+            "no link action on ordinary text, prefixes or multi-line URLs");
+        var dropType = new ClipFormat(15, "CF_HDROP");
+        string[] local = [@"C:\旅行笔记\航程.pdf", @"C:\旅行笔记\山谷.md"];
+        byte[] dropData = SystemClipboard.NativeFormats(new Entry(Clip.FromFiles(local, "explorer")))[15];
+        Check(FormatPreview.Create(dropType, dropData).FilePaths.SequenceEqual(local), "parse paths from native terminators");
+        Check(FormatPreview.Create(dropType, dropData.Take(dropData.Length - 2).ToArray()).FilePaths.Length == 0 &&
+            FormatPreview.Create(dropType, dropData, (ulong)dropData.Length + 1).FilePaths.Length == 0,
+            "truncated path displays cannot trigger file actions");
         var binary = FormatPreview.Create(new ClipFormat(0xcc10, "example"), [0, 1, 32, 65, 255]);
         Check(binary.HexOnly && binary.Hex.StartsWith("0000  00 01 20 41 FF") && binary.Hex.EndsWith(".. A."), "binary representation");
         var pdf = new ClipFormat(0xc111, "Application/PDF");
@@ -73,6 +97,11 @@ internal static partial class Program
         var files = new Entry(Clip.FromFiles([@"C:\not a file\猫.txt", @"Z:\not-loaded.png"], "explorer"));
         SystemClipboard.Write(owner, files, SystemClipboard.Sequence);
         Check(Read(SystemClipboard.Inspect(prefs), "CF_HDROP").Text == files.Item.Text, "file paths without probing the filesystem");
+        const string url = "https://example.org/open";
+        uint urlType = SystemClipboard.RegisterClipboardFormat("UniformResourceLocatorW");
+        SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [urlType] = Encoding.Unicode.GetBytes(url + "\0") },
+            SystemClipboard.Sequence);
+        Check(Read(SystemClipboard.Inspect(prefs), "UniformResourceLocatorW").WebAddress == url, "native URL format");
         var pdfType = SystemClipboard.RegisterClipboardFormat("Portable Document Format");
         var pdf = SamplePdf();
         SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [pdfType] = pdf }, SystemClipboard.Sequence);
@@ -105,6 +134,10 @@ internal static partial class Program
         var dropped = SystemClipboard.InspectDrop((System.Runtime.InteropServices.ComTypes.IDataObject)drop);
         drop.SetText("后来的内容");
         Check(dropped.Read(dropped.Formats.First(f => f.Id == 13)).Text == "拖入的段落 🟢", "drag owns only bounded native bytes");
+        var urlOffer = new System.Windows.DataObject();
+        urlOffer.SetData("UniformResourceLocatorW", new MemoryStream(Encoding.Unicode.GetBytes(url + "\0")), false);
+        var urlDrop = SystemClipboard.InspectDrop((System.Runtime.InteropServices.ComTypes.IDataObject)urlOffer);
+        Check(urlDrop.Read(urlDrop.Formats.First(f => f.Url)).WebAddress == url, "URI inspection by drag");
         var pdfOffer = new System.Windows.DataObject();
         pdfOffer.SetData("application/pdf", new MemoryStream(pdf), false);
         var pdfDrop = SystemClipboard.InspectDrop((System.Runtime.InteropServices.ComTypes.IDataObject)pdfOffer);

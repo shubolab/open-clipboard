@@ -32,7 +32,9 @@ internal static partial class SystemClipboard
         {
             new(DropFiles, "CF_HDROP"), new(UnicodeText, "CF_UNICODETEXT"), new(Html, "HTML Format"),
             new(Rtf, "Rich Text Format"), new(Png, "PNG"), new(Dib, "CF_DIB"), new(17, "CF_DIBV5"),
-            new(1, "CF_TEXT")
+            new(1, "CF_TEXT"), new(WebUrl, "UniformResourceLocatorW"),
+            new(RegisterClipboardFormat("UniformResourceLocator"), "UniformResourceLocator"),
+            new(RegisterClipboardFormat("text/uri-list"), "text/uri-list")
         };
         foreach (string name in ClipFormat.PdfNames) formats.Add(new ClipFormat(RegisterClipboardFormat(name), name));
         foreach (var format in formats)
