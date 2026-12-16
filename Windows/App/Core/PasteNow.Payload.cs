@@ -1,0 +1,115 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace OpenClipboard.Core;
+
+internal static partial class PasteNow
+{
+    private static readonly UnicodeEncoding LittleEndian = new(false, false, true);
+    private static readonly UnicodeEncoding BigEndian = new(true, false, true);
+
+    private static string? ReadText(Dictionary<string, byte[]> formats, params string[] order)
+    {
+        foreach (string type in order)
+        {
+            if (!formats.TryGetValue(type, out var bytes)) continue;
+            try
+            {
+                bool wide = type is "public.utf16-plain-text" or "public.utf16-external-plain-text";
+                bool big = wide && bytes.Length >= 2 && bytes[0] == 0xfe && bytes[1] == 0xff;
+                Encoding encoding = wide ? big ? BigEndian : LittleEndian : Utf8;
+                var value = encoding.GetString(bytes).TrimStart('\uFEFF').TrimEnd('\0');
+                if (!string.IsNullOrWhiteSpace(value) && value.IndexOf('\0') < 0) return value;
+            }
+            catch (DecoderFallbackException) { }
+        }
+        return null;
+    }
+
+    private static bool AcceptType(string? type) => !string.IsNullOrEmpty(type) && type!.Length <= 512 &&
+        !type.Any(char.IsControl) && Utf8.GetByteCount(type) <= 512;
+
+    private static Dictionary<string, byte[]> Representations(Item input)
+    {
+        if (string.IsNullOrWhiteSpace(input.checksum) || !AcceptType(input.baseUniformType) ||
+            input.pasteItemDataStructArray == null || input.pasteItemDataStructArray.Length > 128) throw Bad();
+        int total = 0;
+        var formats = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var rep in input.pasteItemDataStructArray)
+        {
+            if (rep == null || !AcceptType(rep.type) || rep.data == null) throw Bad();
+            var bytes = Convert.FromBase64String(rep.data);
+            total += bytes.Length;
+            if (total > MaxPayload) throw new InvalidDataException("单条原始数据超过 16 MiB，请分批导出。");
+            if (!formats.ContainsKey(rep.type)) formats.Add(rep.type, bytes);
+        }
+        if (formats.Count == 0 && input.baseUniformType == "public.url" && input.urlData != null)
+            formats.Add("public.url", Convert.FromBase64String(input.urlData));
+        return formats;
+    }
+
+    private static Entry? ReadImage(Dictionary<string, byte[]> formats, string source, ref long pixels)
+    {
+        foreach (string type in new[] { "public.png", "public.jpeg", "public.image" })
+        {
+            if (!formats.TryGetValue(type, out var bytes) || bytes.Length < 8 || bytes.Length > Clip.MaxImage) continue;
+            bool png = bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71 &&
+                bytes[4] == 13 && bytes[5] == 10 && bytes[6] == 26 && bytes[7] == 10;
+            if (!png && !(bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255)) continue;
+            try
+            {
+                var size = Pictures.Dimensions(bytes);
+                // Bound expansion of compressed inputs before decoding, including
+                // duplicates, so even a small archive cannot inflate indefinitely.
+                pixels += (long)size.Width * size.Height;
+                if (pixels > 160000000) throw new InvalidOperationException("图片总像素超过 1.6 亿，请分组导入。");
+                if (!png) bytes = Pictures.AsPng(Pictures.Decode(bytes));
+                return new Entry(Clip.FromImage(bytes, source), bytes);
+            }
+            catch (Exception error) when (error is InvalidDataException or NotSupportedException or
+                FileFormatException or ArgumentException or COMException) { }
+        }
+        return null;
+    }
+
+    private static Entry? ConvertItem(Item input, string source, ref long pixels, out bool downgraded)
+    {
+        var formats = Representations(input);
+        downgraded = false;
+        bool file = input.baseUniformType == "public.file-url" || formats.ContainsKey("public.file-url") ||
+            formats.ContainsKey("NSFilenamesPboardType");
+        bool link = input.baseUniformType == "public.url";
+        bool image = input.baseUniformType is "public.image" or "public.png" or "public.jpeg" or "public.tiff"
+            or "public.heic" or "com.adobe.pdf";
+        if (!file && !link && (image || formats.ContainsKey("public.png") || formats.ContainsKey("public.jpeg")))
+        {
+            var picture = ReadImage(formats, source, ref pixels);
+            if (picture != null) return picture;
+            if (image) return null; // An excerpt/filename is not a substitute for a picture.
+        }
+        string? text = file ? ReadText(formats, "public.file-url") : link ? ReadText(formats, "public.url") : null;
+        text ??= ReadText(formats, PlainType, "public.text", "public.utf16-plain-text", "public.utf16-external-plain-text", "public.url");
+        if (text == null && (file || link || input.baseUniformType is PlainType or "public.text" or "public.utf16-plain-text"
+            or "public.utf16-external-plain-text" or "public.rtf" or "public.html" or "com.apple.cocoa.pasteboard.color"
+            or "public.color" || formats.ContainsKey("public.rtf") || formats.ContainsKey("public.html")))
+            text = input.text;
+        if (string.IsNullOrWhiteSpace(text) || text!.Length > Clip.MaxText || text.IndexOf('\0') >= 0) return null;
+        Utf8.GetByteCount(text);
+        if (file)
+        {
+            // Never create a shell file-drop object from another machine or
+            // probe a path in a database. Keep references usable as text.
+            downgraded = true;
+            return new Entry(Clip.FromText(text, source));
+        }
+        formats.TryGetValue("public.html", out var html);
+        formats.TryGetValue("public.rtf", out var rtf);
+        var entry = Entry.FromText(text, source, TextFormats.Html(html), rtf);
+        downgraded = !entry.Item.HasFormatting && (html != null || rtf != null || input.baseUniformType is "public.rtf" or "public.html");
+        return entry;
+    }
+}

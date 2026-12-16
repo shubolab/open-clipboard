@@ -75,7 +75,11 @@ internal static class RuleArchive
         };
         try
         {
-            using var reader = JsonReaderWriterFactory.CreateJsonReader(file, limits);
+            using var input = new BinaryReader(file, System.Text.Encoding.UTF8, true);
+            var bytes = input.ReadBytes((int)file.Length);
+            int start = JsonEnvelope.Start(bytes);
+            using var reader = JsonReaderWriterFactory.CreateJsonReader(bytes, start, bytes.Length - start,
+                System.Text.Encoding.UTF8, limits, null);
             var serializer = new DataContractJsonSerializer(typeof(Envelope));
             if (serializer.ReadObject(reader) is not Envelope data || data.format != Identity || data.version != 1 ||
                 data.rules == null || data.rules.Any(item => item == null) || reader.Read())

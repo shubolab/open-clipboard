@@ -56,10 +56,33 @@ internal sealed partial class History
         return result;
     }
 
-    internal ImportCounts ImportArchive(ArchiveFile archive, CancellationToken token = default)
+    internal ImportCounts ImportArchive(ArchiveFile archive, CancellationToken token = default) =>
+        ImportEntries(archive.Groups, archive.Entries, items.Count == 0 && DefaultPlan(Groups), token);
+
+    internal ImportCounts ImportPasteNow(PasteNow.Incoming incoming, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        bool pristine = items.Count == 0 && DefaultPlan(Groups);
+        // Prefer the stable migration key (survives renames). Only reuse an
+        // existing local group when its name and role match unambiguously.
+        var assigned = new HashSet<string>(incoming.Groups.Select(g => g.Key));
+        var keys = new Dictionary<string, string>();
+        foreach (var group in incoming.Groups.Where(g => g.Regular && g.Key != PasteNow.HoldingKey))
+        {
+            if (Groups.Any(g => g.Key == group.Key)) continue;
+            var same = Groups.FirstOrDefault(g => g.Regular && g.Name == group.Name && !assigned.Contains(g.Key));
+            if (same != null && assigned.Add(same.Key)) keys.Add(group.Key, same.Key);
+        }
+        string Local(string key) => keys.TryGetValue(key, out string match) ? match : key;
+        var definitions = incoming.Groups.Select(g => keys.ContainsKey(g.Key)
+            ? new ClipGroup(g.Name, key: Local(g.Key), order: g.Order) : g).ToArray();
+        var entries = incoming.Entries.Select(e => keys.Count == 0 ? e :
+            new Entry(e.Item.With(groups: e.Item.Groups.Select(Local).ToArray()), e.Attachment)).ToArray();
+        return ImportEntries(definitions, entries, false, token);
+    }
+
+    private ImportCounts ImportEntries(ClipGroup[] definitions, Entry[] entries, bool pristine, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
         var indices = items.Select((item, index) => (item.Digest, index)).ToDictionary(x => x.Digest, x => x.index);
         var localIds = new Dictionary<long, long>();
         int added = 0;
@@ -67,7 +90,7 @@ internal sealed partial class History
         Change(list =>
         {
             // Insert in source ID order to preserve the chronological tie-break.
-            foreach (var entry in archive.Entries.OrderBy(c => c.Item.Id))
+            foreach (var entry in entries.OrderBy(c => c.Item.Id))
             {
                 token.ThrowIfCancellationRequested();
                 var source = entry.Item;
@@ -90,11 +113,11 @@ internal sealed partial class History
                 }
             }
             CheckImportCapacity(list);
-            next = MergeGroups(Groups, archive.Groups, localIds, pristine);
+            next = MergeGroups(Groups, definitions, localIds, pristine);
             db.Execute("INSERT OR REPLACE INTO library (id, data) VALUES (1, ?)", Encode(next));
             token.ThrowIfCancellationRequested();
         });
         Groups = next;
-        return new ImportCounts(added, archive.Entries.Length - added);
+        return new ImportCounts(added, entries.Length - added);
     }
 }

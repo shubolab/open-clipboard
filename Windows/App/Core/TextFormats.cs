@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -59,6 +60,34 @@ internal static class TextFormats
         int end = header.IndexOfAny(['\r', '\n'], start);
         if (end <= start) return -1;
         return int.TryParse(header.Substring(start, end - start), out int n) ? n : -1;
+    }
+
+    // Windows uses byte indices in a CF_HTML header. AppKit exchanges the
+    // HTML itself. Keep the selection separate from any browser SourceURL.
+    public static byte[]? Fragment(byte[]? html)
+    {
+        if (html == null || html.Length > Limit) return null;
+        string header = Encoding.ASCII.GetString(html, 0, Math.Min(1024, html.Length));
+        int first = Offset(header, "StartFragment:"), last = Offset(header, "EndFragment:");
+        if (first < 0 || last <= first || last > html.Length) return null;
+        byte[] result = new byte[last - first];
+        Buffer.BlockCopy(html, first, result, 0, result.Length);
+        return result;
+    }
+
+    public static byte[]? Html(byte[]? fragment)
+    {
+        if (fragment == null || fragment.Length == 0 || fragment.Length > Limit || Array.IndexOf(fragment, (byte)0) >= 0)
+            return null;
+        try { new UTF8Encoding(false, true).GetCharCount(fragment); }
+        catch (DecoderFallbackException) { return null; }
+        const string template = "Version:1.0\r\nStartHTML:{0:D10}\r\nEndHTML:{1:D10}\r\nStartFragment:{2:D10}\r\nEndFragment:{3:D10}\r\n";
+        const string before = "<html><body><!--StartFragment-->", after = "<!--EndFragment--></body></html>";
+        int start = string.Format(CultureInfo.InvariantCulture, template, 0, 0, 0, 0).Length;
+        int first = start + before.Length, last = first + fragment.Length, end = last + after.Length;
+        if (end >= Limit) return null;
+        string header = string.Format(CultureInfo.InvariantCulture, template, start, end, first, last);
+        return [.. Encoding.ASCII.GetBytes(header + before), .. fragment, .. Encoding.ASCII.GetBytes(after), 0];
     }
 
     public static (byte[]? Html, byte[]? Rtf) Unpack(byte[] data)
