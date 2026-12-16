@@ -47,7 +47,7 @@ internal static partial class PasteNow
             if (rep == null || !AcceptType(rep.type) || rep.data == null) throw Bad();
             var bytes = Convert.FromBase64String(rep.data);
             total += bytes.Length;
-            if (total > MaxPayload) throw new InvalidDataException("单条原始数据超过 16 MiB，请分批导出。");
+            if (total > MaxPayload) throw new InvalidDataException(Words.PortableSize);
             if (!formats.ContainsKey(rep.type)) formats.Add(rep.type, bytes);
         }
         if (formats.Count == 0 && input.baseUniformType == "public.url" && input.urlData != null)
@@ -65,7 +65,7 @@ internal static partial class PasteNow
         internal void Count(long additional)
         {
             pixels += additional;
-            if (pixels > 160000000) throw new InvalidOperationException("图片总像素超过 1.6 亿，请分组导入。");
+            if (pixels > 160000000) throw new InvalidOperationException(Words.PixelBudget);
         }
 
         internal Entry? Vector(byte[] bytes, string source, CancellationToken token)
@@ -75,7 +75,7 @@ internal static partial class PasteNow
             string key = Convert.ToBase64String(sha.ComputeHash(bytes));
             if (!vectors.TryGetValue(key, out var image))
             {
-                if (vectors.Count >= 128) throw new InvalidOperationException("每批最多 128 张不同的 SVG，请分组导入。");
+                if (vectors.Count >= 128) throw new InvalidOperationException(Words.VectorBudget);
                 try
                 {
                     var entry = VectorImage.Capture(bytes, source, SvgDocument.Mime, token);

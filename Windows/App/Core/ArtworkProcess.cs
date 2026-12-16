@@ -22,7 +22,7 @@ internal static class ArtworkProcess
         bool tiff = false)
     {
         if (tiff && (page is < 0 or >= TiffPages.MaxPages || bytes.Length is < 8 or > FormatPreview.ImageLimit))
-            throw new InvalidDataException("TIFF 页码或文件大小无效。");
+            throw new InvalidDataException(Words.InvalidTiff);
         await Slots.WaitAsync(token).ConfigureAwait(false);
         try { return await Task.Run(() => Run(bytes, page, tiff ? Worker.TIFF : Worker.PDF, token), token).ConfigureAwait(false); }
         finally { Slots.Release(); }
@@ -57,7 +57,7 @@ internal static class ArtworkProcess
             catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         }
         token.ThrowIfCancellationRequested();
-        if (!child.Start()) throw new InvalidDataException($"无法启动 {kind} 预览。");
+        if (!child.Start()) throw new InvalidDataException(string.Format(Words.CannotPreview, kind));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(svg ? 5 : 12));
         using var cancel = timeout.Token.Register(Stop);
@@ -88,10 +88,10 @@ internal static class ArtworkProcess
             ArgumentException or NotSupportedException)
         {
             token.ThrowIfCancellationRequested();
-            throw new InvalidDataException(timeout.IsCancellationRequested ? $"{kind} 渲染超时，请重试。" :
-                svg ? "无法显示此 SVG，请使用自包含的简单静态图形。" :
-                kind == Worker.TIFF ? "无法显示此 TIFF 页，图像可能已损坏或超过 1,600 万像素。" :
-                "无法显示此页，PDF 可能已加密、损坏或不受支持。", e);
+            throw new InvalidDataException(timeout.IsCancellationRequested ? string.Format(Words.RenderTimeout, kind) :
+                svg ? Words.InvalidSvg :
+                kind == Worker.TIFF ? Words.TiffRenderError :
+                Words.PdfRenderError, e);
         }
         finally { Stop(); }
     }

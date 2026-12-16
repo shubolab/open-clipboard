@@ -43,8 +43,8 @@ public partial class TransferSheet : UserControl, ISheet
         FileLabel.Text = Path.GetFileName(path);
         FileLabel.ToolTip = path;
         Glyph.Kind = icon;
-        Detail.Text = "完成检查后可核对数量并确认操作。";
-        Hint.Text = "检查期间不会更改历史。";
+        Detail.Text = Words.ReviewWhenReady;
+        Hint.Text = Words.CheckingNoEdits;
         Loaded += async (_, _) =>
         {
             if (started || completion.Task.IsCompleted) return;
@@ -62,7 +62,7 @@ public partial class TransferSheet : UserControl, ISheet
                 Apply.Content = next.Command;
                 Apply.Visibility = Visibility.Visible;
                 if (next.Rules != null) ShowRuleOption(next.Rules);
-                StageChanged?.Invoke("等待确认");
+                StageChanged?.Invoke(Words.PendingConfirmation);
             }
             catch (Exception error) { Failed(error); }
             finally { FinishStep(); }
@@ -101,8 +101,8 @@ public partial class TransferSheet : UserControl, ISheet
         if (completion.Task.IsCompleted || cancellation.IsCancellationRequested) return;
         cancellation.Cancel();
         Cancel.IsEnabled = false;
-        Summary.Text = "正在取消…";
-        StageChanged?.Invoke("正在取消");
+        Summary.Text = Words.CancellingNow;
+        StageChanged?.Invoke(Words.Cancelling);
         if (!running) Complete();
     }
 
@@ -121,20 +121,20 @@ public partial class TransferSheet : UserControl, ISheet
     private void Failed(Exception error)
     {
         if (cancellation.IsCancellationRequested) return;
-        StageChanged?.Invoke("操作未完成");
-        Summary.Text = "操作未完成";
+        StageChanged?.Invoke(Words.Incomplete);
+        Summary.Text = Words.Incomplete;
         Summary.SetResourceReference(ForegroundProperty, "Danger");
         Detail.Text = error switch
         {
             InvalidDataException or InvalidOperationException => error.Message,
-            UnauthorizedAccessException => "无法访问文件，请检查权限或选择其他位置。",
-            _ => "请检查文件、磁盘空间及访问权限后重试。"
+            UnauthorizedAccessException => Words.CannotAccess,
+            _ => Words.CheckFile
         };
-        Hint.Text = "没有提交本次更改。";
+        Hint.Text = Words.Uncommitted;
         HideRules();
         Apply.Visibility = Visibility.Collapsed;
         plan = null;
-        Cancel.Content = "关闭";
+        Cancel.Content = Words.Close;
         Cancel.Focus();
     }
 
@@ -148,8 +148,8 @@ public partial class TransferSheet : UserControl, ISheet
         Apply.IsEnabled = false;
         HideRules();
         Progress.Visibility = Visibility.Visible;
-        Summary.Text = "正在处理…";
-        StageChanged?.Invoke("正在处理");
+        Summary.Text = Words.ProcessingNow;
+        StageChanged?.Invoke(Words.Processing);
         Cancel.Focus();
         try { result = await commit(cancellation.Token); }
         catch (Exception error) { Failed(error); }

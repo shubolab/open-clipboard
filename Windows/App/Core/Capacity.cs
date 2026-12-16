@@ -39,9 +39,9 @@ internal readonly struct Capacity
     internal Clip[] Evictions(IReadOnlyList<Clip> items, Preferences settings, long keep = 0)
     {
         if (ProtectedText > History.TextBudget || Protected - ProtectedText > History.ImageBudget)
-            throw new InvalidOperationException("置顶和分组记录已超过该类型的容量上限，未保存本次内容。");
+            throw new InvalidOperationException(Words.ProtectedTypeFull);
         if (Protected > settings.HistoryBytes)
-            throw new InvalidOperationException($"置顶和分组记录已超出上限。历史容量至少需要 {(Protected + MiB - 1) / MiB} MiB。");
+            throw new InvalidOperationException(string.Format(Words.ProtectedTotalFull, (Protected + MiB - 1) / MiB));
         if (Ordinary <= settings.Limit && !Excess(settings)) return [];
         long allRoom = settings.HistoryBytes - Protected, textRoom = History.TextBudget - ProtectedText;
         long imageRoom = History.ImageBudget - (Protected - ProtectedText);
@@ -68,7 +68,7 @@ internal readonly struct Capacity
         {
             if (Fits(clip)) continue;
             if (clip.Id == keep)
-                throw new InvalidOperationException("历史容量不足，未保存本次内容。请调高容量或清理置顶和分组记录。");
+                throw new InvalidOperationException(Words.HistoryFull);
             evictions.Add(clip);
         }
         return evictions.ToArray();

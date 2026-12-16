@@ -16,8 +16,10 @@ internal enum Comparison { Contains, Exact, StartsWith, EndsWith, Glob, Regex }
 internal sealed class Exclusion
 {
     public const int Limit = 128, PatternLimit = 1024;
-    public static readonly string[] Fields = ["文本", "文件名", "文件路径", "剪贴板格式", "来源应用"];
-    public static readonly string[] Comparisons = ["包含", "完全等于", "开头是", "结尾是", "通配符", "正则表达式"];
+    // Settings deserialization can load Exclusion before the user language
+    // is known. Never cache translated labels at type initialization.
+    public static string[] Fields => [Words.Text, Words.FileName, Words.Path, Words.ClipboardFormat, Words.SourceApp];
+    public static string[] Comparisons => [Words.Contains, Words.EqualsText, Words.StartsWith, Words.EndsWith, Words.Wildcard, Words.Regex];
     [DataMember] public string Id { get; private set; }
     [DataMember] public string Name { get; private set; }
     [DataMember] public string Pattern { get; private set; }
@@ -46,7 +48,7 @@ internal sealed class Exclusion
     internal Exclusion NewId() => new(Field, Comparison, Pattern, Name, CaseSensitive, Enabled, null, PasteNowKind, PresetId);
     public string Label => Name.Length > 0 ? Name : Fields[(int)Field] + " · " + Comparisons[(int)Comparison];
     public string Summary => (PasteNowKind == null ? "" : "PasteNow · ") + Fields[(int)Field] + " · " +
-        Comparisons[(int)Comparison] + (CaseSensitive ? " · 区分大小写" : "");
+        Comparisons[(int)Comparison] + (CaseSensitive ? Words.CaseSuffix : "");
 
     private Regex? expression;
     private Regex Expression => expression ??= new Regex(Comparison == Comparison.Glob ?
@@ -58,33 +60,33 @@ internal sealed class Exclusion
     {
         if (!Guid.TryParseExact(Id, "N", out _) || Name == null || Name.Length > 48 || Name.Any(char.IsControl) ||
             !Enum.IsDefined(typeof(ExclusionField), Field) || !Enum.IsDefined(typeof(Comparison), Comparison))
-            throw new InvalidDataException("请检查规则名称和条件。");
+            throw new InvalidDataException(Words.InvalidRule);
         if (string.IsNullOrEmpty(Pattern) || Pattern.IndexOf('\0') >= 0 || Encoding.UTF8.GetByteCount(Pattern) > PatternLimit)
-            throw new InvalidDataException("匹配内容不能为空，最多 1,024 个 UTF-8 字节。");
+            throw new InvalidDataException(Words.ConditionLimit);
         if (Comparison == Comparison.Glob && Field != ExclusionField.FileName)
-            throw new InvalidDataException("通配符仅支持文件名，请选择其他匹配方式。");
+            throw new InvalidDataException(Words.FileWildcards);
         if (PasteNowKind != null)
         {
             if (PasteNowCondition.Kind(Field, Comparison) != PasteNowKind ||
                 PresetId != null && Encoding.UTF8.GetByteCount(PresetId) > PatternLimit)
-                throw new InvalidDataException("请检查 PasteNow 规则类型和条件。");
+                throw new InvalidDataException(Words.InvalidPortableRule);
             if (Field == ExclusionField.Format && !PasteNowCondition.SupportedType(Pattern, CaseSensitive))
-                throw new InvalidDataException("无法对应此类型，请使用 public.image、public.html 等支持的标识。");
+                throw new InvalidDataException(Words.UnsupportedType);
         }
         if (Comparison is Comparison.Regex or Comparison.Glob)
         {
             try { _ = Expression; }
-            catch (ArgumentException) { throw new InvalidDataException("正则表达式无效，请检查括号和转义。"); }
+            catch (ArgumentException) { throw new InvalidDataException(Words.BadRegex); }
         }
     }
 
     public static void CheckAll(Exclusion[] rules)
     {
-        if (rules.Length > Limit) throw new InvalidDataException("内容排除规则最多 128 条。");
+        if (rules.Length > Limit) throw new InvalidDataException(Words.MaxRules);
         var seen = new HashSet<string>();
         foreach (var rule in rules)
         {
-            if (rule == null || !seen.Add(rule.Id)) throw new InvalidDataException("排除规则标识重复或缺失。");
+            if (rule == null || !seen.Add(rule.Id)) throw new InvalidDataException(Words.RuleIdConflict);
             rule.Validate();
         }
     }
@@ -130,14 +132,14 @@ internal sealed class Exclusion
 
     public static Exclusion[] Presets() =>
     [
-        new(ExclusionField.Text, Comparison.Regex, @"\A\s*[0-9]{4,8}\s*\z", "4–8 位纯数字验证码"),
-        new(ExclusionField.Text, Comparison.Regex, @"(?:验证码|一次性密码|one.time code|OTP)\D{0,20}[0-9]{4,8}", "含验证码提示的文本"),
-        new(ExclusionField.FileName, Comparison.Regex, @"^\.env(?:\..+)?$", "环境配置文件"),
-        new(ExclusionField.FileName, Comparison.Glob, "*.key", "密钥文件"),
-        new(ExclusionField.Format, Comparison.Exact, "HTML Format", "带 HTML 的剪贴板内容"),
-        new(ExclusionField.Text, Comparison.Contains, "PRIVATE KEY-----", "私钥区块"),
-        new(ExclusionField.Text, Comparison.Regex, @"(?m)^[ \t]*authorization[ \t]*:[ \t]*bearer[ \t]+\S", "Bearer 授权请求头"),
-        new(ExclusionField.Text, Comparison.Contains, "otpauth://", "一次性密码设置链接")
+        new(ExclusionField.Text, Comparison.Regex, @"\A\s*[0-9]{4,8}\s*\z", Words.NumericCodes),
+        new(ExclusionField.Text, Comparison.Regex, @"(?:验证码|一次性密码|one.time code|OTP)\D{0,20}[0-9]{4,8}", Words.VerificationCodes),
+        new(ExclusionField.FileName, Comparison.Regex, @"^\.env(?:\..+)?$", Words.EnvironmentFiles),
+        new(ExclusionField.FileName, Comparison.Glob, "*.key", Words.KeyFiles),
+        new(ExclusionField.Format, Comparison.Exact, "HTML Format", Words.HtmlCopies),
+        new(ExclusionField.Text, Comparison.Contains, "PRIVATE KEY-----", Words.PrivateKeyBlock),
+        new(ExclusionField.Text, Comparison.Regex, @"(?m)^[ \t]*authorization[ \t]*:[ \t]*bearer[ \t]+\S", Words.BearerAuth),
+        new(ExclusionField.Text, Comparison.Contains, "otpauth://", Words.OneTimeSetup)
     ];
 }
 
@@ -172,12 +174,12 @@ internal sealed class CaptureInput(string source, string[] formats)
     public CaptureResult Filter(Preferences settings)
     {
         CaptureResult Skip(string message) => new(message, Formats);
-        if (settings.Paused) return Skip("记录已暂停");
-        if (settings.IsExcluded(Source)) return Skip(Source == "" ? "无法确认来源应用" : "已排除来源应用");
+        if (settings.Paused) return Skip(Words.CaptureStopped);
+        if (settings.IsExcluded(Source)) return Skip(Source == "" ? Words.UnknownSource : Words.ExcludedSource);
         if (LinkList is { } list && Paths.Length == 0)
         {
             var links = list.WebKit ? PropertyList.ReadLinks(list.Bytes) : BrowserLinks.ReadUris(list.Bytes);
-            if (BrowserLinks.Windows(links) is not { } group) return Skip("网址列表不完整、超限或包含不支持的地址");
+            if (BrowserLinks.Windows(links) is not { } group) return Skip(Words.InvalidLinkList);
             return new CaptureInput(Source, Formats) { Text = group.Text, Html = group.Html }.Filter(settings);
         }
         if (Alternative != null && Text == null && Paths.Length == 0 && Pdf == null && Bitmap == null && Vector == null)
@@ -185,19 +187,19 @@ internal sealed class CaptureInput(string source, string[] formats)
             bool compact = !settings.KeepLargeExcel && Source.Equals("EXCEL", StringComparison.OrdinalIgnoreCase)
                 && Alternative.LargeSheet;
             if (Alternative.Resolve(compact) is not { } value)
-                return Skip(compact ? "Excel 表格过大且未提供纯文本" : "无法从剪贴板格式提取有效文字");
+                return Skip(compact ? Words.ExcelNoText : Words.NoReadableText);
             // Keep the queued byte count and original format names stable.
             // Apply the same rules (including bookmark destinations), size
             // limits and duplicate handling as a normal Unicode copy.
             return new CaptureInput(Source, Formats)
                 { Text = value.Text, Html = value.Html, Rtf = value.Rtf }.Filter(settings);
         }
-        if ((Paths.Length != 0 || Pdf != null) && !settings.Files) return Skip("未开启文件记录");
+        if ((Paths.Length != 0 || Pdf != null) && !settings.Files) return Skip(Words.NoFiles);
         if (string.IsNullOrWhiteSpace(Text) && Paths.Length == 0 && Pdf == null && (Bitmap != null || Vector != null) && !settings.Images)
-            return Skip("未开启图片记录");
-        if (Paths.Length > Clip.MaxFiles) return Skip("文件超过 10,000 项");
-        if (Clip.PathLength(Paths) > Clip.MaxPathText) return Skip("文件路径合计超过 4 MiB");
-        if (Text?.Length > Clip.MaxText) return Skip("文本长度超出限制");
+            return Skip(Words.NoImages);
+        if (Paths.Length > Clip.MaxFiles) return Skip(Words.FileLimit);
+        if (Clip.PathLength(Paths) > Clip.MaxPathText) return Skip(Words.PathLimit);
+        if (Text?.Length > Clip.MaxText) return Skip(Words.TextTooLong);
 
         int skipped = 0;
         Exclusion? first = null;
@@ -244,18 +246,18 @@ internal sealed class CaptureInput(string source, string[] formats)
                 {
                     var bytes = PdfData.FromClipboard(document.Bytes);
                     if (!PdfData.Complete(bytes) || PdfData.Format(document.Name) == null)
-                        return Skip("无法识别 PDF 或超过 12 MiB");
+                        return Skip(Words.BadPdf);
                     entry = Entry.FromPdf(bytes, Source, document.Name);
                 }
                 else if (Vector is { } svg)
                 {
                     try { entry = VectorImage.Capture(svg.Bytes, Source, svg.Name); }
                     catch (InvalidDataException) when (Bitmap != null) { entry = ImageEntry(); }
-                    catch (InvalidDataException) { return Skip("仅支持 512 KiB 以内的简单静态 SVG"); }
+                    catch (InvalidDataException) { return Skip(Words.SvgLimit); }
                 }
                 else if (Bitmap != null) entry = ImageEntry();
-                else return Skip("没有支持的内容");
-                if (!Fits(entry)) return Skip("超出单条内容大小上限");
+                else return Skip(Words.NoContent);
+                if (!Fits(entry)) return Skip(Words.OverClipLimit);
                 if (entry.Item.Bookmarks.Length > 0)
                 {
                     foreach (var rule in settings.Rules)
@@ -265,7 +267,7 @@ internal sealed class CaptureInput(string source, string[] formats)
                         {
                             if (timer.ElapsedMilliseconds > 500) throw new TimeoutException();
                             if (rule.Matches(link))
-                                return new CaptureResult("命中「" + rule.Label + "」", Formats, [], rule.Id, 1);
+                                return new CaptureResult(Words.MatchedPrefix + Words.Quoted(rule.Label), Formats, [], rule.Id, 1);
                         }
                     }
                 }
@@ -274,12 +276,12 @@ internal sealed class CaptureInput(string source, string[] formats)
         }
         catch (Exception error) when (error is RegexMatchTimeoutException or TimeoutException)
         {
-            return Skip("规则检查超时，已跳过整次记录");
+            return Skip(Words.RuleTimeout);
         }
         if (saved.Count != 0 && FormatHints.From(Formats) is { Length: > 0 } hints)
             for (int i = 0; i < saved.Count; i++)
                 saved[i] = new Entry(saved[i].Item.With(suggestedFormats: hints), saved[i].Attachment);
-        return new CaptureResult(first == null ? "" : "命中「" + first.Label + "」", Formats, saved.ToArray(), first?.Id, skipped);
+        return new CaptureResult(first == null ? "" : Words.MatchedPrefix + Words.Quoted(first.Label), Formats, saved.ToArray(), first?.Id, skipped);
     }
 }
 
@@ -290,6 +292,6 @@ internal sealed class CaptureResult(string reason, string[] formats, Entry[]? en
     public Entry[] Entries { get; } = entries ?? [];
     public string? Match { get; } = match;
     public int Skipped { get; } = skipped;
-    public string Outcome => Entries.Length == 0 ? "跳过 · " + Reason :
-        $"可记录 {Entries.Length} 条" + (Skipped == 0 ? "" : $"，跳过 {Skipped} 条 · {Reason}");
+    public string Outcome => Entries.Length == 0 ? Words.SkippedPrefix + Reason :
+        string.Format(Words.WouldCapture, Entries.Length) + (Skipped == 0 ? "" : string.Format(Words.WouldSkip, Skipped, Reason));
 }

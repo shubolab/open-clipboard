@@ -22,7 +22,7 @@ internal static partial class SystemClipboard
             if (IsClipboardFormatAvailable(DropFiles)) files = ReadFileList();
             else if (IsClipboardFormatAvailable(UnicodeText))
             {
-                var bytes = ReadBytes(UnicodeText, (Clip.MaxText + 16) * 2) ?? throw new InvalidDataException("无法读取剪贴板里的文字。");
+                var bytes = ReadBytes(UnicodeText, (Clip.MaxText + 16) * 2) ?? throw new InvalidDataException(Words.ClipboardTextError);
                 text = Encoding.Unicode.GetString(bytes);
                 int end = text.IndexOf('\0');
                 if (end >= 0) text = text.Substring(0, end);
@@ -41,8 +41,8 @@ internal static partial class SystemClipboard
             text = value.Text;
             if (rich) { html = value.Html; rtf = value.Rtf; }
         }
-        else if (text.Length == 0) throw new InvalidDataException("剪贴板里没有可插入的文字。");
-        if (text.Length > Clip.MaxText || text.Length == 0) throw new InvalidDataException("请检查粘贴内容的长度。");
+        else if (text.Length == 0) throw new InvalidDataException(Words.NoTextToInsert);
+        if (text.Length > Clip.MaxText || text.Length == 0) throw new InvalidDataException(Words.CheckPasteLength);
         return (html != null || rtf != null) && !string.IsNullOrWhiteSpace(text)
             ? StyledText.Read(Entry.FromText(text, "", html, rtf)) : StyledText.Plain(text);
     }

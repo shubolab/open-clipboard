@@ -41,7 +41,7 @@ internal sealed partial class History
         var checkedInput = input.Filter(policy);
         string? key = point.Group;
         if (key != null && !RequireGroup(key).CanAdd)
-            throw new InvalidOperationException("请拖到首页、置顶或普通分组。");
+            throw new InvalidOperationException(Words.DropLocation);
         if (checkedInput.Entries.Length == 0 && checkedInput.Match == null) return ([], checkedInput);
         return (AddEntries(checkedInput.Entries, key, checkedInput.Match, point), checkedInput);
     }

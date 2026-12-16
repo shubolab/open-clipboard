@@ -10,7 +10,7 @@ using OpenClipboard.Core;
 
 namespace OpenClipboard.Platform;
 
-internal sealed class ClipboardChangedException() : InvalidOperationException("剪贴板刚刚更新，请重新选择。");
+internal sealed class ClipboardChangedException() : InvalidOperationException(Words.ReselectClipboard);
 
 internal static partial class SystemClipboard
 {
@@ -34,31 +34,31 @@ internal static partial class SystemClipboard
     internal static CaptureResult Read(uint sequence, Preferences preferences, IntPtr ownWindow, out uint sourcePid, bool captureFiles)
     {
         sourcePid = 0;
-        if (preferences.Paused) return new("记录已暂停", []);
+        if (preferences.Paused) return new(Words.CaptureStopped, []);
         CaptureInput input;
         byte[]? fileList = null;
         uint explorer = 0;
         Open(IntPtr.Zero);
         try
         {
-            if (Sequence != sequence) return new("剪贴板已更新", []);
+            if (Sequence != sequence) return new(Words.ClipboardChanged, []);
             if (IsClipboardFormatAvailable(Private) || IsClipboardFormatAvailable(Ignore))
-                return new("来源应用要求跳过", []);
+                return new(Words.SourceOptOut, []);
             if (IsClipboardFormatAvailable(HistoryFlag))
             {
                 var flag = ReadBytes(HistoryFlag, 64);
                 if (flag == null || flag.Length < 4 || BitConverter.ToUInt32(flag, 0) == 0)
-                    return new("不允许加入剪贴板历史", []);
+                    return new(Words.HistoryOptOut, []);
             }
             IntPtr owner = GetClipboardOwner();
-            if (ownWindow != IntPtr.Zero && owner == ownWindow) return new("由本应用写入", []);
+            if (ownWindow != IntPtr.Zero && owner == ownWindow) return new(Words.OwnClipboard, []);
             string process = ProcessName(owner, out sourcePid);
             if (preferences.IsExcluded(process))
-                return new(process == "" ? "无法确认来源应用" : "已排除来源应用", []);
+                return new(process == "" ? Words.UnknownSource : Words.ExcludedSource, []);
             input = new CaptureInput(process, FormatNames());
             if (IsClipboardFormatAvailable(DropFiles))
             {
-                if (!preferences.Files) return new("未开启文件记录", input.Formats);
+                if (!preferences.Files) return new(Words.NoFiles, input.Formats);
                 fileList = ReadFileList();
                 if (captureFiles && preferences.FileImages && preferences.Images &&
                     process.Equals("explorer", StringComparison.OrdinalIgnoreCase))
@@ -77,8 +77,8 @@ internal static partial class SystemClipboard
                 {
                     byte[]? bytes;
                     try { bytes = ReadBytes(UnicodeText, (Clip.MaxText + 16) * 2); }
-                    catch (InvalidDataException) { return new("文本过长或格式无效，已跳过记录。", input.Formats); }
-                    if (bytes == null) return new("无法读取文本", input.Formats);
+                    catch (InvalidDataException) { return new(Words.SkippedText, input.Formats); }
+                    if (bytes == null) return new(Words.ReadTextError, input.Formats);
                     string text = Encoding.Unicode.GetString(bytes);
                     int end = text.IndexOf('\0');
                     if (end >= 0) text = text.Substring(0, end);
@@ -104,14 +104,14 @@ internal static partial class SystemClipboard
                 }
                 if (input.Text == null && Array.Find(PdfFormats, f => f.Id != 0 && IsClipboardFormatAvailable(f.Id)) is ClipFormat pdf)
                 {
-                    if (!preferences.Files) return new("未开启文件记录", input.Formats);
+                    if (!preferences.Files) return new(Words.NoFiles, input.Formats);
                     byte[]? bytes = ReadBytes(pdf.Id, PdfReadLimit(preferences));
-                    if (bytes == null) return new("无法读取 PDF", input.Formats);
+                    if (bytes == null) return new(Words.ReadPdfError, input.Formats);
                     input.Pdf = (pdf.Name, bytes);
                 }
                 if (input.Text == null && input.Pdf == null && OffersImage(IsClipboardFormatAvailable))
                 {
-                    if (!preferences.Images) return new("未开启图片记录", input.Formats);
+                    if (!preferences.Images) return new(Words.NoImages, input.Formats);
                     ReadImageBytes(input, IsClipboardFormatAvailable, (id, limit) =>
                     {
                         try { return ReadBytes(id, limit); }
@@ -146,7 +146,7 @@ internal static partial class SystemClipboard
         uint id = 0;
         while ((id = EnumClipboardFormats(id)) != 0)
         {
-            if (result.Count >= 512) throw new InvalidDataException("剪贴板格式过多，已跳过记录。");
+            if (result.Count >= 512) throw new InvalidDataException(Words.TooManyFormats);
             result.Add(new ClipFormat(id, FormatName(id)));
         }
         return result.ToArray();
@@ -165,7 +165,7 @@ internal static partial class SystemClipboard
         {
             var buffer = new StringBuilder(256);
             if (GetClipboardFormatName(id, buffer, buffer.Capacity) == 0)
-                throw new InvalidDataException("无法识别剪贴板格式，已跳过记录。");
+                throw new InvalidDataException(Words.BadClipboardFormat);
             name = buffer.ToString();
         }
         return name ?? "CF_" + id;
@@ -208,7 +208,7 @@ internal static partial class SystemClipboard
         var handle = GetClipboardData(format);
         if (handle == IntPtr.Zero) return null;
         ulong size = GlobalSize(handle).ToUInt64();
-        if (size == 0 || size > (ulong)maximum) throw new InvalidDataException("内容过大或格式不受支持。");
+        if (size == 0 || size > (ulong)maximum) throw new InvalidDataException(Words.InvalidData);
         IntPtr data = GlobalLock(handle);
         if (data == IntPtr.Zero) throw new Win32Exception();
         try
@@ -224,7 +224,7 @@ internal static partial class SystemClipboard
     // DragQueryFile calls rescan a variable-width list from its start.
     private const int MaxDropBytes = 2 * Clip.MaxPathText + 4096;
     private static byte[] ReadFileList() => ReadBytes(DropFiles, MaxDropBytes) ??
-        throw new InvalidDataException("无法读取文件列表。");
+        throw new InvalidDataException(Words.BadFileList);
 
     public static uint Write(IntPtr window, Entry entry, uint sequence, bool asText = false, Func<bool>? cancelled = null) =>
         WriteFormats(window, NativeFormats(entry, asText, includeDib: true, includePdfAliases: true), sequence, cancelled);
@@ -238,7 +238,7 @@ internal static partial class SystemClipboard
             format == null ? null : selected => FilePictures.Read(history, selected,
                 format == OutputFormat.SnapshotPictures, token));
         if (document == null) return Write(owner, value!, sequence, plain, cancelled);
-        if (Html == 0 || Rtf == 0) throw new InvalidOperationException("无法创建图文剪贴板格式。");
+        if (Html == 0 || Rtf == 0) throw new InvalidOperationException(Words.CannotCreateRich);
         var formats = new Dictionary<uint, byte[]>
         {
             [Html] = document.Html, [Rtf] = document.Rtf, [UnicodeText] = UnicodeBytes(document.Text)
@@ -341,7 +341,7 @@ internal static partial class SystemClipboard
 
     internal static uint WriteText(IntPtr window, string text, uint sequence, Func<bool> cancelled)
     {
-        if (string.IsNullOrEmpty(text) || text.IndexOf('\0') >= 0) throw new InvalidDataException("转换结果无效。");
+        if (string.IsNullOrEmpty(text) || text.IndexOf('\0') >= 0) throw new InvalidDataException(Words.BadConversion);
         var formats = new Dictionary<uint, byte[]> { [UnicodeText] = UnicodeBytes(text) };
         return WriteFormats(window, formats, sequence, cancelled);
     }
@@ -388,8 +388,8 @@ internal static partial class SystemClipboard
         try
         {
             token.ThrowIfCancellationRequested();
-            if (sequence != Sequence) throw new InvalidOperationException("剪贴板已更新，已保留新内容。");
-            if (!EmptyClipboard()) throw new InvalidOperationException("无法清空剪贴板，请稍后重试。");
+            if (sequence != Sequence) throw new InvalidOperationException(Words.KeptClipboard);
+            if (!EmptyClipboard()) throw new InvalidOperationException(Words.FailedClear);
         }
         finally { CloseClipboard(); }
     }
@@ -401,7 +401,7 @@ internal static partial class SystemClipboard
             if (OpenClipboard(owner)) return;
             Thread.Sleep(delay);
         }
-        throw new IOException("剪贴板暂时被占用，请重试。");
+        throw new IOException(Words.BusyClipboard);
     }
 
     [DllImport("user32")] private static extern uint EnumClipboardFormats(uint current);

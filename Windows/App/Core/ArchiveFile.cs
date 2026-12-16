@@ -16,7 +16,7 @@ internal sealed class ArchiveFile
 {
     private const int MaxEntries = 100000, MaxGroups = 2048, MaxFrame = 16 * 1024 * 1024;
     private const long MaxFile = 256L * 1024 * 1024;
-    private const string Invalid = "无法验证此归档。请使用本机同一 Windows 账户导出的完整文件。";
+    private static string Invalid => Words.ArchiveInvalid;
     private enum Revision : byte { Initial = 1, Snapshots, Hints, Pdf, Portable, Vectors, VectorImages, ExtendedImages }
     private static readonly byte[] Signature = Encoding.ASCII.GetBytes("OCWIN\x1a");
     private static readonly UTF8Encoding Utf8 = new(false, true);
@@ -48,7 +48,7 @@ internal sealed class ArchiveFile
 
     private static void Put(BinaryWriter writer, string value, int limit)
     {
-        if (value.Length > limit) throw new InvalidDataException("记录中的字段过长，未生成归档。");
+        if (value.Length > limit) throw new InvalidDataException(Words.ArchiveFieldTooLong);
         var bytes = Utf8.GetBytes(value);
         writer.Write(bytes.Length);
         writer.Write(bytes);
@@ -66,10 +66,10 @@ internal sealed class ArchiveFile
         using var writer = new BinaryWriter(stream, Utf8, true);
         write(writer);
         writer.Flush();
-        if (stream.Length > MaxFrame - 1024) throw new InvalidDataException("归档数据块过大。");
+        if (stream.Length > MaxFrame - 1024) throw new InvalidDataException(Words.ArchiveBlockTooLarge);
         var encrypted = ProtectedData.Protect(stream.ToArray(), [.. salt, .. BitConverter.GetBytes(index)], DataProtectionScope.CurrentUser);
         if (encrypted.Length > MaxFrame || output.BaseStream.Position + encrypted.Length + 4 > MaxFile)
-            throw new InvalidDataException("归档超过 256 MiB。");
+            throw new InvalidDataException(Words.ArchiveTooLarge);
         output.Write(encrypted.Length);
         output.Write(encrypted);
     }
@@ -90,9 +90,9 @@ internal sealed class ArchiveFile
     {
         token.ThrowIfCancellationRequested();
         if (items.Length > MaxEntries || groups.Length > MaxGroups)
-            throw new InvalidDataException("归档最多包含 100,000 条记录和 2,048 个分组。");
+            throw new InvalidDataException(Words.ArchiveLimits);
         if (items.Sum(c => (long)(c.Thumbnail?.Length ?? 0)) > 96L * 1024 * 1024)
-            throw new InvalidDataException("缩略图总量超过 96 MiB，未生成归档。");
+            throw new InvalidDataException(Words.ArchiveThumbnails);
         using var file = new BinaryWriter(output, Utf8, true);
         byte[] salt = Guid.NewGuid().ToByteArray();
         var images = items.Select(SnapshotVersion).DefaultIfEmpty(Revision.Initial).Max();
@@ -153,7 +153,7 @@ internal sealed class ArchiveFile
                 foreach (string key in item.Groups) Put(writer, key, 64);
                 byte[]? attachment = item.Attached ? load(item).Attachment : null;
                 if (item.Attached && attachment == null)
-                    throw new InvalidDataException("缺少原始附件，未生成归档。");
+                    throw new InvalidDataException(Words.ArchiveAttachment);
                 if (item.Kind == Kind.Pdf && !item.MatchesPdf(attachment!)) throw PdfData.Invalid();
                 if (item.Vector) item.VerifiedVector(attachment!);
                 writer.Write(attachment?.Length ?? 0);
@@ -267,7 +267,7 @@ internal sealed class ArchiveFile
                 fileImages += item.SnapshotBytes;
                 if (images > History.ImageBudget || text > History.TextBudget ||
                     fileImages > History.SnapshotBudget || thumbnails > 96L * 1024 * 1024)
-                    throw new InvalidDataException("归档内容超过本机容量。");
+                    throw new InvalidDataException(Words.ArchiveCapacity);
                 ids.Add(item.Id, item);
                 entries[index] = entry;
             }

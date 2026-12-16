@@ -41,7 +41,7 @@ internal static partial class PasteNow
     internal static Incoming Read(Stream file, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if (!file.CanSeek || file.Length > MaxBytes) throw new InvalidDataException("请选择不超过 32 MiB 的 PasteNow JSON。");
+        if (!file.CanSeek || file.Length > MaxBytes) throw new InvalidDataException(Words.MaxPortable);
         if (file.Length < 2) throw Bad();
         try
         {
@@ -50,7 +50,7 @@ internal static partial class PasteNow
             if (bytes.Length != file.Length) throw Bad();
             var data = Decode(bytes, token);
             if (data.items.Length > MaxItems || data.applications.Length > MaxItems || data.lists.Length > MaxLists)
-                throw new InvalidDataException("单次最多导入 10,000 条记录、512 个分组和 10,000 个来源应用。");
+                throw new InvalidDataException(Words.MaxImport);
             token.ThrowIfCancellationRequested();
             return Collect(data, token);
         }
@@ -130,7 +130,7 @@ internal static partial class PasteNow
                 thumbnails += clip.Thumbnail?.Length ?? 0;
             }
             if (text > History.TextBudget || images > History.ImageBudget || thumbnails > 96L * 1024 * 1024)
-                throw new InvalidDataException("迁移内容超过本机容量，请分组导入。");
+                throw new InvalidDataException(Words.MigrationCapacity);
             var old = previous?.Item;
             string title = old != null && old.Title != "" ? old.Title : Label(input.title, 120);
             Members? members = null;
@@ -152,7 +152,7 @@ internal static partial class PasteNow
         if (result.Entries.Length > 0) definitions.Insert(0, new ClipGroup("从 PasteNow 导入的条目", key: HoldingKey));
         result.Groups = definitions.ToArray();
         if (!result.HasLibrary && result.Exclusions == 0)
-            throw new InvalidDataException("没有可导入的历史记录、分组或排除规则。");
+            throw new InvalidDataException(Words.NothingToImport);
         token.ThrowIfCancellationRequested();
         return result;
     }

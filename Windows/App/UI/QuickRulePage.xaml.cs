@@ -35,7 +35,7 @@ public partial class QuickRulePage : UserControl
         this.panel = panel;
         this.existing = existing;
         Category.Text = row.Targets is { Files: true, Count: > 1 } files
-            ? $"根据第 {files.Best + 1} 个文件建议" : "根据这条记录建议";
+            ? string.Format(Words.SuggestedFile, files.Best + 1) : Words.SuggestedClip;
         foreach (var option in options) Add(option);
         Loaded += (_, _) =>
         {
@@ -59,10 +59,10 @@ public partial class QuickRulePage : UserControl
         var pattern = option.Rule.Pattern;
         return option.Id switch
         {
-            "Images" => "也会跳过同时带有位图和文字的内容。",
-            "App" => pattern + "  ·  也跳过无法确认来源的复制",
+            "Images" => Words.SkipMixed,
+            "App" => pattern + Words.ExcludeUnknown,
             "Exact" => pattern.Replace("\r\n", " ↵ ").Replace('\r', '↵').Replace('\n', '↵'),
-            "Extension" => "文件名以 " + pattern + " 结尾",
+            "Extension" => string.Format(Words.FileNameEndsIn, pattern),
             _ => pattern
         };
     }
@@ -87,7 +87,7 @@ public partial class QuickRulePage : UserControl
                 Margin = new Thickness(39, 0, 11, 9), TextWrapping = TextWrapping.Wrap, MaxHeight = 90,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto
             };
-            AutomationProperties.SetName(editor, option.Label + "的内容");
+            AutomationProperties.SetName(editor, option.Label + Words.RuleValueSuffix);
             AutomationProperties.SetAutomationId(editor, "Pattern" + option.Id);
             editor.TextChanged += (_, _) => { toggle.IsChecked = true; Review(); };
             editor.GotKeyboardFocus += (_, _) => editor.BringIntoView();
@@ -131,26 +131,26 @@ public partial class QuickRulePage : UserControl
         {
             var rule = choice.Current;
             var known = existing.FirstOrDefault(r => r.SameAs(rule));
-            choice.State.Text = known == null ? "" : known.Enabled ? "已启用" : "已有同一规则，已停用";
+            choice.State.Text = known == null ? "" : known.Enabled ? Words.Active : Words.DisabledMatch;
             choice.State.Visibility = known == null ? Visibility.Collapsed : Visibility.Visible;
             if (choice.Toggle.IsChecked == true) selected.Add(rule);
         }
         try
         {
-            if (selected.Any(s => string.IsNullOrWhiteSpace(s.Pattern))) throw new InvalidDataException("请填写已勾选的条件。");
+            if (selected.Any(s => string.IsNullOrWhiteSpace(s.Pattern))) throw new InvalidDataException(Words.EnterConditions);
             var updated = RuleSuggestion.Combine(existing, selected, out int duplicates);
             int count = updated.Length - existing.Length;
             Commit.IsEnabled = count > 0;
-            Commit.Content = count > 0 ? $"保存 {count} 条规则" : "保存规则";
-            Status.Text = duplicates != 0 ? $"跳过 {duplicates} 条已有条件" :
-                count == 0 ? "请选择要添加的条件" : $"已选 {count} 项  ·  Ctrl + Enter";
+            Commit.Content = count > 0 ? string.Format(Words.SaveRules, count) : Words.SaveRule;
+            Status.Text = duplicates != 0 ? string.Format(Words.SkipExisting, duplicates) :
+                count == 0 ? Words.ChooseConditions : string.Format(Words.CheckedKeys, count);
             Status.SetResourceReference(ForegroundProperty, "Muted");
             return count > 0 ? updated : null;
         }
         catch (InvalidDataException error)
         {
             Commit.IsEnabled = false;
-            Commit.Content = "保存规则";
+            Commit.Content = Words.SaveRule;
             Status.SetResourceReference(ForegroundProperty, "Danger");
             Status.Text = error.Message;
             return null;
@@ -169,7 +169,7 @@ public partial class QuickRulePage : UserControl
             if (await panel.SaveRules(existing, update) && panel.Page.Content == this)
             {
                 panel.ShowHistory();
-                panel.AppNotice($"已添加 {update.Length - existing.Length} 条排除规则");
+                panel.AppNotice(string.Format(Words.AddedExclusions, update.Length - existing.Length));
             }
         }
         finally

@@ -15,8 +15,8 @@ namespace OpenClipboard.UI;
 
 public partial class DatabaseWindow : Window
 {
-    private static readonly string[] Modes = ["记录 ID", "文本", "内容或来源"];
-    private static readonly string[] Hints = ["输入编号、#12、id:12 或粘贴条目链接", "查找一段连续的正文", "搜索标题、内容、文件名或来源应用"];
+    private static readonly string[] Modes = [Words.ClipId, Words.Text, Words.ContentSource];
+    private static readonly string[] Hints = [Words.QueryId, Words.FindPhrase, Words.QueryAll];
     private readonly MainWindow panel;
     private readonly bool demo;
     private Core.Clip[] items;
@@ -46,7 +46,7 @@ public partial class DatabaseWindow : Window
         this.groups = groups;
         scope = key;
         InitializeComponent();
-        if (demo) Heading.Text = Title = "剪贴板数据库 · 示例空间";
+        if (demo) Heading.Text = Title = Words.DemoDatabase;
         var area = SystemParameters.WorkArea;
         Width = Math.Min(Width, area.Width - 20);
         Height = Math.Min(Height, area.Height - 20);
@@ -78,7 +78,7 @@ public partial class DatabaseWindow : Window
         Import.Visibility = Export.Visibility = message == null ? Visibility.Visible : Visibility.Collapsed;
         TransferProgress.Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
         TransferStage.Text = message ?? "";
-        System.Windows.Automation.AutomationProperties.SetName(TransferProgress, TransferStage.Text + "，返回操作窗口");
+        System.Windows.Automation.AutomationProperties.SetName(TransferProgress, TransferStage.Text + Words.BackToProgress);
     }
 
     private void ReturnToTransfer(object sender, RoutedEventArgs e) => panel.ActivateFileTransfer();
@@ -154,7 +154,7 @@ public partial class DatabaseWindow : Window
         var previewId = Previewing ? Selected?.Id : null;
         loading = true;
         Table.IsHitTestVisible = false;
-        ScopeName.Text = scope == Filter.All ? "全部记录" : scope == DatabaseQuery.Hidden ? "首页已隐藏" :
+        ScopeName.Text = scope == Filter.All ? Words.AllClips : scope == DatabaseQuery.Hidden ? Words.HiddenHome :
             groups.First(g => g.Key == scope).Label;
         Scope.ToolTip = ScopeName.Text;
         RefreshActions();
@@ -181,10 +181,10 @@ public partial class DatabaseWindow : Window
                 }
             }
             if (Selected == null) HidePreview();
-            Totals.Text = $"匹配 {result.Length:N0} 条   /   全库 {source.Length:N0} 条    ·    内容 {DatabaseRow.Size(source.Sum(c => (long)c.TotalBytes))}";
+            Totals.Text = string.Format(Words.DbStats, result.Length, source.Length, DatabaseRow.Size(source.Sum(c => (long)c.TotalBytes)));
             Empty.Visibility = result.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            EmptyText.Text = source.Length == 0 ? "还没有剪贴记录" : "没有匹配的记录";
-            EmptyHint.Text = source.Length == 0 ? "复制一些内容，或从右上角导入" : "试试其他关键词或切换分组";
+            EmptyText.Text = source.Length == 0 ? Words.EmptyDb : Words.NoMatches;
+            EmptyHint.Text = source.Length == 0 ? Words.StartDb : Words.SearchDbHint;
         }
         catch (OperationCanceledException) { }
         catch (Exception error)
@@ -258,13 +258,13 @@ public partial class DatabaseWindow : Window
     {
         if (groups.Count(g => !g.Removed) > 20) { FindGroup(); return; }
         var menu = Menu(Scope);
-        Option(menu, "查找分组…", () => FindGroup());
+        Option(menu, Words.FindGroupMenu, () => FindGroup());
         menu.Items.Add(new Separator());
-        Option(menu, "全部记录", () => SetScope(Filter.All), scope == Filter.All ? "✓" : "");
-        Option(menu, "首页已隐藏", () => SetScope(DatabaseQuery.Hidden), scope == DatabaseQuery.Hidden ? "✓" : "");
+        Option(menu, Words.AllClips, () => SetScope(Filter.All), scope == Filter.All ? "✓" : "");
+        Option(menu, Words.HiddenHome, () => SetScope(DatabaseQuery.Hidden), scope == DatabaseQuery.Hidden ? "✓" : "");
         menu.Items.Add(new Separator());
         foreach (var group in groups.Where(g => !g.Removed && g.Key != Filter.All))
-            Option(menu, group.Label, () => SetScope(group.Key), scope == group.Key ? "✓" : group.Smart ? "智能" : "");
+            Option(menu, group.Label, () => SetScope(group.Key), scope == group.Key ? "✓" : group.Smart ? Words.Smart : "");
         menu.IsOpen = true;
     }
 
@@ -279,9 +279,9 @@ public partial class DatabaseWindow : Window
     private void ImportClicked(object sender, RoutedEventArgs e)
     {
         var menu = Menu(Import);
-        Option(menu, "逐行导入文本…", Lines, "Ctrl+I");
-        Option(menu, "导入本机归档…", async () => { if (await panel.ImportArchive(this) is string result) Notice(result); });
-        Option(menu, "从 PasteNow 导入…", async () => { if (await panel.ImportPortable(this) is string result) Notice(result); }, "JSON");
+        Option(menu, Words.ImportLines, Lines, "Ctrl+I");
+        Option(menu, Words.ImportBackupMenu, async () => { if (await panel.ImportArchive(this) is string result) Notice(result); });
+        Option(menu, Words.ImportPasteNow, async () => { if (await panel.ImportPortable(this) is string result) Notice(result); }, "JSON");
         menu.IsOpen = true;
     }
 
@@ -294,12 +294,12 @@ public partial class DatabaseWindow : Window
     private void ExportClicked(object sender, RoutedEventArgs e)
     {
         var menu = Menu(Export);
-        Option(menu, "导出本机加密归档…", async () => { if (await panel.ExportArchive(this) is string result) Notice(result); });
+        Option(menu, Words.ExportBackupMenu, async () => { if (await panel.ExportArchive(this) is string result) Notice(result); });
         menu.Items.Add(new Separator());
-        Option(menu, "导出全部为 PasteNow 格式…", async () =>
+        Option(menu, Words.ExportHistoryMenu, async () =>
             { if (await panel.ExportPortable(this) is string result) Notice(result); }, "JSON");
         if (groups.FirstOrDefault(g => g.Key == scope && g.CanAdd) is ClipGroup group)
-            Option(menu, $"仅导出「{group.Label}」…", async () =>
+            Option(menu, string.Format(Words.ExportGroupMenu, group.Label), async () =>
                 { if (await panel.ExportPortable(this, group) is string result) Notice(result); }, "JSON");
         menu.IsOpen = true;
     }

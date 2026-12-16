@@ -51,10 +51,10 @@ internal sealed class FileSnapshot
     {
         RasterKind.Png => "PNG", RasterKind.Jpeg => "JPEG", RasterKind.Bmp => "BMP", RasterKind.Gif => "GIF",
         RasterKind.Tiff => "TIFF", RasterKind.Ico => "ICO",
-        _ => throw new InvalidDataException("无法识别图片内容。")
+        _ => throw new InvalidDataException(Words.UnknownPicture)
     };
 
-    internal static InvalidDataException Invalid() => new("图片快照不完整或格式不受支持。");
+    internal static InvalidDataException Invalid() => new(Words.SnapshotUnsupported);
 
     internal static FileSlot[] Index(Clip item, FileSnapshot[] images)
     {

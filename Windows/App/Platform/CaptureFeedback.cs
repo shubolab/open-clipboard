@@ -19,14 +19,14 @@ internal sealed class CaptureFeedback(Func<byte[], bool>? output = null)
 
     internal static string Label(CaptureTone tone) => tone switch
     {
-        CaptureTone.Wood => "木鱼",
-        CaptureTone.Bell => "风铃",
-        CaptureTone.Glass => "玻璃",
-        CaptureTone.Pluck => "拨弦",
-        CaptureTone.Bubble => "气泡",
-        CaptureTone.Soft => "轻触",
-        CaptureTone.Pair => "双音",
-        _ => "水滴"
+        CaptureTone.Wood => Words.Wood,
+        CaptureTone.Bell => Words.Bell,
+        CaptureTone.Glass => Words.Glass,
+        CaptureTone.Pluck => Words.Pluck,
+        CaptureTone.Bubble => Words.Bubble,
+        CaptureTone.Soft => Words.Soft,
+        CaptureTone.Pair => Words.Pair,
+        _ => Words.Drop
     };
 
     internal Task<Playback> Play(CaptureTone tone)

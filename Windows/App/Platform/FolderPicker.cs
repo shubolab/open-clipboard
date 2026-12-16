@@ -22,7 +22,7 @@ internal static class FolderPicker
             dialog.GetOptions(out uint initial);
             dialog.SetOptions(initial | PickFolders | FileSystem | PathMustExist | NoDirectoryChange | DontAddToRecent);
             dialog.SetTitle(title);
-            dialog.SetOkButtonLabel("选择文件夹");
+            dialog.SetOkButtonLabel(Words.ChooseFolder);
             ComponentDispatcher.PushModal();
             int result;
             try { result = dialog.Show(hwnd); }

@@ -40,13 +40,13 @@ internal static class PasteNowCondition
         }
         return
         [
-            Template("临时文件", "tmp-files", "fileNamePattern", "*.tmp"),
-            Template("文件", "public-file-url", "pasteboardType", "public.file-url"),
-            Template("图片", "public-image", "pasteboardType", "public.image"),
-            Template("PEM 私钥或证书", "pem-private-key", "textPrefix", "-----BEGIN "),
-            Template("网易 UU 远程", "netease-uuremote", "filePathPrefix",
+            Template(Words.TemporaryFiles, "tmp-files", "fileNamePattern", "*.tmp"),
+            Template(Words.File, "public-file-url", "pasteboardType", "public.file-url"),
+            Template(Words.Image, "public-image", "pasteboardType", "public.image"),
+            Template(Words.PemFiles, "pem-private-key", "textPrefix", "-----BEGIN "),
+            Template(Words.UUApp, "netease-uuremote", "filePathPrefix",
                 "~/Library/Application Support/com.netease.uuremote.server/Clipboard"),
-            Template("小米互联", "xiaomi-interconnect", "pasteboardType", "com.xiaomi.dist_clipboard")
+            Template(Words.XiaomiApp, "xiaomi-interconnect", "pasteboardType", "com.xiaomi.dist_clipboard")
         ];
     }
 

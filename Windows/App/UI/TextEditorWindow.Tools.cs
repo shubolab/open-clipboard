@@ -13,8 +13,8 @@ public partial class TextEditorWindow
 {
     private static readonly (TypefaceKind Kind, string Name)[] Families =
     [
-        (TypefaceKind.Default, "默认字体"), (TypefaceKind.YaHei, "微软雅黑"),
-        (TypefaceKind.Song, "宋体"), (TypefaceKind.Kai, "楷体"),
+        (TypefaceKind.Default, Words.DefaultFont), (TypefaceKind.YaHei, Words.YaHei),
+        (TypefaceKind.Song, Words.SimSun), (TypefaceKind.Kai, Words.KaiTi),
         (TypefaceKind.Arial, "Arial"), (TypefaceKind.Serif, "Georgia"),
         (TypefaceKind.Times, "Times New Roman"), (TypefaceKind.Mono, "Consolas")
     ];
@@ -49,7 +49,7 @@ public partial class TextEditorWindow
         PointSize.Content = Points.ToString("0.#") + " pt";
         var font = Current(TextElement.FontFamilyProperty, Editor.FontFamily);
         FontName.Text = Families.First(f => f.Kind == LetterStyle.DisplayFace(font.Source)).Name;
-        Family.ToolTip = "字体  ·  " + FontName.Text;
+        Family.ToolTip = Words.FontPrefix + FontName.Text;
         Swatch.Background = Current(TextElement.ForegroundProperty, Editor.Foreground);
         Marker.Background = Current(TextElement.BackgroundProperty, (Brush)FindResource("Highlight"));
     }
@@ -121,7 +121,7 @@ public partial class TextEditorWindow
             Editor.FontSize = plainSize * 4.0 / 3;
             // FlowDocument in a RichTextBox has its own default font size.
             Editor.Document.FontSize = Editor.FontSize;
-            Status.Text = "纯文本   ·   显示字号 " + plainSize + " pt";
+            Status.Text = Words.FontDisplay + plainSize + " pt";
             Editor.Focus();
         }
     }
@@ -130,14 +130,14 @@ public partial class TextEditorWindow
     {
         bool paper = sender == Paper;
         var menu = Menu((Button)sender);
-        Option(menu, paper ? "取消高亮" : "自动颜色", () =>
+        Option(menu, paper ? Words.ClearHighlight : Words.AutoColor, () =>
             Apply(paper ? TextElement.BackgroundProperty : TextElement.ForegroundProperty, paper ? Brushes.Transparent : Editor.Foreground));
         menu.Items.Add(new Separator());
         (string Name, int Value)[] colors = paper
-            ? [("杏黄", 0xFFE698), ("浅橙", 0xFFD8AF), ("樱粉", 0xFFC9D7), ("淡紫", 0xD7CDFF),
-               ("水蓝", 0xB9DDFF), ("薄荷", 0xAAEBD6), ("青柠", 0xDAF3A1), ("银灰", 0xCCD3DF)]
-            : [("石墨", 0x232336), ("灰色", 0x717789), ("紫色", 0x5946CD), ("蓝色", 0x2366CE),
-               ("青色", 0x007C80), ("绿色", 0x147A49), ("橙色", 0xBC5517), ("红色", 0xC72F48), ("粉色", 0xC13481)];
+            ? [(Words.Apricot, 0xFFE698), (Words.Peach, 0xFFD8AF), (Words.Blossom, 0xFFC9D7), (Words.Lavender, 0xD7CDFF),
+               (Words.Sky, 0xB9DDFF), (Words.Mint, 0xAAEBD6), (Words.Lime, 0xDAF3A1), (Words.Silver, 0xCCD3DF)]
+            : [(Words.Graphite, 0x232336), (Words.Gray, 0x717789), (Words.Purple, 0x5946CD), (Words.Blue, 0x2366CE),
+               (Words.Cyan, 0x007C80), (Words.Green, 0x147A49), (Words.Orange, 0xBC5517), (Words.Red, 0xC72F48), (Words.Pink, 0xC13481)];
         foreach (var (name, rgb) in colors)
         {
             var chip = new Border
@@ -171,20 +171,20 @@ public partial class TextEditorWindow
     private void ShowMore(object sender, RoutedEventArgs e)
     {
         var menu = Menu(Extra);
-        Option(menu, "查找与替换", () => OpenFind(true), "Ctrl+H");
-        Option(menu, "从历史插入", () => { Editor.Focus(); panel.Open(true); }, panel.ActiveKey);
+        Option(menu, Words.FindReplace, () => OpenFind(true), "Ctrl+H");
+        Option(menu, Words.InsertHistory, () => { Editor.Focus(); panel.Open(true); }, panel.ActiveKey);
         if (rich)
         {
-            Option(menu, "清除选区样式", () =>
+            Option(menu, Words.ClearStyle, () =>
             {
                 Editor.Focus();
                 if (!Editor.Selection.IsEmpty) Editor.Selection.ClearAllProperties();
                 UpdateTools();
             });
         }
-        Option(menu, "恢复显示比例", () => ResetZoom(sender, e), "Ctrl+0");
-        if (source != null) Option(menu, "另存为新记录", () => _ = Save(true), "Ctrl+Shift+S");
-        Option(menu, "新建文本", () => panel.EditText(null, this));
+        Option(menu, Words.ResetScale, () => ResetZoom(sender, e), "Ctrl+0");
+        if (source != null) Option(menu, Words.SaveAsNew, () => _ = Save(true), "Ctrl+Shift+S");
+        Option(menu, Words.NewText, () => panel.EditText(null, this));
         menu.IsOpen = true;
     }
 }

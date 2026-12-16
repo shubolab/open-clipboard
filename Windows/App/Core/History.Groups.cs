@@ -85,10 +85,10 @@ internal sealed partial class History
     {
         if (!groups.Any(g => g.Key == "All") || !groups.Any(g => g.Key == "Pinned") ||
             groups.Select(g => g.Key).Distinct().Count() != groups.Length)
-            throw new InvalidDataException("分组信息不完整。");
+            throw new InvalidDataException(Words.MissingGroupInfo);
         foreach (var group in groups) group.Validate();
         if (groups.Select(g => g.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != groups.Length)
-            throw new InvalidOperationException("已有同名分组，请换一个名称。");
+            throw new InvalidOperationException(Words.DuplicateGroup);
     }
 
     private static string AvailableName(IEnumerable<ClipGroup> groups, string title)
@@ -119,7 +119,7 @@ internal sealed partial class History
     internal void RemovePins(ClipGroup expected, Clip[] snapshot)
     {
         if (expected.Key != "Pinned" || expected.Removed || expected != RequireGroup("Pinned") ||
-            !snapshot.SequenceEqual(items)) throw new InvalidOperationException("置顶分组或历史已变化，请重新核对。");
+            !snapshot.SequenceEqual(items)) throw new InvalidOperationException(Words.PinsChanged);
         string name = AvailableName(Groups.Where(g => g != expected), "置顶");
         var missing = ClipGroup.MissingPins(name);
         SaveGroups(Groups.Select(g => g == expected ? missing : g).ToArray(), list =>
@@ -133,15 +133,15 @@ internal sealed partial class History
     }
 
     private ClipGroup RequireGroup(string key) => Groups.FirstOrDefault(g => g.Key == key)
-        ?? throw new InvalidOperationException("分组已被移除。");
+        ?? throw new InvalidOperationException(Words.MissingGroup);
 
     public void SaveGroup(ClipGroup group, long[]? add = null)
     {
         var old = Groups.FirstOrDefault(g => g.Key == group.Key);
         if (old != null && old.Smart != group.Smart)
-            throw new InvalidOperationException("不能将普通分组与智能分组互换。");
+            throw new InvalidOperationException(Words.GroupTypeLocked);
         var members = add == null ? [] : Positions(add);
-        if (add != null && !group.Regular) throw new InvalidOperationException("请选择普通分组。");
+        if (add != null && !group.Regular) throw new InvalidOperationException(Words.SelectRegular);
         SaveGroups(old == null ? [.. Groups, group] : Groups.Select(g => g == old ? group : g).ToArray(), list =>
         {
             foreach (int index in members) Replace(list, list[index], Membership(list[index], group, true), index);
@@ -150,7 +150,7 @@ internal sealed partial class History
 
     public void DeleteGroup(string key)
     {
-        if (RequireGroup(key).SystemGroup) throw new InvalidOperationException("不能删除此分组。");
+        if (RequireGroup(key).SystemGroup) throw new InvalidOperationException(Words.CannotDeleteGroup);
         SaveGroups(Groups.Where(g => g.Key != key).ToArray(), list =>
         {
             for (int i = 0; i < list.Count; ++i)
@@ -192,7 +192,7 @@ internal sealed partial class History
         var group = RequireGroup(key);
         if (!group.CanAdd || ids.Length != 0 && (ids.Length != ids.Distinct().Count() ||
             !new HashSet<long>(items.Where(c => group.Matches(c, DateTime.Now)).Select(c => c.Id)).SetEquals(ids)))
-            throw new InvalidOperationException("分组内容已变化，请重新排序。");
+            throw new InvalidOperationException(Words.GroupOrderChanged);
         SaveGroup(new ClipGroup(group.Name, key: key, order: ids));
     }
 
@@ -216,14 +216,14 @@ internal sealed partial class History
     {
         var current = Find(items, expected.Id);
         if (current.Digest != expected.Digest || current.Title != expected.Title)
-            throw new InvalidOperationException("记录或标题已变化，请重新打开后修改。");
+            throw new InvalidOperationException(Words.TitleChanged);
         Rename(expected.Id, title);
     }
 
     public void Rename(long id, string title)
     {
         title = title.Trim();
-        if (title.Length > 120 || title.Any(char.IsControl)) throw new InvalidDataException("标题最多 120 个字符，不能换行。");
+        if (title.Length > 120 || title.Any(char.IsControl)) throw new InvalidDataException(Words.TitleLength);
         Change(list =>
         {
             var item = Find(list, id);
@@ -245,7 +245,7 @@ internal sealed partial class History
     private int[] Positions(long[] ids)
     {
         if (ids.Length == 0 || ids.Length > 1 && new HashSet<long>(ids).Count != ids.Length)
-            throw new InvalidOperationException("选区已变化，请重新选择。");
+            throw new InvalidOperationException(Words.SelectionChanged);
         Dictionary<long, int>? byId = null;
         if (ids.Length > 8)
         {
@@ -258,7 +258,7 @@ internal sealed partial class History
             long id = ids[i];
             int index = byId == null ? items.FindIndex(c => c.Id == id) :
                 byId.TryGetValue(id, out int position) ? position : -1;
-            if (index < 0) throw new InvalidOperationException("选中的记录已移除，请重新选择。");
+            if (index < 0) throw new InvalidOperationException(Words.RemovedReselect);
             result[i] = index;
         }
         return result;
@@ -269,7 +269,7 @@ internal sealed partial class History
     public bool SetMembership(long[] ids, string? key, bool? include = null)
     {
         var group = key == null ? null : RequireGroup(key);
-        if (group != null && !group.CanAdd) throw new InvalidOperationException("智能分组按规则自动筛选。");
+        if (group != null && !group.CanAdd) throw new InvalidOperationException(Words.SmartAutomatic);
         var selected = Positions(ids);
         var now = DateTime.Now;
         bool add = group != null && (include ?? !selected.All(index => group.Matches(items[index], now)));

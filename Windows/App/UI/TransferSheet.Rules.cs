@@ -20,10 +20,10 @@ public partial class TransferSheet
 {
     private sealed class ReviewRow(Exclusion rule)
     {
-        public string State => (rule.Enabled ? "启用" : "停用") + (rule.Name == "" ? "" : "   " + rule.Name);
+        public string State => (rule.Enabled ? Words.Enable : Words.Disable) + (rule.Name == "" ? "" : "   " + rule.Name);
         public string Condition => rule.Summary;
         public string Value => rule.Pattern;
-        public string Accessible => State + "，" + Condition + "，" + Value;
+        public string Accessible => string.Join(Words.Comma, State, Condition, Value);
     }
 
     private void ShowRuleOption(TransferRules option)
@@ -34,22 +34,22 @@ public partial class TransferSheet
         int count = review.Included.Length;
         int enabled = review.Included.Count(r => r.Enabled);
         RulesCard.Visibility = Visibility.Visible;
-        IncludeRules.Content = (importing ? "导入" : "导出") + "排除规则";
+        IncludeRules.Content = importing ? Words.ImportExclusions : Words.ExportExclusions;
         IncludeRules.IsEnabled = possible;
         InspectRules.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        InspectRules.Content = $"查看这 {count:N0} 条规则";
-        string verb = importing ? "可新增" : "可导出";
-        RuleCounts.Text = $"{verb} {count:N0} 条，启用 {enabled:N0} 条，停用 {count - enabled:N0} 条。";
+        InspectRules.Content = string.Format(Words.ReviewCount, count);
+        string verb = importing ? Words.CanAdd : Words.CanExport;
+        RuleCounts.Text = string.Format(Words.RuleCounts, verb, count, enabled, count - enabled);
         if (review.Duplicates + review.Skipped + review.Overflow > 0)
-            RuleCounts.Text += $"\n重复 {review.Duplicates:N0} 条，不支持 {review.Skipped:N0} 条，超限 {review.Overflow:N0} 条。";
-        RuleHelp.Text = !possible ? count != 0 ? "加上规则将超过 32 MiB。可以单独导出历史。" :
-            importing ? "没有可新增的规则。保留本机条件和开关。" : "只有可对应的来源应用和兼容模式下的内容规则能一起导出。" :
-            importing ? "保留本机同条件的开关。新规则从下次复制生效，请核对应用、路径和正则。" :
-            "规则条件和应用标识会以明文写入 JSON。请先核对再勾选。";
+            RuleCounts.Text += string.Format(Words.RuleSkipTotals, review.Duplicates, review.Skipped, review.Overflow);
+        RuleHelp.Text = !possible ? count != 0 ? Words.RulesOverLimit :
+            importing ? Words.NoNewRules : Words.CompatibleOnly :
+            importing ? Words.KeepRules :
+            Words.RulesPlaintext;
         if (!possible && option.Required)
         {
             Apply.Visibility = Visibility.Collapsed;
-            Cancel.Content = "关闭";
+            Cancel.Content = Words.Close;
         }
         UpdateChoice();
     }
@@ -63,8 +63,8 @@ public partial class TransferSheet
         Apply.IsEnabled = selected || !option.Required;
         Summary.Text = selected && option.Summary != null ? option.Summary : plan.Summary;
         Included.Visibility = option.Commit != null ? Visibility.Visible : Visibility.Collapsed;
-        Included.Text = selected ? $"含 {option.Review.Included.Length:N0} 条规则" :
-            option.Required ? "请先勾选" : "不含规则";
+        Included.Text = selected ? string.Format(Words.WithRules, option.Review.Included.Length) :
+            option.Required ? Words.CheckFirst : Words.NoRulesIncluded;
     }
 
     private void ToggleRules(object sender, RoutedEventArgs e)
@@ -74,7 +74,7 @@ public partial class TransferSheet
         var rules = option.Review.Included;
         RuleList.ItemsSource = expand ? rules.Select(r => new ReviewRow(r)).ToArray() : null;
         RuleList.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
-        InspectRules.Content = expand ? "收起规则" : $"查看这 {rules.Length:N0} 条规则";
+        InspectRules.Content = expand ? Words.CollapseRules : string.Format(Words.ReviewCount, rules.Length);
         if (expand) RuleList.BringIntoView();
     }
 

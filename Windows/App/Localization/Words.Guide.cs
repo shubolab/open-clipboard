@@ -81,7 +81,7 @@ public static partial class Words
     public static string WelcomeEncryption => IsChinese
         ? "历史使用当前 Windows 账户加密，可在设置里排除应用或内容。"
         : "History is encrypted for your Windows account. Exclude apps or content in Settings.";
-    public static string WelcomeFallback => IsChinese ? "备用组合已生效。" : "Backup shortcut active.";
+    public static string WelcomeFallback => IsChinese ? "备用组合已生效。" : "Backup shortcut active. ";
     public static string WelcomeManual => IsChinese
         ? "回到原来的输入框，按 Ctrl + V 粘贴。"
         : "Return to the text field and press Ctrl + V.";

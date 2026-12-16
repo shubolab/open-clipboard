@@ -23,7 +23,7 @@ internal sealed class StoredFormats
     public StoredFormats(Entry entry)
     {
         if (entry.Item.Attached && entry.Attachment == null)
-            throw new InvalidOperationException("记录的附件已不可用。");
+            throw new InvalidOperationException(Words.AttachmentGone);
         id = entry.Item.Id;
         digest = entry.Item.Digest;
         native = SystemClipboard.NativeFormats(entry);
@@ -32,7 +32,7 @@ internal sealed class StoredFormats
 
     public FormatPreview Read(ClipFormat format, CancellationToken token = default)
     {
-        if (!Formats.Contains(format)) throw new InvalidOperationException("请选择当前记录的格式。");
+        if (!Formats.Contains(format)) throw new InvalidOperationException(Words.SelectFormat);
         return FormatPreview.Create(format, native[format.Id], token: token);
     }
 
@@ -78,13 +78,13 @@ internal sealed class DroppedFormats
     internal void Add(ClipFormat format, (ulong Size, byte[] Bytes) part)
     {
         Cost += part.Bytes.Length;
-        if (Cost > 36L * 1024 * 1024) throw new InvalidDataException("拖入内容超过预览容量。");
+        if (Cost > 36L * 1024 * 1024) throw new InvalidDataException(Words.DropPreviewLimit);
         data.Add(format, part);
     }
 
     public FormatPreview Read(ClipFormat format, CancellationToken token = default)
     {
-        if (!data.TryGetValue(format, out var part)) throw new InvalidOperationException("请重新选择格式。");
+        if (!data.TryGetValue(format, out var part)) throw new InvalidOperationException(Words.ReselectFormat);
         return FormatPreview.Create(format, part.Bytes, part.Size, token);
     }
 }

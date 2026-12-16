@@ -201,7 +201,7 @@ internal sealed partial class StyledText
 
         private void Prepare(int count, LetterStyle style)
         {
-            if (count > Clip.MaxText - text.Length) throw new InvalidDataException("文字超过 524,288 个字符。");
+            if (count > Clip.MaxText - text.Length) throw new InvalidDataException(Words.LongText);
             if (previous.Equals(style)) return;
             Flush();
             previous = style;
@@ -210,7 +210,7 @@ internal sealed partial class StyledText
         private void Flush()
         {
             if (text.Length <= offset) return;
-            if (pieces.Count >= MaxPieces) throw new InvalidDataException("文字样式过多，请简化格式。");
+            if (pieces.Count >= MaxPieces) throw new InvalidDataException(Words.TooManyStyles);
             pieces.Add((text.ToString(offset, text.Length - offset), previous));
             offset = text.Length;
         }
@@ -226,7 +226,7 @@ internal sealed partial class StyledText
     {
         if (!Styled) return new Entry(Clip.FromText(Text, source));
         var html = TextFormats.Html(Encoding.UTF8.GetBytes(RenderHtml()));
-        if (html == null) throw new InvalidDataException("富文本超过 2 MiB，请缩短内容或简化格式。");
+        if (html == null) throw new InvalidDataException(Words.LargeRich);
         byte[]? rtf = RenderRtf() is string data ? Encoding.ASCII.GetBytes(data) : null;
         if (rtf != null && rtf.Length + html.Length > TextFormats.Limit) rtf = null;
         return Entry.FromText(Text, source, html, rtf);
@@ -243,12 +243,12 @@ internal sealed partial class StyledText
             if (runs.Count > 0) runs.Add(("\r\n", default));
             if (block == null) runs.Add(("", default));
             else runs.AddRange(block.Pieces);
-            if (runs.Count > MaxPieces) throw new InvalidDataException("图文样式过多，请减少选中的条目。");
+            if (runs.Count > MaxPieces) throw new InvalidDataException(Words.StyleCount);
         }
         var layout = new StyledText("", runs.ToArray());
         string html = layout.RenderHtml(htmlImages);
         if (Encoding.UTF8.GetByteCount(html) > TextFormats.Limit || layout.RenderRtf(rtfImages) is not string rtf)
-            throw new InvalidDataException("图文中的文字格式过大，请减少选中的条目。");
+            throw new InvalidDataException(Words.LargeStyles);
         return (html, rtf);
     }
 

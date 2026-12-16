@@ -53,11 +53,11 @@ internal sealed class SvgDocument
         Width = Length(root.Get("width"), view == null ? 300 : bounds[2]);
         Height = Length(root.Get("height"), view == null ? 150 : bounds[3]);
         if (Width is < 1 or > 16384 || Height is < 1 or > 16384 || Width * Height > 16_000_000)
-            throw new InvalidDataException("SVG 尺寸超过预览上限。");
+            throw new InvalidDataException(Words.SvgSize);
         Box = view == null ? [0, 0, Width, Height] : bounds;
     }
 
-    internal static InvalidDataException Invalid() => new("仅支持 512 KiB 以内的简单静态 SVG。");
+    internal static InvalidDataException Invalid() => new(Words.SimpleSvgOnly);
 
     internal static SvgDocument Parse(byte[] bytes)
     {

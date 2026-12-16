@@ -48,9 +48,9 @@ public partial class InspectorWindow
         paths = preview.FilePaths.Where(p => FilePreview.Identify(p) != FileContent.Path).ToArray();
         if (paths.Length == 0) return;
         Actions.Visibility = QuickToggle.Visibility = Visibility.Visible;
-        QuickToggle.Content = "快速查看";
-        ActionCaption.Text = $"{paths.Length} 个可预览路径  ·  尚未读取";
-        ActionCaption.ToolTip = "按 F4 读取普通本机文件，跳过网络路径、链接与云端占位文件。";
+        QuickToggle.Content = Words.QuickLook;
+        ActionCaption.Text = string.Format(Words.PathsReady, paths.Length);
+        ActionCaption.ToolTip = Words.QuickLookHint;
     }
 
     private void ToggleQuickView()
@@ -69,7 +69,7 @@ public partial class InspectorWindow
         while (end < text.Length && text[end] is not ('\r' or '\n')) ++end;
         int index = Math.Max(0, Array.IndexOf(paths, text.Substring(start, end - start)));
         copying?.Cancel();
-        QuickToggle.Content = "显示文件地址";
+        QuickToggle.Content = Words.ShowPath;
         Body.Visibility = Visibility.Collapsed;
         QuickHost.Visibility = Visibility.Visible;
         FileNavigation.Visibility = paths.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -92,8 +92,8 @@ public partial class InspectorWindow
         NextFile.IsEnabled = index + 1 < paths.Length;
         QuickFile.Target(paths[index], index);
         UpdateContent();
-        if (!stale) Status.Text = (paths.Length > 1 ? "← → 切换文件    ·    " : "") +
-            "F4 显示路径    ·    Ctrl + C 复制当前预览";
+        if (!stale) Status.Text = (paths.Length > 1 ? Words.FileKeys : "") +
+            Words.PathKeys;
     }
 
     private void UpdateContent()
@@ -102,9 +102,9 @@ public partial class InspectorWindow
         bool page = file.Pdf.Current != null;
         Copy.IsEnabled = page || file.Picture.Source != null || file.Document.Text.Length > 0;
         if (!Copy.IsEnabled) copying?.Cancel();
-        Copy.ToolTip = page ? "复制当前页图片  Ctrl+C" : "复制当前预览  Ctrl+C";
-        Caption.Text = DataSize.Text + "  ·  仅预览当前文件";
-        Caption.ToolTip = "剪贴板中的路径列表大小为 " + DataSize.Text + "。文件大小见预览下方。";
+        Copy.ToolTip = page ? Words.CopyPdfPageTip : Words.CopyPreviewTip;
+        Caption.Text = DataSize.Text + Words.CurrentFileOnly;
+        Caption.ToolTip = Words.PathsSizePrefix + DataSize.Text + Words.PathsSizeSuffix;
     }
 
     private bool HandleFileKey(Key key, bool repeat)
@@ -133,7 +133,7 @@ public partial class InspectorWindow
             () => !closed && preview == source && !stale && !showBytes); }
         catch (Exception)
         {
-            if (!closed && preview == source && !showBytes) Status.Text = "无法在默认浏览器中打开，可以复制网址后再试。";
+            if (!closed && preview == source && !showBytes) Status.Text = Words.BrowserError;
         }
         finally { openingUrl = false; Visit.IsEnabled = true; }
     }

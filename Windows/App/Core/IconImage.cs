@@ -71,5 +71,5 @@ internal readonly struct IconImage(int width, int height, int slot, int offset, 
         return image;
     }
 
-    private static InvalidDataException Invalid() => new("图标尺寸或图像数据不完整。");
+    private static InvalidDataException Invalid() => new(Words.InvalidIcon);
 }

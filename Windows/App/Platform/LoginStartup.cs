@@ -16,14 +16,14 @@ internal readonly struct LoginState(LoginStatus status, string error = "")
     internal bool CanChange => Status is LoginStatus.Off or LoginStatus.On or LoginStatus.Missing;
     internal string Note => Error is { Length: > 0 } ? Error : Status switch
     {
-        LoginStatus.Loading => "正在读取 Windows 启动设置…",
-        LoginStatus.Off => "开启后，登录当前账户时在托盘后台运行。",
-        LoginStatus.On => "已添加到启动文件夹。可在 Windows 的启动应用中管理。",
-        LoginStatus.Missing => "未找到启动快捷方式。请先关闭此项，再重新开启。",
-        LoginStatus.Conflict => "启动文件夹已有同名快捷方式，已保留原文件。",
-        LoginStatus.Portable => "免安装版不会添加启动项。安装 MSI 后可开启。",
-        LoginStatus.Demo => "示例空间不会更改 Windows 启动项。",
-        _ => "暂时无法读取 Windows 安装状态。请稍后重新进入设置。"
+        LoginStatus.Loading => Words.ReadingStartup,
+        LoginStatus.Off => Words.LaunchHelp,
+        LoginStatus.On => Words.StartupAdded,
+        LoginStatus.Missing => Words.MissingShortcut,
+        LoginStatus.Conflict => Words.StartupExists,
+        LoginStatus.Portable => Words.PortableStartup,
+        LoginStatus.Demo => Words.DemoStartup,
+        _ => Words.InstallerStatus
     };
 }
 
@@ -93,7 +93,7 @@ internal sealed class LoginStartup(string component, string key, string executab
                 var previous = Inspect(out string product);
                 if (!previous.CanChange || previous.Enabled == enabled) return previous;
                 uint old = MsiSetInternalUI(NoUi, IntPtr.Zero);
-                if (old == 0) return new(previous.Status, "无法打开 Windows Installer。请稍后重试。");
+                if (old == 0) return new(previous.Status, Words.NoInstaller);
                 uint result;
                 try { result = MsiConfigureFeature(product, Feature, enabled ? Local : Absent); }
                 finally { MsiSetInternalUI(old, IntPtr.Zero); }
@@ -101,9 +101,9 @@ internal sealed class LoginStartup(string component, string key, string executab
                 if (result is 0 or 3010 && actual.Enabled == enabled) return actual;
                 return new(actual.Status, result switch
                 {
-                    1618 => "Windows 正在安装其他应用。请稍后重试。",
-                    1612 or 1706 => "安装源不可用。请用当前版本的 MSI 重新安装。",
-                    _ => $"未能更改启动项。请稍后重试（{result}）。"
+                    1618 => Words.InstallerBusy,
+                    1612 or 1706 => Words.MissingInstaller,
+                    _ => string.Format(Words.StartupFailedCode, result)
                 });
             }
             catch (Exception) { return new(LoginStatus.Unavailable); }

@@ -19,7 +19,7 @@ internal sealed class RuleSuggestion(string id, string label, Exclusion rule, bo
     private const string RasterRule = @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|CF_TIFF|JFIF|JPEG|GIF|TIFF|image/(?:png|jpe?g|bmp|gif|tiff))\z";
     private const string VectorRule = @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|CF_TIFF|JFIF|JPEG|GIF|TIFF|SVG|public\.svg-image|image/(?:png|jpe?g|bmp|gif|tiff|svg(?:\+xml)?))\z";
     private const string ImageRule = @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|CF_TIFF|JFIF|JPEG|GIF|TIFF|SVG|public\.svg-image|ICO|com\.microsoft\.ico|image/(?:png|jpe?g|bmp|gif|tiff|svg(?:\+xml)?|x-icon|vnd\.microsoft\.icon))\z";
-    internal static Exclusion Images() => new(ExclusionField.Format, Comparison.Regex, ImageRule, "图片格式");
+    internal static Exclusion Images() => new(ExclusionField.Format, Comparison.Regex, ImageRule, Words.ImageFormat);
 
     // Keep the previous "all bitmap formats" preset effective when the
     // reader gains new formats. Never broaden hand-edited expressions.
@@ -57,37 +57,37 @@ internal sealed class RuleSuggestion(string id, string label, Exclusion rule, bo
             var path = item.Paths[file];
             int separator = Math.Max(path.LastIndexOf('\\'), path.LastIndexOf('/'));
             string name = path.Substring(separator + 1);
-            Add("File", "文件名完全相同", ExclusionField.FileName, Comparison.Exact, name, selected: true);
+            Add("File", Words.ExactFileName, ExclusionField.FileName, Comparison.Exact, name, selected: true);
             if (name.LastIndexOf('.') is int dot && dot > 0 && dot < name.Length - 1)
-                Add("Extension", "同一扩展名", ExclusionField.FileName, Comparison.EndsWith, name.Substring(dot));
+                Add("Extension", Words.SameExtension, ExclusionField.FileName, Comparison.EndsWith, name.Substring(dot));
             if (separator > 0 && !(separator == 2 && path[1] == ':'))
-                Add("Folder", "所在目录及其子目录", ExclusionField.Path, Comparison.StartsWith, path.Substring(0, separator + 1));
-            Add("Path", "路径包含", ExclusionField.Path, Comparison.Contains, Fits(path) ? path : Sample(name), editable: true);
+                Add("Folder", Words.SameDirectory, ExclusionField.Path, Comparison.StartsWith, path.Substring(0, separator + 1));
+            Add("Path", Words.PathContains, ExclusionField.Path, Comparison.Contains, Fits(path) ? path : Sample(name), editable: true);
         }
         else if (item.Kind == Kind.Image)
         {
             if (item.Vector)
-                Add("Vectors", "所有含 SVG 的复制", ExclusionField.Format, Comparison.Regex,
+                Add("Vectors", Words.EverySvg, ExclusionField.Format, Comparison.Regex,
                     @"\A(?:SVG|public\.svg-image|image/svg(?:\+xml)?)\z", selected: true);
-            result.Add(new RuleSuggestion("Images", "所有含图片的复制", Images()));
+            result.Add(new RuleSuggestion("Images", Words.EveryImage, Images()));
         }
         else if (item.Kind == Kind.Pdf)
-            Add("Pdf", "所有含 PDF 的复制", ExclusionField.Format, Comparison.Regex,
+            Add("Pdf", Words.EveryPdf, ExclusionField.Format, Comparison.Regex,
                 @"\A(?:Portable Document Format|PDF|application/pdf|Adobe PDF|com\.adobe\.pdf)\z", selected: true);
         else
         {
             string sample = Sample(item.Text);
-            Add("Text", "文本包含", ExclusionField.Text, Comparison.Contains, sample, editable: true, selected: sample.Length >= 3);
-            Add("Exact", "文本完全相同", ExclusionField.Text, Comparison.Exact, item.Text);
+            Add("Text", Words.TextContains, ExclusionField.Text, Comparison.Contains, sample, editable: true, selected: sample.Length >= 3);
+            Add("Exact", Words.ExactText, ExclusionField.Text, Comparison.Exact, item.Text);
         }
 
         for (int i = 0; i < item.SuggestedFormats.Length; ++i)
-            Add("Format" + i, "应用自定义格式", ExclusionField.Format, Comparison.Exact, item.SuggestedFormats[i]);
+            Add("Format" + i, Words.AppFormat, ExclusionField.Format, Comparison.Exact, item.SuggestedFormats[i]);
 
         string app = item.Source;
         if (ProcessNames.Valid(app) && !app.Equals("Open Clipboard", StringComparison.OrdinalIgnoreCase) &&
             !app.Equals("OpenClipboard", StringComparison.OrdinalIgnoreCase))
-            Add("App", "来自 " + SmartRule.SourceName(app), ExclusionField.Application, Comparison.Exact, app);
+            Add("App", Words.FromApp + SmartRule.SourceName(app), ExclusionField.Application, Comparison.Exact, app);
         return result.ToArray();
     }
 

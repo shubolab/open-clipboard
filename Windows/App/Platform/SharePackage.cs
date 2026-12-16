@@ -27,15 +27,15 @@ internal static class SharePackage
     {
         token.ThrowIfCancellationRequested();
         if (!Supports(clips) || link && clips.Length != 1)
-            throw new InvalidOperationException("请选择文字和链接，或选择文件、图片与 PDF。");
+            throw new InvalidOperationException(Words.ShareTypes);
         var data = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
         var first = clips[0];
-        data.Properties.Title = clips.Length > 1 ? $"Open Clipboard · {clips.Length} 条记录" :
+        data.Properties.Title = clips.Length > 1 ? string.Format(Words.ShareSelection, clips.Length) :
             first.Title.Length > 0 ? first.Title : "Open Clipboard · " + first.KindName;
         if (link)
         {
             var uri = new ClipLink(first.Id, demo).Address;
-            data.Properties.Title = "Open Clipboard · 本机条目链接";
+            data.Properties.Title = Words.SharedClipLink;
             data.SetText(uri);
             data.SetApplicationLink(new Uri(uri));
             return data;
@@ -58,15 +58,15 @@ internal static class SharePackage
         }
 
         if (clips.Sum(c => c.Binary ? 1L : c.FileCount) > MaxFiles)
-            throw new InvalidOperationException($"一次最多分享 {MaxFiles} 个文件，请分批分享。");
+            throw new InvalidOperationException(string.Format(Words.ShareLimit, MaxFiles));
         if (clips.Sum(c => c.Binary ? (long)Exports.FileBytes(c) : 0L) > MaxGenerated)
-            throw new InvalidOperationException("生成的分享附件合计最多 32 MiB，请分批分享。");
+            throw new InvalidOperationException(Words.ShareSizeLimit);
         var files = new List<IStorageItem>();
         int generated = 0;
         void Count(int length)
         {
             if (length > MaxGenerated - generated)
-                throw new InvalidOperationException("生成的分享附件合计最多 32 MiB，请分批分享。");
+                throw new InvalidOperationException(Words.ShareSizeLimit);
             generated += length;
         }
         foreach (var item in clips)
@@ -79,7 +79,7 @@ internal static class SharePackage
                 token.ThrowIfCancellationRequested();
                 var bytes = entry.Image ?? entry.Pdf;
                 if (bytes == null || !(item.MatchesPdf(bytes) || item.MatchesImage(bytes)))
-                    throw new InvalidOperationException("附件已变更，请重新选择。");
+                    throw new InvalidOperationException(Words.AttachmentChanged);
                 string name = clips.Length == 1 ? Exports.Name(item) :
                     $"Open Clipboard {files.Count + 1:D3}" + Exports.Suffix(item);
                 var attachment = await Generated(name, entry.Vector?.Original ?? bytes, token);
@@ -113,7 +113,7 @@ internal static class SharePackage
                     LocalFile.Confirm(path, token);
                     var file = await StorageFile.GetFileFromPathAsync(path).AsTask(token);
                     if (!string.Equals(file.Path, path, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException("文件位置已变更，请重新选择。");
+                        throw new InvalidDataException(Words.MovedFile);
                     files.Add(file);
                 }
                 catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
@@ -122,7 +122,7 @@ internal static class SharePackage
                 }
                 if (!missing) continue;
                 if (!item.FileImages.Any(slot => slot.Index == i))
-                    throw new InvalidOperationException("所选文件已移走或删除，分享已取消。");
+                    throw new InvalidOperationException(Words.ShareMissing);
                 var saved = await recover(item, i);
                 token.ThrowIfCancellationRequested();
                 Count(saved.Bytes.Length);
@@ -130,7 +130,7 @@ internal static class SharePackage
             }
         }
         token.ThrowIfCancellationRequested();
-        if (files.Count == 0) throw new InvalidDataException("没有可以分享的附件。");
+        if (files.Count == 0) throw new InvalidDataException(Words.NoAttachments);
         data.SetStorageItems(files, true);
         return data;
     }
@@ -138,9 +138,9 @@ internal static class SharePackage
     internal static async Task<DataPackage> Report(DiagnosticLog.Snapshot report, string path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var file = await Generated("Open Clipboard - 诊断报告.txt", report.Verified(path), token);
+        var file = await Generated(Words.ReportFile, report.Verified(path), token);
         var data = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
-        data.Properties.Title = "Open Clipboard · 本机诊断报告";
+        data.Properties.Title = Words.ReportTitle;
         data.SetStorageItems([file], true);
         return data;
     }

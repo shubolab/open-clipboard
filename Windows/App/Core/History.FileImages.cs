@@ -80,7 +80,7 @@ internal sealed partial class History
     {
         var current = Find(items, expected.Id);
         if (current.Digest != expected.Digest || current.FileImages != expected.FileImages)
-            throw new InvalidOperationException("图片快照已变更，请重新打开记录。");
+            throw new InvalidOperationException(Words.SnapshotUpdated);
         return current;
     }
 

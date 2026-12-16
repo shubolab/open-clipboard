@@ -31,7 +31,7 @@ internal static class LocalFile
     private const uint Directory = 0x10, ReparsePoint = 0x400, Offline = 0x1000,
         RecallOnOpen = 0x40000, RecallOnDataAccess = 0x400000;
     private const uint Blocked = ReparsePoint | Offline | RecallOnOpen | RecallOnDataAccess;
-    private static InvalidDataException NotLocal() => new("只支持本机文件，跳过网络、链接及云端占位文件。");
+    private static InvalidDataException NotLocal() => new(Words.LocalOnly);
 
     // Verify the local path and its parents without reading the file.
     internal static void Confirm(string path, CancellationToken token)
@@ -52,7 +52,7 @@ internal static class LocalFile
             if ((flags & Blocked) != 0) throw NotLocal();
             if (i == path.Length)
             {
-                if ((flags & Directory) != 0) throw new InvalidDataException("不支持文件夹，请选择单个文件。");
+                if ((flags & Directory) != 0) throw new InvalidDataException(Words.NoFolders);
                 break;
             }
         }
@@ -63,7 +63,7 @@ internal static class LocalFile
         Confirm(path, token);
         using var handle = CreateFile(path, 0x80000000 /* GENERIC_READ */, FileShare.Read | FileShare.Delete,
             IntPtr.Zero, FileMode.Open, OpenReparsePoint | OpenNoRecall, IntPtr.Zero);
-        if (handle.IsInvalid) throw new IOException("文件无法读取。");
+        if (handle.IsInvalid) throw new IOException(Words.FileUnreadable);
         var resolved = new StringBuilder(512);
         if (!GetFileInformationByHandleEx(handle, 9 /* FileAttributeTagInfo */, out var info, 8) ||
             (info.Attributes & (Blocked | Directory)) != 0 || GetFileType(handle) != 1 ||
@@ -75,7 +75,7 @@ internal static class LocalFile
         if (!prefix && size > limit)
         {
             string maximum = limit < 1048576 ? $"{limit / 1024} KiB" : $"{limit / 1048576} MiB";
-            throw new InvalidDataException($"文件超过 {maximum} 预览上限。");
+            throw new InvalidDataException(string.Format(Words.FilePreviewLimit, maximum));
         }
         var bytes = new byte[(int)Math.Min(size, limit)];
         for (int index = 0; index < bytes.Length;)

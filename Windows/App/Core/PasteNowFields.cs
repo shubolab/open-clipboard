@@ -38,7 +38,7 @@ internal sealed class PasteNowFields
     {
         if (!ValidType(Primary) || Secondary != null && !ValidType(Secondary) ||
             Alternate != null && (UseText || Alternate.Length > Clip.MaxText || Alternate.Contains('\0')))
-            throw new InvalidDataException("无法读取 PasteNow 匹配字段。");
+            throw new InvalidDataException(Words.BadPortableMetadata);
         if (Alternate != null) Utf8.GetByteCount(Alternate);
         return this;
     }

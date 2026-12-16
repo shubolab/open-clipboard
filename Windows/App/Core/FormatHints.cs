@@ -47,7 +47,7 @@ internal static class FormatHints
     internal static string[] Validate(string[] names)
     {
         if (names.Length > Limit || !names.All(Valid) || names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length)
-            throw new InvalidDataException("排除建议中的格式名无效。");
+            throw new InvalidDataException(Words.InvalidFormatName);
         return names;
     }
 }

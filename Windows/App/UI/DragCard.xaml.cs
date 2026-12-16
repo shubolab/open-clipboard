@@ -10,11 +10,11 @@ internal partial class DragCard : UserControl
     {
         InitializeComponent();
         DataContext = row;
-        Amount.Text = $"{count:N0} 条";
+        Amount.Text = string.Format(Words.ClipCount, count);
         Pill.Visibility = count > 1 ? Visibility.Visible : Visibility.Collapsed;
         string name = Row.DisplaySource(row.Clip.Source);
         Info.Text = plain && row.Clip.Editable ?
-            (name.Length > 0 ? name + "  ·  纯文本" : "纯文本") : row.CardInfo;
+            (name.Length > 0 ? name + Words.PlainSuffix : Words.PlainTextLabel) : row.CardInfo;
 
         if (row.PreviewTile)
         {

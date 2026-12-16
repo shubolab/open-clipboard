@@ -36,22 +36,22 @@ internal static class ProcessNames
     internal static string[] FromFiles(string[] safeNames)
     {
         if (safeNames.Length == 0 || safeNames.Any(s => !Executable(s) || !Valid(s) || !Valid(Stem(s))))
-            throw new InvalidDataException("请选择 .exe 程序，名称不能含逗号或分号。");
+            throw new InvalidDataException(Words.ExeName);
         return safeNames.Select(Stem).Distinct(Compare).ToArray();
     }
 
     internal static string Add(string current, string[] additions)
     {
-        if (additions.Length == 0) throw new InvalidDataException("请至少填写一个进程名。");
+        if (additions.Length == 0) throw new InvalidDataException(Words.EnterProcess);
         if (additions.Any(s => !Valid(s) || !Valid(Stem(s))))
-            throw new InvalidDataException("请输入进程名，可带 .exe，请勿填写路径或通配符。");
+            throw new InvalidDataException(Words.ProcessNameOnly);
         var names = Read(current).ToList();
         var known = new HashSet<string>(names.Select(Stem), Compare);
         foreach (var name in additions)
             if (known.Add(Stem(name))) names.Add(name);
         var result = string.Join(", ", names);
         if (names.Count > MaxItems || result.Length > MaxText)
-            throw new InvalidDataException("排除列表最多可保存 1,024 个应用，共 16,384 个字符。");
+            throw new InvalidDataException(Words.ProcessLimit);
         return result;
     }
 

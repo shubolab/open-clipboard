@@ -26,7 +26,7 @@ internal static partial class PropertyList
     private static readonly CultureInfo Stable = CultureInfo.InvariantCulture;
     private sealed class Scalar(string display) { internal string Display { get; } = display; }
     private static Scalar Boolean(bool value) => new(value ? "true" : "false");
-    private static Scalar Bytes(int length) => new("<" + length.ToString("N0", Stable) + " 字节>");
+    private static Scalar Bytes(int length) => new("<" + length.ToString("N0", Stable) + Words.ByteSuffix);
     private static Scalar Date(DateTime value) => new(value.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", Stable));
     private static Scalar Real(double value)
     {
@@ -34,7 +34,7 @@ internal static partial class PropertyList
         return new Scalar(value.ToString("R", Stable));
     }
 
-    private static InvalidDataException Invalid() => new("属性列表格式无效。");
+    private static InvalidDataException Invalid() => new(Words.BadPlist);
     private static readonly object End = new();
 
     // Count visits, not distinct offsets. One binary value may be referenced
@@ -170,6 +170,6 @@ internal static partial class PropertyList
         var encoded = Utf8.GetBytes(result.ToString());
         cut |= encoded.Length > limit;
         return FormatPreview.Decode(encoded, 0, Math.Min(limit, encoded.Length), Utf8, cut) +
-            (cut ? "\r\n\r\n[预览已截断]" : "");
+            (cut ? Words.Truncated : "");
     }
 }

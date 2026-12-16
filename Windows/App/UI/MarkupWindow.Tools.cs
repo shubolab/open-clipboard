@@ -12,9 +12,9 @@ public partial class MarkupWindow
 {
     private static readonly (string Name, string Symbol, MarkTool? Tool)[] ToolsList =
     [
-        ("画笔", "Edit", MarkTool.Pen), ("箭头", "Arrow", MarkTool.Arrow), ("矩形", "Frame", MarkTool.Frame),
-        ("椭圆", "Ellipse", MarkTool.Ellipse), ("文字", "Text", MarkTool.Label), ("遮挡", "Cover", MarkTool.Cover),
-        ("裁剪", "Crop", MarkTool.Crop), ("旋转", "Rotate", null)
+        (Words.Brush, "Edit", MarkTool.Pen), (Words.Arrow, "Arrow", MarkTool.Arrow), (Words.Rectangle, "Frame", MarkTool.Frame),
+        (Words.Oval, "Ellipse", MarkTool.Ellipse), (Words.LabelText, "Text", MarkTool.Label), (Words.Cover, "Cover", MarkTool.Cover),
+        (Words.Crop, "Crop", MarkTool.Crop), (Words.Rotate, "Rotate", null)
     ];
 
     private void BuildToolbar()
@@ -28,7 +28,7 @@ public partial class MarkupWindow
             {
                 Style = (Style)FindResource("Flat"), Content = content, Tag = option.Tool,
                 Padding = new Thickness(9, 0, 9, 0), Margin = new Thickness(1, 0, 1, 0),
-                ToolTip = option.Tool == null ? "顺时针旋转 90°  Ctrl+R" : option.Name
+                ToolTip = option.Tool == null ? Words.RotateTip : option.Name
             };
             AutomationProperties.SetName(button, option.Name);
             button.Click += (_, _) =>
@@ -39,8 +39,8 @@ public partial class MarkupWindow
             ToolBar.Children.Add(button);
         }
 
-        foreach (var swatch in new[] { ("红色", "#ED444E"), ("橙色", "#FF962B"), ("黄色", "#FFDB38"),
-            ("绿色", "#23B77C"), ("蓝色", "#2685FD"), ("紫色", "#8557E6"), ("白色", "#FFFFFF"), ("黑色", "#161725") })
+        foreach (var swatch in new[] { (Words.Red, "#ED444E"), (Words.Orange, "#FF962B"), (Words.Yellow, "#FFDB38"),
+            (Words.Green, "#23B77C"), (Words.Blue, "#2685FD"), (Words.Purple, "#8557E6"), (Words.White, "#FFFFFF"), (Words.Black, "#161725") })
         {
             var color = (Color)ColorConverter.ConvertFromString(swatch.Item2);
             var ellipse = new Ellipse { Fill = new SolidColorBrush(color), Width = 19, Height = 19, StrokeThickness = 1 };
@@ -53,7 +53,7 @@ public partial class MarkupWindow
             button.Click += (_, _) => { Canvas.Ink = color; Highlight(ColorsBar, color); };
             ColorsBar.Children.Add(button);
         }
-        foreach (var stroke in new[] { ("细", 2.0), ("中", 4.0), ("粗", 8.0) })
+        foreach (var stroke in new[] { (Words.Thin, 2.0), (Words.Medium, 4.0), (Words.Thick, 8.0) })
         {
             var sample = new Ellipse { Width = stroke.Item2 + 2, Height = stroke.Item2 + 2 };
             sample.SetResourceReference(Shape.FillProperty, "Ink");
@@ -61,7 +61,7 @@ public partial class MarkupWindow
             {
                 Style = (Style)FindResource("Icon"), Width = 29, Height = 29, Content = sample, Tag = stroke.Item2, ToolTip = stroke.Item1
             };
-            AutomationProperties.SetName(button, stroke.Item1 + "线条");
+            AutomationProperties.SetName(button, stroke.Item1 + Words.LineSuffix);
             button.Click += (_, _) => { weight = stroke.Item2; Highlight(Widths, weight); RenderPage(); };
             Widths.Children.Add(button);
         }
@@ -78,7 +78,7 @@ public partial class MarkupWindow
             else button.ClearValue(BackgroundProperty);
             button.SetResourceReference(ForegroundProperty, active ? "Accent" : "Secondary");
             button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
-            AutomationProperties.SetItemStatus(button, active ? "已选" : "");
+            AutomationProperties.SetItemStatus(button, active ? Words.Selected : "");
         }
     }
 
@@ -90,7 +90,7 @@ public partial class MarkupWindow
         bool fixedTool = tool is MarkTool.Cover or MarkTool.Crop;
         Options.Visibility = fixedTool ? Visibility.Collapsed : Visibility.Visible;
         ToolInfo.Visibility = fixedTool ? Visibility.Visible : Visibility.Collapsed;
-        ToolInfo.Text = tool == MarkTool.Crop ? "裁剪框外的区域将在保存时移除" : "使用不透明的黑色覆盖选区";
+        ToolInfo.Text = tool == MarkTool.Crop ? Words.CropWarning : Words.CoverHelp;
         TextOption.Visibility = tool == MarkTool.Label ? Visibility.Visible : Visibility.Collapsed;
         Describe();
         if (tool == MarkTool.Label) { LabelText.Focus(); LabelText.SelectAll(); }

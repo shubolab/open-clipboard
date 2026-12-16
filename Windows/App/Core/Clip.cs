@@ -139,9 +139,9 @@ internal sealed partial class Clip
     {
         if (paths.Length is 0 or > MaxFiles ||
             paths.Any(p => string.IsNullOrWhiteSpace(p) || p.Length > 32768 || p.IndexOfAny(['\r', '\n', '\0']) >= 0))
-            throw new InvalidDataException("文件列表不受支持。");
+            throw new InvalidDataException(Words.UnsupportedFiles);
         if (PathLength(paths) > MaxPathText)
-            throw new InvalidDataException("文件路径合计超过 4 MiB。");
+            throw new InvalidDataException(Words.LargePaths);
         string text = string.Join("\r\n", paths);
         var item = Create(Kind.Files, text, source, Encoding.Unicode.GetBytes(text));
         item.FileCount = paths.Length;
@@ -168,7 +168,7 @@ internal sealed partial class Clip
     internal static Clip FileSelection(Clip[] clips)
     {
         if (!CanTransferFiles(clips))
-            throw new InvalidOperationException("一次最多取用 10,000 个文件，路径合计不能超过 32 MiB。");
+            throw new InvalidOperationException(Words.SelectionFileLimits);
         string text = string.Join("\r\n", clips.Select(c => c.Text));
         var item = Create(Kind.Files, text, "Open Clipboard", Encoding.Unicode.GetBytes(text));
         item.FileCount = clips.Sum(c => c.FileCount);
@@ -177,7 +177,7 @@ internal sealed partial class Clip
 
     public static Clip FromImage(byte[] png, string source)
     {
-        if (png.Length > MaxImage) throw new InvalidDataException("图片超过 12 MB。");
+        if (png.Length > MaxImage) throw new InvalidDataException(Words.ImageSizeMB);
         var clip = Create(Kind.Image, "", source, png);
         var (width, height) = Pictures.Dimensions(png);
         clip.Width = width;
@@ -194,9 +194,9 @@ internal sealed partial class Clip
 
     private static void ValidateText(string text)
     {
-        if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("请输入内容。");
-        if (text.Length > MaxText) throw new InvalidDataException("文本超过 524,288 个字符。");
-        if (text.IndexOf('\0') >= 0) throw new InvalidDataException("不能保存包含空字符的文本。");
+        if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException(Words.EnterText);
+        if (text.Length > MaxText) throw new InvalidDataException(Words.MaxText);
+        if (text.IndexOf('\0') >= 0) throw new InvalidDataException(Words.NulText);
     }
 
     private static string Fingerprint(Kind kind, byte[] data)
@@ -244,8 +244,8 @@ internal sealed partial class Clip
 
     public byte[] Serialize()
     {
-        if (Editable && Text.Length > MaxText) throw new InvalidDataException("合并结果不能作为单条记录保存。");
-        if (Kind == Kind.Files && Text.Length > MaxPathText) throw new InvalidDataException("文件路径合计超过 4 MiB。");
+        if (Editable && Text.Length > MaxText) throw new InvalidDataException(Words.BatchSingle);
+        if (Kind == Kind.Files && Text.Length > MaxPathText) throw new InvalidDataException(Words.LargePaths);
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream, Encoding.UTF8);
         writer.Write((byte)1);
@@ -290,10 +290,10 @@ internal sealed partial class Clip
         if (length > 0) clip.Thumbnail = reader.ReadBytes(length);
         if (clip.Kind == Kind.Files)
         {
-            if (clip.Text.Length > MaxPathText) throw new InvalidDataException("文件路径合计超过 4 MiB。");
+            if (clip.Text.Length > MaxPathText) throw new InvalidDataException(Words.LargePaths);
             int count = 1;
             for (int i = 0; (i = clip.Text.IndexOf('\n', i)) >= 0; ++i)
-                if (++count > MaxFiles) throw new InvalidDataException("文件超过 10,000 项。");
+                if (++count > MaxFiles) throw new InvalidDataException(Words.TooManyFiles);
             clip.FileCount = count;
         }
         return clip;

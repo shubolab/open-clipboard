@@ -23,11 +23,11 @@ internal sealed class ClipboardWatch(bool registered, uint baseline)
 
     internal static string Label(WatchMode mode) => mode switch
     {
-        WatchMode.Adaptive => "自适应",
-        WatchMode.TenthSecond => "0.1 秒",
-        WatchMode.HalfSecond => "0.5 秒",
-        WatchMode.Second => "1 秒",
-        _ => "仅系统通知"
+        WatchMode.Adaptive => Words.Adaptive,
+        WatchMode.TenthSecond => Words.TenthSecond,
+        WatchMode.HalfSecond => Words.HalfSecond,
+        WatchMode.Second => Words.OneSecond,
+        _ => Words.NotificationsOnly
     };
 
     internal void Configure(WatchMode mode, bool stop, uint current)

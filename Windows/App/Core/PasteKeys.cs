@@ -19,7 +19,7 @@ internal readonly struct PasteKeys(Preferences settings)
         TextModifier.Off => ModifierKeys.None, _ => Shift
     };
 
-    internal string Alternate => Plain ? "原格式" : "纯文本";
+    internal string Alternate => Plain ? Words.OriginalFormat : Words.PlainText;
     internal string Name => HotKeys.ModifierName(Switch);
     internal bool Shared => (Digits & Switch) != 0;
     internal string EnterHint => Switch != 0 ? Name + "+Enter" : Plain ? "" : "Shift+Enter";
@@ -58,8 +58,8 @@ internal readonly struct PasteKeys(Preferences settings)
         get
         {
             string label = HotKeys.ModifierName(Digits);
-            string format = Shared ? $"快选直接使用{Alternate}。" : Switch != 0 ? $"加 {Name} 临时使用{Alternate}。" : "使用默认格式。";
-            return $"按住 {label} 查看编号，1–9 和 0 选取前十条。" + format;
+            string format = Shared ? string.Format(Words.UsesQuickFormat, Alternate) : Switch != 0 ? string.Format(Words.UseFormat, Name, Alternate) : Words.DefaultFormat;
+            return string.Format(Words.ShowNumbers, label) + format;
         }
     }
 }

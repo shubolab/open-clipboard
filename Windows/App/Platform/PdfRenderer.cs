@@ -26,7 +26,7 @@ internal static class PdfRenderer
     internal static (uint Width, uint Height) Destination(double width, double height, uint dpi)
     {
         if (!(width > 0 && height > 0) || double.IsInfinity(width) || double.IsInfinity(height))
-            throw new InvalidDataException("PDF 页面尺寸无效。");
+            throw new InvalidDataException(Words.InvalidPdfSize);
         double span = Math.Max(1, Math.Floor(Edge * 96d / Math.Max(96u, dpi)));
         uint Dimension(double side) => (uint)Math.Max(1, Math.Round(side / Math.Max(width, height) * span));
         return (Dimension(width), Dimension(height));
@@ -35,8 +35,8 @@ internal static class PdfRenderer
     internal static async Task<PageFrame> Render(byte[] bytes, int page, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (bytes.Length > PdfData.Limit) throw new InvalidDataException("PDF 超过 16 MiB 预览上限。");
-        if (page < 0 || !PdfData.Header(bytes)) throw new InvalidDataException("无法识别 PDF 文件。");
+        if (bytes.Length > PdfData.Limit) throw new InvalidDataException(Words.PdfPreviewLimit);
+        if (page < 0 || !PdfData.Header(bytes)) throw new InvalidDataException(Words.UnknownPdf);
         var (pages, picture) = await ArtworkProcess.ReadPage(bytes, page, token).ConfigureAwait(false);
         return new PageFrame(page, pages, picture);
     }

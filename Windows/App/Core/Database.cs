@@ -16,7 +16,7 @@ internal sealed class Database : IDisposable
         if (code != 0)
         {
             Dispose();
-            throw new IOException($"无法打开历史数据库 ({code})。");
+            throw new IOException(string.Format(Words.DbOpen, code));
         }
         sqlite3_busy_timeout(handle, 2500);
     }
@@ -67,7 +67,7 @@ internal sealed class Database : IDisposable
 
     private static void Check(int code)
     {
-        if (code != 0) throw new IOException($"历史数据库操作失败 ({code})。");
+        if (code != 0) throw new IOException(string.Format(Words.DbError, code));
     }
 
     internal sealed class Statement : IDisposable
@@ -101,7 +101,7 @@ internal sealed class Database : IDisposable
             int code = sqlite3_step(stmt);
             if (code == 100) return true;
             if (code == 101) return false;
-            throw new IOException($"无法读写历史数据库 ({code})。");
+            throw new IOException(string.Format(Words.DbReadWrite, code));
         }
 
         internal void ExecutePair(long first, long second)

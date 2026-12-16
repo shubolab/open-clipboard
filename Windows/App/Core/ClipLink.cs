@@ -15,7 +15,7 @@ internal sealed class ClipLink
 
     internal ClipLink(long id, bool demo)
     {
-        if (id < 1) throw new InvalidOperationException("记录尚未保存。");
+        if (id < 1) throw new InvalidOperationException(Words.UnsavedClip);
         Id = id;
         Demo = demo;
     }

@@ -59,7 +59,7 @@ internal static class Raster
     {
         if (kind == RasterKind.Dib) return Pictures.DibToPng(data);
         if (kind == RasterKind.Unknown || Identify(data) != kind)
-            throw new InvalidDataException("图片内容与声明格式不符。");
+            throw new InvalidDataException(Words.PictureMismatch);
         if (kind != RasterKind.Png) return Pictures.AsPng(Decode(data, kind));
 
         // A PNG ends in IEND with a nonzero CRC. Ignore a small allocation

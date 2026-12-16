@@ -41,8 +41,8 @@ public partial class ExcludedAppsPage : UserControl
     {
         all = ProcessNames.Read(value).Select(s => new AppRow(s)).OrderBy(a => a.Name).ToArray();
         Description.Text = all.Length > 0
-            ? "按进程名跳过这些应用和来源不明的内容。修改立即生效，保留已有历史。"
-            : "排除列表为空。来源不明的内容也可能被记录。";
+            ? Words.SkipAppHelp
+            : Words.EmptyExclusionHelp;
         Undo.IsEnabled = previous != null;
         Filter();
     }
@@ -55,7 +55,7 @@ public partial class ExcludedAppsPage : UserControl
         Hint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         ResetFilter.Visibility = Search.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Empty.Visibility = filtered.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Empty.Text = all.Length == 0 ? "还没有排除任何应用" : "没有匹配的应用";
+        Empty.Text = all.Length == 0 ? Words.NoExcludedApps : Words.NoMatchingApps;
         Summary();
     }
 
@@ -63,8 +63,8 @@ public partial class ExcludedAppsPage : UserControl
     {
         int n = List.SelectedItems.Count;
         Remove.IsEnabled = n > 0;
-        Remove.Content = n > 0 ? $"移除 {n:N0} 项" : "移除";
-        Status.Text = List.Items.Count == all.Length ? $"已排除 {all.Length:N0} 个应用" : $"找到 {List.Items.Count:N0} / {all.Length:N0} 项";
+        Remove.Content = n > 0 ? string.Format(Words.RemoveApps, n) : Words.Remove;
+        Status.Text = List.Items.Count == all.Length ? string.Format(Words.ExcludedTotal, all.Length) : string.Format(Words.AppResultCount, List.Items.Count, all.Length);
     }
 
     private void SearchChanged(object sender, TextChangedEventArgs e) => Filter();
@@ -86,11 +86,11 @@ public partial class ExcludedAppsPage : UserControl
         try
         {
             if (Names.Text.Length > ProcessNames.MaxText)
-                throw new InvalidDataException("最多输入 16,384 个字符。");
+                throw new InvalidDataException(Words.MaxProcessLength);
             var input = ProcessNames.Read(Names.Text);
-            if (input.Length == 0) { Check.Text = "Ctrl + Enter 添加"; return; }
+            if (input.Length == 0) { Check.Text = Words.AddKeys; return; }
             int count = ProcessNames.Read(ProcessNames.Add(value, input)).Length - all.Length;
-            Check.Text = count == 0 ? "列表中已有这些应用" : $"将添加 {count:N0} 个应用";
+            Check.Text = count == 0 ? Words.DuplicateApps : string.Format(Words.PendingApps, count);
             Save.IsEnabled = count > 0;
         }
         catch (InvalidDataException error) { Check.Text = error.Message; }
@@ -135,8 +135,8 @@ public partial class ExcludedAppsPage : UserControl
         {
             string next = ProcessNames.Add(value, additions);
             int count = ProcessNames.Read(next).Length - all.Length;
-            if (count == 0) { CloseOverlay(); Status.Text = "这些应用已在列表中"; return; }
-            _ = Apply(next, $"已添加 {count:N0} 个应用");
+            if (count == 0) { CloseOverlay(); Status.Text = Words.ExistingApps; return; }
+            _ = Apply(next, string.Format(Words.AppsAdded, count));
         }
         catch (InvalidDataException error) { panel.AppNotice(error.Message); }
     }
@@ -145,13 +145,13 @@ public partial class ExcludedAppsPage : UserControl
     {
         var selected = List.SelectedItems.Cast<AppRow>().Select(row => row.Key).ToArray();
         if (selected.Length == 0 || busy) return;
-        if (selected.Length == all.Length && !panel.Ask("移除所有应用排除项？来源不明的复制内容也可能被记录。")) return;
-        _ = Apply(ProcessNames.Remove(value, selected), $"已移除 {selected.Length:N0} 个应用");
+        if (selected.Length == all.Length && !panel.Ask(Words.RemoveExclusions)) return;
+        _ = Apply(ProcessNames.Remove(value, selected), string.Format(Words.AppsRemoved, selected.Length));
     }
 
     private void UndoClicked(object sender, RoutedEventArgs e)
     {
-        if (previous != null) _ = Apply(previous, "已撤销上一次修改", undo: true);
+        if (previous != null) _ = Apply(previous, Words.UndidLast, undo: true);
     }
 
     private async Task Apply(string next, string status, bool undo = false)

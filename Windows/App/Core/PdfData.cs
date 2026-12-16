@@ -39,5 +39,5 @@ internal static class PdfData
             bytes[end - 3] == 'E' && bytes[end - 2] == 'O' && bytes[end - 1] == 'F';
     }
 
-    internal static InvalidDataException Invalid() => new("PDF 数据不完整、格式不支持或超过 12 MiB。");
+    internal static InvalidDataException Invalid() => new(Words.IncompletePdf);
 }

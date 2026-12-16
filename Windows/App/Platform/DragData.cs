@@ -68,7 +68,7 @@ internal sealed class DragData : IDataObject, IDisposable
     {
         var items = history.Items.ToDictionary(c => c.Id);
         if (selected.Any(c => !items.TryGetValue(c.Id, out var item) || c.Digest != item.Digest))
-            throw new InvalidOperationException("选区已变化，请重新选择。");
+            throw new InvalidOperationException(Words.SelectionChanged);
         if (plain && selected.Any(c => c.NeedsBookmarkIndex)) selected = selected.Select(history.PlainSource).ToArray();
         return FromSnapshot(selected, plain, valid, readAttachment, () => history.GetSelection(selected.Select(c => c.Id).ToArray()));
     }
@@ -79,13 +79,13 @@ internal sealed class DragData : IDataObject, IDisposable
     internal static DragData FromSnapshot(Clip[] selected, bool plain, Func<bool> valid,
         Func<Clip, DragPart, byte[]> readAttachment, Func<Entry>? rich = null)
     {
-        if (!Supports(selected)) throw new InvalidOperationException("请选择多条文字、多组文件或图片与 PDF。");
+        if (!Supports(selected)) throw new InvalidOperationException(Words.DragTypes);
         if (selected.Select(c => c.Id).Distinct().Count() != selected.Length)
-            throw new InvalidOperationException("选区已变化，请重新选择。");
+            throw new InvalidOperationException(Words.SelectionChanged);
         var result = new DragData(valid);
         if (selected[0].Editable && !plain && selected.Any(c => c.HasFormatting))
         {
-            var entry = rich?.Invoke() ?? throw new InvalidOperationException("无法读取原格式。");
+            var entry = rich?.Invoke() ?? throw new InvalidOperationException(Words.CannotReadFormat);
             foreach (var pair in SystemClipboard.NativeFormats(entry))
                 result.parts.Add((pair.Key, -1), () => pair.Value);
         }
@@ -98,7 +98,7 @@ internal sealed class DragData : IDataObject, IDisposable
         else if (selected[0].Kind == Kind.Files)
         {
             var paths = selected.SelectMany(c => c.Paths).ToArray();
-            if (paths.Any(s => !Exports.ValidPath(s))) throw new InvalidDataException("选区包含无效的文件路径。");
+            if (paths.Any(s => !Exports.ValidPath(s))) throw new InvalidDataException(Words.InvalidFileSelection);
             var drop = SystemClipboard.FileList(paths);
             result.parts.Add((15, -1), () => drop);
         }
@@ -139,7 +139,7 @@ internal sealed class DragData : IDataObject, IDisposable
         var bytes = entry.Image ?? entry.Pdf;
         if (bytes == null || entry.Item.Digest != expected.Digest || bytes.Length != expected.Cost ||
             entry.Item.Kind != expected.Kind || part != DragPart.Original && entry.Image == null)
-            throw new InvalidOperationException("待拖出的内容已更改。");
+            throw new InvalidOperationException(Words.DragChanged);
         return part switch
         {
             DragPart.Svg => entry.Vector?.Original ?? throw VectorImage.Invalid(),
@@ -189,7 +189,7 @@ internal sealed class DragData : IDataObject, IDisposable
     {
         medium = default;
         int status = QueryGetData(ref format);
-        if (status < 0) throw new COMException("不支持该格式。", status);
+        if (status < 0) throw new COMException(Words.UnsupportedFormat, status);
         try
         {
             if (current == null || !current()) throw new InvalidOperationException();
@@ -211,13 +211,13 @@ internal sealed class DragData : IDataObject, IDisposable
         catch (Exception)
         {
             Invalidated = true;
-            throw new COMException("选区已更改或无法读取。", BadFormat);
+            throw new COMException(Words.ChangedOrMissing, BadFormat);
         }
     }
 
     public IEnumFORMATETC EnumFormatEtc(DATADIR direction)
     {
-        if (direction != DATADIR.DATADIR_GET) throw new COMException("只读。", NotImplemented);
+        if (direction != DATADIR.DATADIR_GET) throw new COMException(Words.ReadOnly, NotImplemented);
         if (!Ready()) return new FormatIterator([], 0);
         return new FormatIterator(parts.Keys.Select(k => new FORMATETC
         {
@@ -252,8 +252,8 @@ internal sealed class DragData : IDataObject, IDisposable
 
     public int GetCanonicalFormatEtc(ref FORMATETC input, out FORMATETC output)
     { output = input; output.ptd = IntPtr.Zero; return 0x00040130; }
-    public void GetDataHere(ref FORMATETC format, ref STGMEDIUM medium) => throw new COMException("只读。", NotImplemented);
-    public void SetData(ref FORMATETC format, ref STGMEDIUM medium, bool release) => throw new COMException("只读。", NotImplemented);
+    public void GetDataHere(ref FORMATETC format, ref STGMEDIUM medium) => throw new COMException(Words.ReadOnly, NotImplemented);
+    public void SetData(ref FORMATETC format, ref STGMEDIUM medium, bool release) => throw new COMException(Words.ReadOnly, NotImplemented);
     public int DAdvise(ref FORMATETC format, ADVF flags, IAdviseSink sink, out int link) { link = 0; return NoAdvise; }
     public void DUnadvise(int link) => throw new COMException("", NoAdvise);
     public int EnumDAdvise(out IEnumSTATDATA enumerator) { enumerator = null!; return NoAdvise; }

@@ -11,7 +11,7 @@ namespace OpenClipboard.Platform;
 
 internal static class ImageSetExport
 {
-    internal const string Name = "剪贴板图片";
+    internal static string Name => Words.ClipboardImages;
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool CreateDirectory(string path, IntPtr attributes);
@@ -27,13 +27,13 @@ internal static class ImageSetExport
         cancel.ThrowIfCancellationRequested();
         if (images.Length is < 2 or > 10000 || images.Any(c => c.Kind != Kind.Image) ||
             images.Select(c => c.Id).Distinct().Count() != images.Length)
-            throw new InvalidOperationException("请在选区中仅保留要保存的图片，最多 10,000 张。");
+            throw new InvalidOperationException(Words.OnlyImages);
         parent = Path.GetFullPath(parent);
         if (!Directory.Exists(parent)) throw new DirectoryNotFoundException();
         string temp = Path.Combine(parent, ".oc-" + Guid.NewGuid().ToString("N"));
         var created = new List<string>(images.Length);
         if (!CreateDirectory(temp, IntPtr.Zero))
-            throw new IOException("无法在所选位置创建文件夹。");
+            throw new IOException(Words.FolderCreationFailed);
         bool committed = false;
         try
         {
@@ -44,7 +44,7 @@ internal static class ImageSetExport
                 var stored = load(item);
                 if (stored.Item.Id != item.Id || stored.Item.Digest != item.Digest ||
                     stored.Image is not { } data || !item.MatchesImage(data))
-                    throw new InvalidDataException("图片已变化或不可用，请重新选择。");
+                    throw new InvalidDataException(Words.ChangedImage);
                 cancel.ThrowIfCancellationRequested();
                 if (stored.Vector is { } vector) data = vector.Original;
                 string path = Path.Combine(temp, Number(i, images.Length, item));
@@ -54,7 +54,7 @@ internal static class ImageSetExport
                 output.Flush(true);
             }
             cancel.ThrowIfCancellationRequested();
-            if (!unchanged()) throw new InvalidOperationException("选中的图片已变化，请重新选择。");
+            if (!unchanged()) throw new InvalidOperationException(Words.SomeImagesChanged);
             for (int n = 1; n <= 10000; ++n)
             {
                 cancel.ThrowIfCancellationRequested();
@@ -65,7 +65,7 @@ internal static class ImageSetExport
                 committed = true;
                 return target;
             }
-            throw new IOException("同名文件夹过多，请选择其他位置。");
+            throw new IOException(Words.TooManyFolders);
         }
         finally
         {
@@ -81,7 +81,7 @@ internal static class ImageSetExport
                 try { Directory.Delete(temp); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
-                    throw new InvalidOperationException("无法清理临时文件夹，请检查所选位置中的 " + Path.GetFileName(temp) + "。", error);
+                    throw new InvalidOperationException(Words.TemporaryFolderError + Path.GetFileName(temp) + "。", error);
                 }
             }
         }

@@ -47,11 +47,11 @@ public partial class TextEditorWindow : Window
         destination = group?.CanAdd == true ? group.Key : null;
         rich = useStyles || source?.HasFormatting == true;
         InitializeComponent();
-        Heading.Text = source == null ? "新建文本" : "编辑文本";
+        Heading.Text = source == null ? Words.NewText : Words.EditText;
         Title = Heading.Text + (source == null ? "" : " #" + source.Id) + " · Open Clipboard";
-        Subtitle.Text = (demo ? "示例空间  ·  " : "") + (source != null
+        Subtitle.Text = (demo ? Words.SamplePrefix : "") + (source != null
             ? "#" + source.Id + "  ·  " + (source.Title.Length != 0 ? source.Title : Row.DisplaySource(source.Source))
-            : "保存到  ·  " + (group?.CanAdd == true ? group.Label : "全部"));
+            : Words.SaveToPrefix + (group?.CanAdd == true ? group.Label : Words.All));
         Subtitle.ToolTip = Subtitle.Text;
         initial = content.WindowsLines();
         RichFlow.Show(Editor, initial);
@@ -86,7 +86,7 @@ public partial class TextEditorWindow : Window
             Editor.Focus();
             Editor.ScrollToHome();
             if (source?.HasFormatting == true && !initial.Styled)
-                Notice("这条记录的格式无法预览。修改后将只保留文字，直接关闭可保留原始格式。");
+                Notice(Words.UnsupportedStyles);
         };
         SetMode(rich);
         UpdateStatus();
@@ -151,8 +151,8 @@ public partial class TextEditorWindow : Window
             bool dirty = Dirty;
             Modified.Visibility = dirty ? Visibility.Visible : Visibility.Collapsed;
             Hint.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            Status.Text = (rich ? "富文本" : "纯文本") + $"   ·   {text.Length:N0} 字符" +
-                (dirty ? "   ·   未保存" : "   ·   Ctrl + S 保存");
+            Status.Text = (rich ? Words.RichText : Words.PlainTextLabel) + string.Format(Words.TextLengthSuffix, text.Length) +
+                (dirty ? Words.Unsaved : Words.EditorSaveKey);
             Commit.IsEnabled = !string.IsNullOrWhiteSpace(text);
             if (FindBar.IsVisible) CountMatches(text);
         }
@@ -189,8 +189,8 @@ public partial class TextEditorWindow : Window
         rich = value;
         Editor.FontSize = (rich ? 12 : plainSize) * 4.0 / 3;
         Editor.Document.FontSize = Editor.FontSize;
-        Mode.Content = rich ? "使用纯文本" : "使用富文本";
-        Mode.ToolTip = rich ? "移除全部文字样式  ·  Ctrl+Z 可撤销" : "启用字体、字号、颜色和文字样式";
+        Mode.Content = rich ? Words.UsePlain : Words.UseStyled;
+        Mode.ToolTip = rich ? Words.RemoveStyles : Words.AllowStyles;
         Tools.Visibility = rich ? Visibility.Visible : Visibility.Collapsed;
         PlainTools.Visibility = rich ? Visibility.Collapsed : Visibility.Visible;
         layout = null;
@@ -210,10 +210,10 @@ public partial class TextEditorWindow : Window
         {
             if (!copy && source != null && !Dirty) { saved = true; return true; }
             var draft = ContentValue;
-            if (string.IsNullOrWhiteSpace(draft.Text)) throw new InvalidDataException("请输入要保存的内容。");
+            if (string.IsNullOrWhiteSpace(draft.Text)) throw new InvalidDataException(Words.NeedContent);
             Saving = true;
             Workspace.IsEnabled = false;
-            Status.Text = "正在保存…";
+            Status.Text = Words.Saving;
             await panel.SaveDraft(copy ? null : source, draft, copy ? null : destination);
             saved = true;
             return true;

@@ -33,7 +33,7 @@ public partial class MarkupWindow : Window
         Height = Math.Min(Height, area.Height - 24);
         BuildToolbar();
         Canvas.Changed += Apply;
-        Canvas.LabelRequested += () => { Hint.Text = "请先输入标注文字"; LabelText.Focus(); };
+        Canvas.LabelRequested += () => { Hint.Text = Words.NeedAnnotation; LabelText.Focus(); };
         Closing += ClosingEditor;
         Closed += (_, _) => closed = true;
         Loaded += Start;
@@ -54,7 +54,7 @@ public partial class MarkupWindow : Window
         }
         catch (Exception error)
         {
-            Busy.Text = "无法加载图片";
+            Busy.Text = Words.ImageLoadError;
             Report(MainWindow.FailureMessage(error));
         }
     }
@@ -67,8 +67,8 @@ public partial class MarkupWindow : Window
         Reset.IsEnabled = ready && (edits!.CanUndo || edits.CanRedo);
         Redo.IsEnabled = ready && edits!.CanRedo;
         ExitEditor.IsEnabled = !saving;
-        Save.Content = saving ? "保存中…" : vector ? "替换为 PNG" : "保存";
-        if (vector) Save.ToolTip = "保存将用位图替换历史中的原始 SVG。";
+        Save.Content = saving ? Words.SavingShort : vector ? Words.ReplacePng : Words.Save;
+        if (vector) Save.ToolTip = Words.ReplaceVectorWarning;
     }
 
     private void Report(string message)
@@ -84,19 +84,19 @@ public partial class MarkupWindow : Window
         Hint.SetResourceReference(ForegroundProperty, "Secondary");
         Hint.Text = Canvas.Tool switch
         {
-            MarkTool.Crop => "拖出要保留的区域，松开完成裁剪",
-            MarkTool.Cover => "拖出实色遮挡区域，保存前请检查覆盖范围",
-            MarkTool.Arrow => "从起点拖到箭头指向的位置",
-            MarkTool.Label => "输入文字后，点击图片放置标注",
-            MarkTool.Pen => "按住鼠标在图片上绘制",
-            _ => "在图片上拖动绘制形状"
+            MarkTool.Crop => Words.CropHint,
+            MarkTool.Cover => Words.CoverHint,
+            MarkTool.Arrow => Words.ArrowHint,
+            MarkTool.Label => Words.LabelHint,
+            MarkTool.Pen => Words.PenHint,
+            _ => Words.ShapeHint
         };
     }
 
     internal void Apply(MarkupPage next)
     {
         if (saving || edits == null) return;
-        if (edits.Full) { Report("本次编辑已达 128 步，请先保存。"); return; }
+        if (edits.Full) { Report(Words.MarkupLimit); return; }
         edits.Apply(next);
         RenderPage();
     }
@@ -152,7 +152,7 @@ public partial class MarkupWindow : Window
     private void RedoClicked(object sender, RoutedEventArgs e) { edits?.Redo(); RenderPage(); }
     private void ResetClicked(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show(this, "清空本次标注并还原原图吗？", "还原图片", MessageBoxButton.YesNo,
+        if (MessageBox.Show(this, Words.ResetAnnotations, Words.ResetImage, MessageBoxButton.YesNo,
                 MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         edits?.Reset();
         fitting = true;
@@ -165,7 +165,7 @@ public partial class MarkupWindow : Window
     {
         if (saving) { e.Cancel = true; return; }
         if (completed || edits?.CanUndo != true) return;
-        e.Cancel = MessageBox.Show(this, "放弃尚未保存的图片改动吗？", "标记图片",
+        e.Cancel = MessageBox.Show(this, Words.DiscardImage, Words.Annotate,
             MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes;
     }
 
@@ -183,8 +183,8 @@ public partial class MarkupWindow : Window
             if (closed) return;
             if (png != null)
             {
-                if (vector && MessageBox.Show(this, "保存后，这条记录将只保留标记后的 PNG。需要原始 SVG 时，请先取消并另存原图。",
-                    "将 SVG 替换为 PNG？", MessageBoxButton.OKCancel, MessageBoxImage.Warning,
+                if (vector && MessageBox.Show(this, Words.KeepSvgWarning,
+                    Words.ReplaceSvgQuestion, MessageBoxButton.OKCancel, MessageBoxImage.Warning,
                     MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
                 await commit(png);
                 Saved = true;

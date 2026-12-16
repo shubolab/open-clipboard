@@ -24,13 +24,13 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
     internal static PictureDocument Create(Clip[] rows, Func<Clip, Entry> load, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!Supports(rows)) throw new InvalidOperationException("合并图文仅支持图片和文字。");
+        if (!Supports(rows)) throw new InvalidOperationException(Words.IllustratedOnly);
         var images = rows.Where(c => c.Kind == Kind.Image).ToArray();
         if (images.Length > MaxImages || images.Sum(c => (long)c.Cost) > MaxBytes ||
             images.Sum(c => (long)c.Width * c.Height) > MaxPixels)
-            throw new InvalidOperationException("一次最多合并 64 张图片、24 MiB 和 9,600 万像素，请分批复制。");
+            throw new InvalidOperationException(Words.EmbeddedImageLimit);
         if (rows.Length * 2L + rows.Sum(c => (long)c.Text.Length) > Clip.MaxText + 2)
-            throw new InvalidOperationException("合并图文中的文字超过 524,288 个字符，请分批复制。");
+            throw new InvalidOperationException(Words.EmbeddedTextLimit);
 
         var text = new StringBuilder();
         var blocks = new List<StyledText?>();
@@ -45,8 +45,8 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
             {
                 if (entry.Image is not byte[] png || !clip.MatchesImage(png) ||
                     Raster.Identify(png) != RasterKind.Png || Pictures.Dimensions(png) != (clip.Width, clip.Height))
-                    throw new InvalidDataException("图片已改变，请重新选择。");
-                string label = FormattableString.Invariant($"[图片 {clip.Width} × {clip.Height}]");
+                    throw new InvalidDataException(Words.SelectImageAgain);
+                string label = string.Format(System.Globalization.CultureInfo.InvariantCulture, Words.ImageMarker, clip.Width, clip.Height);
                 text.Append(label);
                 blocks.Add(null);
                 pictures.Add(new Figure(clip.Width, clip.Height, label, png));
@@ -58,9 +58,9 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
                 blocks.Add(block);
                 runs += block.Pieces.Count;
             }
-            if (text.Length > Clip.MaxText) throw new InvalidOperationException("合并图文中的文字超过 524,288 个字符，请分批复制。");
+            if (text.Length > Clip.MaxText) throw new InvalidOperationException(Words.EmbeddedTextLimit);
             if (runs + blocks.Count - 1 > StyledText.MaxPieces)
-                throw new InvalidDataException("图文样式过多，请减少选中的条目。");
+                throw new InvalidDataException(Words.StyleCount);
         }
 
         var htmlPositions = new List<int>();
@@ -69,7 +69,7 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
         token.ThrowIfCancellationRequested();
         byte[] body = TextFormats.WriteHtml(Encoding.UTF8.GetByteCount(html) + pictures.Sum(p => p.HtmlLength),
             (bytes, start) => Fill(html, htmlPositions, pictures, bytes, start, true, token), 36 * 1024 * 1024)
-            ?? throw new InvalidDataException("图文数据过大，请分批复制。");
+            ?? throw new InvalidDataException(Words.DocumentLimit);
         var rich = new byte[rtf.Length + pictures.Sum(p => p.RtfLength)];
         Fill(rtf, rtfPositions, pictures, rich, 0, false, token);
         return new PictureDocument(text.ToString(), body, rich);
@@ -78,7 +78,7 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
     private static void Fill(string source, List<int> positions, List<Figure> images, byte[] buffer,
         int offset, bool html, CancellationToken token)
     {
-        if (positions.Count != images.Count) throw new InvalidDataException("无法合并所选图片。");
+        if (positions.Count != images.Count) throw new InvalidDataException(Words.MergeImagesError);
         int start = 0;
         for (int i = 0; i < images.Count; ++i)
         {

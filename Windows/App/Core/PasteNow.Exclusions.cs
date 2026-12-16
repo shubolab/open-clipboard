@@ -152,7 +152,7 @@ internal static partial class PasteNow
         internal void CheckCurrent(Preferences current)
         {
             if (current.Exclusions != blocked || !original.SequenceEqual(current.Rules))
-                throw new InvalidOperationException("排除规则已变化，请重新选择文件并核对。");
+                throw new InvalidOperationException(Words.RecheckRules);
         }
     }
 

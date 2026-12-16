@@ -31,7 +31,7 @@ internal sealed partial class History
             if (!pristine && local.TryGetValue(source.Key, out var existing))
             {
                 if (existing.Regular != source.Regular)
-                    throw new InvalidDataException("同一分组的类型存在冲突，已取消导入。");
+                    throw new InvalidDataException(Words.GroupTypeConflict);
                 if (ranks.Length > 0 && existing.CanAdd)
                 {
                     // Existing local positions win. Keep the relative order
@@ -66,7 +66,7 @@ internal sealed partial class History
         Preferences? preferences = null;
         if (rules is { Included.Length: > 0 })
         {
-            if (rules.Batch != incoming) throw new InvalidOperationException("规则与已确认的文件不符。");
+            if (rules.Batch != incoming) throw new InvalidOperationException(Words.RuleFileChanged);
             rules.CheckCurrent(Settings);
             preferences = Settings.Clone();
             preferences.Rules = [.. preferences.Rules, .. rules.Included];
@@ -74,7 +74,7 @@ internal sealed partial class History
         }
         if (!incoming.HasLibrary)
         {
-            if (preferences == null) throw new InvalidOperationException("没有可导入的记录、分组或新规则。");
+            if (preferences == null) throw new InvalidOperationException(Words.NoImports);
             db.Transaction(() =>
             {
                 StorePreferences(preferences);

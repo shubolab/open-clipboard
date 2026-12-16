@@ -64,7 +64,7 @@ public partial class TextEditorWindow
             }
         }
         ReplaceOne.IsEnabled = ReplaceMany.IsEnabled = count > 0;
-        MatchCount.Text = term == "" ? "" : count == 0 ? "未找到" : $"{count:N0} 处";
+        MatchCount.Text = term == "" ? "" : count == 0 ? Words.NotFound : string.Format(Words.MatchesTotal, count);
     }
 
     internal void Find(bool previous, bool first = false)
@@ -104,13 +104,13 @@ public partial class TextEditorWindow
                 return;
             }
             var (updated, count) = ContentValue.ReplaceAll(Query.Text, Replacement.Text);
-            if (count == 0) { MatchCount.Text = "未找到"; return; }
+            if (count == 0) { MatchCount.Text = Words.NotFound; return; }
             var first = Layout.Value.Text.IndexOf(Query.Text, StringComparison.Ordinal);
             Layout.Select(Editor, 0, Layout.Value.Text.Length);
             Insert(updated, focus: false);
             Layout.Select(Editor, first, Replacement.Text.Length);
             UpdateStatus();
-            MatchCount.Text = $"已替换 {count:N0} 处";
+            MatchCount.Text = string.Format(Words.Replaced, count);
         }
         catch (InvalidDataException error) { Notice(error.Message); }
     }

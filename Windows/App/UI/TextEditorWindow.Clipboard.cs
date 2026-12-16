@@ -35,14 +35,14 @@ public partial class TextEditorWindow
             menu.Items.Clear();
             if (!Editor.Selection.IsEmpty)
             {
-                Option(menu, "剪切", () => _ = Copy(true), "Ctrl+X");
-                Option(menu, "复制", () => _ = Copy(false), "Ctrl+C");
+                Option(menu, Words.Cut, () => _ = Copy(true), "Ctrl+X");
+                Option(menu, Words.Copy, () => _ = Copy(false), "Ctrl+C");
             }
-            Option(menu, "粘贴", () => _ = Paste(false), "Ctrl+V");
-            if (rich) Option(menu, "粘贴纯文本", () => _ = Paste(true), "Ctrl+Shift+V");
-            Option(menu, "全选", Editor.SelectAll, "Ctrl+A");
+            Option(menu, Words.Paste, () => _ = Paste(false), "Ctrl+V");
+            if (rich) Option(menu, Words.PastePlain, () => _ = Paste(true), "Ctrl+Shift+V");
+            Option(menu, Words.SelectAll, Editor.SelectAll, "Ctrl+A");
             menu.Items.Add(new Separator());
-            Option(menu, "查找与替换", () => OpenFind(true), "Ctrl+H");
+            Option(menu, Words.FindReplace, () => OpenFind(true), "Ctrl+H");
         };
         Editor.PreviewMouseWheel += (_, e) =>
         {
@@ -82,7 +82,7 @@ public partial class TextEditorWindow
             var value = await Task.Run(() => SystemClipboard.ReadDraft(sequence, formatted));
             if (closed || revision != Revision || sequence != SystemClipboard.Sequence)
             {
-                if (!closed) Notice("剪贴板或光标已改变，请重新粘贴。");
+                if (!closed) Notice(Words.PasteAgain);
                 return;
             }
             Insert(value);
@@ -96,7 +96,7 @@ public partial class TextEditorWindow
         var content = fragment.WindowsLines();
         var (start, length) = RichFlow.Selection(Editor, Layout.Value.Text.Length);
         if ((long)Layout.Value.Text.Length - length + content.Text.Length > Core.Clip.MaxText)
-            throw new InvalidDataException("插入后超过 524,288 个字符。");
+            throw new InvalidDataException(Words.TooLongAfterPaste);
         if (focus) Editor.Focus();
         restoring = true;
         try

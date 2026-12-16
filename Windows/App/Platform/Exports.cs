@@ -11,7 +11,7 @@ internal static class Exports
 {
     internal static int FileBytes(Clip item) => item.Vector ? item.VectorSize : item.Cost;
     internal static string Suffix(Clip item) => item.Vector ? ".svg" : item.Kind switch { Kind.Image => ".png", Kind.Pdf => ".pdf", _ => ".txt" };
-    internal static string Label(Clip item) => item.Vector ? "保存 SVG 或 PNG…" : item.Kind switch { Kind.Image => "保存图片…", Kind.Pdf => "保存 PDF…", _ => "保存文本…" };
+    internal static string Label(Clip item) => item.Vector ? Words.SaveVectorMenu : item.Kind switch { Kind.Image => Words.SaveImageMenu, Kind.Pdf => Words.SavePdfMenu, _ => Words.SaveTextMenu };
 
     public static string Name(Clip item)
     {
@@ -27,11 +27,11 @@ internal static class Exports
         bool raster = entry.Item.Vector && destination.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
         string suffix = raster ? ".png" : Suffix(entry.Item);
         if (!destination.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"请另存为 {suffix} 文件。");
+            throw new InvalidOperationException(string.Format(Words.UseFileType, suffix));
         byte[] data = entry.Item.Kind switch
         {
             Kind.Image when entry.Item.Vector && !raster => entry.Vector?.Original ?? throw VectorImage.Invalid(),
-            Kind.Image => entry.Image ?? throw new InvalidDataException("图片内容已不可用。"),
+            Kind.Image => entry.Image ?? throw new InvalidDataException(Words.MissingImage),
             Kind.Pdf => entry.Pdf != null && entry.Item.MatchesPdf(entry.Pdf) ? entry.Pdf : throw PdfData.Invalid(),
             _ => new UTF8Encoding(false, true).GetBytes(entry.Item.Text)
         };
@@ -41,7 +41,7 @@ internal static class Exports
     internal static void SaveSnapshot(FileSnapshot image, string destination, bool replace)
     {
         if (!image.Matches(destination))
-            throw new InvalidDataException("请将快照另存为 " + image.Format + " 图片。");
+            throw new InvalidDataException(Words.SnapshotTypePrefix + image.Format + Words.SnapshotTypeSuffix);
         WriteFile(destination, replace, stream => stream.Write(image.Bytes, 0, image.Bytes.Length));
     }
 
@@ -90,15 +90,15 @@ internal static class Exports
         if (file)
         {
             if (!ValidPath(target) || !File.Exists(target) && !Directory.Exists(target))
-                throw new InvalidOperationException("无法定位文件，可能已被移动或删除。");
+                throw new InvalidOperationException(Words.FileNotLocated);
             return new ProcessStartInfo(
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
                 "/select,\"" + target + "\"") { UseShellExecute = false };
         }
-        var uri = WebAddress.Parse(target) ?? throw new InvalidOperationException("无法打开此链接。");
+        var uri = WebAddress.Parse(target) ?? throw new InvalidOperationException(Words.LinkFailed);
         if (edge)
         {
-            string path = EdgePath() ?? throw new InvalidOperationException("找不到 Microsoft Edge。");
+            string path = EdgePath() ?? throw new InvalidOperationException(Words.NoEdge);
             return new ProcessStartInfo(path, "\"" + uri.AbsoluteUri + "\"") { UseShellExecute = false };
         }
         return new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true };

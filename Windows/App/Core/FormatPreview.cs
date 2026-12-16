@@ -34,9 +34,9 @@ internal sealed class ClipFormat(uint id, string name)
     // HGLOBAL data. Never treat a bitmap, GDI object or private handle as bytes.
     public bool Memory => Id is 1 or 4 or 5 or 6 or 7 or 8 or 10 or 11 or 12 or 13 or 15 or 16 or 17 or >= 0xc000 and <= 0xffff;
     public string Icon => Image ? "Image" : Files ? "Files" : Pdf ? "Pdf" : Url ? "Link" : Text ? "Text" : "Database";
-    public string Category => Pdf ? "PDF" : Vector ? "SVG" : Image ? "图像" : Files ? "文件列表" : Id == 16 ? "区域设置" :
-        Url ? "网址" : Name is "HTML Format" or "text/html" ? "HTML" : Name is "Rich Text Format" or "text/rtf" or "application/rtf" ? "RTF" :
-        Text ? "文本" : Plist ? "属性列表" : Memory ? "二进制" : "系统对象";
+    public string Category => Pdf ? "PDF" : Vector ? "SVG" : Image ? Words.Picture : Files ? Words.FileList : Id == 16 ? Words.Locale :
+        Url ? Words.Url : Name is "HTML Format" or "text/html" ? "HTML" : Name is "Rich Text Format" or "text/rtf" or "application/rtf" ? "RTF" :
+        Text ? Words.Text : Plist ? Words.Plist : Memory ? Words.Binary : Words.SystemObject;
     public string Label => Category + "  ·  " + Code;
     public int Limit => Pdf ? PdfData.Limit : Vector ? SvgDocument.Limit + 64 : Image ? FormatPreview.ImageLimit :
         Plist ? PropertyList.Limit : Files || Text ? FormatPreview.TextLimit : FormatPreview.HexLimit;
@@ -77,27 +77,27 @@ internal sealed class FormatPreview
         string? text = null, note = null, address = null;
         string[] files = [];
         BitmapSource? picture = null;
-        if (size == 0 || data.Length == 0) throw new InvalidDataException("这个格式没有可读取的数据。");
+        if (size == 0 || data.Length == 0) throw new InvalidDataException(Words.NoData);
         if (parseList && (format.Plist || format.DetectList && PropertyList.Signature(data)))
         {
             bool binary = PropertyList.Binary(data);
             bool large = size > PropertyList.Limit;
             if (!large && size == (ulong)data.Length && PropertyList.Preview(data, token) is { } contents)
-                return new FormatPreview(format, size, data, contents, null, binary ? "属性列表  ·  二进制" : "属性列表  ·  XML")
+                return new FormatPreview(format, size, data, contents, null, binary ? Words.BinaryList : Words.XmlList)
                     { Structured = true };
             if (!format.Text || binary)
                 return new FormatPreview(format, size, data, null, null, large
-                    ? "属性列表超过 256 KiB，仅显示十六进制摘录" : "无法解析属性列表，仅显示十六进制摘录");
+                    ? Words.PlistTooLarge : Words.PlistError);
         }
         if (format.Pdf)
         {
-            if (size > PdfData.Limit) note = "PDF 超过 16 MiB，仅显示十六进制摘录";
-            else if (size != (ulong)data.Length || !PdfData.Header(data)) note = "无法识别 PDF，仅显示十六进制摘录";
+            if (size > PdfData.Limit) note = Words.PdfTooLarge;
+            else if (size != (ulong)data.Length || !PdfData.Header(data)) note = Words.UnknownPdfExcerpt;
             return new FormatPreview(format, size, data, null, null, note) { PdfBytes = note == null ? data : null };
         }
         if (format.Vector)
         {
-            if (size > (ulong)format.Limit || size != (ulong)data.Length) note = "SVG 超过 512 KiB，仅显示十六进制摘录";
+            if (size > (ulong)format.Limit || size != (ulong)data.Length) note = Words.SvgTooLarge;
             else
             {
                 try
@@ -105,15 +105,15 @@ internal sealed class FormatPreview
                     var bytes = SvgDocument.FromClipboard(data);
                     var svg = SvgDocument.Parse(bytes);
                     picture = ArtworkProcess.ReadVector(bytes, token);
-                    note = $"SVG  ·  {svg.Width:0.##} × {svg.Height:0.##}  ·  静态预览";
+                    note = string.Format(Words.SvgDimensions, svg.Width, svg.Height);
                 }
-                catch (InvalidDataException) { note = "无法显示此 SVG，仅支持简单静态图形。"; }
+                catch (InvalidDataException) { note = Words.SvgError; }
             }
             return new FormatPreview(format, size, data, null, picture, note);
         }
         if (format.Image)
         {
-            if (size > ImageLimit || size != (ulong)data.Length) note = "图片大于 32 MiB，仅显示十六进制摘录";
+            if (size > ImageLimit || size != (ulong)data.Length) note = Words.PictureTooLarge;
             else
             {
                 try
@@ -133,19 +133,19 @@ internal sealed class FormatPreview
                     picture = Raster.Decode(bytes, format.RasterType, 1600);
                     if (width != height && (picture.PixelWidth > picture.PixelHeight) != (width > height) &&
                         picture.PixelWidth != picture.PixelHeight) (width, height) = (height, width);
-                    note = $"{width:N0} × {height:N0} 像素" + (Math.Max(width, height) > 1600 ? "  ·  已缩小预览" : "");
+                    note = string.Format(Words.ImageDimensions, width, height) + (Math.Max(width, height) > 1600 ? Words.SmallerPreview : "");
                 }
                 catch (Exception e) when (e is InvalidDataException or NotSupportedException or FileFormatException or
                     ArgumentException or COMException or OverflowException)
                 {
-                    note = "图片损坏、过大或不支持，仅显示十六进制摘录";
+                    note = Words.BadPicture;
                 }
             }
         }
         else if (format.Files || format.Text)
         {
             int limit = Math.Min(data.Length, TextLimit);
-            if (size > (ulong)limit) note = "仅显示前 48,000 字节";
+            if (size > (ulong)limit) note = Words.FirstBytes;
             if (format.Files) text = Paths(data, limit, out files);
             else
             {

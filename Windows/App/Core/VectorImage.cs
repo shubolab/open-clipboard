@@ -43,7 +43,7 @@ internal sealed class VectorImage(byte[] original, byte[] png)
         return new VectorImage(original, png);
     }
 
-    internal static InvalidDataException Invalid() => new("SVG 数据不完整或图片已更改。");
+    internal static InvalidDataException Invalid() => new(Words.IncompleteSvg);
 }
 
 internal sealed partial class Clip

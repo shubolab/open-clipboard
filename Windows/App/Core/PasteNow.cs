@@ -104,7 +104,7 @@ internal static partial class PasteNow
     }
 
     private static InvalidDataException Bad() =>
-        new("无法读取 PasteNow JSON。请选择从 Open Clipboard 或 PasteNow 导出的完整历史文件。");
+        new(Words.InvalidPortable);
 
     // Parse each family independently in one bounded pass. History arrays
     // remain strict, optional rule rows are counted and skipped one at a time.

@@ -29,14 +29,14 @@ public partial class InspectorWindow : Window
     private bool closed, showBytes, stale;
     private ClipFormat? Selected => Formats.SelectedItem as ClipFormat;
     private bool Busy => closed || TransferHost.Content != null;
-    private const string DefaultHint = "↑ ↓ 选择格式    ·    Enter 读取    ·    Ctrl + H 切换字节    ·    F5 刷新剪贴板";
+    private static string DefaultHint => Words.InspectorKeys;
 
     internal InspectorWindow(MainWindow panel, bool demo)
     {
         this.panel = panel;
         InitializeComponent();
         Pdf.Changed += UpdatePage;
-        if (demo) Heading.Text = Title = "剪贴板查看器 · 示例空间";
+        if (demo) Heading.Text = Title = Words.DemoInspector;
         SizeChanged += (_, _) =>
         {
             Info.Visibility = ActualWidth >= 884 ? Visibility.Visible : Visibility.Collapsed;
@@ -77,8 +77,8 @@ public partial class InspectorWindow : Window
         pending?.Cancel();
         Read.IsEnabled = false;
         Progress.Visibility = Visibility.Collapsed;
-        Status.Text = "系统剪贴板已更新。按 F5 刷新后查看新内容。";
-        if (preview == null) Message("剪贴板已更新", "请刷新格式列表再读取。", "Refresh");
+        Status.Text = Words.NewClipboard;
+        if (preview == null) Message(Words.ClipboardChanged, Words.RefreshFirst, "Refresh");
     }
 
     private void CancelRead()
@@ -93,19 +93,19 @@ public partial class InspectorWindow : Window
         preview = null;
         ResetActions();
         Pdf.Reset();
-        Copy.ToolTip = "复制当前预览  Ctrl+C";
+        Copy.ToolTip = Words.CopyPreviewTip;
         Picture.Source = null;
         Body.Clear();
         Body.Visibility = Picture.Visibility = Progress.Visibility = Visibility.Collapsed;
         Blank.Visibility = Visibility.Visible;
         View.IsEnabled = Raw.IsEnabled = Copy.IsEnabled = false;
         Read.Visibility = Visibility.Collapsed;
-        FormatName.Text = TypeName.Text = Selected?.Name ?? "未选择格式";
+        FormatName.Text = TypeName.Text = Selected?.Name ?? Words.NoFormat;
         FormatName.ToolTip = Selected?.Name;
         Code.Text = Selected == null ? "—" : Selected.Id + "  ·  " + Selected.Code;
         Position.Text = Selected == null ? "—" : $"{Formats.SelectedIndex + 1} / {Formats.Items.Count}";
-        DataSize.Text = Selected == null ? "—" : "尚未读取";
-        Caption.Text = Selected?.Label ?? "等待选择";
+        DataSize.Text = Selected == null ? "—" : Words.UnreadStatus;
+        Caption.Text = Selected?.Label ?? Words.WaitingForSelection;
         Caption.ToolTip = Caption.Text;
         SetTab(View, false);
         SetTab(Raw, false);
@@ -142,11 +142,11 @@ public partial class InspectorWindow : Window
     {
         Count.Text = formats.Length.ToString();
         SourceLabel.Text = source;
-        Subtitle.Text = $"{source}  ·  {formats.Length} 种格式";
+        Subtitle.Text = string.Format(Words.FormatCount, source, formats.Length);
         Formats.ItemsSource = formats;
         if (formats.Length == 0)
         {
-            Message("没有可用格式", "复制新内容后按 F5 刷新，或将文件拖到左侧。", "Inspect");
+            Message(Words.NoFormatsAvailable, Words.InspectorEmpty, "Inspect");
             return;
         }
         // Explorer publishes shell bookkeeping before CF_HDROP. Keep the
@@ -170,8 +170,8 @@ public partial class InspectorWindow : Window
     {
         if (Busy) return;
         if (!refresh && origin == OriginKind.System && board?.Sequence == SystemClipboard.Sequence) return;
-        SetOrigin(OriginKind.System, "系统剪贴板");
-        Message("正在读取格式", "只查看格式名称，尚未读取内容。");
+        SetOrigin(OriginKind.System, Words.Clipboard);
+        Message(Words.LoadingFormats, Words.FormatNamesOnly);
         Progress.Visibility = Visibility.Visible;
         using var next = pending = new CancellationTokenSource();
         var token = next.Token;
@@ -182,13 +182,13 @@ public partial class InspectorWindow : Window
             if (token.IsCancellationRequested) return;
             pending = null;
             board = snapshot;
-            Fill(snapshot.Formats, snapshot.Source == "" ? "系统剪贴板" : SmartRule.SourceName(snapshot.Source));
+            Fill(snapshot.Formats, snapshot.Source == "" ? Words.Clipboard : SmartRule.SourceName(snapshot.Source));
             watch.Start();
             CheckSequence();
         }
         catch (Exception error)
         {
-            if (!token.IsCancellationRequested) Message("暂时无法查看", MainWindow.FailureMessage(error), "Shield");
+            if (!token.IsCancellationRequested) Message(Words.PreviewFailed, MainWindow.FailureMessage(error), "Shield");
         }
         finally
         {
@@ -200,8 +200,8 @@ public partial class InspectorWindow : Window
     internal async void HistorySource(Core.Clip item)
     {
         if (Busy) return;
-        SetOrigin(OriginKind.History, "历史记录 #" + item.Id);
-        Message("正在读取记录", "不会更改当前系统剪贴板。");
+        SetOrigin(OriginKind.History, Words.HistoryPrefix + item.Id);
+        Message(Words.LoadingRecord, Words.ClipboardIntact);
         record = item;
         saved = null;
         using var next = pending = new CancellationTokenSource();
@@ -216,7 +216,7 @@ public partial class InspectorWindow : Window
         }
         catch (Exception error)
         {
-            if (!next.IsCancellationRequested) Message("无法查看记录", MainWindow.FailureMessage(error), "Shield");
+            if (!next.IsCancellationRequested) Message(Words.MissingRecord, MainWindow.FailureMessage(error), "Shield");
         }
         finally { if (pending == next) pending = null; }
     }
@@ -228,15 +228,15 @@ public partial class InspectorWindow : Window
         record = null;
         if (origin != OriginKind.History) return;
         if (TransferHost.Content is TransferSheet sheet) sheet.RequestCancel();
-        SetOrigin(OriginKind.History, "历史记录");
-        Message("这条记录已更改", "请从历史面板重新选择记录。", "Clock");
+        SetOrigin(OriginKind.History, Words.History);
+        Message(Words.RecordChanged, Words.ChooseHistoryAgain, "Clock");
     }
 
     internal void DroppedSource(DroppedFormats input)
     {
-        SetOrigin(OriginKind.Drop, "拖入内容");
+        SetOrigin(OriginKind.Drop, Words.DroppedData);
         dropped = input;
-        Fill(input.Formats, "拖入内容");
+        Fill(input.Formats, Words.DroppedData);
     }
 
     private void ChooseOrigin(object sender, RoutedEventArgs e)
@@ -248,9 +248,9 @@ public partial class InspectorWindow : Window
             option.Click += (_, _) => select();
             menu.Items.Add(option);
         }
-        Add("系统剪贴板", OriginKind.System, () => SystemSource(true));
-        if (record is Core.Clip item) Add("历史记录 #" + item.Id, OriginKind.History, () => HistorySource(item));
-        if (dropped is DroppedFormats input) Add("拖入内容", OriginKind.Drop, () => DroppedSource(input));
+        Add(Words.Clipboard, OriginKind.System, () => SystemSource(true));
+        if (record is Core.Clip item) Add(Words.HistoryPrefix + item.Id, OriginKind.History, () => HistorySource(item));
+        if (dropped is DroppedFormats input) Add(Words.DroppedData, OriginKind.Drop, () => DroppedSource(input));
         menu.IsOpen = true;
     }
 
@@ -283,11 +283,11 @@ public partial class InspectorWindow : Window
         if (closed || !IsInitialized) return;
         CancelRead();
         ClearView();
-        if (stale) { Message("剪贴板已更新", "按 F5 刷新后再查看。", "Refresh"); return; }
+        if (stale) { Message(Words.ClipboardChanged, Words.RefreshHint, "Refresh"); return; }
         Status.Text = DefaultHint;
         if (Selected is { Memory: false })
-            Message("这是系统对象", "无法直接读取字节。位图请改选 CF_DIB 或 PNG。", "Shield");
-        else Message("查看所选格式", "双击格式或按 Enter 读取内容。", "Preview", Selected != null);
+            Message(Words.NativeObject, Words.UseDib, "Shield");
+        else Message(Words.SelectedFormat, Words.ReadFormat, "Preview", Selected != null);
     }
 
     private void InspectDoubleClick(object sender, MouseButtonEventArgs e)
@@ -311,7 +311,7 @@ public partial class InspectorWindow : Window
         var choice = origin;
         using var next = pending = new CancellationTokenSource();
         var token = next.Token;
-        Message("正在读取", "可随时切换格式。");
+        Message(Words.LoadingData, Words.SwitchAnytime);
         Progress.Visibility = Visibility.Visible;
         try
         {
@@ -320,7 +320,7 @@ public partial class InspectorWindow : Window
                 OriginKind.System when index != null => SystemClipboard.InspectFormat(preferences, index, format, token),
                 OriginKind.History when history != null => history.Read(format, token),
                 OriginKind.Drop when drag != null => drag.Read(format, token),
-                _ => throw new InvalidOperationException("来源已变化，请重新选择。")
+                _ => throw new InvalidOperationException(Words.SourceChanged)
             });
             CheckSequence();
             if (token.IsCancellationRequested || Selected != format || stale) return;
@@ -329,7 +329,7 @@ public partial class InspectorWindow : Window
         }
         catch (Exception error)
         {
-            if (!token.IsCancellationRequested) Message("无法读取这个格式", MainWindow.FailureMessage(error), "Shield", format.Memory);
+            if (!token.IsCancellationRequested) Message(Words.CannotReadFormatValue, MainWindow.FailureMessage(error), "Shield", format.Memory);
         }
         finally
         {
@@ -363,13 +363,13 @@ public partial class InspectorWindow : Window
         bool paged = !showBytes && preview.Paged;
         Body.Visibility = Picture.Source != null || paged ? Visibility.Collapsed : Visibility.Visible;
         Body.ScrollToHome();
-        DataSize.Text = $"{preview.Size:N0} 字节";
+        DataSize.Text = string.Format(Words.ByteCount, preview.Size);
         string message = showBytes ? preview.Note != null && preview.HexOnly ? preview.Note :
-            preview.Size > FormatPreview.HexLimit ? "仅显示前 4,096 字节" : "十六进制" :
+            preview.Size > FormatPreview.HexLimit ? Words.HexLimit : Words.Hex :
             preview.Note ?? preview.Format.Category;
         Caption.Text = DataSize.Text + "  ·  " + message;
         Caption.ToolTip = Caption.Text;
-        Copy.ToolTip = paged ? "复制当前页图片  Ctrl+C" : "复制当前预览  Ctrl+C";
+        Copy.ToolTip = paged ? Words.CopyPdfPageTip : Words.CopyPreviewTip;
         if (paged)
         {
             if (preview.Tiff != null) Pdf.Open(preview.Tiff);
@@ -378,11 +378,11 @@ public partial class InspectorWindow : Window
         }
         else Pdf.Visibility = Visibility.Collapsed;
         ShowActions();
-        if (!stale) Status.Text = showBytes ? preview.HexOnly ? "Ctrl + C 复制字节摘录    ·    F5 刷新剪贴板" :
-            "Ctrl + C 复制字节摘录    ·    Ctrl + H 恢复预览" :
-            paths.Length > 0 ? "F4 快速查看    ·    Ctrl + C 复制路径    ·    Ctrl + H 切换字节" :
-            paged ? "← → 翻页    ·    Ctrl + C 复制当前页图片    ·    Ctrl + H 切换字节" :
-            "Ctrl + C 复制预览    ·    Ctrl + H 切换字节    ·    F5 刷新剪贴板";
+        if (!stale) Status.Text = showBytes ? preview.HexOnly ? Words.CopyBytesHint :
+            Words.BytesPreviewHint :
+            paths.Length > 0 ? Words.FileFormatHint :
+            paged ? Words.PageHint :
+            Words.DataHint;
     }
 
     private void UpdatePage()
@@ -392,7 +392,7 @@ public partial class InspectorWindow : Window
         if (frame == null) copying?.Cancel();
         Copy.IsEnabled = frame != null;
         Caption.Text = DataSize.Text + "  ·  " + Pdf.FormatName.Text + (frame == null ? "" :
-            $"  ·  {frame.Picture.PixelWidth:N0} × {frame.Picture.PixelHeight:N0} 像素");
+            string.Format(Words.PixelSuffix, frame.Picture.PixelWidth, frame.Picture.PixelHeight));
         Caption.ToolTip = Caption.Text;
     }
 
@@ -412,7 +412,7 @@ public partial class InspectorWindow : Window
             if (!closed && !next.IsCancellationRequested)
             {
                 CheckSequence();
-                Status.Text = (frame != null ? $"已复制第 {frame.Page + 1} 页图片" : image == null ? "已复制预览文字" : "已复制预览图片") + (stale ? "  ·  按 F5 查看新剪贴板" : "");
+                Status.Text = (frame != null ? string.Format(Words.CopiedPage, frame.Page + 1) : image == null ? Words.CopiedPreviewText : Words.CopiedPreviewImage) + (stale ? Words.RefreshAfterCopy : "");
             }
         }
         catch (Exception error) { if (!next.IsCancellationRequested) Status.Text = MainWindow.FailureMessage(error); }

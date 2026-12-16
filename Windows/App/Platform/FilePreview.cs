@@ -47,17 +47,17 @@ internal sealed class FilePreview
     internal static FilePreview Read(string path, CancellationToken token)
     {
         var kind = Identify(path);
-        if (kind == FileContent.Path) throw new InvalidDataException("此文件只显示路径。");
+        if (kind == FileContent.Path) throw new InvalidDataException(Words.PathDisplayOnly);
         bool text = kind == FileContent.Text;
         bool vector = FileSnapshot.Vector(path);
         int limit = text ? TextLimit : kind == FileContent.Pdf ? PdfData.Limit : vector ? SvgDocument.Limit : Clip.MaxImage;
         var (data, size) = LocalFile.Read(path, limit, text, token);
         token.ThrowIfCancellationRequested();
         var result = new FilePreview { Size = size };
-        if (size == 0) throw new InvalidDataException("文件为空。");
+        if (size == 0) throw new InvalidDataException(Words.EmptyFile);
         if (kind == FileContent.Pdf)
         {
-            if (!PdfData.Header(data)) throw new InvalidDataException("无法识别 PDF 文件。");
+            if (!PdfData.Header(data)) throw new InvalidDataException(Words.UnknownPdf);
             result.PdfBytes = data;
             result.Description = "PDF";
         }
@@ -67,10 +67,10 @@ internal sealed class FilePreview
             Encoding encoding = data.Length >= 2 && data[0] == 255 && data[1] == 254 ? new UnicodeEncoding(false, true, true) :
                 data.Length >= 2 && data[0] == 254 && data[1] == 255 ? new UnicodeEncoding(true, true, true) : new UTF8Encoding(false, true);
             try { result.Text = FormatPreview.Decode(data, 0, data.Length, encoding, prefix).TrimStart('\uFEFF'); }
-            catch (DecoderFallbackException) { throw new InvalidDataException("仅支持 UTF-8 或带字节序标记的 UTF-16。"); }
+            catch (DecoderFallbackException) { throw new InvalidDataException(Words.TextEncodings); }
             if (result.Text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
-                throw new InvalidDataException("文件含有二进制数据。");
-            result.Description = encoding.WebName.ToUpperInvariant() + (prefix ? "  ·  仅前 64 KiB" : "");
+                throw new InvalidDataException(Words.BinaryFile);
+            result.Description = encoding.WebName.ToUpperInvariant() + (prefix ? Words.FileExcerpt : "");
         }
         else
         {
@@ -94,8 +94,8 @@ internal sealed class FilePreview
         }
         string type = FileSnapshot.Identify(data);
         if (type == "TIFF" && TiffPages.Multiple(data) is { } tiff)
-            return new FilePreview { Size = data.Length, Tiff = tiff, Description = $"TIFF  ·  {tiff.Length} 页" };
-        if (type == "GIF") type += " 首帧";
+            return new FilePreview { Size = data.Length, Tiff = tiff, Description = string.Format(Words.TiffPages, tiff.Length) };
+        if (type == "GIF") type += Words.FirstFrame;
         var (width, height) = Raster.Dimensions(data);
         token.ThrowIfCancellationRequested();
         var image = Raster.Decode(data, Raster.Identify(data), 1600);

@@ -12,7 +12,7 @@ internal readonly struct ImportCounts(int added, int merged)
     public int Added { get; } = added;
     public int Merged { get; } = merged;
     public int Total => Added + Merged;
-    public override string ToString() => $"已导入 {Total:N0} 条 · 新增 {Added:N0} 条，合并 {Merged:N0} 条";
+    public override string ToString() => string.Format(Words.ImportTotals, Total, Added, Merged);
 }
 
 // Materialize a bounded, immutable set before confirmation. Never reopen the
@@ -36,8 +36,8 @@ internal sealed class TextLines
         const int MiB = 1024 * 1024;
         int limit = itemMiB > 0 && itemMiB < MaxBytes / MiB ? itemMiB * MiB : MaxBytes;
         if (length <= limit) return;
-        throw new InvalidDataException(limit == MaxBytes ? "请选择不超过 16 MiB 的 UTF-8 文本文件。"
-            : $"文件超过当前 {itemMiB} MiB 上限。请拆分文件，或在「设置 → 隐私」中调高单条大小上限。");
+        throw new InvalidDataException(limit == MaxBytes ? Words.TextImportLimit
+            : string.Format(Words.SplitFile, itemMiB));
     }
 
     internal void CheckSize(int itemMiB) => CheckSize(bytes, itemMiB);
@@ -46,7 +46,7 @@ internal sealed class TextLines
     {
         token.ThrowIfCancellationRequested();
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (!stream.CanSeek) throw new InvalidDataException("请选择可读取的 UTF-8 文本文件。");
+        if (!stream.CanSeek) throw new InvalidDataException(Words.ReadableTextFile);
         long bytes = stream.Length;
         CheckSize(bytes, itemMiB);
         // Do not let StreamReader silently accept a UTF-16/32 BOM or replace
@@ -63,14 +63,14 @@ internal sealed class TextLines
                 token.ThrowIfCancellationRequested();
                 number++;
                 if (string.IsNullOrWhiteSpace(value)) continue;
-                if (++count > 10000) throw new InvalidDataException("文件超过 10,000 个非空行，请分批导入。");
+                if (++count > 10000) throw new InvalidDataException(Words.TooManyLines);
                 if (!seen.Add(value)) continue;
                 try { lines.Add(Clip.FromText(value, "Open Clipboard")); }
-                catch (InvalidDataException error) { throw new InvalidDataException($"第 {number} 行不受支持。{error.Message}"); }
+                catch (InvalidDataException error) { throw new InvalidDataException(string.Format(Words.UnsupportedLine, number, error.Message)); }
             }
         }
-        catch (DecoderFallbackException) { throw new InvalidDataException("文件包含无效的 UTF-8 文本，请转换编码后重试。"); }
-        if (lines.Count == 0) throw new InvalidDataException("文件中没有可导入的非空行。");
+        catch (DecoderFallbackException) { throw new InvalidDataException(Words.BadUtf8); }
+        if (lines.Count == 0) throw new InvalidDataException(Words.NoLines);
         return new TextLines(lines, count, bytes);
     }
 }
@@ -80,9 +80,9 @@ internal sealed partial class History
     private void CheckImportCapacity(List<Clip> list)
     {
         if (OverBudget(list))
-            throw new InvalidOperationException("内容超过本机容量，未导入任何记录。");
+            throw new InvalidOperationException(Words.ImportTooLarge);
         if (list.Count(c => !c.Protected) > Math.Max(Settings.Limit, items.Count(c => !c.Protected)))
-            throw new InvalidOperationException("超出普通历史上限，请先调高上限或导入普通分组。");
+            throw new InvalidOperationException(Words.MoreHistory);
     }
 
     public ImportCounts ImportLines(TextLines input, string key, CancellationToken token = default)

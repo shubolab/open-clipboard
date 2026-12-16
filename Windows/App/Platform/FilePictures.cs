@@ -44,7 +44,7 @@ internal static class FilePictures
     {
         token.ThrowIfCancellationRequested();
         if (!Supports(selected, saved))
-            throw new InvalidOperationException(saved ? "部分文件没有图片快照，请重新选择。" : "请选择最多 64 张本机图片。");
+            throw new InvalidOperationException(saved ? Words.MissingSnapshots : Words.LocalImageLimit);
         var results = new Dictionary<Clip, Entry[]>();
         long bytes = selected.Where(c => c.Kind == Kind.Image).Sum(c => (long)c.Cost);
         long pixels = selected.Where(c => c.Kind == Kind.Image).Sum(c => (long)c.Width * c.Height);
@@ -78,7 +78,7 @@ internal static class FilePictures
                         if (!Matches(paths[i], kind)) throw new InvalidDataException();
                         var (width, height) = Raster.Dimensions(data);
                         if (kind == RasterKind.Tiff && TiffPages.Count(data) != 1)
-                            throw new InvalidOperationException($"第 {number} 个文件是多页 TIFF，请先在预览中选择并复制当前页。");
+                            throw new InvalidOperationException(string.Format(Words.MultiPageTiff, number));
                         if ((long)width * height > MaxPixels || Animated(data, kind))
                             throw new InvalidDataException();
                         pixels += (long)width * height;
@@ -96,10 +96,10 @@ internal static class FilePictures
                     COMException or OverflowException or System.Security.Cryptography.CryptographicException)
                 {
                     token.ThrowIfCancellationRequested();
-                    string source = saved ? "图片快照不可用" : "图片文件不可用";
-                    string limit = FileSnapshot.Vector(paths[i]) ? "仅支持 512 KiB 以内的简单静态 SVG。" :
-                        "仅支持 16 MiB、1,600 万像素以内的单帧本机图片。";
-                    throw new InvalidOperationException($"第 {number} 个{source}。{limit}");
+                    string source = saved ? Words.SnapshotUnavailable : Words.ImageUnavailable;
+                    string limit = FileSnapshot.Vector(paths[i]) ? Words.SimpleSvgOnly :
+                        Words.SingleFrameOnly;
+                    throw new InvalidOperationException(string.Format(Words.FileAt, number, source, limit));
                 }
             }
         }
@@ -107,7 +107,7 @@ internal static class FilePictures
     }
 
     private static InvalidOperationException BatchTooLarge() =>
-        new("合并图片超过 24 MiB 或 9,600 万像素，请分批复制。");
+        new(Words.CombinedImagesLimit);
 
     private static bool Matches(string path, RasterKind kind) => Path.GetExtension(path).ToLowerInvariant() switch
     {

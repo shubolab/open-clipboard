@@ -20,19 +20,19 @@ internal static class TextOutput
 
     public static string Label(OutputFormat format) => format switch
     {
-        OutputFormat.Numbered => "编号列表",
-        OutputFormat.Dash => "短划线列表",
-        OutputFormat.Star => "星号列表",
-        OutputFormat.RemoveMarkers => "移除项目符号",
+        OutputFormat.Numbered => Words.Numbers,
+        OutputFormat.Dash => Words.Dashes,
+        OutputFormat.Star => Words.Asterisks,
+        OutputFormat.RemoveMarkers => Words.RemoveBullets,
         OutputFormat.Markdown => "Markdown",
-        OutputFormat.WebAddresses => "仅网址",
-        OutputFormat.WebTitles => "标题和网址",
-        OutputFormat.Paths => "完整路径",
-        OutputFormat.FilePictures => "嵌入图片文件",
-        OutputFormat.SnapshotPictures => "嵌入图片快照",
-        OutputFormat.RecordLink => "条目链接",
-        OutputFormat.Hex => "HEX 颜色",
-        OutputFormat.Rgb => "RGB 颜色",
+        OutputFormat.WebAddresses => Words.UrlsOnly,
+        OutputFormat.WebTitles => Words.TitlesAndUrls,
+        OutputFormat.Paths => Words.FullPaths,
+        OutputFormat.FilePictures => Words.EmbedFiles,
+        OutputFormat.SnapshotPictures => Words.EmbedSnapshots,
+        OutputFormat.RecordLink => Words.ClipLink,
+        OutputFormat.Hex => Words.HexColor,
+        OutputFormat.Rgb => Words.RgbColor,
         _ => throw new ArgumentOutOfRangeException(nameof(format))
     };
 
@@ -55,7 +55,7 @@ internal static class TextOutput
             token.ThrowIfCancellationRequested();
             string part = render(selected[i]);
             remaining -= Encoding.UTF8.GetByteCount(part);
-            if (remaining < 0) throw new InvalidOperationException("合并文字超过 32 MiB，请减少选中的条目。");
+            if (remaining < 0) throw new InvalidOperationException(Words.MergedTextLimit);
             parts[i] = part;
         }
         token.ThrowIfCancellationRequested();
@@ -83,7 +83,7 @@ internal static class TextOutput
     {
         string code = color.Trim().TrimStart('#').ToUpperInvariant();
         if (code.Length == 3) code = string.Concat(code.Select(c => new string(c, 2)));
-        if (code.Length != 6 || !code.All(Uri.IsHexDigit)) throw new InvalidDataException("颜色值无效。");
+        if (code.Length != 6 || !code.All(Uri.IsHexDigit)) throw new InvalidDataException(Words.BadColor);
         return "#" + code;
     }
 
@@ -144,7 +144,7 @@ internal static class TextOutput
         bool demo = false)
     {
         if (format == OutputFormat.RecordLink && selected.Length != 1)
-            throw new InvalidOperationException("复制条目链接时请单独选择一条记录。");
+            throw new InvalidOperationException(Words.OneClipLink);
         int remaining = Math.Min(MaxBytes, limit);
         var output = new StringBuilder();
         int number = 0;
@@ -152,7 +152,7 @@ internal static class TextOutput
         {
             token.ThrowIfCancellationRequested();
             int size = Encoding.UTF8.GetByteCount(value);
-            if (size > remaining) throw new InvalidOperationException("转换结果超过 32 MiB，请减少选中的条目。");
+            if (size > remaining) throw new InvalidOperationException(Words.ConversionLimit);
             remaining -= size;
             output.Append(value);
         }
@@ -173,7 +173,7 @@ internal static class TextOutput
                 case OutputFormat.WebTitles:
                 case OutputFormat.Markdown:
                     var links = Bookmark.For(item);
-                    if (!item.Editable || links.Length == 0) throw new InvalidOperationException("请选择有效的网页链接。");
+                    if (!item.Editable || links.Length == 0) throw new InvalidOperationException(Words.SelectValidUrl);
                     foreach (var link in links)
                     {
                         string title = links.Length == 1 && item.Title.Length > 0 ? item.Title : link.Title;
@@ -186,16 +186,16 @@ internal static class TextOutput
                     }
                     break;
                 case OutputFormat.Paths:
-                    if (item.Kind != Kind.Files) throw new InvalidOperationException("请选择文件记录。");
+                    if (item.Kind != Kind.Files) throw new InvalidOperationException(Words.SelectFiles);
                     foreach (string path in item.Paths) Join(path);
                     break;
                 case OutputFormat.Hex:
                 case OutputFormat.Rgb:
-                    if (item.Kind != Kind.Color) throw new InvalidOperationException("请选择颜色记录。");
+                    if (item.Kind != Kind.Color) throw new InvalidOperationException(Words.SelectColors);
                     Join(format == OutputFormat.Hex ? Hex(item.Text) : Rgb(item.Text));
                     break;
                 default:
-                    if (!item.Editable) throw new InvalidOperationException("请选择文字记录。");
+                    if (!item.Editable) throw new InvalidOperationException(Words.SelectText);
                     foreach (var line in Lines(item.Text))
                     {
                         token.ThrowIfCancellationRequested();
@@ -214,7 +214,7 @@ internal static class TextOutput
                     break;
             }
         }
-        if (output.Length == 0) throw new InvalidOperationException("没有可转换的内容。");
+        if (output.Length == 0) throw new InvalidOperationException(Words.NothingToConvert);
         return output.ToString();
     }
 }

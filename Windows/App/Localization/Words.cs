@@ -29,9 +29,13 @@ public static partial class Words
     public static string RuleActionsFormat => IsChinese ? "规则操作 · {0}" : "Rule actions · {0}";
     public static string EditRuleFormat => IsChinese ? "编辑规则 · {0}" : "Edit rule · {0}";
     public static string Close => IsChinese ? "关闭" : "Close";
+    public static string KeyConflictEnd => IsChinese ? "」。" : "”.";
     public static string EditSmart => IsChinese ? "编辑智能分组" : "Edit smart group";
     public static string RemovedNamed => IsChinese ? "{0} 条记录已移出「{1}」" : "Removed {0} from “{1}”";
     public static string ListSeparator => IsChinese ? "、" : ", ";
+    public static string Comma => IsChinese ? "，" : ", ";
+    public static string ExportExclusions => IsChinese ? "导出排除规则" : "Export exclusion rules";
+    public static string PlainTextLabel => IsChinese ? "纯文本" : "Plain text";
     internal static string Quoted(string label) => IsChinese ? $"「{label}」" : $"“{label}”";
     internal static string CountClips(int n) => IsChinese ? $"{n:N0} 条" : n == 1 ? "1 clip" : $"{n:N0} clips";
 

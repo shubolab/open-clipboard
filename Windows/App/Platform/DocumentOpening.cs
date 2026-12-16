@@ -36,22 +36,22 @@ internal static class DocumentOpening
     internal static async Task<Func<Task>> Prepare(string path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (Type(path) == null) throw new InvalidOperationException("此类型请先在资源管理器中定位。");
+        if (Type(path) == null) throw new InvalidOperationException(Words.RevealFirst);
         StorageFile file;
         try
         {
             LocalFile.Confirm(path, token);
             file = await StorageFile.GetFileFromPathAsync(path).AsTask(token).ConfigureAwait(false);
             if (!string.Equals(file.Path, path, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("文件位置已变更，请重新选择。");
+                throw new InvalidOperationException(Words.MovedFile);
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
-            throw new InvalidOperationException("找不到原文件，可能已被移动或删除。", e);
+            throw new InvalidOperationException(Words.MissingOriginal, e);
         }
         catch (Exception e) when (e is UnauthorizedAccessException or COMException or IOException)
         {
-            throw new InvalidOperationException("无法读取原文件。按 Ctrl+Shift+O 可在资源管理器中定位。", e);
+            throw new InvalidOperationException(Words.CannotReadOriginal, e);
         }
 
         // The caller revalidates selection and foreground ownership on the
@@ -63,9 +63,9 @@ internal static class DocumentOpening
             try { opened = await Launcher.LaunchFileAsync(file); }
             catch (Exception e) when (e is UnauthorizedAccessException or COMException or IOException)
             {
-                throw new InvalidOperationException("未能打开原文件，请先在资源管理器中定位。", e);
+                throw new InvalidOperationException(Words.LocateOriginal, e);
             }
-            if (!opened) throw new InvalidOperationException("未打开文件，按 Ctrl+Shift+O 可定位原文件。");
+            if (!opened) throw new InvalidOperationException(Words.FileNotOpened);
         };
     }
 

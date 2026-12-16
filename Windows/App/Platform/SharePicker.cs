@@ -25,7 +25,7 @@ internal static class SharePicker
         if (handle == IntPtr.Zero || !owner.IsVisible || !owner.IsActive)
             throw new OperationCanceledException();
         if (!DataTransferManager.IsSupported())
-            throw new InvalidOperationException("此系统不支持 Windows 共享。请复制或另存。");
+            throw new InvalidOperationException(Words.CannotShare);
         var interop = (IDesktopShare)WindowsRuntimeMarshal.GetActivationFactory(typeof(DataTransferManager));
         var iid = new Guid("A5CAEE9B-8708-49D1-8D36-67D25A8DA00C");
         var pointer = interop.GetForWindow(handle, ref iid);
@@ -49,7 +49,7 @@ internal static class SharePicker
         {
             interop.ShowShareUIForWindow(handle);
             if (await Task.WhenAny(supplied.Task, Task.Delay(12000)) != supplied.Task)
-                throw new InvalidOperationException("Windows 共享没有响应，请复制或另存。");
+                throw new InvalidOperationException(Words.ShareTimeout);
             await supplied.Task;
         }
         finally { manager.DataRequested -= Requested; }

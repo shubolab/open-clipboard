@@ -17,8 +17,8 @@ internal static class PanelKeys
 
     internal static string Label(PanelAction action) => action switch
     {
-        PanelAction.Previous => "上一个分组", PanelAction.Next => "下一个分组",
-        PanelAction.Choose => "快速选择分组", _ => "重置历史视图"
+        PanelAction.Previous => Words.PreviousGroup, PanelAction.Next => Words.NextGroup,
+        PanelAction.Choose => Words.QuickGroup, _ => Words.ResetView
     };
 
     internal static string Default(PanelAction action) => action switch
@@ -98,17 +98,17 @@ internal static class PanelKeys
     internal static string? Conflict(Preferences p, PanelAction action, string value)
     {
         if (value == "") return null;
-        if (!Parse(value, out var mods, out var key)) return "该组合受保护或不支持，请换一个组合。";
-        if (Reserved(p, mods, key)) return "此组合用于数字快选、切换格式或布局。";
+        if (!Parse(value, out var mods, out var key)) return Words.ReservedCombo;
+        if (Reserved(p, mods, key)) return Words.PanelKeyConflict;
         foreach (var other in HotKeys.Actions)
-            if (HotKeys.Get(p, other) == value) return "已用于全局快捷键「" + HotKeys.Label(other) + "」。";
+            if (HotKeys.Get(p, other) == value) return Words.GlobalConflictPrefix + HotKeys.Label(other) + Words.KeyConflictEnd;
         foreach (var other in Actions)
         {
             if (other == action) continue;
             var assigned = Get(p, other);
             if (value == assigned || assigned == Default(other) && value == Alias(other) ||
                 value == Default(action) && Alias(action) != "" && Alias(action) == assigned)
-                return "已用于「" + Label(other) + "」，请先改键或清除。";
+                return Words.ConflictPrefix + Label(other) + Words.ClearConflictSuffix;
         }
         return null;
     }

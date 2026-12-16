@@ -27,7 +27,7 @@ internal static partial class PasteNow
         public void Write(Stream destination, CancellationToken token = default, bool includeRules = false)
         {
             byte[] payload = includeRules ? withRules ?? throw TooLarge() : data;
-            if (payload.Length == 0) throw new InvalidOperationException("请选择一并导出排除规则。");
+            if (payload.Length == 0) throw new InvalidOperationException(Words.IncludeRules);
             for (int i = 0; i < payload.Length; i += 65536)
             {
                 token.ThrowIfCancellationRequested();
@@ -38,7 +38,7 @@ internal static partial class PasteNow
     }
 
     private static InvalidDataException TooLarge() =>
-        new("导出超过 32 MiB、10,000 条记录或 512 个分组。请改为分组导出。");
+        new(Words.PortableLimits);
 
     private sealed class Buffer(CancellationToken token) : MemoryStream
     {
@@ -67,7 +67,7 @@ internal static partial class PasteNow
         {
             var entry = load(clip);
             if (entry.Item.Digest != clip.Digest || entry.Attachment == null)
-                throw new InvalidOperationException("记录已更改或缺少原始数据，请重新导出。");
+                throw new InvalidOperationException(Words.ChangedPortable);
             if (clip.Kind == Kind.Pdf)
             {
                 if (!clip.MatchesPdf(entry.Attachment)) throw PdfData.Invalid();
@@ -110,11 +110,11 @@ internal static partial class PasteNow
     {
         token.ThrowIfCancellationRequested();
         var selected = scope == null ? null : groups.SingleOrDefault(g => g.Key == scope && g.CanAdd)
-            ?? throw new InvalidOperationException("请选择现有的普通分组或置顶列表。");
+            ?? throw new InvalidOperationException(Words.ChooseGroup);
         var clips = selected == null ? items : items.Where(c => selected.Matches(c, DateTime.Today)).ToArray();
         if (scope != null) rules = null;
         if (clips.Length == 0 && rules is not { Included.Length: > 0 })
-            throw new InvalidOperationException("当前范围没有可导出的条目。");
+            throw new InvalidOperationException(Words.EmptyExport);
         if (clips.Length > MaxItems) throw TooLarge();
 
         var apps = new Dictionary<string, Application>();

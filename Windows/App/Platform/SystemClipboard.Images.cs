@@ -68,6 +68,6 @@ internal static partial class SystemClipboard
             return;
         }
         if (input.Vector != null) return;
-        throw new InvalidDataException("图片损坏、过大或与声明格式不符。");
+        throw new InvalidDataException(Words.InvalidImage);
     }
 }

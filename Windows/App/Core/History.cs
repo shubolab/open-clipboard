@@ -92,7 +92,7 @@ internal sealed partial class History : IDisposable
     public void Save(Preferences settings, Clip[]? expected = null)
     {
         if (expected != null && !items.SequenceEqual(expected))
-            throw new InvalidOperationException("确认期间历史已变化。未清理，请核对后重试。");
+            throw new InvalidOperationException(Words.CleanupChanged);
         var next = settings.Clone();
         next.Validate();
         var usage = Usage.Retain(next.Rules);
@@ -131,9 +131,9 @@ internal sealed partial class History : IDisposable
         var nextUsage = hit == null ? Usage : Usage.Hit(hit);
         if (entries.Length > 0)
         {
-            if (entries.Length > Clip.MaxFiles) throw new InvalidDataException("一次最多接收 10,000 条记录。");
+            if (entries.Length > Clip.MaxFiles) throw new InvalidDataException(Words.TooManyClips);
             if (entries.Length > 1 && entries.Any(e => e.Item.Kind != Kind.Files))
-                throw new InvalidDataException("不支持的多项内容。");
+                throw new InvalidDataException(Words.UnsupportedBatch);
         }
         Change(list =>
         {
@@ -148,7 +148,7 @@ internal sealed partial class History : IDisposable
                 for (int i = 0; i < list.Count; ++i) byDigest.Add(list[i].Digest, i);
                 if (group?.CanAdd != true && entries.Count(e => !e.Item.Protected &&
                     (!byDigest.TryGetValue(e.Item.Digest, out int index) || !list[index].Protected)) > Settings.Limit)
-                    throw new InvalidOperationException("本批文件超过普通历史上限，请分批复制或调高上限。");
+                    throw new InvalidOperationException(Words.HistoryClipLimit);
             }
             long snapshotBytes = entries.Any(e => e.Snapshots.Length > 0) ? list.Sum(c => (long)c.SnapshotBytes) : 0;
             foreach (var entry in entries)
@@ -169,10 +169,10 @@ internal sealed partial class History : IDisposable
             if (nextUsage != Usage) SaveCounts(nextUsage);
             if (accepted.Count == 0) return;
             if (accepted.Count(c => !c.Protected) > Settings.Limit)
-                throw new InvalidOperationException("本批文件超过普通历史上限，请分批复制或调高上限。");
+                throw new InvalidOperationException(Words.HistoryClipLimit);
             Trim(list, Settings, accepted[0].Id);
             if (accepted.Count > 8 ? !new HashSet<Clip>(list).IsSupersetOf(accepted) : accepted.Any(c => !list.Contains(c)))
-                throw new InvalidOperationException("历史空间不足，未保存本批内容。");
+                throw new InvalidOperationException(Words.BatchFull);
             if (drop != null && group?.CanAdd == true && (drop.AtRow || group.Order.Length > 0))
             {
                 long[] order = drop.Arrange(group, list, accepted.Select(c => c.Id).ToArray());
@@ -197,7 +197,7 @@ internal sealed partial class History : IDisposable
                 added.Add(Upsert(list, entry, -1, entry.Snapshots.Length == 0 ? 0 : list.Sum(c => (long)c.SnapshotBytes), null));
             }
             if (list.Count(c => !c.Protected) > Settings.Limit || OverBudget(list))
-                throw new InvalidOperationException("历史空间不足，未添加示例。");
+                throw new InvalidOperationException(Words.SamplesFull);
         });
         return added.ToArray();
     }
@@ -237,7 +237,7 @@ internal sealed partial class History : IDisposable
             var item = items[current[i]];
             if (item.Digest != displayed[i].Digest ||
                 style == OutputFormat.SnapshotPictures && item.FileImages != displayed[i].FileImages)
-                throw new InvalidOperationException("选中的内容已变化，请重新选择。");
+                throw new InvalidOperationException(Words.ContentSelectionChanged);
         }
     }
 
@@ -246,7 +246,7 @@ internal sealed partial class History : IDisposable
         // The v1 image column holds encrypted PNG, PDF or native text formats.
         if (!clip.Attached) return new Entry(clip);
         using var row = db.Prepare("SELECT image FROM history WHERE id=?", clip.Id);
-        if (!row.Read()) throw new InvalidOperationException("这条记录已移除。");
+        if (!row.Read()) throw new InvalidOperationException(Words.ClipRemoved);
         byte[] bytes = Unprotect(row.Bytes(0));
         if (clip.Kind == Kind.Pdf && !clip.MatchesPdf(bytes)) throw PdfData.Invalid();
         return new Entry(clip, bytes);
@@ -273,7 +273,7 @@ internal sealed partial class History : IDisposable
         var selected = Resolve(ids);
         if (readPictures != null || PictureDocument.Supports(selected))
         {
-            if (editor) throw new InvalidOperationException("编辑器暂不支持嵌入图片。可按 Ctrl+C 合并复制到外部应用。");
+            if (editor) throw new InvalidOperationException(Words.NoEditorImages);
             Dictionary<Clip, Entry>? expanded = null;
             if (readPictures != null)
             {
@@ -284,7 +284,7 @@ internal sealed partial class History : IDisposable
                 {
                     if (item.Kind != Kind.Files) { blocks.Add(item); continue; }
                     if (!files.TryGetValue(item, out var images) || images.Length != item.FileCount)
-                        throw new InvalidDataException("未能读取全部图片，请重新选择。");
+                        throw new InvalidDataException(Words.UnreadableImages);
                     foreach (var image in images)
                     {
                         blocks.Add(image.Item);
@@ -306,7 +306,7 @@ internal sealed partial class History : IDisposable
         }
         var value = MergeSelection(selected, plain, token);
         if (editor && value.Item.Editable && value.Item.Text.Length > Clip.MaxText)
-            throw new InvalidOperationException("合并结果超过编辑器长度限制，请减少选中的条目。");
+            throw new InvalidOperationException(Words.EditorBatchLimit);
         return (value, null);
     }
 
@@ -349,7 +349,7 @@ internal sealed partial class History : IDisposable
         }
         if (selected.All(c => c.Kind == Kind.Files))
             return new Entry(Clip.FileSelection(selected));
-        throw new InvalidOperationException("可合并文字和图片，或选取多组文件。PDF 需单独复制。");
+        throw new InvalidOperationException(Words.BatchMedia);
     }
 
     public Entry Delete(long id) => DeleteMany([id])[0];
@@ -361,10 +361,10 @@ internal sealed partial class History : IDisposable
 
     public Removal Remove(long[] ids, bool fromHome)
     {
-        if (ids.Length > 10000) throw new InvalidOperationException("一次最多移除 10,000 条。");
+        if (ids.Length > 10000) throw new InvalidOperationException(Words.MaxRemove);
         var selected = Resolve(ids);
         if (fromHome && selected.Any(c => c.Hidden))
-            throw new InvalidOperationException("首页内容已变化，请重新选择。");
+            throw new InvalidOperationException(Words.HomeChanged);
         var hidden = selected.Where(c => fromHome && c.Groups.Length > 0).ToArray();
         var removing = new HashSet<long>(ids.Except(hidden.Select(c => c.Id)));
         var deleted = selected.Where(c => removing.Contains(c.Id)).Select(c => ReadFiles(c, deleting: true)).ToArray();
@@ -402,7 +402,7 @@ internal sealed partial class History : IDisposable
                 list.Add(clip);
                 restored++;
             }
-            if (OverBudget(list)) throw new InvalidOperationException("空间不足，未恢复记录。");
+            if (OverBudget(list)) throw new InvalidOperationException(Words.RestoreFull);
         });
         return restored;
     }
@@ -425,19 +425,19 @@ internal sealed partial class History : IDisposable
     {
         Clip old = Find(items, id);
         if (!old.Editable || old.Digest != expected)
-            throw new InvalidOperationException("原记录已改变，请将草稿另存为新记录。");
+            throw new InvalidOperationException(Words.SaveDraftAsNew);
         var entry = draft.Encode(old.Source);
         var edited = entry.Item.With(id, old.CopiedUtc, old.Pinned, sample: false,
             title: old.Title, groups: old.Groups, hidden: old.Hidden);
         if (edited.Digest == old.Digest) return old;
         if (Settings.ItemMiB > 0 && edited.Cost > Settings.ItemMiB * 1024L * 1024L)
-            throw new InvalidDataException("编辑后的文本超过单条大小上限。");
+            throw new InvalidDataException(Words.EditedTextLimit);
         if (items.Any(c => c.Id != id && c.Digest == edited.Digest))
-            throw new InvalidOperationException("历史中已有相同内容。");
+            throw new InvalidOperationException(Words.DuplicateContent);
         Change(list =>
         {
             edited = Replace(list, old, edited);
-            if (OverBudget(list)) throw new InvalidOperationException("文本保存空间不足，请先释放部分记录。");
+            if (OverBudget(list)) throw new InvalidOperationException(Words.TextStorageFull);
             if (old.HasFormatting || edited.HasFormatting)
                 db.Execute("UPDATE history SET image=? WHERE id=?", entry.Attachment == null ? null! : Protect(entry.Attachment), id);
         });
@@ -531,7 +531,7 @@ internal sealed partial class History : IDisposable
 
     private void DeleteRow(long id) => db.Execute("DELETE FROM history WHERE id=?", id);
     private static Clip Find(List<Clip> list, long id) =>
-        list.Find(c => c.Id == id) ?? throw new InvalidOperationException("这条记录已移除。");
+        list.Find(c => c.Id == id) ?? throw new InvalidOperationException(Words.ClipRemoved);
 
     private bool OverBudget(List<Clip> list) => new Capacity(list).Excess(Settings);
 

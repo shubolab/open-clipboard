@@ -15,7 +15,7 @@ internal static class Pictures
             BitmapCacheOption.None);
         int width = frame.PixelWidth, height = frame.PixelHeight;
         if (width <= 0 || height <= 0 || width > 32768 || height > 32768 || (long)width * height > 24000000)
-            throw new InvalidDataException("图片尺寸过大。");
+            throw new InvalidDataException(Words.ImageTooWide);
         return (width, height);
     }
 

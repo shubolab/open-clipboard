@@ -42,13 +42,13 @@ internal sealed class WebSession : IDisposable
             loaderLocated = true;
         }
         View = new WebView2 { AllowExternalDrop = false };
-        System.Windows.Automation.AutomationProperties.SetName(View, "网页预览");
+        System.Windows.Automation.AutomationProperties.SetName(View, Words.WebPreview);
     }
 
     internal async Task Open(Uri uri, bool auto, bool dark)
     {
         if (disposed || initializing || core != null || WebAddress.Parse(uri.AbsoluteUri) == null ||
-            auto && !WebAddress.Automatic(uri)) throw new InvalidOperationException("请检查网页地址。");
+            auto && !WebAddress.Automatic(uri)) throw new InvalidOperationException(Words.InvalidUrl);
         initializing = true;
         automatic = auto;
         try
@@ -63,14 +63,14 @@ internal sealed class WebSession : IDisposable
             var env = await CoreWebView2Environment.CreateAsync(null, root, options);
             if (disposed) return;
             if (!string.Equals(root, Path.GetFullPath(env.UserDataFolder).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("无法使用专用预览目录。");
+                throw new InvalidOperationException(Words.WebProfileUnavailable);
             var setup = env.CreateCoreWebView2ControllerOptions();
             setup.ProfileName = profile;
             setup.IsInPrivateModeEnabled = true;
             await View.EnsureCoreWebView2Async(env, setup);
             core = View.CoreWebView2;
             if (disposed) return;
-            if (!OwnProfile()) throw new InvalidOperationException("无法创建临时预览。");
+            if (!OwnProfile()) throw new InvalidOperationException(Words.TemporaryWebError);
             Configure(core, dark);
             core.Navigate(uri.AbsoluteUri);
         }
@@ -118,7 +118,7 @@ internal sealed class WebSession : IDisposable
         {
             e.Cancel = true;
             e.Handled = true;
-            Error("网页预览不下载文件，请在浏览器中打开。");
+            Error(Words.NoDownload);
         };
         page.DocumentTitleChanged += (_, _) => Later(() => TitleChanged?.Invoke());
         page.WindowCloseRequested += (_, _) => Later(() => Closed?.Invoke());
@@ -126,7 +126,7 @@ internal sealed class WebSession : IDisposable
         {
             if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or
                 CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
-                Error("网页加载中断，请重试。");
+                Error(Words.WebInterrupted);
         };
         page.FrameNavigationStarting += (_, e) =>
         {
@@ -140,7 +140,7 @@ internal sealed class WebSession : IDisposable
             if (address == null || automatic && !WebAddress.Automatic(address))
             {
                 e.Cancel = true;
-                Error("已停止跳转，请在浏览器中打开。");
+                Error(Words.RedirectStopped);
                 return;
             }
             latest = e.NavigationId;
@@ -183,7 +183,7 @@ internal sealed class WebSession : IDisposable
         // Give the download handler time to cancel the transfer and report
         // the specific reason before tearing down the browser.
         await Task.Delay(250);
-        if (!disposed && id == latest) Error("未能加载网页，请检查网络或在浏览器中打开。");
+        if (!disposed && id == latest) Error(Words.PageFailed);
     }
 
     private void Error(string message)

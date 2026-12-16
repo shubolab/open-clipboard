@@ -47,5 +47,5 @@ internal static class JsonEnvelope
         return start;
     }
 
-    private static InvalidDataException Invalid() => new("请选择完整、仅包含一份数据的 UTF-8 JSON 文件。");
+    private static InvalidDataException Invalid() => new(Words.OneJson);
 }

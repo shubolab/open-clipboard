@@ -12,9 +12,9 @@ internal sealed class PrivacyRow(Exclusion rule, RuleHit? hit)
 {
     public Exclusion Rule { get; } = rule;
     public string Label => Rule.Name != "" ? Rule.Name : Rule.Pattern.Replace('\r', ' ').Replace('\n', ' ');
-    public string HitLabel { get; } = hit == null ? "尚未命中" :
-        $"命中 {hit.Count:N0} 次  ·  {new DateTime(hit.LastUtc, DateTimeKind.Utc).ToLocalTime():MM-dd HH:mm}";
-    public string Accessible => Label + "，" + Rule.Summary + "，" + HitLabel;
+    public string HitLabel { get; } = hit == null ? Words.NoHits :
+        string.Format(Words.HitTotal, hit.Count, new DateTime(hit.LastUtc, DateTimeKind.Utc).ToLocalTime());
+    public string Accessible => string.Join(Words.Comma, Label, Rule.Summary, HitLabel);
 }
 
 public partial class PrivacyPage : UserControl
@@ -40,14 +40,14 @@ public partial class PrivacyPage : UserControl
         if (current != null) hits = current;
         if (!entries.SequenceEqual(prefs.Rules))
         {
-            Outcome.Text = "检查当前内容";
-            Formats.Text = "只读测试，不保存内容或增加命中次数。";
+            Outcome.Text = Words.CheckClipboard;
+            Formats.Text = Words.ReadOnlyTest;
             Formats.ToolTip = null;
         }
         entries = prefs.Rules;
         var rows = entries.Select(r => new PrivacyRow(r, hits.FirstOrDefault(h => h.Id == r.Id))).ToArray();
         Rules.ItemsSource = rows;
-        Count.Text = $"已启用 {entries.Count(r => r.Enabled)} / {entries.Length}";
+        Count.Text = string.Format(Words.RulesActive, entries.Count(r => r.Enabled), entries.Length);
         Empty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Rules.SelectedItem = rows.FirstOrDefault(r => r.Rule.Id == selected);
         Add.IsEnabled = Presets.IsEnabled = entries.Length < Exclusion.Limit;
@@ -74,13 +74,13 @@ public partial class PrivacyPage : UserControl
             var option = new MenuItem
             {
                 Header = rule.Name,
-                InputGestureText = existing != null ? "已添加" : rule.PresetId switch
+                InputGestureText = existing != null ? Words.Added : rule.PresetId switch
                 {
-                    "builtin.netease-uuremote" => "Mac 路径",
-                    "builtin.xiaomi-interconnect" => "同名格式",
+                    "builtin.netease-uuremote" => Words.MacPath,
+                    "builtin.xiaomi-interconnect" => Words.SameFormat,
                     _ => ""
                 },
-                ToolTip = existing != null ? "查看或修改已有规则，保留命中次数" : rule.Pattern
+                ToolTip = existing != null ? Words.ExistingRuleTip : rule.Pattern
             };
             option.Click += (_, _) =>
             {
@@ -91,7 +91,7 @@ public partial class PrivacyPage : UserControl
         }
         foreach (var option in Exclusion.Presets()) menu.Items.Add(Option(option));
         menu.Items.Add(new Separator());
-        var portable = new MenuItem { Header = "兼容 PasteNow" };
+        var portable = new MenuItem { Header = Words.PortableRule };
         foreach (var option in PasteNowCondition.Presets()) portable.Items.Add(Option(option));
         menu.Items.Add(portable);
         return menu;
@@ -100,8 +100,8 @@ public partial class PrivacyPage : UserControl
     private void ShowOptions(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu { PlacementTarget = Options, Placement = PlacementMode.Bottom };
-        var import = new MenuItem { Header = "导入内容规则…" };
-        var export = new MenuItem { Header = "导出内容规则…", IsEnabled = entries.Length > 0 };
+        var import = new MenuItem { Header = Words.ImportRulesMenu };
+        var export = new MenuItem { Header = Words.ExportRulesMenu, IsEnabled = entries.Length > 0 };
         import.Click += (_, _) => panel.TransferRules(true);
         export.Click += (_, _) => panel.TransferRules(false);
         menu.Items.Add(import);
@@ -120,7 +120,7 @@ public partial class PrivacyPage : UserControl
             case "edit": panel.EditExclusion(row.Rule); return;
             case "toggle": next[index] = row.Rule.Toggle(); break;
             case "remove":
-                if (!panel.Ask("删除这条排除规则及其命中统计？已有历史会保留。")) return;
+                if (!panel.Ask(Words.DeleteRuleQuestion)) return;
                 next.RemoveAt(index);
                 break;
             case "up" when index > 0: next.RemoveAt(index); next.Insert(index - 1, row.Rule); break;
@@ -164,12 +164,12 @@ public partial class PrivacyPage : UserControl
             if (command == "remove") option.SetResourceReference(ForegroundProperty, "Danger");
             menu.Items.Add(option);
         }
-        Append(row.Rule.Enabled ? "停用" : "启用", "toggle", key: "Space");
-        Append("编辑规则…", "edit", key: "Enter");
-        Append("上移", "up", index > 0, "Ctrl+↑");
-        Append("下移", "down", index < entries.Length - 1, "Ctrl+↓");
+        Append(row.Rule.Enabled ? Words.Disable : Words.Enable, "toggle", key: "Space");
+        Append(Words.EditRuleMenu, "edit", key: "Enter");
+        Append(Words.Up, "up", index > 0, "Ctrl+↑");
+        Append(Words.Down, "down", index < entries.Length - 1, "Ctrl+↓");
         menu.Items.Add(new Separator());
-        Append("删除规则…", "remove", key: "Del");
+        Append(Words.RemoveRule, "remove", key: "Del");
         menu.IsOpen = true;
     }
 
@@ -202,16 +202,16 @@ public partial class PrivacyPage : UserControl
     private async void TestClicked(object sender, RoutedEventArgs e)
     {
         Test.IsEnabled = false;
-        Outcome.Text = "正在检查…";
+        Outcome.Text = Words.CheckingNow;
         try
         {
             var result = await panel.ProbeClipboard();
             Outcome.Text = result.Outcome;
-            Formats.Text = result.Formats.Length == 0 ? "未读取内容" : string.Join("  ·  ", result.Formats);
+            Formats.Text = result.Formats.Length == 0 ? Words.NotRead : string.Join("  ·  ", result.Formats);
             Formats.ToolTip = Formats.Text.Length > 300 ? Formats.Text.Substring(0, 300) + "…" : Formats.Text;
             Highlight(result.Match);
         }
-        catch (Exception) { Outcome.Text = "暂时无法读取"; Formats.Text = "请检查剪贴板是否被占用。"; }
+        catch (Exception) { Outcome.Text = Words.CannotReadNow; Formats.Text = Words.CheckClipboardBusy; }
         finally { Test.IsEnabled = true; }
     }
 }

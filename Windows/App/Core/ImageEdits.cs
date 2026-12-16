@@ -24,7 +24,7 @@ internal sealed class MarkupPage
     internal static void Validate(int width, int height)
     {
         if (width < 1 || height < 1 || width > MaxEdge || height > MaxEdge || (long)width * height > MaxPixels)
-            throw new InvalidDataException("可编辑最长边 8,192 像素、总计 8,388,608 像素以内的图片。");
+            throw new InvalidDataException(Words.EditPixelLimit);
     }
 
     internal MarkupPage(BitmapSource image)

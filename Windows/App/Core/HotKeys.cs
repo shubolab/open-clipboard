@@ -23,13 +23,13 @@ internal static class HotKeys
 
     public static string Label(GlobalAction action) => action switch
     {
-        GlobalAction.History => "显示剪贴板历史",
-        GlobalAction.Plain => "快速粘贴为纯文本",
-        GlobalAction.Pause => "暂停或继续记录",
-        GlobalAction.Pointer => "在鼠标旁显示",
-        GlobalAction.ClearClipboard => "清空当前剪贴板",
-        GlobalAction.Inspector => "打开剪贴板查看器",
-        _ => "清空普通历史"
+        GlobalAction.History => Words.ToggleHistory,
+        GlobalAction.Plain => Words.QuickPlain,
+        GlobalAction.Pause => Words.ToggleRecording,
+        GlobalAction.Pointer => Words.ShowByPointer,
+        GlobalAction.ClearClipboard => Words.ClearCurrent,
+        GlobalAction.Inspector => Words.ShowInspector,
+        _ => Words.ClearRecent
     };
 
     public static string Get(Preferences p, GlobalAction action) => action switch
@@ -122,11 +122,11 @@ internal static class HotKeys
     public static string? Conflict(Preferences p, GlobalAction action, string value)
     {
         if (value == "" && action != GlobalAction.History) return null;
-        if (!TryParse(value, out _, out _)) return "该组合受保护或不支持，请换一个组合。";
-        if (Reserved(p, value)) return "此组合用于数字快选或切换复制格式，请更换组合键。";
-        if (PanelKeys.Owner(p, value) is { } local) return "已用于候选面板的「" + PanelKeys.Label(local) + "」。";
+        if (!TryParse(value, out _, out _)) return Words.ReservedCombo;
+        if (Reserved(p, value)) return Words.QuickBindingConflict;
+        if (PanelKeys.Owner(p, value) is { } local) return Words.PanelConflictPrefix + PanelKeys.Label(local) + Words.KeyConflictEnd;
         foreach (var other in Actions)
-            if (other != action && Get(p, other) == value) return "已用于「" + Label(other) + "」，请换一个组合。";
+            if (other != action && Get(p, other) == value) return Words.ConflictPrefix + Label(other) + Words.ConflictSuffix;
         return null;
     }
 

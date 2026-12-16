@@ -26,7 +26,7 @@ internal static partial class SystemClipboard
     internal static DroppedFormats InspectDrop(IDataObject source)
     {
         if (Offers(source, Private) || Offers(source, Ignore) || Offers(source, HistoryFlag))
-            throw new InvalidOperationException("来源应用带有隐私限制，无法查看。");
+            throw new InvalidOperationException(Words.PrivateSource);
         var snapshot = new DroppedFormats();
         var formats = new List<ClipFormat>
         {
@@ -63,7 +63,7 @@ internal static partial class SystemClipboard
                 // the original. Other representations can still be inspected.
             }
         }
-        if (snapshot.Formats.Length == 0) throw new InvalidDataException("请拖入文本、图片、文件或属性列表。");
+        if (snapshot.Formats.Length == 0) throw new InvalidDataException(Words.DropKinds);
         return snapshot;
     }
 

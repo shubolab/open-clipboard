@@ -35,7 +35,7 @@ internal sealed class TiffPages
         for (int start = Offset(index); start != 0; start = Offset(index))
         {
             if (start < 8 || start > data.Length - 6 || !seen.Add(start)) throw Invalid();
-            if (seen.Count > MaxPages) throw new InvalidDataException("TIFF 最多支持 256 页。");
+            if (seen.Count > MaxPages) throw new InvalidDataException(Words.TiffLimit);
             int count = Tags(start);
             if (count is < 1 or > 4096) throw Invalid();
             int end = start + 2 + count * 12;
@@ -59,5 +59,5 @@ internal sealed class TiffPages
         return count;
     }
 
-    private static InvalidDataException Invalid() => new("无法识别 TIFF 页面。");
+    private static InvalidDataException Invalid() => new(Words.UnknownTiff);
 }

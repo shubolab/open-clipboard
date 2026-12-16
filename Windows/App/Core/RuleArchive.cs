@@ -52,7 +52,7 @@ internal static class RuleArchive
 
         internal Exclusion ToRule()
         {
-            if (!Guid.TryParseExact(id, "D", out Guid uuid)) throw new InvalidDataException("规则标识无效。");
+            if (!Guid.TryParseExact(id, "D", out Guid uuid)) throw new InvalidDataException(Words.BadRuleId);
             return new Exclusion((ExclusionField)Array.IndexOf(Fields, field),
                 (Comparison)Array.IndexOf(Operations, operation), pattern, name ?? "", caseSensitive, isEnabled,
                 uuid.ToString("N"), pasteNowKind, pasteNowKind == null ? null : presetID);
@@ -65,14 +65,14 @@ internal static class RuleArchive
         using var data = new MemoryStream();
         new DataContractJsonSerializer(typeof(Envelope)).WriteObject(data,
             new Envelope { rules = rules.Select(r => new Item(r)).ToArray() });
-        if (data.Length > ByteLimit) throw new InvalidDataException("排除规则文件超过 1 MiB。");
+        if (data.Length > ByteLimit) throw new InvalidDataException(Words.RuleFileLimit);
         data.Position = 0;
         data.CopyTo(file);
     }
 
     internal static Exclusion[] Read(Stream file)
     {
-        if (!file.CanSeek || file.Length > ByteLimit) throw new InvalidDataException("请选择不超过 1 MiB 的 JSON 规则文件。");
+        if (!file.CanSeek || file.Length > ByteLimit) throw new InvalidDataException(Words.ChooseRuleFile);
         var limits = new XmlDictionaryReaderQuotas
         {
             MaxDepth = 12, MaxArrayLength = 256, MaxStringContentLength = 4096,
@@ -88,15 +88,15 @@ internal static class RuleArchive
             var serializer = new DataContractJsonSerializer(typeof(Envelope));
             if (serializer.ReadObject(reader) is not Envelope data || data.format != Identity || data.version != 1 ||
                 data.rules == null || data.rules.Any(item => item == null) || reader.Read())
-                throw new InvalidDataException("请选择 Open Clipboard 的第 1 版内容排除规则文件。");
-            if (data.rules.Length > Exclusion.Limit) throw new InvalidDataException("排除规则数量超过 128 条。");
+                throw new InvalidDataException(Words.RuleVersion);
+            if (data.rules.Length > Exclusion.Limit) throw new InvalidDataException(Words.TooManyRules);
             var result = data.rules.Select(item => item.ToRule()).ToArray();
             Exclusion.CheckAll(result);
             return result;
         }
         catch (Exception error) when (error is SerializationException or XmlException or ArgumentException or FormatException)
         {
-            throw new InvalidDataException("无法读取规则，请检查文件格式。");
+            throw new InvalidDataException(Words.ReadRulesError);
         }
     }
 
