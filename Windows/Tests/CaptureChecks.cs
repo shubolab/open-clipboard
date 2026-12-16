@@ -26,6 +26,29 @@ internal static partial class Program
         var code = Exclusion.Presets()[0];
         options.Rules = [keyword, filename, folder, html, app, code];
         options.Validate();
+        var file = new MemoryStream();
+        RuleArchive.Write(file, options.Rules);
+        var json = Encoding.UTF8.GetString(file.ToArray());
+        Check(json.Contains("dev.openclipboard.content-exclusions") && json.Contains("filenameGlob") &&
+            json.Contains("regularExpression") && json.Contains("isEnabled"), "macOS rule envelope fields");
+        Exclusion[] Read(string value) => RuleArchive.Read(new MemoryStream(Encoding.UTF8.GetBytes(value)));
+        var imported = Read(json);
+        Check(imported.Select(r => r.Id).SequenceEqual(options.Rules.Select(r => r.Id)) &&
+            imported.Zip(options.Rules, (left, right) => left.SameAs(right)).All(ok => ok), "cross-platform rule round trip");
+        const string common = """
+        {"format":"dev.openclipboard.content-exclusions","version":1,
+         "rules":[{"id":"C7632249-5BE2-42F5-B8E1-B51A9B166D86","isEnabled":false,"operation":"contains",
+                   "field":"text","pattern":"内部","name":"内部资料","caseSensitive":true,"presetID":null}]}
+        """;
+        Check(Read(common).Single() is { Pattern: "内部", Enabled: false, CaseSensitive: true }, "macOS UUID and disabled state");
+        Check(RuleArchive.Merge([keyword.Toggle()], imported).Length == imported.Length &&
+            !RuleArchive.Merge([keyword.Toggle()], imported)[0].Enabled, "local switches survive rule merge");
+        Fails<InvalidDataException>(() => Read(common.Replace("contains", "unknown")), "unknown operation");
+        Fails<InvalidDataException>(() => Read(common.Replace("contains", "filenameGlob")), "glob only applies to filenames");
+        Fails<InvalidDataException>(() => Read(common.Replace("\"version\":1", "\"version\":2")), "reject unknown formats");
+        Fails<InvalidDataException>(() => Read("{}"), "reject missing rule properties");
+        Fails<InvalidDataException>(() => Read(common + "junk"), "reject trailing garbage");
+        Fails<InvalidDataException>(() => Read(new string(' ', 1048577)), "rule byte limit");
         var note = new CaptureInput("example", ["CF_UNICODETEXT"]) { Text = "One private line" };
         var block = note.Filter(options);
         Check(block.Match == keyword.Id && block.Entries.Length == 0 && !block.Outcome.Contains("private"), "case-insensitive block, no payload");

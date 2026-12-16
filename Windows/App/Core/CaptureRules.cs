@@ -55,6 +55,8 @@ internal sealed class Exclusion
             throw new InvalidDataException("请检查规则名称和条件。");
         if (string.IsNullOrEmpty(Pattern) || Pattern.IndexOf('\0') >= 0 || Encoding.UTF8.GetByteCount(Pattern) > PatternLimit)
             throw new InvalidDataException("匹配内容不能为空，最多 1,024 个 UTF-8 字节。");
+        if (Comparison == Comparison.Glob && Field != ExclusionField.FileName)
+            throw new InvalidDataException("通配符仅支持文件名，请选择其他匹配方式。");
         if (Comparison is Comparison.Regex or Comparison.Glob)
         {
             try { _ = Expression; }
