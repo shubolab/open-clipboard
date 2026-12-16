@@ -8,8 +8,28 @@
     <DockPanel x:Name="Summary" Margin="2,0,2,14">
       <Button x:Name="ViewChoice" DockPanel.Dock="Right" Content="显示格式" Click="SwitchStyle" Visibility="Collapsed"
               Style="{StaticResource Flat}" Height="25" Padding="8,0" Margin="9,0,0,0" Foreground="{DynamicResource Accent}" FontSize="12"/>
-      <TextBlock x:Name="When" VerticalAlignment="Center" DockPanel.Dock="Right" Style="{StaticResource Small}" Margin="10,0,0,0"/>
-      <TextBlock x:Name="Info" VerticalAlignment="Center" Foreground="{DynamicResource Secondary}" TextTrimming="CharacterEllipsis"/>
+      <Grid>
+        <DockPanel>
+          <TextBlock x:Name="When" VerticalAlignment="Center" DockPanel.Dock="Right" Style="{StaticResource Small}" Margin="10,0,0,0"/>
+          <ui:Symbol Kind="Grip" Width="16" Height="16" Margin="0,0,4,0" Visibility="{Binding Visibility,ElementName=DetachHandle}"
+                     Foreground="{DynamicResource Muted}"/>
+          <TextBlock x:Name="Info" VerticalAlignment="Center" Foreground="{DynamicResource Secondary}" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+        <Thumb x:Name="DetachHandle" Visibility="Collapsed" Cursor="SizeAll" Focusable="False"
+               AutomationProperties.Name="拖出独立预览" AutomationProperties.AcceleratorKey="Ctrl+Shift+P">
+          <Thumb.Template>
+            <ControlTemplate TargetType="Thumb">
+              <Border x:Name="Over" CornerRadius="4" Background="Transparent"/>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Over" Property="Background" Value="{DynamicResource Accent}"/>
+                  <Setter TargetName="Over" Property="Opacity" Value="0.08"/>
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Thumb.Template>
+        </Thumb>
+      </Grid>
     </DockPanel>
     <StackPanel Grid.Row="1">
     <Border x:Name="FindBar" Visibility="Collapsed" CornerRadius="9" Background="{DynamicResource Card}"

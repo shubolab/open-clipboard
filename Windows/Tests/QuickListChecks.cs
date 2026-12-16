@@ -151,6 +151,7 @@ internal static partial class Program
         Pump();
         Check(!panel.QuickPane.IsVisible && !panel.QuickListButton.IsVisible && panel.Page.IsVisible, "no candidates when editing");
         panel.ShowHistory();
+        CheckDraggedReader(panel, At(0));
         panel.Hide();
         panel.Disconnect();
         panel.Close();
@@ -181,6 +182,58 @@ internal static partial class Program
         panel.Hide();
         panel.Disconnect();
         panel.Close();
+    }
+
+    private static void CheckDraggedReader(MainWindow panel, Row row)
+    {
+        var previous = SystemClipboard.Sequence;
+        var before = Application.Current.Windows.OfType<PinnedPreview>().Count();
+        panel.Detail(row, false);
+        Pump();
+        var detail = (DetailPage)panel.Page.Content;
+        var grip = detail.DetachHandle;
+        Check(grip.IsVisible && grip.ActualWidth > 80 && grip.ActualHeight > 12, "header has a visible drag target");
+        void Begin(double x)
+        {
+            grip.RaiseEvent(new DragStartedEventArgs(5, 5) { RoutedEvent = Thumb.DragStartedEvent });
+            grip.RaiseEvent(new DragDeltaEventArgs(x, 0) { RoutedEvent = Thumb.DragDeltaEvent });
+        }
+        void Drop(double x, bool canceled = false)
+        {
+            grip.RaiseEvent(new DragCompletedEventArgs(x, 0, canceled) { RoutedEvent = Thumb.DragCompletedEvent });
+            Pump();
+        }
+        Begin(2);
+        Drop(2);
+        Begin(60);
+        Drop(60, true);
+        Begin(-120);
+        KeyDown(panel, Key.Escape);
+        Drop(-120);
+        Check(panel.Page.Content == detail && Application.Current.Windows.OfType<PinnedPreview>().Count() == before,
+            "tiny movements, capture loss and Escape never detach a reader");
+        Begin(88);
+        panel.QuickList.SelectedIndex = 1;
+        Drop(88);
+        Check(panel.Page.Content != detail && Application.Current.Windows.OfType<PinnedPreview>().Count() == before,
+            "a delayed drop cannot detach a different record");
+        panel.QuickList.SelectedIndex = 0;
+        Pump();
+        grip = ((DetailPage)panel.Page.Content!).DetachHandle;
+        Begin(98);
+        Drop(98);
+        var view = panel.GetPreview(row);
+        Check(panel.Page.Content == null && view.IsVisible && view.Topmost && view.Detail.ItemId == row.Clip.Id &&
+            !view.Detail.DetachHandle.IsVisible && panel.Browser.IsVisible, "drop opens the chosen record and restores history");
+        panel.Detail(row, false);
+        Pump();
+        grip = ((DetailPage)panel.Page.Content!).DetachHandle;
+        Begin(90);
+        Drop(90);
+        Check(panel.GetPreview(row) == view && Application.Current.Windows.OfType<PinnedPreview>().Count() == before + 1 &&
+            previous == SystemClipboard.Sequence, "reuse one preview without writing clipboard data");
+        view.Close();
+        Pump();
     }
 
     private static void CheckPopupReader(SerialWorker worker, bool screenshots)

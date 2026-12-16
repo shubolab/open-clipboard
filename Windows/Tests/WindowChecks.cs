@@ -219,6 +219,11 @@ internal static partial class Program
             PanelPlacement.ReaderFrame(small, new(-21500, -21500, 436, 500), 1) == null, "small screen and offscreen fallback");
         var limited = PanelPlacement.ReaderFrame(small, new(582, 12, 436, 600), 1.25)!.Value;
         Check(small.Contains(limited) && limited.Width == 1000 && limited.Right == 1012, "fit available work area exactly");
+        var placed = PanelPlacement.DroppedPreview(area, size, new(-1200, 100), 1.5);
+        Check(placed.Left == -1365 && placed.Top == 61 && placed.Size == size, "drop a scaled preview by its title bar");
+        Check(PanelPlacement.DroppedPreview(area, size, new(-1, 790), 1.0).Right == -12 &&
+            PanelPlacement.DroppedPreview(area, size, new(-2000, -200), 2.0).Location == new System.Drawing.Point(-1988, -188),
+            "clamp dropped previews to both taskbar edges");
         Check(layout.Desired(first, true, 1000).Width == 806 && !layout.HideSidebar, "immutable layout snapshots");
         using (var history = new History(path))
         {

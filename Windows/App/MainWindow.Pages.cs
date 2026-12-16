@@ -58,6 +58,7 @@ public partial class MainWindow
 
     private void ShowPage(UserControl? content, string heading)
     {
+        CancelPreviewDrag();
         Targets.Cancel(this);
         CancelShare(this);
         pending?.Cancel();
@@ -163,6 +164,7 @@ public partial class MainWindow
         var detail = new DetailPage(row, edit, readingPosition);
         if (row != null && !edit)
         {
+            BindDetach(detail);
             detail.BindContent(this, row);
             detail.SetDestination(CanPaste ? TargetName : null);
             detail.PasteRequested += () =>

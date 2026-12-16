@@ -152,6 +152,7 @@ public partial class MainWindow : Window
         StateChanged += (_, _) => StateChangedByUser();
         Deactivated += (_, _) =>
         {
+            CancelPreviewDrag();
             if (!switchingMode && returnTarget != null)
             {
                 returnTarget = null;
@@ -265,6 +266,7 @@ public partial class MainWindow : Window
     internal void Disconnect()
     {
         exiting = true;
+        CancelPreviewDrag();
         (Page.Content as DetailPage)?.CancelPicture();
         CancelTitles();
         foreach (var preview in previews.Values.ToArray()) preview.Close();

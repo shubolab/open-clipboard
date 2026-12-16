@@ -147,6 +147,26 @@ internal static class PanelPlacement
         SetWindowPos(hwnd, IntPtr.Zero, rect.X, rect.Y, rect.Width, rect.Height, 0x14);
     }
 
+    internal static Rectangle DroppedPreview(Rectangle area, Size size, Point point, double scale)
+    {
+        var fitted = Calculate(area, size, Point.Empty, false);
+        int x = point.X - (int)Math.Round(110 * scale);
+        int y = point.Y - (int)Math.Round(26 * scale);
+        fitted.X = Math.Max(area.Left + Gap, Math.Min(x, area.Right - Gap - fitted.Width));
+        fitted.Y = Math.Max(area.Top + Gap, Math.Min(y, area.Bottom - Gap - fitted.Height));
+        return fitted;
+    }
+
+    public static void PlaceDroppedPreview(IntPtr window, Point point, WindowLayout layout)
+    {
+        var area = Screen.FromPoint(point).WorkingArea;
+        double scale = Scale(area);
+        var (width, height) = layout.PreviewSize;
+        var size = new Size((int)Math.Round(width * scale), (int)Math.Round(height * scale));
+        var frame = DroppedPreview(area, size, point, scale);
+        SetWindowPos(window, IntPtr.Zero, frame.X, frame.Y, frame.Width, frame.Height, 0x14);
+    }
+
     public static void PlacePreview(IntPtr window, IntPtr origin, WindowLayout layout, int index)
     {
         if (origin == IntPtr.Zero || !GetWindowRect(origin, out var owner)) return;

@@ -629,6 +629,12 @@ public partial class MainWindow
     {
         if (e.Key is Key.ImeProcessed or Key.DeadCharProcessed || menuOpen) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (draggingPreview != null)
+        {
+            if (key == Key.Escape) CancelPreviewDrag();
+            e.Handled = true;
+            return;
+        }
         if (TransferHost.Content is ImageChoicePage images)
         {
             images.HandleKey(e);

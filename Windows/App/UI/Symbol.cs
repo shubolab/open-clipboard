@@ -11,6 +11,7 @@ public sealed class Symbol : Control
 {
     private static readonly Dictionary<string, Geometry> Icons = new()
     {
+        ["Grip"] = Icon("M8 5 H8.1 M16 5 H16.1 M8 12 H8.1 M16 12 H16.1 M8 19 H8.1 M16 19 H16.1"),
         ["Inspect"] = Icon("M8 5 H6 Q4 5 4 7 V19 Q4 21 6 21 H12 M16 5 H18 Q20 5 20 7 V10 M9 3 H15 Q16 3 16 4 V6 H8 V4 Q8 3 9 3 M8 10 H13 M19 16 A4 4 0 1 0 11 16 A4 4 0 1 0 19 16 M18 19 L21 22"),
         ["Refresh"] = Icon("M20 4 V10 H14 M4 20 V14 H10 M20 10 A8.2 8.2 0 0 0 5.1 7 M4 14 A8.2 8.2 0 0 0 18.9 17"),
         ["Search"] = Icon("M17 10 A7 7 0 1 1 3 10 A7 7 0 1 1 17 10 M15 15 L21 21"),
@@ -95,7 +96,7 @@ public sealed class Symbol : Control
     protected override void OnRender(DrawingContext context)
     {
         if (Kind == null || !Icons.TryGetValue(Kind, out var shape)) return;
-        var pen = new Pen(Foreground, Kind == "More" ? 3.5 : 1.85)
+        var pen = new Pen(Foreground, Kind is "More" or "Grip" ? 3.5 : 1.85)
         {
             StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round
         };

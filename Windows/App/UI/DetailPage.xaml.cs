@@ -53,6 +53,7 @@ public partial class DetailPage : UserControl
         Summary.Visibility = row == null || (Local != null && ActualHeight < 376) || (initialAddress != null && ActualHeight < 345) ? Visibility.Collapsed : Visibility.Visible;
         Info.Text = row == null ? "" : row.Clip.Title == "" ? row.Meta : row.Clip.Title + "  ·  " + row.Meta;
         Info.ToolTip = Info.Text;
+        DetachHandle.ToolTip = Info.Text + "\n拖动到想要的位置，松开后打开独立预览  Ctrl+Shift+P";
         copiedUtc = row?.Clip.CopiedUtc;
         RefreshTime();
         if (row != null) Local?.UpdateClip(row.Clip);
