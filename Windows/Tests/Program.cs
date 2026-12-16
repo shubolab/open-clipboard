@@ -43,6 +43,12 @@ internal static partial class Program
                 Console.WriteLine($"PASS large history ({checks} assertions)");
                 return 0;
             }
+            if (args.Contains("--share"))
+            {
+                CheckShare(Path.Combine(temp, "share"));
+                Console.WriteLine($"PASS native share packages ({checks} assertions)");
+                return 0;
+            }
             if (!args.Contains("--raster"))
             {
                 CheckPdfRendering();
@@ -79,6 +85,7 @@ internal static partial class Program
             CheckPasteNow(Path.Combine(temp, "pastenow"));
             CheckDatabaseSearch();
             CheckStorage(Path.Combine(temp, "storage"));
+            CheckShare(Path.Combine(temp, "share"));
             CheckOutputs();
             CheckBookmarks(Path.Combine(temp, "bookmarks"));
             CheckClipLinks(Path.Combine(temp, "links"));

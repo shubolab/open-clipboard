@@ -33,7 +33,8 @@ internal static class LocalFile
     private const uint Blocked = ReparsePoint | Offline | RecallOnOpen | RecallOnDataAccess;
     private static InvalidDataException NotLocal() => new("只支持本机文件，跳过网络、链接及云端占位文件。");
 
-    public static (byte[] Bytes, long Size) Read(string path, int limit, bool prefix, CancellationToken token)
+    // Verify the local path and its parents without reading the file.
+    internal static void Confirm(string path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!Candidate(path)) throw NotLocal();
@@ -51,11 +52,15 @@ internal static class LocalFile
             if ((flags & Blocked) != 0) throw NotLocal();
             if (i == path.Length)
             {
-                if ((flags & Directory) != 0) throw new InvalidDataException("文件夹仅显示路径。");
+                if ((flags & Directory) != 0) throw new InvalidDataException("不支持文件夹，请选择单个文件。");
                 break;
             }
         }
+    }
 
+    public static (byte[] Bytes, long Size) Read(string path, int limit, bool prefix, CancellationToken token)
+    {
+        Confirm(path, token);
         using var handle = CreateFile(path, 0x80000000 /* GENERIC_READ */, FileShare.Read | FileShare.Delete,
             IntPtr.Zero, FileMode.Open, OpenReparsePoint | OpenNoRecall, IntPtr.Zero);
         if (handle.IsInvalid) throw new IOException("文件无法读取。");
