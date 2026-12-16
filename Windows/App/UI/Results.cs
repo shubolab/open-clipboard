@@ -185,13 +185,19 @@ internal sealed class Row : INotifyPropertyChanged
 
     public static string DisplaySource(string process) => SmartRule.SourceName(process);
 
-    private static string Snippet(string value, string[] terms)
+    internal static (int Start, int Length) SnippetRange(string value, string[] terms)
     {
         int first = terms.Select(term => Results.Index(value, term)).Where(i => i >= 0).DefaultIfEmpty(0).Min();
         int start = first > 24 ? first - 10 : 0;
         if (start > 0 && char.IsLowSurrogate(value[start])) start--;
         int length = Math.Min(value.Length - start, 250);
         if (length > 0 && char.IsHighSurrogate(value[start + length - 1])) length--;
+        return (start, length);
+    }
+
+    private static string Snippet(string value, string[] terms)
+    {
+        var (start, length) = SnippetRange(value, terms);
         string text = White.Replace(value.Substring(start, length), " ").Trim();
         return (start == 0 ? "" : "…") + text + (start + length < value.Length ? "…" : "");
     }
@@ -219,7 +225,7 @@ public sealed partial class CaptionBlock : TextBlock
 
     private async void LoadStyles(Row? row)
     {
-        if (row == null || !row.Clip.HasFormatting || row.Terms.Length != 0 || row.Clip.Kind != Kind.Text ||
+        if (row == null || !row.Clip.HasFormatting || row.Clip.Kind != Kind.Text ||
             row.Clip.Text.Length > 65536 || Application.Current.MainWindow is not MainWindow panel) return;
         // Let layout recycle cells first. Never queue work for off-screen rows.
         await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
@@ -231,9 +237,9 @@ public sealed partial class CaptionBlock : TextBlock
             var preview = new StyledText.Builder();
             if (row.Clip.Title != "") preview.Add(row.Clip.Title + "  ·  ");
             bool space = false, first = true;
-            int limit = Math.Min(250, value.Text.Length);
-            if (limit > 0 && char.IsHighSurrogate(value.Text[limit - 1])) limit--;
-            foreach (var (part, style) in value.Slice(0, limit).Pieces)
+            var (start, length) = Row.SnippetRange(value.Text, row.Terms);
+            if (start > 0) preview.Add("…");
+            foreach (var (part, style) in value.Slice(start, length).Pieces)
             {
                 foreach (char c in part)
                 {
@@ -243,13 +249,38 @@ public sealed partial class CaptionBlock : TextBlock
                     preview.Add(c, style);
                 }
             }
-            if (limit < value.Text.Length) preview.Add("…");
+            if (start + length < value.Text.Length) preview.Add("…");
             var snippet = preview.Build();
             if (snippet.Text != row.Caption || snippet.Pieces.Count > 96) return;
+            if (row.Terms.Length > 0) snippet = HighlightSnippet(snippet, row.Terms);
             Inlines.Clear();
             PreviewColors.Bind(this, Inlines, snippet);
         }
         catch (Exception) { /* A stale attachment must leave the ordinary caption usable. */ }
+    }
+
+    internal static StyledText HighlightSnippet(StyledText snippet, string[] terms)
+    {
+        var result = new StyledText.Builder();
+        int next = 0;
+        while (next < snippet.Text.Length)
+        {
+            var (start, length) = Results.Match(snippet.Text, terms, next, false);
+            if (start < next || length == 0) break;
+            if (start + length < snippet.Text.Length && char.IsLowSurrogate(snippet.Text[start + length])) length++;
+            result.Add(snippet.Slice(next, start - next));
+            foreach (var (part, style) in snippet.Slice(start, length).Pieces)
+            {
+                var marked = style;
+                marked.Paper = 0xFFE8A0;
+                marked.Ink = 0x54360A;
+                result.Add(part, marked);
+            }
+            next = start + length;
+        }
+        if (next == 0) return snippet;
+        result.Add(snippet.Slice(next, snippet.Text.Length - next));
+        return result.Build();
     }
 
     private void Render(Row? row)

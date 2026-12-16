@@ -23,7 +23,7 @@ internal static partial class Program
         Dispatcher.PushFrame(frame);
     }
 
-    private static void CheckUi(string path, bool screenshots, SerialWorker worker)
+    private static void CheckUi(string path, bool screenshots, SerialWorker worker, bool richOnly)
     {
         var screen = new System.Drawing.Rectangle(-1920, -50, 1920, 1040);
         var size = new System.Drawing.Size(545, 920);
@@ -74,6 +74,14 @@ internal static partial class Program
         CheckIntroductionUi(panel, history, worker, Render);
         panel.AddSamples();
         WaitFor(() => panel.CanUndoSamples && panel.List.Items.Count == 8, "sample batch undo offered");
+        if (richOnly)
+        {
+            CheckRichView(panel, history, worker, Render);
+            panel.Hide();
+            panel.Disconnect();
+            panel.Close();
+            return;
+        }
         panel.HandleAction("Delete", (Row)panel.List.Items[1]);
         WaitFor(() => panel.List.Items.Count == 7 && panel.ToastText.Text.Contains("已删除"), "separate deletion alongside sample undo");
         panel.UndoLast();
@@ -442,7 +450,7 @@ internal static partial class Program
         CheckGroupUi(panel, history, Render);
         CheckDatabaseUi(panel, history, screenshots);
         CheckPreviews(panel, history, screenshots);
-        CheckRichView(panel, history, Render);
+        CheckRichView(panel, history, worker, Render);
         CheckTextEditor(panel, history, screenshots);
         panel.Hide();
         panel.Disconnect();

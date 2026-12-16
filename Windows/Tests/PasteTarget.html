@@ -225,6 +225,8 @@
           ' · 加粗 ' + styles.some(style => Number(style.fontWeight) >= 600) +
           ' · 斜体 ' + styles.some(style => style.fontStyle === 'italic' || style.fontStyle === 'oblique') +
           ' · 下划线 ' + styles.some(style => style.textDecorationLine.includes('underline')) +
+          (raw === '速写本' ? ' · ' + (styles.some(style => style.color === 'rgb(10, 101, 101)' &&
+            style.backgroundColor === 'rgb(255, 235, 172)') ? '选区的文字和底色原样保留' : '检查选区文字和底色') : '') +
           ' · 链接 ' + (id === 'rich' ? $('rich').querySelectorAll('a[href]').length : 0);
       });
     });

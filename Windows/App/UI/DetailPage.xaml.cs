@@ -26,7 +26,7 @@ public partial class DetailPage : UserControl
     internal TargetPane? Overview => FileHost.Content as TargetPane;
     internal TargetPicker? Picker => Chooser.Content as TargetPicker;
     internal bool HasManualSelection => Local is { Document.IsKeyboardFocusWithin: true } pane
-        ? pane.Document.SelectionLength > 0 : FormattedView ? !RichBody.Selection.IsEmpty : !autoSelected && Body.SelectionLength > 0;
+        ? pane.Document.SelectionLength > 0 : !autoSelected && (FormattedView ? !RichBody.Selection.IsEmpty : Body.SelectionLength > 0);
     internal long? ItemId { get; }
     internal string? Digest { get; private set; }
     internal bool Paged => sections.Count > 1;
@@ -61,7 +61,13 @@ public partial class DetailPage : UserControl
         UpdateInfo(row);
         Body.IsReadOnly = !editing;
         if (!editing && row?.Targets is { Count: > 0 }) targets = row.Targets;
-        sections = targets == null ? new TextSections(row?.Clip.Text ?? "", !editing) : new TextSections(targets.Preview());
+        string text = row?.Clip.Text ?? "";
+        // The formatted WPF document uses Windows line endings. Use the same
+        // UTF-16 positions for the plain view and for an early search before
+        // the attachment arrives. Clipboard output still reads the original.
+        if (!editing && targets == null && row?.Clip.HasFormatting == true && text.Length <= TextSections.Size)
+            text = StyledText.Plain(text).WindowsLines().Text;
+        sections = targets == null ? new TextSections(text, !editing) : new TextSections(targets.Preview());
         fullText = sections.Text;
         Paging.Visibility = Paged ? Visibility.Visible : Visibility.Collapsed;
         if (targets != null)
@@ -100,21 +106,24 @@ public partial class DetailPage : UserControl
             FindHint.Text = targets.Files ? "在路径中查找" : "在标题、说明和网址中查找";
             FindButton.ToolTip = FindHint.Text + "  Ctrl+F";
         }
-        int start = resume ? from!.Body.SelectionStart : 0;
-        int length = resume ? from!.Body.SelectionLength : 0;
-        double offset = resume ? from!.Body.VerticalOffset : 0;
+        (int start, int length) = resume ? from!.PreviewSelection : (0, 0);
+        double offset = resume ? from!.ActiveText.VerticalOffset : 0;
         bool automatic = resume && from!.autoSelected;
         if (resume)
         {
             useStyle = from!.formatted == null || from.FormattedView;
-            if (from.FormattedView)
-                (resumeStart, resumeLength) = RichFlow.Selection(from.RichBody, from.formatted!.Text.Length);
+            if (from.FormattedView) resumeOffset = offset;
             int page = from.current;
             Display(page, sections.Start(page) + start + length);
             Matches.Visibility = from.Matches.Visibility;
         }
         else Display(targets?.Best ?? 0);
-        Body.SelectionChanged += (_, _) => autoSelected = false;
+        // Assigning a document moves the inactive rich view's caret. It must
+        // not turn a pending automatic search hit into a manual selection.
+        Body.SelectionChanged += (_, _) => { if (!FormattedView) autoSelected = false; };
+        RichBody.SelectionChanged += (_, _) => { if (FormattedView) autoSelected = false; };
+        if (!editing && targets == null)
+            Highlights.Observe(Body, RichBody);
         initial = Body.Text;
         terms = !editing && row != null ? row.Terms : [];
         Commit.Content = editing ? "保存" : "复制";
@@ -174,6 +183,7 @@ public partial class DetailPage : UserControl
                 Body.ScrollToVerticalOffset(offset);
             }
             else Jump(false);
+            MarkMatches();
         };
     }
 
@@ -253,9 +263,8 @@ public partial class DetailPage : UserControl
     {
         if (FindBar.IsVisible) { FindLocal(previous, false); return; }
         if (terms.Length == 0) return;
-        ViewStyles(false);
-        if (!Body.IsVisible) return;
-        int start = sections.Start(current) + (previous ? Body.SelectionStart - 1 : Body.SelectionStart + Body.SelectionLength);
+        if (!ActiveText.IsVisible) return;
+        int start = SearchOrigin(previous);
         ShowHit(Results.Match(fullText, terms, start, previous));
     }
 
@@ -265,10 +274,12 @@ public partial class DetailPage : UserControl
         int page = Editing ? 0 : sections.SectionAt(match.Start);
         if (!Editing && (page != current || match.Start + match.Length > sections.Start(current) + Body.Text.Length))
             Display(page, match.Start + match.Length);
-        if (!FindBar.IsVisible) { Matches.Visibility = Visibility.Visible; Body.Focus(); }
+        if (!FindBar.IsVisible) { Matches.Visibility = Visibility.Visible; ActiveText.Focus(); }
         var local = match.Start - sections.Start(current);
-        Body.Select(local, match.Length);
+        SelectPreview(local, match.Length);
         autoSelected = true;
+        MarkMatches();
+        if (FormattedView) { RevealSelection(); return; }
         Body.UpdateLayout();
         int line = Body.GetLineIndexFromCharacterIndex(local);
         if (line >= 0) Body.ScrollToLine(Math.Max(0, line - 2));
@@ -292,6 +303,7 @@ public partial class DetailPage : UserControl
         Body.Text = sections.Slice(current, through);
         Body.Select(0, 0);
         Body.ScrollToHome();
+        if (IsLoaded) MarkMatches();
     }
     internal void Flip(int delta)
     {

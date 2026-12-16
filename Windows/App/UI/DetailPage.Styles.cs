@@ -1,5 +1,7 @@
 using System;
 using System.Windows;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using OpenClipboard.Core;
 
@@ -9,7 +11,39 @@ public partial class DetailPage
 {
     private StyledText? formatted;
     private bool useStyle = true;
-    private int resumeStart, resumeLength;
+    private double? resumeOffset;
+    private RichFlow.Layout? richLayout;
+    private TextBoxBase ActiveText => FormattedView ? RichBody : Body;
+    private (int Start, int Length) PreviewSelection => FormattedView
+        ? RichFlow.Selection(RichBody, fullText.Length) : (Body.SelectionStart, Body.SelectionLength);
+
+    private int SearchOrigin(bool previous)
+    {
+        var (start, length) = PreviewSelection;
+        return sections.Start(current) + (previous ? start - 1 : start + length);
+    }
+
+    private void SelectPreview(int start, int length)
+    {
+        if (FormattedView) richLayout!.Select(RichBody, start, length);
+        else Body.Select(start, length);
+    }
+
+    private void MarkMatches()
+    {
+        if (Editing || targets != null || !IsLoaded) return;
+        var query = FindBar.IsVisible ? FindBox.Text.Length == 0 ? [] : new[] { FindBox.Text } : terms;
+        var position = Highlights.Set(ActiveText, Body.Text, query, PreviewSelection, FormattedView ? richLayout : null);
+        if (FindBar.IsVisible && !Paged && position != "") FindStatus.Text = position;
+    }
+
+    private void RevealSelection()
+    {
+        RichBody.UpdateLayout();
+        var rect = RichBody.Selection.Start.GetCharacterRect(LogicalDirection.Forward);
+        if (!rect.IsEmpty && (rect.Top < 12 || rect.Bottom > RichBody.ActualHeight - 12))
+            RichBody.ScrollToVerticalOffset(Math.Max(0, RichBody.VerticalOffset + rect.Top - 42));
+    }
 
     internal void BindContent(MainWindow panel, Row row)
     {
@@ -42,13 +76,12 @@ public partial class DetailPage
                 var content = await panel.ReadStyles(row.Clip);
                 if (!IsLoaded || !content.Styled || Digest != row.Clip.Digest) return;
                 formatted = content.WindowsLines();
+                if (formatted.Text != fullText) { formatted = null; return; }
                 RichFlow.Show(RichBody, formatted);
+                richLayout = new RichFlow.Layout(RichBody);
                 ViewChoice.Visibility = Visibility.Visible;
-                if (useStyle && terms.Length == 0 && !FindBar.IsVisible && !HasManualSelection)
-                {
+                if (useStyle && (!HasManualSelection || resumeOffset.HasValue))
                     ViewStyles(true);
-                    if (resumeLength > 0) new RichFlow.Layout(RichBody).Select(RichBody, resumeStart, resumeLength);
-                }
             }
             catch (Exception error) { if (IsVisible) Info.ToolTip = MainWindow.FailureMessage(error); }
         }
@@ -62,22 +95,20 @@ public partial class DetailPage
     {
         if (formatted == null || display == FormattedView) return;
         bool focus = RichBody.IsKeyboardFocusWithin || Body.IsKeyboardFocusWithin || ViewChoice.IsKeyboardFocusWithin;
-        if (display && FindBar.IsVisible) CloseFind();
-        if (display) new RichFlow.Layout(RichBody).Select(RichBody, Body.SelectionStart, Body.SelectionLength);
-        else
-        {
-            var (start, length) = RichFlow.Selection(RichBody, Body.Text.Length);
-            Body.Select(start, length);
-        }
-        autoSelected = false;
+        var (start, length) = PreviewSelection;
+        bool automatic = autoSelected;
+        double offset = resumeOffset ?? ActiveText.VerticalOffset;
+        resumeOffset = null;
         Body.Visibility = display ? Visibility.Collapsed : Visibility.Visible;
         RichCard.Visibility = display ? Visibility.Visible : Visibility.Collapsed;
         ViewChoice.Content = display ? "显示纯文本" : "显示格式";
         ViewChoice.ToolTip = display ? "切换为纯文本视图，不会修改记录" : "离线预览常见文字样式";
-        if (focus)
-        {
-            if (display) RichBody.Focus();
-            else Body.Focus();
-        }
+        SelectPreview(start, length);
+        autoSelected = automatic;
+        if (focus) ActiveText.Focus();
+        ActiveText.UpdateLayout();
+        ActiveText.ScrollToVerticalOffset(offset);
+        if (display && automatic && length > 0) RevealSelection();
+        MarkMatches();
     }
 }

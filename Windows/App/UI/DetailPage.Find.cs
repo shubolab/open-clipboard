@@ -20,9 +20,10 @@ public partial class DetailPage
 
     internal void OpenFind(bool replace = false)
     {
-        ViewStyles(false);
-        if (!Body.IsVisible) return;
-        string seed = HasManualSelection && Body.SelectionLength <= FindBox.MaxLength ? Body.SelectedText
+        if (!ActiveText.IsVisible) return;
+        string selection = HasManualSelection && PreviewSelection.Length <= FindBox.MaxLength
+            ? FormattedView ? RichBody.Selection.Text : Body.SelectedText : "";
+        string seed = selection.Length > 0 ? selection
             : firstFind && terms.Length == 1 ? terms[0] : FindBox.Text;
         if (!seed.Contains("\n") && !seed.Contains("\r")) FindBox.Text = seed;
         firstFind = false;
@@ -33,8 +34,9 @@ public partial class DetailPage
         var field = replace && Editing && FindBox.Text.Length != 0 ? ReplaceBox : FindBox;
         field.Focus();
         field.SelectAll();
-        if (FindBox.Text.Length != 0 && !(HasManualSelection && Body.SelectedText == FindBox.Text))
+        if (FindBox.Text.Length != 0 && selection != FindBox.Text)
             FindLocal(false, true);
+        else MarkMatches();
     }
 
     private void CloseFindClicked(object sender, RoutedEventArgs e) => CloseFind();
@@ -45,7 +47,8 @@ public partial class DetailPage
         FindBar.Visibility = ReplaceBar.Visibility = Visibility.Collapsed;
         Matches.Visibility = terms.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         FindStatus.Text = "";
-        Body.Focus();
+        ActiveText.Focus();
+        MarkMatches();
     }
 
     internal bool HandleFindKey(KeyEventArgs e)
@@ -113,12 +116,12 @@ public partial class DetailPage
         string needle = FindBox.Text;
         if (restart)
         {
-            Body.Select(Body.SelectionStart, 0);
+            SelectPreview(PreviewSelection.Start, 0);
             FindStatus.Text = "";
+            MarkMatches();
         }
         if (needle.Length == 0) return;
-        int start = restart ? 0 : sections.Start(current) +
-            (previous ? Body.SelectionStart - 1 : Body.SelectionStart + Body.SelectionLength);
+        int start = restart ? 0 : SearchOrigin(previous);
         var text = Editing ? Body.Text : fullText;
         bool edit = Editing;
         (int, int) Find() => edit ? TextEdits.Find(text, needle, start, previous)

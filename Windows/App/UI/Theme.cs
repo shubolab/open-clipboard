@@ -19,6 +19,7 @@ internal static class Theme
         ("Success", "#13AB7C", "#4DDBAB"), ("Amber", "#E99A2D", "#F3B859"),
         ("Danger", "#C2394F", "#FF97A5"), ("DangerBg", "#FFECEF", "#522E3C"),
         ("Header", "#ECEBFE", "#292742"), ("Highlight", "#FFE8A0", "#85641C"),
+        ("MatchTint", "#4AFFBD21", "#22FFCD67"),
         ("TextIcon", "#635AE2", "#B6AFFF"), ("TextTile", "#EEECFF", "#403A64"),
         ("LinkIcon", "#087887", "#66DED3"), ("LinkTile", "#E1F6F5", "#20464C"),
         ("FilesIcon", "#C68019", "#FED481"), ("FilesTile", "#FFF2DA", "#524129"),

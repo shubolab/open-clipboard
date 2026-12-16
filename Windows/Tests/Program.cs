@@ -33,7 +33,8 @@ internal static partial class Program
             }
             if (args.Contains("--panel"))
             {
-                OnTestDesktop((worker, _) => CheckUi(Path.Combine(temp, "panel"), args.Contains("--screenshots"), worker));
+                OnTestDesktop((worker, _) => CheckUi(Path.Combine(temp, "panel"), args.Contains("--screenshots"), worker,
+                    args.Contains("--rich")));
                 Console.WriteLine($"PASS isolated WPF ({checks} assertions)");
                 return 0;
             }

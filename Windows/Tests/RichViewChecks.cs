@@ -5,13 +5,14 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
 using OpenClipboard.Core;
+using OpenClipboard.Platform;
 using OpenClipboard.UI;
 
 namespace OpenClipboard.Tests;
 
 internal static partial class Program
 {
-    private static void CheckRichView(MainWindow panel, History history, Action<string> render)
+    private static void CheckRichView(MainWindow panel, History history, SerialWorker worker, Action<string> render)
     {
         var entry = history.Get(history.Items.Single(c => c.HasFormatting).Id);
         var styled = StyledText.Read(entry);
@@ -56,9 +57,35 @@ internal static partial class Program
             styled.SameAs(new RichFlow.Layout(display).Value), "light restores source from the model");
         pinned.Close();
         page.OpenFind();
-        Check(page.FindBox.Text == "速写本" && page.Body.IsVisible, "find in formatted content seeds the selected text");
+        Check(page.FindBox.Text == "速写本" && page.RichBody.IsVisible && page.HasManualSelection &&
+            page.FindStatus.Text == "1/1", "find in formatted content seeds the selected text without changing view");
+        page.FindBox.Text = "电";
+        Pump();
+        Check(page.RichBody.Selection.Text == "电" && !page.HasManualSelection && page.FindBox.IsKeyboardFocused &&
+            page.FindStatus.Text == "1/2", "rich find highlights current result without hijacking copy");
+        render("rich-find");
+        Check(page.Highlights.Count == 2 && page.Highlights.Drawn == 2, "both visible results have matching geometry");
+        page.Jump(false);
+        Check(page.FindStatus.Text == "2/2", "find next in place");
+        page.Jump(false);
+        Check(page.FindStatus.Text == "1/2", "rich find wraps");
+        page.Jump(true);
+        Check(page.FindStatus.Text == "2/2", "rich find wraps backward");
+        int second = styled.Text.LastIndexOf('电');
+        Check(RichFlow.Selection(page.RichBody, styled.Text.Length) == (second, 1) &&
+            styled.SameAs(new RichFlow.Layout(page.RichBody).Value), "search decoration stays outside the formatted document");
         page.ViewChoice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(page.RichBody.IsVisible && !page.FindBar.IsVisible, "switch back to rich preview");
+        Pump();
+        Check(page.Body.IsVisible && page.FindBar.IsVisible && page.Body.SelectionStart == second &&
+            !page.HasManualSelection && page.Highlights.Drawn == 2, "plain view retains search position and marks");
+        render("rich-find-plain");
+        page.ViewChoice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(page.RichBody.IsVisible && page.FindBar.IsVisible && page.FindStatus.Text == "2/2", "switch back to rich preview");
+        page.FindBox.Text = "、速写本";
+        Check(page.RichBody.Selection.Text == "、速写本", "matches spanning multiple style runs");
+        page.FindBox.Text = "不存在";
+        Check(page.Highlights.Count == 0 && page.RichBody.Selection.IsEmpty && page.FindStatus.Text == "无匹配",
+            "clears stale rich results");
         panel.ShowHistory();
         Theme.Apply("Dark");
         panel.Detail(row, false);
@@ -67,7 +94,49 @@ internal static partial class Program
         render("rich-dark");
         Check(styled.SameAs(new RichFlow.Layout(page.RichBody).Value), "dark theme never changes stored colors");
         panel.ShowHistory();
+        panel.Detail(new Row(entry.Item, ["清单", "速写本"], DateTime.Now), false);
+        page = (DetailPage)panel.Page.Content;
+        WaitFor(() => page.ViewChoice.IsVisible, "history search loads formatted content");
+        render("rich-auto");
+        Check(page.RichBody.IsVisible && page.RichBody.Selection.Text == "清单",
+            $"history search arrives with rich rendering {page.RichBody.IsVisible}, {page.HasManualSelection}, [{page.RichBody.Selection.Text}] [{page.Body.SelectedText}]");
+        Check(page.Matches.IsVisible && !page.HasManualSelection, "history result preserves full-item copy");
+        page.Jump(false);
+        render("rich-matches");
+        Check(page.RichBody.Selection.Text == "速写本" && page.Highlights.Drawn == 2, "multiple search terms kept on dark canvas");
+        page.Jump(true);
+        Check(page.RichBody.Selection.Text == "清单", "reverse search on the same document");
+        panel.ShowHistory();
+        panel.Search.Text = "清单 速写本";
+        WaitFor(() => panel.List.Items.Count == 1 && ((Row)panel.List.Items[0]).Clip.Id == entry.Item.Id, "filtered styled card");
+        var card = (ListBoxItem)panel.List.ItemContainerGenerator.ContainerFromIndex(0);
+        var caption = (CaptionBlock)card.Template.FindName("Caption", card);
+        WaitFor(() => caption.Inlines.OfType<Run>().Any(r => r.Text == "清单" && r.FontWeight == FontWeights.Bold &&
+            r.Background != null), "filtered card keeps emphasis under search highlight");
+        render("rich-search");
+        panel.Search.Clear();
+        Pump();
         Theme.Apply("Light");
+
+        var lines = new StyledText.Builder();
+        lines.Add("开头🌿\n" + string.Concat(Enumerable.Repeat("海边散步，听浪声。\n", 300)), new LetterStyle { Ink = 0x186565 });
+        lines.Add("尾声🌿", new LetterStyle { Bold = true });
+        var longItem = worker.Run(() => history.Add(lines.Build().Encode("Photos"))).Result;
+        panel.Detail(new Row(longItem, ["尾声🌿"], DateTime.Now), false);
+        page = (DetailPage)panel.Page.Content;
+        WaitFor(() => page.RichBody.IsVisible && page.RichBody.VerticalOffset > 500, "rich result scrolls into view");
+        render("rich-end");
+        Check(page.RichBody.Selection.Text == "尾声🌿" && page.Highlights.Drawn == 1,
+            "LF input normalizes before finding emoji and scrolling to the final paragraph");
+        page.OpenFind();
+        page.FindBox.Text = "散步";
+        WaitFor(() => page.RichBody.VerticalOffset < 60 && page.FindStatus.Text == "1/300", "find jumps back to first visible line");
+        page.Jump(true);
+        WaitFor(() => page.RichBody.VerticalOffset > 500 && page.FindStatus.Text == "300/300", "backward wraps to end");
+        render("rich-many");
+        Check(page.Highlights.Drawn > 4 && page.Highlights.Drawn < 80, "only marks within viewport are painted after scrolling");
+        panel.ShowHistory();
+        worker.Run(() => history.Delete(longItem.Id)).Wait();
 
         var box = new RichTextBox();
         var block = new Paragraph(new Run("A🌿"));
