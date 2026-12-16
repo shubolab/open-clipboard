@@ -99,7 +99,78 @@ internal static partial class Program
             Check(again.Added == 0 && again.Merged == 6 && store.Groups.Length == count &&
                 store.Groups.Single(g => g.Key == PasteNow.HoldingKey).Name == "迁入", "idempotent with renamed holding list");
         }
+        CheckPortableExport(Path.Combine(path, "export"));
         using var reopened = new History(path);
         Check(reopened.Items.Length == 6 && reopened.Items.Count(c => c.Pinned) == 2, "protected items survive lifetime pruning");
+    }
+
+    private static void CheckPortableExport(string path)
+    {
+        static byte[] Bytes(PasteNow.Outgoing export)
+        {
+            using var stream = new MemoryStream();
+            export.Write(stream);
+            return stream.ToArray();
+        }
+        using var h = new History(path);
+        var selected = new ClipGroup("便签");
+        var other = new ClipGroup("私有项目");
+        h.SaveGroup(selected);
+        h.SaveGroup(other);
+        var a = h.Add(Text("OC-WIN-621-引用 \"原文\" 💡\r\n\r\n{} \\"), selected.Key);
+        var url = h.Add(Text("https://example.org/测试?ab=c&d=1"), selected.Key);
+        var pic = Pixels();
+        var image = h.Add(new Entry(Clip.FromImage(pic, "mspaint"), pic), other.Key);
+        var rich = h.Add(Entry.FromText("你好", "edge", FormattedHtml("<b>你好</b>"), Encoding.ASCII.GetBytes(@"{\rtf1 hi}")), selected.Key);
+        var file = h.Add(new Entry(Clip.FromFiles([@"C:\private.txt"], "explorer")), other.Key);
+        h.Add(new Entry(Clip.FromText("unrelated-secret", "unrelated-process")));
+        h.SetMembership([a.Id], other.Key);
+        h.SetMembership([a.Id, image.Id], "Pinned");
+        h.SetOrder("Pinned", [a.Id, image.Id]);
+        h.SetOrder(selected.Key, [url.Id, rich.Id, a.Id]);
+        h.Rename(a.Id, "标记");
+        h.Remove([url.Id], true);
+        var output = PasteNow.Export(h.Groups, h.Items, null, c => h.Get(c.Id));
+        Check(output.Count == 6 && output.Rows == 9 && output.Hidden == 1 && output.Paths == 1, "copy each additional membership");
+        var bytes = Bytes(output);
+        string json = Encoding.UTF8.GetString(bytes);
+        Check(output.Bytes == bytes.Length && json.Contains("\"excludeRules\":[]") && json.Contains("\"contentExcludeRules\":[]") &&
+            json.Contains("\"sortOrder\":1") && json.Contains("\"timestamp\":") && json.Contains("\"removedFromAll\":true"),
+            "portable contract has Apple fields, numeric order and no exclusions");
+        Check(json.Contains("\"baseUniformType\":\"public.image\"") && json.Contains("\"urlData\":") &&
+            json.Contains("\"rtfData\":") && !json.Contains("Version:0.9"), "Apple types and no Windows HTML header");
+        var read = PasteNow.Read(new MemoryStream(bytes));
+        Check(read.Entries.Length == 6 && read.Repeated == 3 && read.Skipped == 0, "portable content round trip");
+        Check(read.Entries.Single(e => e.Item.Title == "标记").Item.Text == a.Text, "escaped text and non-BMP round trip");
+        Check(read.Entries.Single(e => e.Item.Kind == Kind.Image).Image!.SequenceEqual(pic), "portable PNG");
+        Check(read.Entries.Single(e => e.Item.Text == url.Text).Item.Hidden, "hidden link");
+        Check(read.Entries.Single(e => e.Item.Text == file.Text).Item.Kind == Kind.Text, "file exported as path only");
+        Check(read.Entries.Single(e => e.Item.HasFormatting).Item.Source == rich.Source, "portable rich source");
+        Check(Math.Abs((read.Entries.Single(e => e.Item.Title == "标记").Item.CopiedUtc - a.CopiedUtc).Ticks) < 10,
+            "sub-microsecond timestamp precision");
+
+        var one = PasteNow.Export(h.Groups, h.Items, selected.Key, c => h.Get(c.Id));
+        var content = Bytes(one);
+        string scoped = Encoding.UTF8.GetString(content);
+        Check(!scoped.Contains(other.Name) && !scoped.Contains("unrelated") && !scoped.Contains("private") &&
+            !scoped.Contains("explorer") && !scoped.Contains("public.png") && !scoped.Contains("📌"), "no out-of-scope history or app names");
+        var single = PasteNow.Read(new MemoryStream(content));
+        var ids = single.Groups.Single(g => g.Name == selected.Name).Order;
+        Check(one.Count == 3 && one.Rows == 3 && one.Groups == 1 && single.Entries.All(e => !e.Item.Pinned) &&
+            ids.Select(id => single.Entries.Single(e => e.Item.Id == id).Item.Text).SequenceEqual(new[] { url.Text, rich.Text, a.Text }),
+            "ordered scoped export, no extra pins");
+        var pins = PasteNow.Export(h.Groups, h.Items, "Pinned", c => h.Get(c.Id));
+        var pinned = PasteNow.Read(new MemoryStream(Bytes(pins)));
+        Check(pins.Count == 2 && pins.Groups == 1 && pinned.Entries.All(e => e.Item.Pinned && e.Item.Groups.Length == 1),
+            "pinned only, no extra groups");
+        Fails<InvalidOperationException>(() => PasteNow.Export(h.Groups, h.Items, "missing", c => h.Get(c.Id)), "removed scope");
+        Fails<InvalidOperationException>(() => PasteNow.Export(h.Groups, h.Items, "Today", c => h.Get(c.Id)), "smart scope");
+        Fails<InvalidOperationException>(() => PasteNow.Export(h.Groups, h.Items, null, _ => Text("stale")), "stale payload");
+        Fails<OperationCanceledException>(() => output.Write(Stream.Null, new CancellationToken(true)), "cancel write");
+        Fails<InvalidDataException>(() => PasteNow.Export(h.Groups, Enumerable.Repeat(a, 10001).ToArray(), null, _ => Text("unused")), "item limit");
+        var over = Clip.FromText(new string('a', 512 * 1024), "app");
+        var large = PasteNow.Export(h.Groups, [over], null, _ => Text("unused"));
+        Check(PasteNow.Read(new MemoryStream(Bytes(large))).Entries.Single().Item.Text == over.Text, "large base64 field");
+        Fails<InvalidDataException>(() => PasteNow.Export(h.Groups, Enumerable.Repeat(over, 32).ToArray(), null, _ => Text("unused")), "byte limit");
     }
 }

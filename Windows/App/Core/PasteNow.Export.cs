@@ -1,0 +1,179 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization.Json;
+using System.Threading;
+
+namespace OpenClipboard.Core;
+
+internal static partial class PasteNow
+{
+    internal sealed class Outgoing(byte[] data, int clips, int records, int groups, int skippedGroups,
+        int paths, int hidden, int plainFallbacks)
+    {
+        public int Count { get; } = clips;
+        public int Rows { get; } = records;
+        public int Groups { get; } = groups;
+        public int SkippedGroups { get; } = skippedGroups;
+        public int Paths { get; } = paths;
+        public int Hidden { get; } = hidden;
+        public int PlainFallbacks { get; } = plainFallbacks;
+        public int Bytes => data.Length;
+
+        // Write exactly the snapshot the user reviewed, never a later query.
+        public void Write(Stream destination, CancellationToken token = default)
+        {
+            for (int i = 0; i < data.Length; i += 65536)
+            {
+                token.ThrowIfCancellationRequested();
+                destination.Write(data, i, Math.Min(data.Length - i, 65536));
+            }
+            token.ThrowIfCancellationRequested();
+        }
+    }
+
+    private static InvalidDataException TooLarge() =>
+        new("导出超过 32 MiB、10,000 条记录或 512 个分组。请改为分组导出。");
+
+    private sealed class Buffer(CancellationToken token) : MemoryStream
+    {
+        public override void Write(byte[] bytes, int offset, int count)
+        {
+            token.ThrowIfCancellationRequested();
+            if (Position + count > MaxBytes) throw TooLarge();
+            base.Write(bytes, offset, count);
+        }
+
+        public override void WriteByte(byte value)
+        {
+            if (Position >= MaxBytes) throw TooLarge();
+            base.WriteByte(value);
+        }
+    }
+
+    private static string Bundle(string source) => "dev.openclipboard.windows." + Hash(source);
+
+    private static Representation[] Represent(Clip clip, Func<Clip, Entry> load, out bool plainFallback)
+    {
+        plainFallback = false;
+        var result = new List<Representation>();
+        void Add(string type, byte[] bytes) => result.Add(new Representation { type = type, data = Convert.ToBase64String(bytes) });
+        if (clip.Kind == Kind.Image || clip.HasFormatting)
+        {
+            var entry = load(clip);
+            if (entry.Item.Digest != clip.Digest || entry.Attachment == null)
+                throw new InvalidOperationException("记录已更改或缺少原始数据，请重新导出。");
+            if (clip.Kind == Kind.Image)
+            {
+                Add("public.png", entry.Attachment);
+                return result.ToArray();
+            }
+            var (html, rtf) = TextFormats.Unpack(entry.Attachment);
+            if (TextFormats.Fragment(html) is byte[] fragment) Add("public.html", fragment);
+            if (rtf != null) Add("public.rtf", rtf.TakeWhile(c => c != 0).ToArray());
+            plainFallback = result.Count == 0;
+        }
+        if (clip.Kind == Kind.Link && TextOutput.Links(clip.Text).Length == 1 && clip.Text.Trim() == clip.Text)
+            Add("public.url", Utf8.GetBytes(clip.Text));
+        Add(PlainType, Utf8.GetBytes(clip.Text));
+        return result.ToArray();
+    }
+
+    private sealed class Destination(Collection definition, Dictionary<long, long> order)
+    {
+        public string Name { get; } = definition.name;
+        public long? Position(long id) => order.TryGetValue(id, out long rank) ? rank : null;
+    }
+
+    internal static Outgoing Export(ClipGroup[] groups, Clip[] items, string? scope, Func<Clip, Entry> load,
+        CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        var selected = scope == null ? null : groups.SingleOrDefault(g => g.Key == scope && g.CanAdd)
+            ?? throw new InvalidOperationException("请选择现有的普通分组或置顶列表。");
+        var clips = selected == null ? items : items.Where(c => selected.Matches(c, DateTime.Today)).ToArray();
+        if (clips.Length == 0) throw new InvalidOperationException("当前范围没有可导出的条目。");
+        if (clips.Length > MaxItems) throw TooLarge();
+
+        var lists = new List<Collection>();
+        var used = new HashSet<string>(StringComparer.Ordinal) { Pins };
+        var targets = new Dictionary<string, Destination>();
+        int skipped = 0;
+        foreach (var group in groups)
+        {
+            token.ThrowIfCancellationRequested();
+            if (selected != null && group != selected || selected == null && group.Key == HoldingKey) continue;
+            if (group.Smart) { skipped++; continue; }
+            if (!group.CanAdd || group.Key == "Pinned" && !clips.Any(c => c.Pinned)) continue;
+            if (lists.Count == MaxLists) throw TooLarge();
+            string name = group.Key == "Pinned" ? Pins : group.Name;
+            if (group.Regular)
+                for (int suffix = 2; !used.Add(name); suffix++) name = group.Name + " (" + suffix + ")";
+            bool manual = group.Order.Length > 0;
+            var list = new Collection { name = name, sortType = (short)(manual ? 1 : 0), sortWeight = (short)lists.Count };
+            lists.Add(list);
+            var order = new Dictionary<long, long>();
+            if (manual)
+                foreach (var item in group.Arrange(clips.Where(c => group.Matches(c, DateTime.Today))))
+                    order.Add(item.Id, order.Count + 1);
+            targets.Add(group.Key, new Destination(list, order));
+        }
+
+        var apps = new Dictionary<string, Application>();
+        var rows = new List<Item>();
+        int fallbacks = 0;
+        long minimum = 0;
+        foreach (var clip in clips)
+        {
+            token.ThrowIfCancellationRequested();
+            var placements = new List<Destination?>();
+            if (clip.Pinned && targets.TryGetValue("Pinned", out var pins)) placements.Add(pins);
+            foreach (string key in clip.Groups)
+                if (targets.TryGetValue(key, out var destination)) placements.Add(destination);
+            if (placements.Count == 0) placements.Add(null);
+            if (rows.Count + placements.Count > MaxItems) throw TooLarge();
+            var formats = Represent(clip, load, out bool fallback);
+            if (fallback) fallbacks++;
+            string? text = clip.Kind == Kind.Image ? null : clip.Text;
+            string? url = formats.FirstOrDefault(f => f.type == "public.url")?.data;
+            string? rtf = formats.FirstOrDefault(f => f.type == "public.rtf")?.data;
+            minimum += ((long)formats.Sum(f => f.data.Length) + (text?.Length ?? 0) +
+                (url?.Length ?? 0) + (rtf?.Length ?? 0)) * placements.Count;
+            if (minimum > MaxBytes) throw TooLarge();
+            string primary = clip.Kind == Kind.Image ? "public.image" : url != null ? "public.url" : formats[0].type;
+            string? app = null;
+            if (clip.Source.Length > 0)
+            {
+                app = Bundle(clip.Source);
+                apps[app] = new Application { bundleID = app, name = clip.Source };
+            }
+            for (int i = 0; i < placements.Count; i++)
+            {
+                var destination = placements[i];
+                rows.Add(new Item
+                {
+                    checksum = "open-clipboard-win-" + Hash(clip.Digest) + "-" + i,
+                    timestamp = (clip.CopiedUtc - Epoch).TotalSeconds, appBundleID = app,
+                    title = clip.Title.Length == 0 ? null : clip.Title, text = text, baseUniformType = primary,
+                    secondaryUniformType = formats.FirstOrDefault(f => f.type != primary)?.type,
+                    pasteItemDataStructArray = formats, urlData = url, rtfData = rtf,
+                    listName = destination?.Name, sortOrder = destination?.Position(clip.Id),
+                    removedFromAll = clip.Hidden || i > 0,
+                    colorHex = clip.Kind == Kind.Color ? Convert.ToInt32(TextOutput.Hex(clip.Text).Substring(1), 16) : 0
+                });
+            }
+        }
+        using var output = new Buffer(token);
+        var serializer = new DataContractJsonSerializer(typeof(Document),
+            new DataContractJsonSerializerSettings { MaxItemsInObjectGraph = 600000 });
+        serializer.WriteObject(output, new Document
+        {
+            items = rows.ToArray(), lists = lists.ToArray(), applications = apps.Values.OrderBy(a => a.bundleID).ToArray(),
+            excludeRules = [], contentExcludeRules = []
+        });
+        token.ThrowIfCancellationRequested();
+        return new Outgoing(output.ToArray(), clips.Length, rows.Count, lists.Count, skipped,
+            clips.Count(c => c.Kind == Kind.Files), clips.Count(c => c.Hidden), fallbacks);
+    }
+}

@@ -33,6 +33,7 @@ internal static partial class Program
             json.Contains("regularExpression") && json.Contains("isEnabled"), "macOS rule envelope fields");
         Exclusion[] Read(string value) => RuleArchive.Read(new MemoryStream(Encoding.UTF8.GetBytes(value)));
         var imported = Read(json);
+        Fails<InvalidDataException>(() => Read(json + "{}"), "reject appended rule document");
         Check(imported.Select(r => r.Id).SequenceEqual(options.Rules.Select(r => r.Id)) &&
             imported.Zip(options.Rules, (left, right) => left.SameAs(right)).All(ok => ok), "cross-platform rule round trip");
         const string common = """
