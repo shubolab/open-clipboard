@@ -153,6 +153,13 @@ internal static partial class Program
             File.WriteAllBytes(".build/previews/database-en.png", Pictures.AsPng(bitmap));
         }
         database.Close();
+        panel.Width = 366;
+        panel.Height = 418;
+        panel.MoveSelection(7, true);
+        Pump();
+        Check(panel.LocateSelection.IsVisible && panel.OutsideLabel.Text.Contains("offscreen") &&
+            AutomationProperties.GetName(panel.LocateSelection).Contains("selected"), "compact offscreen count in English");
+        Review("selection-en");
         panel.Hide();
         panel.Disconnect();
         panel.Close();

@@ -73,6 +73,28 @@ public sealed class HistoryListBox : ListBox
     // Shift navigation the other end can be many screens away from it.
     internal int SelectionLead { get; set; } = -1;
 
+    // WPF keeps recycled/overscan containers around both ends. Count only
+    // selected cells intersecting the viewport, regardless of layout. The
+    // optional set is needed on a click, never during normal scrolling.
+    internal int VisibleSelection(ISet<Row>? visible = null)
+    {
+        if (!IsVisible || ActualHeight <= 0 || SelectedItems.Count == 0 ||
+            Template?.FindName("VisibleRows", this) is not ItemsPresenter presenter ||
+            VisualTreeHelper.GetChildrenCount(presenter) == 0 ||
+            VisualTreeHelper.GetChild(presenter, 0) is not Panel panel) return -1;
+        int count = 0;
+        foreach (UIElement child in panel.Children)
+        {
+            if (child is not ListBoxItem { IsSelected: true, IsVisible: true, DataContext: Row row } cell ||
+                cell.ActualHeight <= 0) continue;
+            double top = cell.TranslatePoint(new Point(), this).Y;
+            if (top >= ActualHeight || top + cell.ActualHeight <= 0) continue;
+            visible?.Add(row);
+            ++count;
+        }
+        return count;
+    }
+
     internal void Reveal(int index)
     {
         if (index < 0 || index >= Items.Count) return;

@@ -43,6 +43,8 @@ public static partial class Words
     public static string CopyClipboard => IsChinese ? "复制到剪贴板" : "Copy to clipboard";
     public static string CopyImages => IsChinese ? "合并复制图片" : "Copy images together";
     public static string CopyMixed => IsChinese ? "合并复制图文" : "Copy text and images together";
+    public static string CopyTogether => IsChinese ? "合并复制" : "Copy together";
+    public static string ChooseGroups => IsChinese ? "整理到分组" : "Groups";
     public static string CopyMixedPlain => IsChinese ? "复制图文并清除文字格式" : "Copy without text formatting";
     public static string CopyMixedStyled => IsChinese ? "复制图文并保留文字格式" : "Copy with text formatting";
     public static string CopyOriginal => IsChinese ? "复制原格式" : "Copy original format";

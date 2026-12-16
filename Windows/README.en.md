@@ -34,11 +34,14 @@ To explore without adding to local history, quit the app and run `OpenClipboard.
 | Find a group or add selected clips to groups | Ctrl+J, Ctrl+M |
 | Pin or unpin a clip | Ctrl+P |
 | Select adjacent clips in the list | Shift+↑ or Shift+↓ |
+| Scroll without changing the selection | Home, End, Page Up, Page Down |
 | Create text, edit text or annotate an image | Ctrl+N, Ctrl+E |
 | Open the clip menu or the extended menu | Shift+F10, Ctrl+Shift+F10 |
 | Open a supported file or locate it in Explorer | Ctrl+O, Ctrl+Shift+O |
 | Open the [database](Docs/database-en.png) or clipboard inspector | Ctrl+D, Ctrl+Shift+I |
 | Open [settings](Docs/settings-en.png) | Ctrl+, |
+
+When a selected clip scrolls out of view, click **Show selection** in the footer. With multiple clips selected, click the [offscreen count](Docs/selection-en.png) to jump to a selected clip outside the current view. The keyboard anchor and paste order stay the same.
 
 ## Color samples
 

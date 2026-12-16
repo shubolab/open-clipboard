@@ -266,6 +266,10 @@ public static partial class Words
     public static string SamplesUndone => IsChinese ? "已撤销 {0} 条示例" : "Samples removed · {0}";
     public static string SelectApplication => IsChinese ? "选择应用程序" : "Select an application";
     public static string SelectedCount => IsChinese ? "已选 {0:N0}" : "Selected {0:N0}";
+    public static string OutsideCount => IsChinese ? "已选 {0:N0} · 屏外 {1:N0}" : "{0:N0} selected · {1:N0} offscreen";
+    public static string OutsideShort => IsChinese ? "屏外 {1}/{0}" : "{1}/{0} offscreen";
+    public static string LocateCurrent => IsChinese ? "回到选区" : "Show selection";
+    public static string LocateOutside => IsChinese ? "定位屏外的选中项，保留原选区" : "Show an offscreen item without changing the selection";
     public static string SelectFile => IsChinese ? "选择文件" : "Choose file";
     public static string SelectionChangedAgain => IsChinese
         ? "选区内的记录已变化，请重新选择。"

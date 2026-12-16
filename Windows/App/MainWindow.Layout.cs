@@ -177,28 +177,32 @@ public partial class MainWindow
 
     private void FitFooter()
     {
-        var narrow = ResultsSurface.ActualWidth < 410;
+        bool locating = OutsideCount > 0;
+        var narrow = ResultsSurface.ActualWidth < (locating ? 560 : 410);
         ChooseHint.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         bool tight = ResultsSurface.ActualWidth < 345;
+        bool dotOnly = tight || locating && ResultsSurface.ActualWidth < (Words.IsChinese ? 410 : 460);
+        RecordStatus.Visibility = dotOnly ? Visibility.Collapsed : Visibility.Visible;
+        RecordDot.Margin = dotOnly ? new Thickness(1, 0, 1, 0) : new Thickness(1, 0, 7, 0);
         if (tight != List.Narrow)
         {
             List.Narrow = tight;
-            RecordStatus.Visibility = tight ? Visibility.Collapsed : Visibility.Visible;
-            RecordDot.Margin = tight ? new Thickness(1, 0, 1, 0) : new Thickness(1, 0, 7, 0);
             PicturesVerb.MaxWidth = tight ? 88 : 118;
             ConfirmVerb.MaxWidth = tight ? 92 : 110;
             SearchHint.Visibility = !tight && Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             Activity.MaxWidth = tight ? 92 : double.PositiveInfinity;
             SearchFrame.Margin = tight ? new Thickness(10, 0, 12, 0) : new Thickness(16, 0, 16, 0);
         }
+        MixedTools.Content = tight || locating && ResultsSurface.ActualWidth < 460 ? Words.ChooseGroups : Words.OrganizeTip;
         if (ImageTools.Visibility != Visibility.Visible) return;
         bool images = selectedImages == List.SelectedItems.Count;
         bool series = images && CanPastePictures;
-        ChooseImage.Visibility = images && ResultsSurface.ActualWidth >= 586 ? Visibility.Visible : Visibility.Collapsed;
-        SavePictures.Visibility = images && ResultsSurface.ActualWidth >= 500 ? Visibility.Visible : Visibility.Collapsed;
+        ChooseImage.Visibility = images && ResultsSurface.ActualWidth >= (locating ? 710 : 586) ? Visibility.Visible : Visibility.Collapsed;
+        SavePictures.Visibility = images && ResultsSurface.ActualWidth >= (locating ? 610 : 500) ? Visibility.Visible : Visibility.Collapsed;
         string label = CanPastePictures ? (series ? Words.PasteSequenceTo : Words.PasteMixedPrefix) + TargetName :
             images ? Words.CopyImages : Words.CopyMixed;
-        PicturesVerb.Text = label;
+        PicturesVerb.Text = Words.IsChinese ? label :
+            CanPastePictures ? Words.PasteToPrefix + TargetName : Words.CopyTogether;
         PastePictures.ToolTip = label + "  Enter\n" + (series ?
             Words.SequenceHelp :
             Words.PasteDocumentHelp);

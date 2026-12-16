@@ -91,7 +91,10 @@ public partial class MainWindow : Window
         List.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) =>
         {
             if (List.Tag != null) NumberVisibleRows();
+            QueueSelectionStatus();
         }));
+        List.IsVisibleChanged += (_, _) => QueueSelectionStatus();
+        Footer.IsVisibleChanged += (_, _) => QueueSelectionStatus();
         PreviewMouseDown += (_, e) =>
         {
             if (e.ChangedButton != MouseButton.Left) return;

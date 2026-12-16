@@ -238,7 +238,8 @@
                 </Button>
               </StackPanel>
               <Button x:Name="MixedTools" Style="{StaticResource Flat}" Click="OrganizeClicked" Height="30" DockPanel.Dock="Right" Visibility="Collapsed"
-                      Content="{x:Static res:Words.OrganizeTip}" FontSize="12"/>
+                      Content="{x:Static res:Words.OrganizeTip}" FontSize="12" ToolTip="{x:Static res:Words.OrganizeTip}"
+                      AutomationProperties.Name="{x:Static res:Words.OrganizeTip}" AutomationProperties.AcceleratorKey="Ctrl+M"/>
               <StackPanel x:Name="TakeTools" Orientation="Horizontal" DockPanel.Dock="Right">
                 <StackPanel Orientation="Horizontal" x:Name="ChooseHint">
                   <Border Style="{StaticResource Key}" Padding="2,0"><ui:Symbol Kind="Up" Width="14" Height="14"/></Border>
@@ -249,10 +250,23 @@
                 <TextBlock x:Name="ConfirmVerb" Text="{x:Static res:Words.Copy}" VerticalAlignment="Center" Margin="6,0,0,0"
                            MaxWidth="110" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
-              <StackPanel Orientation="Horizontal">
-                <Border Background="{DynamicResource Edge}" Width="1" Height="12" Margin="6,0,11,0"/>
-                <TextBlock x:Name="Count" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
-              </StackPanel>
+              <DockPanel Margin="6,0,6,0">
+                <Border DockPanel.Dock="Left" Background="{DynamicResource Edge}" Width="1" Height="12" Margin="0,0,7,0"/>
+                <Grid x:Name="SelectionStatus" SizeChanged="StatusWidthChanged">
+                  <TextBlock x:Name="Count" TextTrimming="CharacterEllipsis" Margin="4,0,0,0"
+                             VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                  <Button x:Name="LocateSelection" Style="{StaticResource Flat}" Background="{DynamicResource AccentSoft}"
+                          Foreground="{DynamicResource Accent}" Visibility="Collapsed" Height="28" Padding="7,0"
+                          HorizontalAlignment="Left" Click="LocateSelectionClicked">
+                    <Viewbox StretchDirection="DownOnly" Stretch="Uniform">
+                      <StackPanel Orientation="Horizontal">
+                        <ui:Symbol Kind="Locate" Width="16" Height="16" Margin="0,0,4,0"/>
+                        <TextBlock x:Name="OutsideLabel" FontSize="12" VerticalAlignment="Center"/>
+                      </StackPanel>
+                    </Viewbox>
+                  </Button>
+                </Grid>
+              </DockPanel>
             </DockPanel>
           </Border>
         </Grid>

@@ -79,7 +79,22 @@ internal static partial class Program
         Pump();
         Check(panel.List.SelectedItems.Count == count && panel.SelectionFor((Row)panel.List.Items[0]).SequenceEqual(reversed),
             "all records selected in visible order");
+        Check(panel.OutsideCount > count - 100 && panel.OutsideCount < count && panel.LocateSelection.IsVisible,
+            "offscreen selection at history limit");
         Elapsed("select all");
+        int lead = panel.List.SelectionLead;
+        panel.LocateSelection.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Pump();
+        Check(panel.List.ItemContainerGenerator.ContainerFromIndex(count - 1) != null &&
+            panel.List.SelectedItems.Count == count && panel.List.SelectionLead == lead && panel.OutsideCount > count - 100,
+            "jump to far edge preserves full batch");
+        Elapsed("reveal last selected");
+        panel.LocateSelection.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Pump();
+        Check(panel.List.ItemContainerGenerator.ContainerFromIndex(0) != null &&
+            panel.List.SelectedItems.Count == count && panel.List.SelectionLead == lead && panel.OutsideCount < count,
+            "jump back after selecting all");
+        Elapsed("reveal first selected");
         panel.Refresh(reversed[0], reversed);
         WaitFor(() => panel.List.IsHitTestVisible, "reload while selected");
         Pump();

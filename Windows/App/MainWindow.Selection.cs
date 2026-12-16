@@ -78,6 +78,7 @@ public partial class MainWindow
         MixedTools.Visibility = mixed && !illustrated ? Visibility.Visible : Visibility.Collapsed;
         TakeTools.Visibility = images || mixed ? Visibility.Collapsed : Visibility.Visible;
         FitFooter();
+        QueueSelectionStatus();
     }
 
     private void ChooseImageClicked(object sender, RoutedEventArgs e)
