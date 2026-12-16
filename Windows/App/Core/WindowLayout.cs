@@ -50,6 +50,7 @@ internal sealed class WindowLayout
     }
     [DataMember] public string LastGroup { get; private set; } = "";
     [DataMember] public bool HideSidebar { get; private set; }
+    [DataMember(EmitDefaultValue = false)] public bool FloatingSidebar { get; private set; }
     [DataMember] private double previewWidth;
     [DataMember] private double previewHeight;
     [DataMember] public string? InspectorDevice { get; private set; }
@@ -67,9 +68,10 @@ internal sealed class WindowLayout
         return next.InspectorBounds == null || next.InspectorBounds == InspectorBounds && device == InspectorDevice ? this : next;
     }
 
-    public WindowLayout With(string? group = null, bool? hideSidebar = null) => new()
+    public WindowLayout With(string? group = null, bool? hideSidebar = null, bool? floatingSidebar = null) => new()
     {
-        LastGroup = group ?? LastGroup, HideSidebar = hideSidebar ?? HideSidebar, sizes = sizes ?? [], origins = origins,
+        LastGroup = group ?? LastGroup, HideSidebar = hideSidebar ?? HideSidebar,
+        FloatingSidebar = floatingSidebar ?? FloatingSidebar, sizes = sizes ?? [], origins = origins,
         previewWidth = previewWidth, previewHeight = previewHeight, InspectorDevice = InspectorDevice,
         inspectLeft = inspectLeft, inspectTop = inspectTop, inspectWidth = inspectWidth, inspectHeight = inspectHeight
     };

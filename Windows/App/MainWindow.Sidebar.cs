@@ -17,17 +17,22 @@ public partial class MainWindow
     private Clip[]? countedItems;
     private DateTime countedDate;
 
-    private bool RoomForSidebar => standalone && ActualWidth >= 600;
+    private bool compactSidebar;
+    private bool RoomForSidebar => !standalone || ActualWidth >= 600;
+    private bool ShowSidebar => standalone ? RoomForSidebar && !layout.HideSidebar : layout.FloatingSidebar;
 
     private void UpdateFrame()
     {
         bool home = Page.Content == null;
-        bool sidebar = RoomForSidebar && !layout.HideSidebar;
+        bool sidebar = ShowSidebar;
         bool changed = sidebar != (Sidebar.Visibility == Visibility.Visible);
+        bool lostFocus = !sidebar && Sidebar.IsKeyboardFocusWithin || sidebar && TabBar.IsKeyboardFocusWithin;
+        bool compact = sidebar && ActualWidth < 564;
+        if (compact != compactSidebar) FitSidebar(compact);
         Sidebar.Visibility = sidebar ? Visibility.Visible : Visibility.Collapsed;
         TabBar.Visibility = sidebar ? Visibility.Collapsed : Visibility.Visible;
         TabRow.Height = new GridLength(sidebar ? 13 : 55);
-        SidebarButton.Visibility = home && RoomForSidebar ? Visibility.Visible : Visibility.Collapsed;
+        SidebarButton.Visibility = home && RoomForSidebar && ActualWidth >= 410 ? Visibility.Visible : Visibility.Collapsed;
         SidebarButton.ToolTip = (sidebar ? "隐藏" : "显示") + "分组侧栏  Ctrl+B";
         WindowMode.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
         ModeIcon.Kind = standalone ? "Collapse" : "Expand";
@@ -36,8 +41,14 @@ public partial class MainWindow
         bool maximized = WindowState == WindowState.Maximized;
         MaximizeIcon.Kind = maximized ? "Restore" : "Maximize";
         Maximize.ToolTip = maximized ? "向下还原" : "最大化";
-        CountSidebar();
+        if (sidebar) CountSidebar();
+        else if (changed && countWork != null)
+        {
+            countWork.Cancel();
+            countedItems = null;
+        }
         if (changed && IsVisible) Dispatcher.BeginInvoke(new Action(RevealGroup));
+        if (lostFocus && home && IsVisible && !switchingMode) FocusBrowser();
     }
 
     private void SideScrollChanged(object sender, ScrollChangedEventArgs e)
@@ -66,12 +77,52 @@ public partial class MainWindow
     {
         if (!RoomForSidebar)
         {
-            Notice(standalone ? "拉宽独立窗口即可使用分组侧栏" : "在独立窗口中可使用分组侧栏");
+            Notice("拉宽独立窗口即可使用分组侧栏");
             return;
         }
-        RememberLayout(layout.With(hideSidebar: !layout.HideSidebar));
+        pending?.Cancel();
+        CancelSelection();
+        RememberLayout(standalone ? layout.With(hideSidebar: !layout.HideSidebar) :
+            layout.With(floatingSidebar: !layout.FloatingSidebar));
         UpdateFrame();
         FocusBrowser();
+    }
+
+    // Compact and full sidebars use the same focusable buttons. Resizing
+    // must not change membership, cancel a drag or rebuild the result set.
+    private void FitSidebar(bool compact)
+    {
+        compactSidebar = compact;
+        Sidebar.Width = compact ? 70 : 182;
+        Sidebar.Margin = new Thickness(compact ? 12 : 16, 0, 0, 14);
+        Sidebar.Padding = new Thickness(compact ? 4 : 7, 6, compact ? 4 : 7, 7);
+        SideHeading.Margin = compact ? new Thickness(0, 0, 0, 5) : new Thickness(11, 0, 3, 5);
+        SideHeading.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+        SideHeadingText.Visibility = CreateLabel.Visibility = DatabaseLabel.Visibility =
+            compact ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var button in new[] { SideCreate, SideDatabase })
+        {
+            button.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+            var icon = (Symbol)((StackPanel)button.Content).Children[0];
+            icon.Margin = compact ? new Thickness() : new Thickness(5, 0, 10, 0);
+        }
+        foreach (var tab in SideTabs.Children.OfType<Button>()) FitSideTab(tab);
+    }
+
+    private void FitSideTab(Button tab)
+    {
+        var row = (DockPanel)tab.Content;
+        var icon = (Symbol)row.Children[0];
+        var count = (TextBlock)row.Children[1];
+        var name = (TextBlock)row.Children[2];
+        var compact = compactSidebar;
+        tab.Height = compact ? 49 : 36;
+        tab.Padding = new Thickness(compact ? 1 : 11, 0, compact ? 1 : 11, 0);
+        DockPanel.SetDock(icon, compact ? Dock.Top : Dock.Left);
+        icon.Margin = compact ? new Thickness(0, 2, 0, 3) : new Thickness(0, 0, 10, 0);
+        count.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        name.FontSize = compact ? 11.5 : 13;
+        name.TextAlignment = compact ? TextAlignment.Center : TextAlignment.Left;
     }
 
     private Button SideTab(ClipGroup group)
@@ -92,11 +143,13 @@ public partial class MainWindow
         content.Children.Add(icon);
         content.Children.Add(count);
         content.Children.Add(new TextBlock { Text = group.Name, TextTrimming = TextTrimming.CharacterEllipsis });
-        return new Button
+        var tab = new Button
         {
-            Style = (Style)FindResource("Flat"), Height = 36, Padding = new Thickness(11, 0, 11, 0),
-            Margin = new Thickness(0, 1, 0, 1), Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch
+            Style = (Style)FindResource("Flat"), Margin = new Thickness(0, 1, 0, 1), Content = content,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
+        FitSideTab(tab);
+        return tab;
     }
 
     // Counts reflect the entire group, independent of the search box. Keep
@@ -127,7 +180,15 @@ public partial class MainWindow
                 return counts;
             }, token);
             if (exiting || plan != visibleGroups || source != countWork || token.IsCancellationRequested) return;
-            for (int i = 0; i < plan.Length; ++i) sideCounts[plan[i].Key].Text = values[i].ToString("N0");
+            for (int i = 0; i < plan.Length; ++i)
+            {
+                var count = sideCounts[plan[i].Key].Text = values[i].ToString("N0");
+                if (SideTabs.Children[i] is Button tab)
+                {
+                    tab.ToolTip = TabHint(plan[i]) + "  ·  " + count + " 条";
+                    System.Windows.Automation.AutomationProperties.SetItemStatus(tab, count + " 条");
+                }
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { ShowFailure(error); }

@@ -76,6 +76,13 @@ public partial class MainWindow
             choice.Click += (_, _) => SwitchView(view);
             menu.Items.Add(choice);
         }
+        if (RoomForSidebar)
+        {
+            menu.Items.Add(new Separator());
+            var sidebar = new MenuItem { Header = ShowSidebar ? "隐藏分组侧栏" : "显示分组侧栏", InputGestureText = "Ctrl+B" };
+            sidebar.Click += (_, _) => ToggleSidebar();
+            menu.Items.Add(sidebar);
+        }
         OpenPopup(menu);
     }
 
@@ -138,6 +145,18 @@ public partial class MainWindow
     {
         var narrow = ResultsSurface.ActualWidth < 410;
         ChooseHint.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        bool tight = ResultsSurface.ActualWidth < 345;
+        if (tight != List.Narrow)
+        {
+            List.Narrow = tight;
+            RecordStatus.Visibility = tight ? Visibility.Collapsed : Visibility.Visible;
+            RecordDot.Margin = tight ? new Thickness(1, 0, 1, 0) : new Thickness(1, 0, 7, 0);
+            PicturesVerb.MaxWidth = tight ? 88 : 118;
+            ConfirmVerb.MaxWidth = tight ? 92 : 110;
+            SearchHint.Visibility = !tight && Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            Activity.MaxWidth = tight ? 92 : double.PositiveInfinity;
+            SearchFrame.Margin = tight ? new Thickness(10, 0, 12, 0) : new Thickness(16, 0, 16, 0);
+        }
         if (ImageTools.Visibility != Visibility.Visible) return;
         bool images = selectedImages == List.SelectedItems.Count;
         bool series = images && CanPastePictures;

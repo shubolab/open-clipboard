@@ -69,11 +69,14 @@ public partial class MainWindow
         }
     }
 
+    private string TabHint(ClipGroup group) =>
+        group.Name + (group.Smart ? "  ·  智能分组" : group.CanAdd ? "  ·  可拖入记录" :
+            visibleGroups.Length > 1 ? "  ·  Alt + 右键可临时隐藏" : "");
+
     private void ConfigureTab(Button tab, ClipGroup group)
     {
         tab.Tag = group.Key;
-        tab.ToolTip = group.Name + (group.Smart ? "  ·  智能分组" : group.CanAdd ? "  ·  可拖入记录" :
-            visibleGroups.Length > 1 ? "  ·  Alt + 右键可临时隐藏" : "");
+        tab.ToolTip = TabHint(group);
         AutomationProperties.SetName(tab, group.Name);
         tab.Click += (_, _) => ChangeFilter(group.Key);
         tab.PreviewMouseRightButtonUp += (_, e) =>

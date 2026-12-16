@@ -57,7 +57,7 @@
           </Button>
         </StackPanel>
         <DockPanel>
-          <Button DockPanel.Dock="Right" x:Name="SidebarButton" Style="{StaticResource Icon}" Visibility="Collapsed"
+          <Button DockPanel.Dock="Right" x:Name="SidebarButton" Style="{StaticResource Icon}" Visibility="Collapsed" AutomationProperties.Name="切换分组侧栏" AutomationProperties.AcceleratorKey="Ctrl+B"
                   Click="SidebarClicked" ToolTip="隐藏分组侧栏  Ctrl+B" Margin="0,0,6,0">
             <ui:Symbol Kind="Sidebar"/>
           </Button>
@@ -76,24 +76,24 @@
         </Grid.ColumnDefinitions>
         <Border x:Name="Sidebar" Style="{StaticResource Group}" Visibility="Collapsed" Width="182" Padding="7,6,7,7" Margin="16,0,0,14">
           <DockPanel>
-            <DockPanel DockPanel.Dock="Top" Margin="11,0,3,5">
-              <Button x:Name="FindGroupButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="FindGroupClicked" ToolTip="查找分组">
+            <DockPanel x:Name="SideHeading" DockPanel.Dock="Top" Margin="11,0,3,5">
+              <Button x:Name="FindGroupButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="FindGroupClicked" ToolTip="查找分组" AutomationProperties.Name="查找分组">
                 <ui:Symbol Kind="Search" Width="16" Height="16"/>
               </Button>
-              <TextBlock Text="分组" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center"/>
+              <TextBlock x:Name="SideHeadingText" Text="分组" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center"/>
             </DockPanel>
             <StackPanel DockPanel.Dock="Bottom">
               <Border Style="{StaticResource SeparatorLine}" Margin="8,6"/>
-              <Button Style="{StaticResource Flat}" Click="CreateGroupClicked" HorizontalContentAlignment="Left" ToolTip="新建普通分组  Ctrl+Shift+N">
+              <Button x:Name="SideCreate" AutomationProperties.Name="新建分组" Style="{StaticResource Flat}" Click="CreateGroupClicked" HorizontalContentAlignment="Left" ToolTip="新建普通分组  Ctrl+Shift+N">
                 <StackPanel Orientation="Horizontal">
                   <ui:Symbol Kind="Add" Margin="5,0,10,0"/>
-                  <TextBlock Text="新建分组"/>
+                  <TextBlock x:Name="CreateLabel" Text="新建分组"/>
                 </StackPanel>
               </Button>
-              <Button Style="{StaticResource Flat}" Click="DatabaseClicked" HorizontalContentAlignment="Left" ToolTip="在数据库中查看当前分组  Ctrl+D">
+              <Button x:Name="SideDatabase" AutomationProperties.Name="数据库视图" Style="{StaticResource Flat}" Click="DatabaseClicked" HorizontalContentAlignment="Left" ToolTip="在数据库中查看当前分组  Ctrl+D">
                 <StackPanel Orientation="Horizontal">
                   <ui:Symbol Kind="Database" Margin="5,0,10,0"/>
-                  <TextBlock Text="数据库视图"/>
+                  <TextBlock x:Name="DatabaseLabel" Text="数据库视图"/>
                 </StackPanel>
               </Button>
             </StackPanel>
@@ -123,11 +123,11 @@
                   <ui:Symbol Kind="Close" Width="15" Height="15"/>
                 </Button>
               </Grid>
-              <TextBlock x:Name="Activity" DockPanel.Dock="Right" Visibility="Collapsed" Margin="6,0,2,0"
+              <TextBlock x:Name="Activity" TextTrimming="CharacterEllipsis" DockPanel.Dock="Right" Visibility="Collapsed" Margin="6,0,2,0"
                          Foreground="{DynamicResource Accent}" VerticalAlignment="Center" FontSize="12"
                          AutomationProperties.LiveSetting="Polite" IsHitTestVisible="False"/>
               <Grid>
-                <TextBlock x:Name="Placeholder" Text="搜索内容、来源或文件名" VerticalAlignment="Center"
+              <TextBlock x:Name="Placeholder" Text="搜索内容、来源或文件名" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                            FontSize="14" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
                 <TextBox x:Name="Search" Padding="0" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center"
                          MaxLength="160" FontSize="14" AutomationProperties.Name="搜索剪贴板历史" TextChanged="SearchChanged"
@@ -177,7 +177,7 @@
                 DragEnter="RowDragOver" DragOver="RowDragOver" DragLeave="RowsDragLeave" Drop="RowDrop">
             <StackPanel VerticalAlignment="Center" Margin="24,0,24,12" HorizontalAlignment="Center">
               <Image x:Name="Illustration" Width="166" Height="124" Margin="0,0,0,14"/>
-              <TextBlock x:Name="EmptyTitle" TextAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
+              <TextBlock x:Name="EmptyTitle" TextTrimming="CharacterEllipsis" TextAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
               <TextBlock x:Name="EmptyText" TextAlignment="Center" Margin="0,9,0,0" TextWrapping="Wrap"
                          LineHeight="21" Foreground="{DynamicResource Secondary}" MaxWidth="315"/>
               <Button x:Name="EmptyButton" Margin="0,20,0,0" Style="{StaticResource Primary}" Height="36" MinWidth="116"
@@ -243,7 +243,7 @@
               </StackPanel>
               <StackPanel Orientation="Horizontal">
                 <Border Background="{DynamicResource Edge}" Width="1" Height="12" Margin="6,0,11,0"/>
-                <TextBlock x:Name="Count" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                <TextBlock x:Name="Count" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
               </StackPanel>
             </DockPanel>
           </Border>

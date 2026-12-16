@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Windows;
 using System.Windows.Controls;
 
 namespace OpenClipboard.UI;
@@ -25,6 +26,14 @@ internal sealed class IndexedRows<T> : ReadOnlyCollection<T>, IList where T : cl
 // offered by each control so WPF updates its selected-items view once.
 public sealed class HistoryListBox : ListBox
 {
+    public static readonly DependencyProperty NarrowProperty = DependencyProperty.Register(
+        nameof(Narrow), typeof(bool), typeof(HistoryListBox));
+    public bool Narrow
+    {
+        get => (bool)GetValue(NarrowProperty);
+        internal set => SetValue(NarrowProperty, value);
+    }
+
     internal bool SelectRows(IReadOnlyCollection<Row> rows)
     {
         if (rows.Count == Items.Count) SelectAll();

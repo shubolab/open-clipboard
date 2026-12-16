@@ -76,6 +76,19 @@
               <Setter TargetName="Mark" Property="Visibility" Value="Collapsed"/>
               <Setter TargetName="SourceMark" Property="Visibility" Value="Visible"/>
             </DataTrigger>
+            <DataTrigger Binding="{Binding Narrow,RelativeSource={RelativeSource AncestorType=ui:HistoryListBox}}" Value="True">
+              <Setter TargetName="Body" Property="Margin" Value="10,9"/>
+              <Setter TargetName="Tile" Property="Width" Value="31"/>
+              <Setter TargetName="Tile" Property="Height" Value="31"/>
+              <Setter TargetName="Tile" Property="Margin" Value="0,0,8,0"/>
+              <Setter TargetName="Tile" Property="CornerRadius" Value="8"/>
+              <Setter TargetName="Tile" Property="MaxWidth" Value="60"/>
+              <Setter TargetName="Tile" Property="MaxHeight" Value="47"/>
+              <Setter TargetName="SourceMark" Property="Width" Value="22"/>
+              <Setter TargetName="SourceMark" Property="Height" Value="22"/>
+              <Setter TargetName="Mark" Property="Width" Value="17"/>
+              <Setter TargetName="Mark" Property="Height" Value="17"/>
+            </DataTrigger>
             <DataTrigger Binding="{Binding PreviewTile}" Value="True">
               <Setter TargetName="SourceMark" Property="Width" Value="20"/>
               <Setter TargetName="SourceMark" Property="Height" Value="20"/>
@@ -181,11 +194,11 @@
                 <RowDefinition Height="22"/><RowDefinition/><RowDefinition Height="19"/>
               </Grid.RowDefinitions>
               <DockPanel>
-                <TextBlock x:Name="GridTime" DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" FontSize="12" Text="{Binding When}" ToolTip="{Binding Date}"/>
-                <StackPanel Orientation="Horizontal">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="0,0,5,0">
                   <ui:Symbol x:Name="Mark" Kind="{Binding Type}" Width="17" Height="17" Foreground="{DynamicResource TextIcon}"/>
                   <ui:Symbol Kind="Pin" Width="14" Height="14" Margin="5,0,0,0" Visibility="{Binding PinVisible}" Foreground="{DynamicResource Accent}"/>
                 </StackPanel>
+                <TextBlock x:Name="GridTime" TextAlignment="Right" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}" FontSize="12" Text="{Binding When}" ToolTip="{Binding Date}"/>
               </DockPanel>
               <Border Grid.Row="1" Background="{Binding Paper,ElementName=Caption}" CornerRadius="6" Margin="-5,1,-5,2"/>
               <ui:CaptionBlock HistoryCard="True" Grid.Row="1" x:Name="Caption" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" FontSize="14"
@@ -253,6 +266,13 @@
               <Setter TargetName="Shortcut" Property="Visibility" Value="Visible"/>
               <Setter TargetName="GridTime" Property="Margin" Value="0,0,30,0"/>
             </DataTrigger>
+            <MultiDataTrigger>
+              <MultiDataTrigger.Conditions>
+                <Condition Binding="{Binding Narrow,RelativeSource={RelativeSource AncestorType=ui:HistoryListBox}}" Value="True"/>
+                <Condition Binding="{Binding Tag,RelativeSource={RelativeSource AncestorType=ListBox}}" Value="Numbers"/>
+              </MultiDataTrigger.Conditions>
+              <Setter TargetName="GridTime" Property="Visibility" Value="Collapsed"/>
+            </MultiDataTrigger>
             <DataTrigger Binding="{Binding Position}" Value="">
               <Setter TargetName="Shortcut" Property="Visibility" Value="Collapsed"/>
             </DataTrigger>

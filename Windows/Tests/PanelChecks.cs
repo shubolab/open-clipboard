@@ -43,6 +43,11 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--side"))
+        {
+            CheckFloatingSidebar(worker, screenshots);
+            return;
+        }
         if (options.Contains("--captions"))
         {
             CheckSearchCaptions(worker, screenshots);
@@ -490,6 +495,7 @@ internal static partial class Program
         CheckTitlePanel(worker);
         CheckTargetOpener(path, worker);
         CheckFileLabels(worker, screenshots);
+        CheckFloatingSidebar(worker, screenshots);
         CheckSearchCaptions(worker, screenshots);
         CheckBulkGroups(worker, screenshots);
         CheckMany(history, worker);

@@ -150,7 +150,8 @@ internal static partial class Program
             layout.Moved("", false, 40, 30) == layout, "ignore invalid display origins");
         var sized = layout.WithInspector(other, -3, 42, 907, 513).Resized(first, true, 720, 679).Resized(first, false, 426, 603)
             .Moved(first, true, 74, 96).Moved(first, false, 26, 20).Moved(other, true, 301, 18)
-            .WithPreview(459, 402).Resized(other, true, 968.5, 739).Resized(first, true, 769, 542).With("Image", true);
+            .WithPreview(459, 402).Resized(other, true, 968.5, 739).Resized(first, true, 769, 542).With("Image", true, true);
+        Check(!layout.FloatingSidebar && sized.With(hideSidebar: false).FloatingSidebar, "independent opt-in floating sidebar");
         Check(layout.PreviewSize == (490, 496) && layout.WithPreview(10, 10) == layout, "independent preview limits");
         var area = new System.Drawing.Rectangle(-2000, -200, 2000, 1000);
         var size = new System.Drawing.Size(490, 496);
@@ -207,6 +208,7 @@ internal static partial class Program
         using (var history = new History(path))
         {
             var restored = history.Layout;
+            Check(restored.FloatingSidebar && restored.HideSidebar, "both sidebar preferences survive encrypted restart");
             Check(history.Settings.Anchor == PanelAnchor.Center && restored.Position(first, true) == (74, 96) &&
                 restored.Position(first, false) == (26, 20) && restored.Position(other, true) == (301, 18) &&
                 restored.Position(other, false) == null, "independent encrypted origins survive resize, reorder and restart");

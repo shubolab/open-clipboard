@@ -472,6 +472,7 @@ public partial class MainWindow : Window
         RecordDot.SetResourceReference(ShapeFill, preferences.Paused ? "Amber" : "Success");
         RecordStatus.Text = preferences.Paused ? "已暂停" : "记录中";
         RecordButton.ToolTip = preferences.Paused ? "继续记录剪贴板" : "暂停记录剪贴板";
+        System.Windows.Automation.AutomationProperties.SetName(RecordButton, (string)RecordButton.ToolTip);
         tray?.Update(Shortcut, preferences.Paused, ActiveBinding(GlobalAction.Pause), ActiveBinding(GlobalAction.ClearClipboard),
             ActiveBinding(GlobalAction.Inspector), preferences.Watch);
         if (Page.Content is SettingsPage settings) settings.Sync(preferences);
@@ -601,6 +602,7 @@ public partial class MainWindow : Window
             EmptyText.Text = id == 0 ? "示例空间与本机历史的链接不能混用。" : filter == Filter.All ?
                 "请在原来的本机历史中打开，或检查记录是否已删除。" : "当前分组中没有这个编号，试试在「全部」中查找。";
         }
+        EmptyTitle.ToolTip = EmptyTitle.Text;
         EmptyButton.Content = query.Length > 0 ? "清除搜索" : !help ? "查看全部"
             : preferences.Paused ? "继续记录" : "添加示例体验";
         AdjustEmpty();
@@ -635,7 +637,8 @@ public partial class MainWindow : Window
         if (!restoring) linkedSearch = false;
         CancelSelection();
         pending?.Cancel();
-        Placeholder.Visibility = SearchHint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Placeholder.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SearchHint.Visibility = !List.Narrow ? Placeholder.Visibility : Visibility.Collapsed;
         ClearSearch.Visibility = Search.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (IsVisible && !restoring) Refresh();
     }
