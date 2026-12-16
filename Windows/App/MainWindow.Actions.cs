@@ -499,9 +499,17 @@ public partial class MainWindow
         bool shift = mods == ModifierKeys.Shift;
         bool ctrlShift = mods == (ModifierKeys.Control | ModifierKeys.Shift);
         if (Page.Content is DetailPage page && page.HandleFindKey(e)) return;
+        if (key == Key.F1 && mods == ModifierKeys.None && Page.Content is null or SettingsPage or GuidePage)
+        {
+            if (!e.IsRepeat) Guide(GuideSection.Keys);
+            e.Handled = true;
+            return;
+        }
+        if (Page.Content is GuidePage guide && guide.HandleKey(key, mods, e.IsRepeat)) { e.Handled = true; return; }
         if (key == Key.Escape)
         {
             if (confirmingDelete != null) ClearNotice();
+            else if (Page.Content is GuidePage { First: true }) Dismiss();
             else if (Page.Content != null) Back();
             else if (Search.Text != "") ClearClicked(sender, e);
             else Dismiss();

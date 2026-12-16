@@ -205,6 +205,11 @@
             </Border>
             <TextBlock Style="{StaticResource Small}" Text="本机累计次数。自动粘贴按已发送的按键计数，无法确认目标应用是否接受。"/>
             <TextBlock x:Name="KeyHelp" Style="{StaticResource Small}" Margin="0,8"/>
+            <UniformGrid Columns="3" Margin="0,0,0,8">
+              <Button x:Name="Welcome" Margin="0,0,4,0" Content="快速开始" Padding="4,0"/>
+              <Button x:Name="Keys" Margin="2,0" Content="常用操作" ToolTip="F1" Padding="4,0"/>
+              <Button x:Name="Updates" Margin="4,0,0,0" Content="更新记录" Padding="4,0"/>
+            </UniformGrid>
             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
               <Button x:Name="Samples" Click="SamplesClicked" Content="添加示例" Margin="0,0,8,0"/>
               <Button x:Name="RemoveSamples" Click="RemoveClicked" Content="移除未使用的示例"/>

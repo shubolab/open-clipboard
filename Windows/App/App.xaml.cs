@@ -24,7 +24,7 @@ public partial class App : Application
         if (!first)
         {
             if (demo) MessageBox.Show("请先从托盘退出 Open Clipboard，再打开示例空间。", "Open Clipboard");
-            else show.Set();
+            else if (!e.Args.Contains("--background")) show.Set();
             Shutdown();
             return;
         }
@@ -40,8 +40,8 @@ public partial class App : Application
             MainWindow = panel;
             panel.Connect();
             activation = ThreadPool.RegisterWaitForSingleObject(show,
-                (_, _) => Dispatcher.BeginInvoke(new Action(() => panel.Open())), null, Timeout.Infinite, false);
-            if (demo || !e.Args.Contains("--background")) panel.Open();
+                (_, _) => Dispatcher.BeginInvoke(new Action(panel.Launch)), null, Timeout.Infinite, false);
+            if (demo || !e.Args.Contains("--background")) panel.Launch();
         }
         catch (Exception error)
         {

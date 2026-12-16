@@ -72,6 +72,7 @@ internal static partial class Program
 
         Render("empty");
         Check(panel.Empty.IsVisible && panel.EmptyButton.IsVisible, "first launch");
+        CheckIntroductionUi(panel, history, worker, Render);
         panel.AddSamples();
         WaitFor(() => panel.CanUndoSamples && panel.List.Items.Count == 8, "sample batch undo offered");
         panel.HandleAction("Delete", (Row)panel.List.Items[1]);

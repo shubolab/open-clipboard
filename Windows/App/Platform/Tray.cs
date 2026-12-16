@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Windows.Threading;
+using OpenClipboard.UI;
 
 namespace OpenClipboard.Platform;
 
@@ -16,7 +17,7 @@ internal sealed class Tray : IDisposable
     private readonly ToolStripMenuItem inspect = new("剪贴板查看器");
 
     public Tray(Dispatcher dispatcher, Action open, Action standalone, Action toggle, Action settings, Action record,
-        Action saveCurrent, Action clearCurrent, Action database, Action inspector, Action exit)
+        Action saveCurrent, Action clearCurrent, Action database, Action inspector, Action<GuideSection> guide, Action exit)
     {
         icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         show.Click += (_, _) => dispatcher.BeginInvoke(open);
@@ -33,6 +34,9 @@ internal sealed class Tray : IDisposable
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(pause);
         menu.Items.Add("设置", null, (_, _) => dispatcher.BeginInvoke(settings));
+        menu.Items.Add("欢迎使用 Open Clipboard", null, (_, _) => dispatcher.BeginInvoke(guide, GuideSection.Welcome));
+        menu.Items.Add("常用操作", null, (_, _) => dispatcher.BeginInvoke(guide, GuideSection.Keys));
+        menu.Items.Add("更新记录", null, (_, _) => dispatcher.BeginInvoke(guide, GuideSection.Changes));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("退出 Open Clipboard", null, (_, _) => dispatcher.BeginInvoke(exit));
         tray = new NotifyIcon { Icon = icon, Text = "Open Clipboard", ContextMenuStrip = menu, Visible = true };

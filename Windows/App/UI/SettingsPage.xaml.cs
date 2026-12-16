@@ -25,6 +25,9 @@ public partial class SettingsPage : UserControl
 
         prefs = current.Clone();
         InitializeComponent();
+        Welcome.Click += (_, _) => panel.Guide(GuideSection.Welcome);
+        Keys.Click += (_, _) => panel.Guide(GuideSection.Keys);
+        Updates.Click += (_, _) => panel.Guide(GuideSection.Changes);
         Version.Text = "Windows 探索版   " + typeof(App).Assembly.GetName().Version.ToString(3);
         foreach (var (name, label) in new[] { ("System", "跟随系统"), ("Light", "浅色"), ("Dark", "深色") })
         {

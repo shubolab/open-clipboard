@@ -165,7 +165,8 @@ public partial class MainWindow : Window
         };
         tray = new Tray(Dispatcher, () => Open(fromTray: true), () => Open(), () => Toggle(false),
             () => { Open(); if (!inEditor) Settings(); }, TogglePause,
-            SaveCurrent, () => ConfirmClear(true), () => ShowDatabase(), () => ShowInspector(), Exit);
+            SaveCurrent, () => ConfirmClear(true), () => ShowDatabase(), () => ShowInspector(),
+            section => { Open(); if (!inEditor) Guide(section); }, Exit);
         UpdateStatus();
     }
 
@@ -292,6 +293,7 @@ public partial class MainWindow : Window
             Activate();
             Desktop.SetForegroundWindow(handle);
         }
+        if (rememberTarget && Page.Content is GuidePage) ShowHistory();
         if (Page.Content == null)
         {
             CancelSelection();
@@ -374,6 +376,7 @@ public partial class MainWindow : Window
         if (Page.Content is SettingsPage settings) settings.Sync(preferences);
         if (Page.Content is ShortcutPage shortcuts) shortcuts.Sync(preferences);
         if (Page.Content is PrivacyPage rules) rules.Sync(preferences);
+        if (Page.Content is GuidePage guide) guide.Sync(preferences);
         ConfirmVerb.Text = CanPaste ? "粘贴至 " + TargetName : "复制";
         ConfirmVerb.ToolTip = CanPaste ? ConfirmVerb.Text : "复制到剪贴板";
         if (Topmost) StayButton.SetResourceReference(BackgroundProperty, "AccentSoft"); else StayButton.ClearValue(BackgroundProperty);

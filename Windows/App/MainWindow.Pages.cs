@@ -26,6 +26,7 @@ public partial class MainWindow
 
     private void Back()
     {
+        if (Page.Content is GuidePage { FromSettings: true }) { Settings(); return; }
         if (Page.Content is ExclusionEditor rule)
         {
             if (!MayDiscard()) return;
@@ -88,6 +89,27 @@ public partial class MainWindow
     {
         ShowPage(null, history.IsDemo ? "示例空间" : "Open Clipboard");
         Search.Focus();
+    }
+
+    // Only an explicit launcher action presents the tour. Background startup
+    // and a global hotkey must never steal the user's first paste.
+    internal void Launch()
+    {
+        Open();
+        if (!preferences.WelcomePending || !IsVisible || Page.Content != null || choosingFile || history.IsDemo) return;
+        Guide(GuideSection.Welcome, true);
+    }
+
+    internal void Guide(GuideSection section, bool first = false)
+    {
+        if (exiting || choosingFile || !IsVisible || !MayDiscard()) return;
+        if (Page.Content is GuidePage active) { active.Select(section); return; }
+        var guide = new GuidePage(this, preferences, section, first, Page.Content is SettingsPage, history.IsDemo);
+        ShowPage(guide, "Open Clipboard 帮助");
+        if (!preferences.WelcomePending) return;
+        var next = preferences.Clone();
+        next.WelcomePending = false;
+        _ = SavePreferences(next);
     }
 
     internal void Shortcuts()
