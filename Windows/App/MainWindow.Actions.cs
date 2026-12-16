@@ -110,6 +110,8 @@ public partial class MainWindow
         }
     }
 
+    internal PasteKeys PasteKeys => preferences.PasteKeys;
+
     private void Confirm(Row row, bool copyOnly = false, bool? asText = null, OutputFormat? format = null, long[]? ids = null)
     {
         if (writing || loading || exiting) return;
@@ -421,14 +423,14 @@ public partial class MainWindow
             bool rich = text && rows.Any(r => r.Clip.HasFormatting);
             if (CanPaste && rich)
             {
-                if (preferences.PlainText) Add("合并粘贴格式", "Original", "Shift+Enter");
-                else Add("粘贴纯文本", "Plain", "Shift+Enter");
+                if (preferences.PlainText) Add("合并粘贴格式", "Original", PasteKeys.EnterHint);
+                else Add("粘贴纯文本", "Plain", PasteKeys.EnterHint);
             }
             if (take) Add("复制" + suffix, "Copy", "Ctrl+C");
             if (rich)
             {
-                if (preferences.PlainText) Add("合并复制格式", "CopyOriginal");
-                else Add("复制纯文本", "CopyPlain", "Ctrl+Shift+C");
+                if (preferences.PlainText) Add("合并复制格式", "CopyOriginal", PasteKeys.CopyHint);
+                else Add("复制纯文本", "CopyPlain", PasteKeys.CopyHint);
             }
             AddFormats(menu, row, Run);
             if (take || images) menu.Items.Add(new Separator());
@@ -444,15 +446,15 @@ public partial class MainWindow
                 Add("粘贴至 " + TargetName, "Confirm", "Enter");
                 if (row.Clip.HasFormatting)
                 {
-                    if (preferences.PlainText) Add("粘贴原格式", "Original", "Shift+Enter");
-                    else Add("粘贴纯文本", "Plain", "Shift+Enter");
+                    if (preferences.PlainText) Add("粘贴原格式", "Original", PasteKeys.EnterHint);
+                    else Add("粘贴纯文本", "Plain", PasteKeys.EnterHint);
                 }
             }
             Add("复制", "Copy", "Ctrl+C");
             if (row.Clip.HasFormatting)
             {
-                if (preferences.PlainText) Add("复制原格式", "CopyOriginal");
-                else Add("复制纯文本", "CopyPlain", "Ctrl+Shift+C");
+                if (preferences.PlainText) Add("复制原格式", "CopyOriginal", PasteKeys.CopyHint);
+                else Add("复制纯文本", "CopyPlain", PasteKeys.CopyHint);
             }
             AddFormats(menu, row, Run);
             menu.Items.Add(new Separator());
@@ -498,12 +500,12 @@ public partial class MainWindow
             Notice("选区已变化，请重新选择。");
             return;
         }
-        Confirm(row, asText: Keyboard.Modifiers == ModifierKeys.Shift ? !preferences.PlainText : null, ids: doubleSelection);
+        Confirm(row, asText: PasteKeys.ForPointer(Keyboard.Modifiers), ids: doubleSelection);
     }
 
     private void OnKeyUp(object sender, KeyEventArgs e)
     {
-        if (!HotKeys.IsNumberCombo(preferences.Numbers, Keyboard.Modifiers)) List.Tag = null;
+        if (!PasteKeys.Number(Keyboard.Modifiers, out _)) List.Tag = null;
     }
 
     private void OnKey(object sender, KeyEventArgs e)
@@ -567,15 +569,15 @@ public partial class MainWindow
             if (Page.Content is DetailPage detail)
             {
                 if (detail.Editing && ctrl && key is Key.S or Key.Enter) { detail.Submit(); e.Handled = true; }
-                if (!detail.Editing && key == Key.Enter && (mods == ModifierKeys.None || shift) &&
+                if (!detail.Editing && key == Key.Enter && PasteKeys.Enter(mods, out var takePlain) &&
                     Keyboard.FocusedElement is not Button)
                 {
-                    if (!e.IsRepeat) detail.Take(shift);
+                    if (!e.IsRepeat) detail.Take(takePlain);
                     e.Handled = true;
                 }
-                if (!detail.Editing && key == Key.C && (ctrlShift || ctrl && !detail.HasManualSelection))
+                if (!detail.Editing && key == Key.C && PasteKeys.Copy(mods, out var copyText) && (!ctrl || !detail.HasManualSelection))
                 {
-                    if (!e.IsRepeat) detail.Take(ctrlShift, copy: true);
+                    if (!e.IsRepeat) detail.Take(copyText, copy: true);
                     e.Handled = true;
                 }
                 if (detail.Editing || e.Handled) return;
@@ -600,7 +602,7 @@ public partial class MainWindow
             return;
         }
         bool bare = mods == ModifierKeys.None;
-        bool numberCombo = HotKeys.IsNumberCombo(preferences.Numbers, mods);
+        bool numberCombo = PasteKeys.Number(mods, out var digitPlain);
         if (key is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift)
         {
             if (numberCombo && List.Tag == null && !Busy) NumberVisibleRows();
@@ -609,7 +611,7 @@ public partial class MainWindow
         }
         if (numberCombo && HotKeys.NumberIndex(key) is int index && index >= 0)
         {
-            if (!e.IsRepeat) SelectOrDefer((mods & ModifierKeys.Shift) != 0 ? Pick.Alternate : Pick.Take, index);
+            if (!e.IsRepeat) SelectOrDefer(Pick.Take, index, digitPlain);
         }
         else if (mods == LayoutModifier && key is >= Key.D1 and <= Key.D3)
         {
@@ -655,22 +657,22 @@ public partial class MainWindow
         else if (preferences.Vim && bare && !Search.IsFocused && key is Key.H or Key.L)
             CycleGroup(key == Key.H ? -1 : 1);
         else if (bare && key == Key.Enter && Keyboard.FocusedElement is Button) return;
-        else if ((bare || shift) && key == Key.Enter)
+        else if (key == Key.Enter && PasteKeys.Enter(mods, out var enterPlain))
         {
-            if (!e.IsRepeat) SelectOrDefer(shift ? Pick.Alternate : Pick.Take);
+            if (!e.IsRepeat) SelectOrDefer(Pick.Take, asText: enterPlain);
         }
         else if ((ctrl || ctrlShift) && key == Key.V && (List.IsKeyboardFocusWithin || Navigating))
         {
-            if (!e.IsRepeat) SelectOrDefer(ctrlShift ? Pick.SinglePlain : Pick.Single);
+            if (!e.IsRepeat) SelectOrDefer(Pick.Single, asText: ctrlShift || preferences.PlainText);
         }
         else if (bare && key == Key.Space && (!Search.IsFocused || Search.Text == "" || Navigating)
                  && Keyboard.FocusedElement is not Button)
         {
             if (!e.IsRepeat) SelectOrDefer(Pick.Preview);
         }
-        else if ((ctrl || ctrlShift) && key == Key.C && (!Search.IsFocused || Search.SelectionLength == 0 || Navigating))
+        else if (key == Key.C && PasteKeys.Copy(mods, out var copyPlain) && (!Search.IsFocused || Search.SelectionLength == 0 || Navigating))
         {
-            if (!e.IsRepeat) SelectOrDefer(ctrlShift ? Pick.CopyPlain : Pick.Copy);
+            if (!e.IsRepeat) SelectOrDefer(Pick.Copy, asText: copyPlain);
         }
         else if (ctrlShift && key == Key.P) { if (!e.IsRepeat) SelectOrDefer(Pick.Detach); }
         else if (ctrl && key == Key.P && Selected != null && !e.IsRepeat) HandleAction("Pin", Selected);

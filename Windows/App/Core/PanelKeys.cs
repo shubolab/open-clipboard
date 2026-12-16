@@ -69,8 +69,8 @@ internal static class PanelKeys
         HotKeys.Parse(name, Format, out mods, out key);
 
     private static bool Reserved(Preferences p, ModifierKeys mods, Key key) =>
-        HotKeys.NumberIndex(key) >= 0 && (HotKeys.IsNumberCombo(p.Numbers, mods) ||
-        key is >= Key.D1 and <= Key.D3 && mods == (p.Numbers == NumberModifier.Control ? ModifierKeys.Alt : ModifierKeys.Control));
+        p.PasteKeys.Reserved(mods, key) ||
+        key is >= Key.D1 and <= Key.D3 && mods == (p.Numbers == NumberModifier.Control ? ModifierKeys.Alt : ModifierKeys.Control);
 
     internal static bool Reserved(Preferences p, string value) =>
         Parse(value, out var mods, out var key) && Reserved(p, mods, key);
@@ -99,7 +99,7 @@ internal static class PanelKeys
     {
         if (value == "") return null;
         if (!Parse(value, out var mods, out var key)) return "该组合受保护或不支持，请换一个组合。";
-        if (Reserved(p, mods, key)) return "此组合用于数字快选或切换布局。";
+        if (Reserved(p, mods, key)) return "此组合用于数字快选、切换格式或布局。";
         foreach (var other in HotKeys.Actions)
             if (HotKeys.Get(p, other) == value) return "已用于全局快捷键「" + HotKeys.Label(other) + "」。";
         foreach (var other in Actions)

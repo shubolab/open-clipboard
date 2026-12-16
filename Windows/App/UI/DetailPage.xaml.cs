@@ -26,7 +26,7 @@ public partial class DetailPage : UserControl
     internal bool Dirty => Editing && Body.Text != initial;
     internal event Action<string>? Save;
     internal event Action? EditRequested;
-    internal event Action<bool, bool>? TakeRequested;
+    internal event Action<bool?, bool>? TakeRequested;
     internal event Action<OutputFormat>? ConvertRequested;
     internal event Action? ExportRequested;
     internal event Action<string, bool>? OpenRequested;
@@ -289,9 +289,9 @@ public partial class DetailPage : UserControl
     private void SubmitClicked(object sender, RoutedEventArgs e)
     {
         if (Editing) Submit();
-        else Take(false, copy: true);
+        else Take(null, copy: true);
     }
     internal void Submit() { if (Commit.IsEnabled) Save?.Invoke(Body.Text); }
-    internal void Take(bool plain, bool copy = false) => TakeRequested?.Invoke(plain, copy);
+    internal void Take(bool? plain, bool copy = false) => TakeRequested?.Invoke(plain, copy);
     internal void EditItem() => EditRequested?.Invoke();
 }

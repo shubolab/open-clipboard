@@ -11,11 +11,12 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
-    internal enum Pick { None, Take, Copy, Preview, Alternate, Single, SinglePlain, CopyPlain, Save, Edit, Title, Detach }
+    internal enum Pick { None, Take, Copy, Preview, Single, Save, Edit, Title, Detach }
     private readonly List<(int Delta, bool Extend)> deferredMoves = [];
     private bool deferredAll;
     private bool Navigating => deferredMoves.Count > 0 || deferredAll;
     private Pick deferredAction;
+    private bool? deferredPlain;
     private int deferredIndex = -1;
     private uint deferredSequence;
     private readonly List<Row> numbered = [];
@@ -34,6 +35,7 @@ public partial class MainWindow
         deferredAll = false;
         if (keepDigit && deferredIndex >= 0) return;
         deferredAction = Pick.None;
+        deferredPlain = null;
         deferredIndex = -1;
     }
 
@@ -56,12 +58,13 @@ public partial class MainWindow
         MoveSelection(amount, extend);
     }
 
-    internal void SelectOrDefer(Pick action, int index = -1)
+    internal void SelectOrDefer(Pick action, int index = -1, bool? asText = null)
     {
         if (exiting || choosingFile || Page.Content != null || writing) return;
         if (Busy)
         {
             deferredAction = action;
+            deferredPlain = asText;
             deferredIndex = index;
             deferredSequence = SystemClipboard.Sequence;
             return;
@@ -72,12 +75,11 @@ public partial class MainWindow
             if (List.Tag == null) NumberVisibleRows();
             row = numbered.ElementAtOrDefault(index);
         }
-        if (row == null || Multiple && action is Pick.Single or Pick.SinglePlain or Pick.Detach) return;
+        if (row == null || Multiple && action is Pick.Single or Pick.Detach) return;
         if (action == Pick.Preview) Detail(row, false);
         else if (action == Pick.Save) ExportSelection(row);
         else if (action is Pick.Edit or Pick.Title or Pick.Detach) HandleAction(action.ToString(), row);
-        else Confirm(row, action is Pick.Copy or Pick.CopyPlain,
-            action is Pick.SinglePlain or Pick.CopyPlain ? true : action == Pick.Alternate ? !preferences.PlainText : null,
+        else Confirm(row, action == Pick.Copy, asText,
             ids: index >= 0 ? [row.Clip.Id] : null);
     }
 
@@ -86,6 +88,7 @@ public partial class MainWindow
         if (Busy || exiting || !IsVisible || Page.Content != null) return;
         var steps = deferredMoves.ToArray();
         var action = deferredAction;
+        var asText = deferredPlain;
         bool all = deferredAll;
         int index = deferredIndex;
         if (!all && steps.Length == 0 && action == Pick.None) return;
@@ -106,7 +109,7 @@ public partial class MainWindow
                 return;
             }
         }
-        SelectOrDefer(action, index);
+        SelectOrDefer(action, index, asText);
         if (index >= 0) ClearNumbers();
     }
 

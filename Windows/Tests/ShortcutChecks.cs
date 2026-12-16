@@ -11,6 +11,7 @@ internal static partial class Program
 {
     private static void CheckShortcuts(string path)
     {
+        CheckPasteKeys(path);
         foreach (var value in HotKeys.Options)
             Check(HotKeys.TryParse(value, out var mods, out var key) && value == HotKeys.Format(mods, key), "legacy binding " + value);
         foreach (var bad in new string?[] { null, "", "Ctrl + V", "Alt + F4", "Ctrl + Shift + V", "Ctrl + Shift + C",

@@ -57,13 +57,12 @@ public partial class MainWindow
         return Pictures.Decode(entry.Image, 1920);
     });
 
-    internal async Task CopyLibrary(Core.Clip[] selected, bool plain, OutputFormat? style, CancellationToken token,
-        bool original = false)
+    internal async Task CopyLibrary(Core.Clip[] selected, bool? plain, OutputFormat? style, CancellationToken token)
     {
         if (writing) throw new InvalidOperationException("正在使用剪贴板，请稍后再试。");
         var sequence = SystemClipboard.Sequence;
         var ids = selected.Select(c => c.Id).ToArray();
-        bool asText = (plain || !original && preferences.PlainText) && selected.All(item => item.Editable);
+        bool asText = (plain ?? preferences.PlainText) && selected.All(item => item.Editable);
         bool wrote = false;
         writing = true;
         try

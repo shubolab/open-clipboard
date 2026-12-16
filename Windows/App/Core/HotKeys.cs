@@ -82,11 +82,8 @@ internal static class HotKeys
         return digit < 0 ? -1 : (digit + 9) % 10;
     }
 
-    public static bool IsNumberCombo(NumberModifier setting, ModifierKeys mods) =>
-        (mods & ~ModifierKeys.Shift) == Modifier(setting);
-
     public static bool Reserved(Preferences p, string name) =>
-        TryParse(name, out var mods, out var key) && NumberIndex(key) >= 0 && IsNumberCombo(p.Numbers, mods);
+        TryParse(name, out var mods, out var key) && p.PasteKeys.Reserved(mods, key);
 
     public static string Format(ModifierKeys mods, Key key)
     {
@@ -126,7 +123,7 @@ internal static class HotKeys
     {
         if (value == "" && action != GlobalAction.History) return null;
         if (!TryParse(value, out _, out _)) return "该组合受保护或不支持，请换一个组合。";
-        if (Reserved(p, value)) return "此组合用于数字快选，请换键或修改快选修饰键。";
+        if (Reserved(p, value)) return "此组合用于数字快选或切换复制格式，请更换组合键。";
         if (PanelKeys.Owner(p, value) is { } local) return "已用于候选面板的「" + PanelKeys.Label(local) + "」。";
         foreach (var other in Actions)
             if (other != action && Get(p, other) == value) return "已用于「" + Label(other) + "」，请换一个组合。";

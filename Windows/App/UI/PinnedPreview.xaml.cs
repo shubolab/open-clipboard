@@ -95,15 +95,16 @@ public partial class PinnedPreview : Window
         timer.Start();
     }
 
-    private async void Copy(bool plain, OutputFormat? style = null)
+    private async void Copy(bool? plain, OutputFormat? style = null)
     {
         if (closed || copying != null) return;
         using var source = copying = new CancellationTokenSource();
         try
         {
-            await panel.CopyLibrary([row.Clip], plain, style, source.Token, original: !plain);
+            bool asText = plain ?? panel.PasteKeys.Plain;
+            await panel.CopyLibrary([row.Clip], asText, style, source.Token);
             Notice(style is OutputFormat output ? "已复制 · " + TextOutput.Label(output)
-                : plain && row.Clip.HasFormatting ? "已复制纯文本" : "已复制");
+                : asText && row.Clip.HasFormatting ? "已复制纯文本" : "已复制");
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { Notice(MainWindow.FailureMessage(error)); }
@@ -132,9 +133,10 @@ public partial class PinnedPreview : Window
         bool shift = mods == ModifierKeys.Shift;
         bool bare = mods == ModifierKeys.None;
         if (key == Key.Escape || ctrl && key == Key.W) { if (!e.IsRepeat) Close(); }
-        else if (key == Key.C && (shifted || ctrl && !Detail.HasManualSelection) ||
-                 key == Key.Enter && (bare || shift) && Keyboard.FocusedElement is not Button)
-        { if (!e.IsRepeat) Copy(shifted || shift); }
+        else if (key == Key.C && (!ctrl || !Detail.HasManualSelection) && panel.PasteKeys.Copy(mods, out var copyPlain))
+        { if (!e.IsRepeat) Copy(copyPlain); }
+        else if (key == Key.Enter && Keyboard.FocusedElement is not Button && panel.PasteKeys.Enter(mods, out var enterPlain))
+        { if (!e.IsRepeat) Copy(enterPlain); }
         else if (ctrl && key == Key.S) { if (!e.IsRepeat) Detail.ExportItem(); }
         else if (ctrl && key == Key.E) { if (!e.IsRepeat) Detail.EditItem(); }
         else if (ctrl && key == Key.O) { if (!e.IsRepeat) Detail.OpenTarget(); }

@@ -220,7 +220,12 @@ public partial class DatabaseWindow
             Add($"保存 {selected.Length:N0} 张图片…", () => panel.ExportPictures(selected.Select(r => r.Row).ToArray(), this), "Ctrl+S");
         }
         if (selected.Length == 1 || selected.All(r => r.Clip.Editable) || selected.All(r => r.Clip.Kind == Kind.Files))
-            Add("复制", () => Copy(false), "Ctrl+C");
+            Add("复制", () => Copy(null), "Ctrl+C");
+        if (selected.All(r => r.Clip.Editable) && selected.Any(r => r.Clip.HasFormatting))
+        {
+            var keys = panel.PasteKeys;
+            Add("复制" + keys.Alternate, () => Copy(!keys.Plain), keys.CopyHint);
+        }
         Add(selected.All(r => r.Clip.Pinned) ? "取消置顶" : "置顶", () => SetMembership(Filter.Pinned), "Ctrl+P");
         var addTo = new MenuItem { Header = "添加到分组" };
         MembershipOptions(addTo, selected);
@@ -231,7 +236,7 @@ public partial class DatabaseWindow
         menu.IsOpen = true;
     }
 
-    private async void Copy(bool plain, OutputFormat? format = null)
+    private async void Copy(bool? plain, OutputFormat? format = null)
     {
         if (!Ready || Table.SelectedItems.Count == 0 || copying != null) return;
         var selected = Chosen().Select(r => r.Clip).ToArray();

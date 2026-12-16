@@ -15,6 +15,8 @@ internal sealed class Preferences
     [DataMember] public bool WelcomePending { get; set; }
     [DataMember] public bool AutoPaste { get; set; } = true;
     [DataMember] public bool PlainText { get; set; }
+    [DataMember] public TextModifier FormatKey { get; set; }
+    internal PasteKeys PasteKeys => new(this);
     // Older versions always promoted reused records. A missing field is
     // false when deserialized, so only new profiles keep their original time.
     [DataMember] public bool KeepOrder { get; set; } = true;
@@ -85,6 +87,7 @@ internal sealed class Preferences
         if (Limit is not (100 or 300 or 500 or 1000 or 2000 or 5000 or 10000)) Limit = 300;
         if (Retention > 36500 || Retention < 0 && Retention is not (-1 or -2 or -6 or -12)) Retention = 0;
         if (!Enum.IsDefined(typeof(NumberModifier), Numbers)) Numbers = NumberModifier.Alt;
+        if (!Enum.IsDefined(typeof(TextModifier), FormatKey)) FormatKey = TextModifier.Shift;
         HotKeys.Normalize(this);
         PanelKeys.Normalize(this);
         Exclusions ??= "";
