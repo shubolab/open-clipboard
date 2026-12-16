@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -86,6 +88,7 @@ public partial class DetailPage : UserControl
     // commands that capture the old Row before discarding a reader.
     internal void ReleasePreview()
     {
+        CancelPicture();
         if (!CanUnload) return;
         if (ImageContainer.Child is Image { Source: not null })
         {
@@ -314,7 +317,23 @@ public partial class DetailPage : UserControl
         FileHost.Margin = new Thickness(0, small ? 4 : 9, 0, 0);
     }
 
-    internal void ShowImage(ImageSource image) => Picture.Source = image;
+    private CancellationTokenSource? pictureRequest;
+    internal void CancelPicture() => pictureRequest?.Cancel();
+
+    // A reader can be replaced twice before WPF finishes loading it. Cancel
+    // at host replacement time, without waiting for an Unloaded notification.
+    internal async Task ReadPicture(MainWindow panel, Clip item)
+    {
+        CancelPicture();
+        using var request = pictureRequest = new CancellationTokenSource();
+        try
+        {
+            var image = await panel.LoadPicture(item, request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            if (ItemId == item.Id && Digest == item.Digest) Picture.Source = image;
+        }
+        finally { if (pictureRequest == request) pictureRequest = null; }
+    }
 
     internal void UpdateImage(Row row)
     {

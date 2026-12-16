@@ -50,9 +50,13 @@ public partial class MainWindow
         return result.value;
     }
 
-    internal Task<BitmapSource> LoadPicture(Core.Clip item) => worker.Run(() =>
+    internal Task<BitmapSource> LoadPicture(Core.Clip item) => LoadPicture(item, CancellationToken.None);
+
+    internal Task<BitmapSource> LoadPicture(Core.Clip item, CancellationToken token) => worker.Run(() =>
     {
+        token.ThrowIfCancellationRequested();
         var entry = history.Get(item.Id);
+        token.ThrowIfCancellationRequested();
         if (entry.Item.Digest != item.Digest || entry.Image == null)
             throw new InvalidOperationException("图片已变化，请重新选择。");
         return Pictures.Decode(entry.Image, 1920);

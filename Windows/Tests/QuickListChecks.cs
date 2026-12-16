@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -81,8 +83,29 @@ internal static partial class Program
         KeyDown(panel, Key.Down);
         Check(Reads(1), "arrows synchronize both lists");
         panel.QuickList.SelectedIndex = 2;
-        WaitFor(() => Reads(2) && panel.Page.Content is DetailPage { Picture.Source: not null }, "read selected image");
+        WaitFor(() => Reads(2) && panel.Page.Content is DetailPage
+            { Picture.Source: System.Windows.Media.Imaging.BitmapSource { PixelWidth: 1280 } }, "read selected image");
         RenderExample(panel, "quick-list", screenshots);
+        using (var gate = new ManualResetEventSlim())
+        {
+            var blocked = worker.Run(() => gate.Wait(6000));
+            Task[] reads = new Task[12];
+            try
+            {
+                for (int i = 0; i < reads.Length; ++i)
+                {
+                    var current = (DetailPage)panel.Page.Content;
+                    reads[i] = current.ReadPicture(panel, At(2).Clip);
+                    panel.QuickList.SelectedIndex = 3;
+                    panel.QuickList.SelectedIndex = 2;
+                }
+                Check(!blocked.IsCompleted && reads.All(r => !r.IsCompleted), "change readers without waiting for pending I/O");
+            }
+            finally { gate.Set(); }
+            WaitFor(() => reads.All(r => r.IsCanceled) && Reads(2) && panel.Page.Content is DetailPage
+                { Picture.Source: System.Windows.Media.Imaging.BitmapSource { PixelWidth: 1280 } },
+                "invalidate pending picture reads and decode only the final selection");
+        }
         panel.QuickList.SelectedIndex = 1;
         panel.QuickList.SelectedIndex = 2;
         panel.QuickList.SelectedIndex = 7;

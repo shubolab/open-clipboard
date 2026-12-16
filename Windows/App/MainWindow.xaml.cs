@@ -265,6 +265,7 @@ public partial class MainWindow : Window
     internal void Disconnect()
     {
         exiting = true;
+        (Page.Content as DetailPage)?.CancelPicture();
         CancelTitles();
         foreach (var preview in previews.Values.ToArray()) preview.Close();
         database?.Stop();

@@ -36,6 +36,7 @@ public partial class PinnedPreview : Window
             closed = true;
             timer.Stop();
             copying?.Cancel();
+            Detail.CancelPicture();
             Detail.Picture.Source = null;
         };
         if (row.Clip.Kind == Kind.Image) Loaded += LoadPicture;
@@ -65,11 +66,8 @@ public partial class PinnedPreview : Window
     private async void LoadCurrent()
     {
         var requested = row.Clip;
-        try
-        {
-            var picture = await panel.LoadPicture(requested);
-            if (!closed && requested.Digest == row.Clip.Digest) Detail.ShowImage(picture);
-        }
+        try { await Detail.ReadPicture(panel, requested); }
+        catch (OperationCanceledException) { }
         catch (Exception error) { if (requested.Digest == row.Clip.Digest) Notice(MainWindow.FailureMessage(error)); }
     }
 

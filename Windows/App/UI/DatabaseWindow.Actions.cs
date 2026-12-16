@@ -287,6 +287,7 @@ public partial class DatabaseWindow
     private void HidePreview()
     {
         panel.Targets.Cancel(this);
+        (PreviewContent.Content as DetailPage)?.CancelPicture();
         Inspector.Visibility = Visibility.Collapsed;
         PreviewContent.Content = null;
     }
@@ -327,14 +328,12 @@ public partial class DatabaseWindow
             try { await panel.Targets.Open(this, address, file, edge, () => Ready && Current() && sameTarget()); }
             catch (Exception error) { Failure(error); }
         };
+        (PreviewContent.Content as DetailPage)?.CancelPicture();
         PreviewContent.Content = detail;
         Inspector.Visibility = Visibility.Visible;
         if (current.Clip.Kind != Kind.Image) return;
-        try
-        {
-            var picture = await panel.LoadPicture(current.Clip);
-            if (PreviewContent.Content == detail && !closed) detail.ShowImage(picture);
-        }
+        try { await detail.ReadPicture(panel, current.Clip); }
+        catch (OperationCanceledException) { }
         catch (Exception error) { if (PreviewContent.Content == detail) Failure(error); }
     }
 }

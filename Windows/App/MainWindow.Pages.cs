@@ -64,6 +64,7 @@ public partial class MainWindow
         CancelSelection();
         ClearNotice();
         if (Page.Content is SettingsPage settings) settings.Remember();
+        (Page.Content as DetailPage)?.CancelPicture();
         bool reader = content is DetailPage { Editing: false };
         bool opening = reader && Page.Content is not DetailPage { Editing: false };
         if (!reader) RestoreReaderFrame();
@@ -204,11 +205,7 @@ public partial class MainWindow
         ShowPage(detail, edit ? row == null ? "新建文本" : "编辑文本" : "记录详情");
         if (row?.Clip.Kind == Kind.Image)
         {
-            try
-            {
-                var image = await LoadPicture(row.Clip);
-                if (Page.Content == detail) detail.ShowImage(image);
-            }
+            try { await detail.ReadPicture(this, row.Clip); }
             catch (Exception error) { if (Page.Content == detail) ShowFailure(error); }
         }
     }

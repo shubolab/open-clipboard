@@ -78,6 +78,7 @@ public partial class DatabaseWindow : Window
         undoTimer.Stop();
         pending?.Cancel();
         copying?.Cancel();
+        (PreviewContent.Content as DetailPage)?.CancelPicture();
         if (TransferHost.Content is ISheet sheet) sheet.RequestCancel();
         removed = null;
     }
