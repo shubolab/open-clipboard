@@ -215,6 +215,12 @@ public partial class DatabaseWindow
         if (selected.Length == 1)
         {
             Add("预览记录", ShowPreview, "Space");
+            if (selected[0].Row.Targets is { Count: > 0 } targets)
+                TargetCommands.Add(menu, targets, locate =>
+                {
+                    if (Ready && selected.SequenceEqual(Chosen())) OpenSelectedTarget(locate);
+                    else Notice("选区已变化，请重新打开菜单。");
+                });
             Add("复制条目链接", () => Copy(true, OutputFormat.RecordLink));
             Add("共享条目链接…", () => ShareRecords(true));
             Add("在独立窗口预览", () => DetachClicked(this, new RoutedEventArgs()), "Ctrl+Shift+P");
@@ -277,6 +283,37 @@ public partial class DatabaseWindow
         ShowPreview();
     }
     private void PreviewClicked(object sender, RoutedEventArgs e) => ShowPreview();
+
+    internal async void OpenSelectedTarget(bool locate)
+    {
+        if (!Ready || Selected is not DatabaseRow row || row.Row.Targets is not { Count: > 0 } targets ||
+            locate && !targets.Files) return;
+        if (PreviewContent.Content is DetailPage existing && existing.Represents(row.Clip))
+        {
+            existing.ChooseTarget(open: true, locate: locate);
+            return;
+        }
+        if (targets.Count > 1)
+        {
+            ShowPreview();
+            if (PreviewContent.Content is DetailPage detail && detail.Represents(row.Clip))
+            {
+                void Choose()
+                {
+                    if (Ready && Selected == row && PreviewContent.Content == detail)
+                        detail.ChooseTarget(open: true, cancel: HidePreview, locate: locate);
+                }
+                if (detail.IsLoaded) Choose();
+                else await detail.Dispatcher.InvokeAsync(Choose, System.Windows.Threading.DispatcherPriority.Loaded);
+            }
+            return;
+        }
+        var address = targets.Values[0];
+        var action = DocumentOpening.ActionFor(address, targets.Files, locate);
+        try { await panel.Targets.Open(this, address, action, () => Ready && Selected == row && !Previewing); }
+        catch (Exception error) { Failure(error); }
+    }
+
     private void DismissPreview(object sender, RoutedEventArgs e) => HidePreview();
     private void DetachClicked(object sender, RoutedEventArgs e)
     {

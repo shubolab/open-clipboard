@@ -148,7 +148,8 @@ public partial class PinnedPreview : Window
         { if (!e.IsRepeat) Copy(enterPlain); }
         else if (ctrl && key == Key.S) { if (!e.IsRepeat) Detail.ExportItem(); }
         else if (ctrl && key == Key.E) { if (!e.IsRepeat) Detail.EditItem(); }
-        else if (ctrl && key == Key.O) { if (!e.IsRepeat) Detail.ChooseTarget(open: true); }
+        else if ((ctrl || shifted) && key == Key.O)
+        { if (!e.IsRepeat) Detail.ChooseTarget(open: true, locate: shifted); }
         else if (key == Key.F3 && (bare || shift) || key == Key.G && (ctrl || shifted)) Detail.Jump(shift || shifted);
         else if (bare && key is Key.Left or Key.Right && Detail.Paged) Detail.Flip(key == Key.Left ? -1 : 1);
         else return;

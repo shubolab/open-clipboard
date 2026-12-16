@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using OpenClipboard.Platform;
 
 namespace OpenClipboard.UI;
 
@@ -15,6 +16,7 @@ public partial class TargetPicker : UserControl
 {
     private const int PerPage = 50;
     private readonly TargetList targets;
+    private readonly bool open, locate;
     private readonly int initial;
     private readonly Action<int?> finish;
     internal readonly TargetPane List;
@@ -27,18 +29,18 @@ public partial class TargetPicker : UserControl
         ? matches[start + List.Links.SelectedIndex] : -1;
     internal bool Filtering => pending != null;
 
-    internal TargetPicker(TargetList targets, int current, bool open, Action<int?> finish)
+    internal TargetPicker(TargetList targets, int current, bool open, bool locate, Action<int?> finish)
     {
         this.targets = targets;
+        this.open = open;
+        this.locate = locate;
         this.finish = finish;
         initial = current;
         matches = Enumerable.Range(0, targets.Count).ToArray();
         InitializeComponent();
         Caption.Text = targets.Files ? "选择文件" : "选择链接";
         Hint.Text = targets.Files ? "筛选文件名或目录" : "筛选标题、说明或网址";
-        Choose.Content = open ? targets.Files ? "定位文件" : "打开链接" : "查看";
-        Choose.ToolTip = Choose.Content + "  Enter";
-        List = new TargetPane(targets, _ => { }, true);
+        List = new TargetPane(targets, _ => RefreshCommand(), true);
         Rows.Content = List;
         List.Links.MouseDoubleClick += (_, e) =>
         {
@@ -54,6 +56,14 @@ public partial class TargetPicker : UserControl
         Unloaded += (_, _) => pending?.Cancel();
     }
 
+    private void RefreshCommand()
+    {
+        int index = Index;
+        Choose.Content = !open ? "查看" : !targets.Files ? "打开链接" : index < 0 ? "选择文件" :
+            TargetCommands.Label(DocumentOpening.ActionFor(targets.Values[index], true, locate));
+        Choose.ToolTip = Choose.Content + "  Enter";
+    }
+
     private void Show(int position, bool reload = false)
     {
         int length = matches.Length;
@@ -65,6 +75,7 @@ public partial class TargetPicker : UserControl
             List.Populate(targets, matches.Skip(start).Take(PerPage).ToArray(), terms);
         }
         List.Highlight(length == 0 ? -1 : position - start);
+        RefreshCommand();
         Rows.IsEnabled = Choose.IsEnabled = length > 0;
         Empty.Visibility = length > 0 ? Visibility.Collapsed : Visibility.Visible;
         First.IsEnabled = Previous.IsEnabled = start > 0;

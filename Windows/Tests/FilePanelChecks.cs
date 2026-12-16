@@ -92,6 +92,8 @@ internal static partial class Program
         Check(pane.Pdf.CopyPage.IsEnabled && pane.Pdf.CopyPage.IsVisible && pane.Pdf.Next.IsEnabled &&
             detail.CurrentTarget == pdf, "page copy is distinct from original file");
         detail.Body.Text = @"D:\旅行笔记\山海手记.pdf";
+        Check(detail.Length.Text == "文件引用" && Equals(detail.Open.Content, "打开原件"),
+            "distinguish the original PDF from a saved document or a character count");
         render("local-pdf");
         detail.SetDestination("文件资源管理器");
         render("paste-file");

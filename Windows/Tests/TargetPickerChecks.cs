@@ -88,7 +88,7 @@ internal static partial class Program
         detail.ChooseTarget(open: true);
         Pump();
         picker = detail.Picker!;
-        Check(picker.Choose.Content.ToString() == "定位文件", "distinguish locate from local preview");
+        Check(picker.Choose.Content.ToString() == "打开文件", "distinguish opening a supported document from preview");
         picker.Query.Text = "没有这样的路径";
         WaitFor(() => !picker.Filtering, "empty picker results");
         Check(picker.Empty.IsVisible && !picker.Choose.IsEnabled && picker.Index == -1, "no match cannot launch a file");

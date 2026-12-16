@@ -139,17 +139,25 @@ public partial class MainWindow
         finally { choosingFile = false; }
     }
 
-    private void ChooseTarget(Row row)
+    internal void ChooseTarget(Row row, bool locate)
     {
-        if (row.Targets is not { Count: > 0 } targets || Busy || writing) return;
+        if (row.Targets is not { Count: > 0 } targets || locate && !targets.Files ||
+            Busy || writing || choosingFile || exiting || Page.Content != null) return;
         if (targets.Count == 1)
         {
-            _ = OpenTarget(row, targets.Values[0], targets.Files ? TargetAction.Locate : TargetAction.Browser);
+            _ = OpenTarget(row, targets.Values[0], DocumentOpening.ActionFor(targets.Values[0], targets.Files, locate));
             return;
         }
         Detail(row, false);
         if (Page.Content is DetailPage detail)
-            detail.Loaded += (_, _) => { if (Page.Content == detail) detail.ChooseTarget(open: true, cancel: ShowHistory); };
+            detail.Loaded += ShowChoices;
+
+        void ShowChoices(object sender, RoutedEventArgs e)
+        {
+            var page = (DetailPage)sender;
+            page.Loaded -= ShowChoices;
+            if (Page.Content == page) page.ChooseTarget(open: true, cancel: ShowHistory, locate: locate);
+        }
     }
 
     internal async Task OpenTarget(Row row, string value, TargetAction action, Window? owner = null,

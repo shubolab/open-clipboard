@@ -153,9 +153,7 @@ public partial class DetailPage : UserControl
             NextPage.ToolTip = "下一项  →";
             LastPage.ToolTip = "最后一项";
             PageChoice.ToolTip = targets.Files ? "选择组内文件" : "选择组内链接";
-            if (targets.Count > 1) Open.ToolTip = targets.Files ? "定位当前文件" : "在浏览器中打开当前链接";
             AddressIcon.Kind = targets.Files ? "Files" : "Link";
-            Open.Content = targets.Files ? "定位文件" : "浏览器打开";
         }
         else
         {
@@ -386,6 +384,16 @@ public partial class DetailPage : UserControl
         Position.Text = $"第 {current + 1} / {sections.Count} " + (targets == null ? "段" : "项");
         if (targets != null)
         {
+            var action = DocumentOpening.ActionFor(targets.Values[current], targets.Files);
+            Open.Content = action == TargetAction.Document ? "打开原件" : TargetCommands.Label(action);
+            Open.ToolTip = action switch
+            {
+                TargetAction.Document => "用默认应用打开当前原文件  Ctrl+O",
+                TargetAction.Locate => "在资源管理器中定位当前文件  Ctrl+O",
+                _ => "在浏览器中打开当前链接  Ctrl+O"
+            };
+            LocateOriginal.Visibility = action == TargetAction.Document ? Visibility.Visible : Visibility.Collapsed;
+            AddressIcon.Visibility = action == TargetAction.Document ? Visibility.Collapsed : Visibility.Visible;
             ResourceName.Text = targets.Files ? targets.Names[current] : new Uri(targets.Values[current]).Host;
             ResourceName.ToolTip = FileLabel.Tip(sections.Slice(current, 0));
             Overview?.Highlight(current);
@@ -407,14 +415,14 @@ public partial class DetailPage : UserControl
     private void GoToEnd(object sender, RoutedEventArgs e) => Display(sections.Count - 1);
 
     private void ChoosePage(object sender, RoutedEventArgs e) => ChooseTarget();
-    internal void ChooseTarget(bool open = false, Action? cancel = null)
+    internal void ChooseTarget(bool open = false, Action? cancel = null, bool locate = false)
     {
-        if (targets == null || Picker != null) return;
-        if (targets.Count == 1) { if (open) OpenTarget(); return; }
+        if (targets == null || Picker != null || locate && !targets.Files) return;
+        if (targets.Count == 1) { if (open) OpenTarget(locate: locate); return; }
         ++findVersion;
         ++targetVersion;
         Preview.Visibility = Visibility.Hidden;
-        Chooser.Content = new TargetPicker(targets, current, open, index =>
+        Chooser.Content = new TargetPicker(targets, current, open, locate, index =>
         {
             Chooser.Visibility = Visibility.Collapsed;
             Chooser.Content = null;
@@ -423,18 +431,21 @@ public partial class DetailPage : UserControl
             if (index != null && index != current) Display(index.Value);
             if (FindBar.IsVisible) FindBox.Focus();
             else Body.Focus();
-            if (index != null && open) OpenTarget();
+            if (index != null && open) OpenTarget(locate: locate);
         });
         Chooser.Visibility = Visibility.Visible;
     }
 
-    internal void OpenTarget(bool edge = false)
+    internal void OpenTarget(bool edge = false, bool locate = false)
     {
-        if (targets != null) OpenRequested?.Invoke(webAddress?.AbsoluteUri ?? targets.Values[current],
-            targets.Files ? TargetAction.Locate : edge ? TargetAction.Edge : TargetAction.Browser);
+        if (targets == null || locate && !targets.Files) return;
+        var value = webAddress?.AbsoluteUri ?? targets.Values[current];
+        OpenRequested?.Invoke(value, edge && !targets.Files ? TargetAction.Edge :
+            DocumentOpening.ActionFor(value, targets.Files, locate));
     }
     internal void ExportItem() => ExportRequested?.Invoke();
     private void OpenClicked(object sender, RoutedEventArgs e) => OpenTarget();
+    private void LocateClicked(object sender, RoutedEventArgs e) => OpenTarget(locate: true);
     private void ExportClicked(object sender, RoutedEventArgs e) => ExportItem();
     private void HexClicked(object sender, RoutedEventArgs e) => ConvertRequested?.Invoke(OutputFormat.Hex);
     private void RgbClicked(object sender, RoutedEventArgs e) => ConvertRequested?.Invoke(OutputFormat.Rgb);
@@ -448,7 +459,7 @@ public partial class DetailPage : UserControl
     private void UpdateLength()
     {
         Hint.Visibility = Editing && Body.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Length.Text = targets is { Count: > 1 } ? "整组复制" :
+        Length.Text = targets is { Count: > 1 } ? "整组复制" : targets is { Files: true } ? "文件引用" :
             $"{(Editing ? Body.Text.Length : fullText.Length):N0} 字符" + (Editing ? "   ·   Ctrl + Enter 保存" : "");
         Commit.IsEnabled = !Editing || !string.IsNullOrWhiteSpace(Body.Text);
     }

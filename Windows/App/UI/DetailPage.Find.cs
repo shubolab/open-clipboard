@@ -88,7 +88,7 @@ public partial class DetailPage
         // editing keys (including Ctrl+C and arrow keys) in the search field.
         else if (mods == ModifierKeys.Control && (key is Key.S or Key.W ||
             (Editing ? key == Key.Enter : key is Key.O or Key.E))) return false;
-        else if (!Editing && mods == (ModifierKeys.Control | ModifierKeys.Shift) && key is Key.P or Key.C)
+        else if (!Editing && mods == (ModifierKeys.Control | ModifierKeys.Shift) && key is Key.P or Key.C or Key.O)
             return false;
         else if (ReplaceBox.IsKeyboardFocusWithin && key == Key.Enter && mods == ModifierKeys.None)
         {

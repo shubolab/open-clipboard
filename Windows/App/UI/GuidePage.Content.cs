@@ -71,7 +71,8 @@ public partial class GuidePage
         Row(edit, "置顶或取消置顶", "Ctrl + P");
         Row(edit, "整理到分组", "Ctrl + M");
         Row(edit, "撤销删除或创建示例", "Ctrl + Z");
-        Row(edit, "定位文件或打开链接", "Ctrl + O");
+        Row(edit, "打开原文件或链接", "Ctrl + O");
+        Row(edit, "在资源管理器中定位", "Ctrl + Shift + O");
         Row(edit, "保存单条内容或多张图片", "Ctrl + S");
         var nav = Group("分组与窗口");
         foreach (var action in PanelKeys.Actions)

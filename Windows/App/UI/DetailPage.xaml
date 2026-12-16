@@ -88,6 +88,10 @@
       <DockPanel>
         <Button x:Name="Open" DockPanel.Dock="Right" Click="OpenClicked" Style="{StaticResource Flat}" Foreground="{DynamicResource Accent}"
                 Background="{DynamicResource AccentSoft}" Height="30" Margin="8,0,0,0" Padding="10,0" ToolTip="Ctrl + O"/>
+        <Button x:Name="LocateOriginal" DockPanel.Dock="Right" Click="LocateClicked" Visibility="Collapsed" Style="{StaticResource Icon}"
+                ToolTip="在资源管理器中定位原文件  Ctrl+Shift+O" AutomationProperties.AcceleratorKey="Ctrl+Shift+O">
+          <ui:Symbol Kind="Files" Width="17" Height="17"/>
+        </Button>
         <ui:Symbol Kind="Files" Width="20" Height="20" x:Name="AddressIcon" Foreground="{DynamicResource Accent}" Margin="0,0,10,0"/>
         <TextBlock x:Name="ResourceName" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </DockPanel>

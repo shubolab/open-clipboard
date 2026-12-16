@@ -411,7 +411,6 @@ public partial class MainWindow
             case "Preview": Detail(row, false); break;
             case "Detach": PinPreview(row); break;
             case "Inspect": ShowInspector(row.Clip); break;
-            case "Open": ChooseTarget(row); break;
             case "Save": ExportSelection(row); break;
             case "Share": ShareSelection(row); break;
             case "Title": Rename(row); break;
@@ -572,7 +571,7 @@ public partial class MainWindow
             Add("在独立窗口预览", "Detach", "Ctrl+Shift+P");
             Add("检查数据格式…", "Inspect");
             if (row.Targets is { Count: > 0 } targets)
-                Add((targets.Files ? "定位文件" : "浏览器打开") + (targets.Count > 1 ? "…" : ""), "Open", "Ctrl+O");
+                TargetCommands.Add(menu, targets, locate => Run(() => ChooseTarget(row, locate)));
             Add(Exports.Label(row.Clip), "Save", "Ctrl+S");
             Add("共享…", "Share", ShareHint);
             menu.Items.Add(MembershipChoices([row.Clip], Run));
@@ -722,7 +721,8 @@ public partial class MainWindow
                     detail.Jump(shift || ctrlShift);
                 else if (ctrl && key == Key.E) detail.EditItem();
                 else if (ctrlShift && key == Key.P) { if (!e.IsRepeat) DetachDetail(); }
-                else if (ctrl && key == Key.O) { if (!e.IsRepeat) detail.ChooseTarget(open: true); }
+                else if ((ctrl || ctrlShift) && key == Key.O)
+                { if (!e.IsRepeat) detail.ChooseTarget(open: true, locate: ctrlShift); }
                 else if (ctrl && key == Key.S) { if (!e.IsRepeat) detail.ExportItem(); }
                 else if (mods != ModifierKeys.None) return;
                 else if (key == Key.Space && Keyboard.FocusedElement is not Button)
@@ -774,7 +774,8 @@ public partial class MainWindow
         else if (ctrlShift && key == Key.N) EditGroup(null, false);
         else if (bare && key == Key.Apps || shift && key == Key.F10) KeyboardMenu();
         else if (ctrl && key == Key.M && Selected != null) HandleAction("Groups", Selected);
-        else if (ctrl && key == Key.O && Selected != null && !Multiple) { if (!e.IsRepeat) ChooseTarget(Selected); }
+        else if ((ctrl || ctrlShift) && key == Key.O && Selected != null && !Multiple)
+        { if (!e.IsRepeat) ChooseTarget(Selected, ctrlShift); }
         else if (ctrl && key == Key.S) { if (!e.IsRepeat) SelectOrDefer(Pick.Save); }
         else if (ctrl && key == Key.Z && confirmingDelete == null && (removed != null || CanUndoSamples) &&
             (!Search.IsFocused || !Search.CanUndo && Search.Text == "")) UndoLast();

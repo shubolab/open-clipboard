@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using OpenClipboard.Core;
 using OpenClipboard.Platform;
 using OpenClipboard.UI;
@@ -56,9 +58,9 @@ internal static partial class Program
             Check(refused, "invalid scheme refused before handoff");
         }
 
-        const string a = @"C:\合影 一.jpg", b = @"C:\合影 二.png", site = "https://example.org/page";
+        const string a = @"C:\合影 一.jpg", b = @"C:\合影 二.png", source = @"C:\资料\脚本.js", site = "https://example.org/page";
         using var history = History.Demo([new Entry(Clip.FromFiles([a], "explorer")),
-            new Entry(Clip.FromFiles([a, b], "explorer")), Text(site)]);
+            new Entry(Clip.FromFiles([a, b], "explorer")), new Entry(Clip.FromFiles([a, source, b], "explorer")), Text(site)]);
         using var release = new ManualResetEventSlim();
         var opened = new ConcurrentQueue<string>();
         int entered = 0;
@@ -152,6 +154,74 @@ internal static partial class Program
         var failure = Start();
         release.Set();
         WaitFor(() => failure.IsCompleted && panel.ToastText.Text.Contains("无法定位文件"), "current error is reported");
+        missing = false;
+        void Verify(string expected, TargetAction action, string label)
+        {
+            WaitFor(() => !opened.IsEmpty, "command dispatched " + label);
+            Check(opened.TryDequeue(out var address) && address == expected && actions.Last() == action && opened.IsEmpty, label);
+        }
+        var single = Select(1);
+        var menu = new ContextMenu();
+        TargetCommands.Add(menu, single.Targets!, locate => panel.ChooseTarget(single, locate));
+        Check(menu.Items.Count == 2 && ((MenuItem)menu.Items[0]).InputGestureText == "Ctrl+O" &&
+            ((MenuItem)menu.Items[1]).InputGestureText == "Ctrl+Shift+O", "two distinct menu commands");
+        ((MenuItem)menu.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Verify(a, TargetAction.Document, "open from history menu");
+        ((MenuItem)menu.Items[1]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Verify(a, TargetAction.Locate, "reveal from history menu");
+        var mixed = Select(3);
+        panel.ChooseTarget(mixed, false);
+        WaitFor(() => panel.Page.Content is DetailPage { Picker.IsLoaded: true }, "history group opens at picker");
+        detail = (DetailPage)panel.Page.Content;
+        var picker = detail.Picker!;
+        Check(Equals(picker.Choose.Content, "打开文件"), "first file can be opened");
+        KeyDown(panel, Key.Down);
+        Check(picker.Index == 1 && Equals(picker.Choose.Content, "定位文件"), "renumbered preview command for script");
+        picker.List.Links.SelectedIndex = 2;
+        Check(Equals(picker.Choose.Content, "打开文件"), "mouse selection also updates command");
+        picker.Query.Text = "脚本";
+        Check(picker.Index == 1 && Equals(picker.Choose.Content, "定位文件"), "filter retains source action for script");
+        KeyDown(panel, Key.Enter);
+        Verify(source, TargetAction.Locate, "never start a script from a mixed group");
+        Check(!detail.LocateOriginal.IsVisible && Equals(detail.Open.Content, "定位文件"), "only one action for unsupported type");
+        detail.Flip(1);
+        Pump();
+        Check(detail.LocateOriginal.IsVisible && Equals(detail.Open.Content, "打开原件"), "toolbar follows current target");
+        detail.LocateOriginal.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Verify(b, TargetAction.Locate, "toolbar explicitly reveals the current file");
+        detail.Open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Verify(b, TargetAction.Document, "toolbar opens the current file");
+        detail.ChooseTarget(open: true, locate: true);
+        Pump();
+        Check(detail.Picker?.Index == 2 && Equals(detail.Picker.Choose.Content, "定位文件"), "reveal chooser starts at preview file");
+        // Focus starts in the filter, where Home moves the insertion point.
+        KeyDown(panel, Key.Up);
+        KeyDown(panel, Key.Up);
+        KeyDown(panel, Key.Enter);
+        Verify(a, TargetAction.Locate, "forced reveal across rows");
+        var pinned = new PinnedPreview(panel, mixed, detail) { Left = -23000, Top = -24000,
+            ShowActivated = false, ShowInTaskbar = false, Width = 366, Height = 380 };
+        pinned.Show();
+        Pump();
+        pinned.Detail.Open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Verify(a, TargetAction.Document, "open current original from a detached preview");
+        pinned.Close();
+        panel.ShowHistory();
+        Pump();
+        var db = OffscreenDatabase(panel);
+        db.Table.SelectedItem = db.Table.Items.Cast<DatabaseRow>().Single(r => r.Clip.Id == single.Clip.Id);
+        db.OpenSelectedTarget(false);
+        Verify(a, TargetAction.Document, "database opens a file directly without requiring a preview");
+        db.Table.SelectedItem = db.Table.Items.Cast<DatabaseRow>().Single(r => r.Clip.Id == mixed.Clip.Id);
+        db.OpenSelectedTarget(true);
+        WaitFor(() => db.PreviewContent.Content is DetailPage { Picker.IsLoaded: true }, "database reveal picker");
+        KeyDown(db, Key.Escape);
+        Check(db.PreviewContent.Content == null && opened.IsEmpty, "cancel chooser returns to table");
+        db.OpenSelectedTarget(false);
+        WaitFor(() => db.PreviewContent.Content is DetailPage { Picker.IsLoaded: true }, "database open picker");
+        KeyDown(db, Key.Enter);
+        Verify(a, TargetAction.Document, "database opens only the chosen file");
+        db.Close();
         panel.Close();
     }
 }
