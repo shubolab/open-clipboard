@@ -10,7 +10,7 @@ namespace OpenClipboard.UI;
 
 public partial class RuleEditor : UserControl
 {
-    private static readonly string[] Fields = ["创建日期", "内容类型", "文字包含", "文字不包含", "来源应用", "文件扩展名"];
+    private static readonly string[] Fields = ["创建日期", "内容类型", "文字包含", "文字不包含", "来源应用", "文件扩展名", "正文包含"];
     private RuleField field;
     internal event Action? Removed;
     internal event Action? Changed;
@@ -46,6 +46,7 @@ public partial class RuleEditor : UserControl
         ValueName.Text = dropdown ? rule.Value : "";
         Hint.Text = field switch
         {
+            RuleField.Body => "只匹配正文，不搜索标题",
             RuleField.Extension => "例如 pdf, png, jpg",
             RuleField.Source => "例如 chrome, notepad.exe",
             RuleField.Date => "指定日期，例如 2026-12-16",

@@ -96,6 +96,16 @@ internal static partial class PasteNow
         if (clips.Length == 0) throw new InvalidOperationException("当前范围没有可导出的条目。");
         if (clips.Length > MaxItems) throw TooLarge();
 
+        var apps = new Dictionary<string, Application>();
+        var sources = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var source in clips.Select(c => c.Source).Where(s => s.Length > 0).Distinct())
+        {
+            foreach (var alias in new[] { source, source + ".exe", SmartRule.SourceName(source) })
+            {
+                if (!sources.TryGetValue(alias, out var values)) sources.Add(alias, values = []);
+                values.Add(source);
+            }
+        }
         var lists = new List<Collection>();
         var used = new HashSet<string>(StringComparer.Ordinal) { Pins };
         var targets = new Dictionary<string, Destination>();
@@ -104,12 +114,19 @@ internal static partial class PasteNow
         {
             token.ThrowIfCancellationRequested();
             if (selected != null && group != selected || selected == null && group.Key == HoldingKey) continue;
-            if (group.Smart) { skipped++; continue; }
-            if (!group.CanAdd || group.Key == "Pinned" && !clips.Any(c => c.Pinned)) continue;
+            if (group.Key == "All" || group.Key == "Pinned" && !clips.Any(c => c.Pinned)) continue;
             if (lists.Count == MaxLists) throw TooLarge();
             string name = group.Key == "Pinned" ? Pins : group.Name;
-            if (group.Regular)
+            if (group.Key != "Pinned")
                 for (int suffix = 2; !used.Add(name); suffix++) name = group.Name + " (" + suffix + ")";
+            if (group.Smart)
+            {
+                var filter = WriteFilter(group, name, apps, sources);
+                if (filter == null) { skipped++; continue; }
+                lists.Add(new Collection { name = name, listType = 1, sortType = 0,
+                    sortWeight = (short)lists.Count, filterRuleData = filter });
+                continue;
+            }
             bool manual = group.Order.Length > 0;
             var list = new Collection { name = name, sortType = (short)(manual ? 1 : 0), sortWeight = (short)lists.Count };
             lists.Add(list);
@@ -120,7 +137,6 @@ internal static partial class PasteNow
             targets.Add(group.Key, new Destination(list, order));
         }
 
-        var apps = new Dictionary<string, Application>();
         var rows = new List<Item>();
         int fallbacks = 0;
         long minimum = 0;
@@ -164,6 +180,7 @@ internal static partial class PasteNow
                 });
             }
         }
+        if (apps.Count > MaxItems) throw TooLarge();
         using var output = new Buffer(token);
         var serializer = new DataContractJsonSerializer(typeof(Document),
             new DataContractJsonSerializerSettings { MaxItemsInObjectGraph = 600000 });

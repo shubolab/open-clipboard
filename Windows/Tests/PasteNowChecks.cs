@@ -99,9 +99,48 @@ internal static partial class Program
             Check(again.Added == 0 && again.Merged == 6 && store.Groups.Length == count &&
                 store.Groups.Single(g => g.Key == PasteNow.HoldingKey).Name == "迁入", "idempotent with renamed holding list");
         }
+        CheckSmartMigration(Path.Combine(path, "smart"));
         CheckPortableExport(Path.Combine(path, "export"));
         using var reopened = new History(path);
         Check(reopened.Items.Length == 6 && reopened.Items.Count(c => c.Pinned) == 2, "protected items survive lifetime pruning");
+    }
+
+    private static void CheckSmartMigration(string path)
+    {
+        static PasteNow.Incoming Smart(string predicate)
+        {
+            var rule = """{"ruleName":"筛选","composeType":1,"predicateTypes":[{"containText":"设计"},""" + predicate + "]}";
+            string json = MacExample().Replace("e30=", Convert.ToBase64String(Encoding.UTF8.GetBytes(rule)));
+            return PasteNow.Read(new MemoryStream(Encoding.UTF8.GetBytes(json)));
+        }
+        var imported = Smart("""{"appBundleID":"com.example.notes"}""");
+        var source = imported.Groups.Single(g => g.Smart);
+        Check(source.Rules.Length == 2 && !source.Any && source.Rules[1].Value == "备忘录" &&
+            source.Matches(imported.Entries.Single(e => e.Item.Title == "备忘").Item, DateTime.Today),
+            "source app and body compound predicate");
+        Check(!source.Matches(Clip.FromText("别的", "备忘录").With(title: "设计"), DateTime.Today), "match body, not title");
+        Check(Smart("""{"creationDate":{"dynamicDate":"thisWeek"}}""").Groups.Single(g => g.Smart).Rules[1].Value == "本周",
+            "Monday calendar period");
+        var unknown = Smart("""{"containText":"方案","unexpected":true}""");
+        Check(unknown.SkippedGroups == 1 && unknown.Groups.All(g => !g.Smart), "reject entire filter for extra predicate key");
+        Check(Smart("""{"uniformType":"public.image"}""").SkippedGroups == 1, "never approximate incompatible UTI");
+        using var local = new History(path);
+        local.Add(new Entry(Clip.FromText("设计", "notepad")));
+        local.SaveGroup(new ClipGroup("设计日", [new(RuleField.Body, "设计"), new(RuleField.Date, "2026-12-16")]));
+        local.SaveGroup(new ClipGroup("常用", [new(RuleField.Source, "记事本,chrome")]));
+        local.SaveGroup(new ClipGroup("不可展开", [new(RuleField.Source, "记事本,chrome"), new(RuleField.Body, "字")]));
+        using var buffer = new MemoryStream();
+        PasteNow.Export(local.Groups, local.Items, null, c => local.Get(c.Id)).Write(buffer);
+        buffer.Position = 0;
+        var read = PasteNow.Read(buffer);
+        var filter = read.Groups.Single(g => g.Name == "设计日");
+        Check(filter.Rules[0].Field == RuleField.Body && filter.Rules[1].Value == "2026-12-16", "exact date filter round trip");
+        var apps = read.Groups.Single(g => g.Name == "常用");
+        Check(apps.Any && apps.Rules.Length == 2 && apps.Matches(local.Items.Single(), DateTime.Today), "OR aliases resolve to exported applications");
+        Check(read.Groups.All(g => g.Name != "不可展开"), "cannot flatten nested AND/OR");
+        local.ImportPasteNow(read);
+        Check(local.Groups.Count(g => g.Name.StartsWith("今天")) == 1 && local.Groups.Count(g => g.Name.StartsWith("设计日")) == 1,
+            "reuse identical local filters");
     }
 
     private static void CheckPortableExport(string path)

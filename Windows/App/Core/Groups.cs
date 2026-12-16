@@ -7,7 +7,7 @@ using System.Runtime.Serialization;
 
 namespace OpenClipboard.Core;
 
-internal enum RuleField { Date, Kind, Contains, Excludes, Source, Extension }
+internal enum RuleField { Date, Kind, Contains, Excludes, Source, Extension, Body }
 
 [DataContract]
 internal sealed class SmartRule
@@ -41,6 +41,8 @@ internal sealed class SmartRule
     private string[] Values() => values ??= Value.Split([',', '，', ';', '；', '\n'], StringSplitOptions.RemoveEmptyEntries)
         .Select(s => s.Trim()).Where(s => s.Length > 0).ToArray();
 
+    internal string[] SourceValues => Field == RuleField.Source ? Values() : [];
+
     public void Validate()
     {
         if (!Enum.IsDefined(typeof(RuleField), Field) || string.IsNullOrWhiteSpace(Value) || Value.Length > 1024)
@@ -56,6 +58,8 @@ internal sealed class SmartRule
     {
         switch (Field)
         {
+            case RuleField.Body:
+                return Compare.IndexOf(item.Text, Value, CompareOptions.IgnoreCase | CompareOptions.IgnoreWidth) >= 0;
             case RuleField.Contains:
             case RuleField.Excludes:
                 bool found = Index(item.Title, Value) >= 0 || Index(item.Text, Value) >= 0;

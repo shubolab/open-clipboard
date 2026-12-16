@@ -71,10 +71,18 @@ internal static partial class PasteNow
             if (!names.ContainsKey(app.bundleID)) names.Add(app.bundleID, Label(app.name, 256));
         }
         var groups = new Dictionary<string, Members>(StringComparer.Ordinal);
-        var ordered = new List<Members>();
+        var ordered = new List<Func<ClipGroup>>();
+        var filterNames = new HashSet<string>();
         foreach (var list in data.lists)
         {
             if (list == null || list.name == null || list.name.Length > 1024) throw Bad();
+            if (list.listType == 1)
+            {
+                var filter = ReadFilter(list, names);
+                if (filter != null && filterNames.Add(list.name)) ordered.Add(() => filter);
+                else result.SkippedGroups++;
+                continue;
+            }
             if (list.listType != 0 || Label(list.name, 40).Length == 0 || groups.ContainsKey(list.name))
             {
                 result.SkippedGroups++;
@@ -82,7 +90,7 @@ internal static partial class PasteNow
             }
             var members = new Members(list);
             groups.Add(list.name, members);
-            ordered.Add(members);
+            ordered.Add(members.Group);
         }
 
         long pixels = 0, images = 0, text = 0, thumbnails = 0;
@@ -125,7 +133,7 @@ internal static partial class PasteNow
             records[clip.Digest] = new Entry(clip, entry.Attachment);
         }
         result.Entries = records.Values.ToArray();
-        var definitions = ordered.Select(item => item.Group()).ToList();
+        var definitions = ordered.Select(make => make()).ToList();
         if (result.Entries.Length > 0) definitions.Insert(0, new ClipGroup("从 PasteNow 导入的条目", key: HoldingKey));
         if (definitions.All(g => g.SystemGroup))
             throw new InvalidDataException("没有可导入的历史记录或分组。请检查剪贴板格式，或单独使用排除规则文件。");
