@@ -13,6 +13,27 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
+    internal string[]? PickApplications()
+    {
+        if (choosingFile || exiting || writing) return null;
+        pending?.Cancel();
+        CancelSelection();
+        choosingFile = true;
+        try
+        {
+            var picker = new OpenFileDialog
+            {
+                Title = "选择应用程序", Filter = "Windows 应用程序 (*.exe)|*.exe",
+                Multiselect = true, RestoreDirectory = true, ValidateNames = true,
+                CheckFileExists = true, CheckPathExists = true
+            };
+            if (picker.ShowDialog(this) != true || exiting) return null;
+            return ProcessNames.FromFiles(picker.SafeFileNames);
+        }
+        catch (Exception error) { ShowFailure(error); return null; }
+        finally { choosingFile = false; }
+    }
+
     internal void Privacy()
     {
         if (!choosingFile && MayDiscard()) ShowRules();

@@ -31,6 +31,7 @@ internal static partial class Program
             }
             CheckHistory(temp);
             CheckIntroduction(Path.Combine(temp, "introduction"));
+            CheckProcessNames();
             CheckSampleBatch(Path.Combine(temp, "samples"));
             CheckCapture(Path.Combine(temp, "capture"));
             CheckRichHistory(Path.Combine(temp, "formatted"));
@@ -120,6 +121,26 @@ internal static partial class Program
             "numeric Windows release order");
         Check(ReleaseNotes.PublicUrl.EndsWith("/windows-" + ReleaseNotes.Current + "-preview") &&
             notes.SelectMany(n => n.Changes).All(s => !s.Contains("](")), "explicit Windows-only release link and offline text");
+    }
+
+    private static void CheckProcessNames()
+    {
+        var legacy = "KeePassXC.exe，weixin; code\r\nnotepad";
+        var preferences = new Preferences { Exclusions = legacy };
+        Check(ProcessNames.Read(legacy).Length == 4 && preferences.IsExcluded("KEEPASSXC") &&
+            preferences.IsExcluded("") && !new Preferences { Exclusions = "" }.IsExcluded(""), "legacy exclusions and unknown sources");
+        var programs = ProcessNames.FromFiles(["One.exe", "one.EXE", "我的工具.beta.exe", "My Tool.EXE"]);
+        Check(programs.SequenceEqual(new[] { "One", "我的工具.beta", "My Tool" }), "file picker only keeps stems");
+        var updated = ProcessNames.Add(legacy, [.. programs, "Code.EXE", "keepassxc"]);
+        var clone = preferences.Clone();
+        clone.Exclusions = updated;
+        Check(ProcessNames.Read(updated).Length == 7 && clone.IsExcluded("我的工具.beta") && !preferences.IsExcluded("我的工具.beta"),
+            "add without case or extension duplicates");
+        Check(ProcessNames.Read(ProcessNames.Remove(updated, ["ONE", "notepad"])).Length == 5, "bulk removal");
+        Fails<InvalidDataException>(() => ProcessNames.FromFiles(["bad,name.exe"]), "separators in executable names");
+        Fails<InvalidDataException>(() => ProcessNames.Add("", ["good", @"C:\tools\bad.exe"]), "no paths");
+        Fails<InvalidDataException>(() => ProcessNames.Add("", ["A*.exe"]), "no wildcard programs");
+        Fails<InvalidDataException>(() => ProcessNames.Add("", Enumerable.Range(0, 1025).Select(i => "app" + i).ToArray()), "bounded exclusion list");
     }
 
     private static void Fails<T>(Action action, string name) where T : Exception

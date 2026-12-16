@@ -81,6 +81,22 @@ internal static partial class Program
         Check(sources.Count.Text.Contains("2 个应用"), "recognize prior source choices");
         sources.Search.Text = "chrome";
         Check(sources.List.Items.Count == 1 && sources.Count.Text.Contains("2 个应用"), "source search retains hidden checks");
+        Check(!sources.All.IsEnabled && sources.Clear.IsEnabled && sources.ResultCount.Text == "1 / 1", "bulk selection availability");
+        Click(sources.Clear);
+        Check(sources.Value == "记事本" && sources.All.IsEnabled && !sources.Clear.IsEnabled && sources.ResultCount.Text == "0 / 1",
+            "uncheck only matching sources, keep filtered-out entries");
+        sources.Composing(true);
+        sources.Search.Text = "";
+        Click(sources.All);
+        Check(!sources.Commit.IsEnabled && !sources.List.IsEnabled && sources.Value == "记事本", "IME cannot select stale results");
+        sources.Composing(false);
+        Click(sources.All);
+        Check(!sources.All.IsEnabled && ProcessNames.Read(sources.Value).Contains("chrome", StringComparer.OrdinalIgnoreCase) &&
+            sources.List.Items.Count > 2 && ProcessNames.Read(sources.Value).Length == sources.List.Items.Count, "select new results after composition");
+        sources.Search.Text = "__absent__";
+        Check(!sources.All.IsEnabled && !sources.Clear.IsEnabled && sources.ResultCount.Text == "0 / 0", "empty query results do not mutate selection");
+        sources.Include(["NewProgram", "newprogram"]);
+        Check(sources.Search.Text == "" && ProcessNames.Read(sources.Value).Count(n => n == "NewProgram") == 1, "merge explicitly selected applications");
         KeyDown(panel, Key.Escape);
         Check(panel.Page.Content == edit && edit.Sources.Content == null, "escape dismisses just source chooser");
         edit.Submit();

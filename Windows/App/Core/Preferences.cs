@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Runtime.Serialization;
 
 namespace OpenClipboard.Core;
@@ -64,13 +63,12 @@ internal sealed class Preferences
         Views != null && Views.TryGetValue(key, out var view) && Enum.IsDefined(typeof(ViewMode), view)
             ? view : key switch { "Text" => ViewMode.Compact, "Image" => ViewMode.Grid, _ => ViewMode.Rich };
 
+    private ProcessNames.Index? excluded;
     public bool IsExcluded(string process)
     {
-        if (string.IsNullOrWhiteSpace(Exclusions)) return false;
-        if (string.IsNullOrEmpty(process)) return true;
-        return Exclusions.Split(new[] { ',', '，', ';', '\n', '；' }, StringSplitOptions.RemoveEmptyEntries)
-            .Any(name => string.Equals(name.Trim(), process, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name.Trim(), process + ".exe", StringComparison.OrdinalIgnoreCase));
+        var cached = excluded;
+        if (cached == null || cached.Text != Exclusions) excluded = cached = new ProcessNames.Index(Exclusions);
+        return cached.Matches(process);
     }
 
     public void Validate()
