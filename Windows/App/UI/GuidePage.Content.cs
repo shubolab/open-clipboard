@@ -35,7 +35,8 @@ public partial class GuidePage
             group.Children.Add(pair);
         }
 
-        string digits = HotKeys.ModifierName(HotKeys.Modifier(settings.Numbers));
+        var format = settings.PasteKeys;
+        string digits = HotKeys.ModifierName(format.Digits);
         var first = Group("在其他应用中");
         foreach (var action in HotKeys.Actions)
         {
@@ -48,8 +49,13 @@ public partial class GuidePage
         Row(paste, "选择上一条或下一条", "↑  /  ↓");
         Row(paste, settings.AutoPaste && panel.ActiveKey != "" ? "粘贴到目标窗口" : "复制到剪贴板", "Enter  /  双击");
         Row(paste, "只复制", "Ctrl + C");
-        Row(paste, settings.PlainText ? "临时保留原格式" : "临时改为纯文本", "Shift + Enter");
-        Row(paste, "按当前可见编号取用", digits + " + 1–9、0");
+        if (format.Switch != 0)
+            Row(paste, "临时使用" + format.Alternate, format.Name + " + Enter");
+        if (settings.FormatKey != TextModifier.Shift) Row(paste, "取用纯文本", "Shift + Enter");
+        if (format.CopyHint != "") Row(paste, "只复制" + format.Alternate, format.CopyHint.Replace("+", " + "));
+        Row(paste, format.Shared ? "快选使用" + format.Alternate : "按当前可见编号取用", digits + " + 1–9、0");
+        if (!format.Shared && format.Switch != 0)
+            Row(paste, "快选使用" + format.Alternate, HotKeys.ModifierName(format.Digits | format.Switch) + " + 数字");
         Row(paste, "多选相邻记录", "Shift + ↑  /  ↓");
         Row(paste, "预览或收起", "空格");
         Row(paste, "本机文件内容预览、刷新", "F4、F5");

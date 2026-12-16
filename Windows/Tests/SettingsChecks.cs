@@ -16,6 +16,25 @@ internal static partial class Program
         var page = (SettingsPage)panel.Page.Content;
         page.SelectSection(SettingsSection.General);
         render("settings");
+        Check(page.FormatNote.Text.Contains("Shift + Enter") && page.FormatNote.Text.Contains("纯文本"),
+            "default paste guidance includes the effective format");
+        void Choose(Button button, string expected)
+        {
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitFor(() => page.FormatNote.Text.Contains(expected), "updated format hint " + expected);
+            Pump();
+            Check(System.Windows.Automation.AutomationProperties.GetItemStatus(button) == "已选中",
+                "current format choice announced");
+        }
+        Choose(page.UseNone, "右键菜单");
+        Choose(page.UseCtrl, "Ctrl + C 仍按默认");
+        Choose(page.UseAlt, "数字快选也会直接使用纯文本");
+        Check(panel.PasteKeys.Shared && page.FormatNote.Text.Contains("Ctrl + Alt + C"), "shared Alt with digits");
+        page.Scroll.ScrollToEnd();
+        render("format-keys");
+        Choose(page.UseShift, "Shift + Enter");
+        page.Scroll.ScrollToTop();
+        Pump();
         Check(page.Sections.Columns == 4 && page.Shortcut.IsVisible && !page.ManageApps.IsVisible, "compact settings navigation");
         Check(page.HandleKey(Key.Tab, ModifierKeys.Control), "settings next section");
         render("settings-privacy");

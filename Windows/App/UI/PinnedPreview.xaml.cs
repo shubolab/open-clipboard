@@ -95,16 +95,15 @@ public partial class PinnedPreview : Window
         timer.Start();
     }
 
-    private async void Copy(bool? plain, OutputFormat? style = null)
+    private async void Copy(bool plain, OutputFormat? style = null)
     {
         if (closed || copying != null) return;
         using var source = copying = new CancellationTokenSource();
         try
         {
-            bool asText = plain ?? panel.PasteKeys.Plain;
-            await panel.CopyLibrary([row.Clip], asText, style, source.Token);
+            await panel.CopyLibrary([row.Clip], plain, style, source.Token);
             Notice(style is OutputFormat output ? "已复制 · " + TextOutput.Label(output)
-                : asText && row.Clip.HasFormatting ? "已复制纯文本" : "已复制");
+                : plain && row.Clip.HasFormatting ? "已复制纯文本" : "已复制");
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { Notice(MainWindow.FailureMessage(error)); }

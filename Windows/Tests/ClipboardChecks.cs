@@ -569,7 +569,35 @@ internal static partial class Program
             Switch(true);
             Pick("Copy", false);
             Pick("CopyOriginal", true);
+            Check(settings.FormatNote.Text.Contains("原格式"), "switching default updates the format key hint");
+            var preview = panel.GetPreview(row);
+            preview.ShowActivated = preview.ShowInTaskbar = false;
+            preview.Left = preview.Top = -24000;
+            preview.Show();
+            Pump();
+            void TakePreview(bool? plain, bool rich)
+            {
+                var before = io.Run(() => history.Usage.Copies).Result;
+                var sequence = SystemClipboard.Sequence;
+                if (plain == null) KeyDown(preview, System.Windows.Input.Key.Enter);
+                else if (plain == false)
+                    preview.Detail.Commit.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                else preview.Detail.Take(true, copy: true);
+                WaitFor(() => preview.Toast.IsVisible && (history.Usage.Copies > before || !preview.Feedback.Text.StartsWith("已复制")),
+                    "detached preview response");
+                Check(history.Usage.Copies == before + 1 && sequence != SystemClipboard.Sequence, "detached formatted copy " + preview.Feedback.Text);
+                io.Run(() => true).Wait();
+                Pump();
+                Check(Clipboard.ContainsData(DataFormats.Html) == rich && Clipboard.GetText() == row.Clip.Text,
+                    "independent preview uses requested format");
+            }
+            TakePreview(null, false);
+            TakePreview(false, true);
             Switch(false);
+            TakePreview(null, true);
+            TakePreview(true, false);
+            preview.Close();
+            Pump();
             panel.ShowHistory();
             var edit = panel.CreateTextEditor(row.Clip, StyledText.Read(history.Get(row.Clip.Id)));
             edit.Left = edit.Top = -24000;

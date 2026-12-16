@@ -79,6 +79,16 @@
                         Content="再次取用时移到历史顶部" ToolTip="复制或粘贴历史记录时更新时间。分组的手动顺序保持不变。"/>
               <Border Style="{StaticResource SeparatorLine}"/>
               <CheckBox x:Name="Plain" Style="{StaticResource Switch}" Click="SwitchChanged" Content="默认使用纯文本"/>
+              <Border Style="{StaticResource SeparatorLine}"/>
+              <DockPanel Margin="0,5">
+                <UniformGrid x:Name="FormatChoices" DockPanel.Dock="Right" Columns="4" HorizontalAlignment="Right">
+                  <Button x:Name="UseShift" Style="{StaticResource Flat}" Content="Shift" Height="30" Click="FormatClicked"/>
+                  <Button x:Name="UseAlt" Style="{StaticResource Flat}" Content="Alt" Height="30" Click="FormatClicked"/>
+                  <Button x:Name="UseCtrl" Style="{StaticResource Flat}" Content="Ctrl" Height="30" Click="FormatClicked"/>
+                  <Button x:Name="UseNone" Style="{StaticResource Flat}" Content="关闭" Height="30" Click="FormatClicked"/>
+                </UniformGrid>
+                <TextBlock Text="格式切换键" VerticalAlignment="Center"/>
+              </DockPanel>
               <TextBlock x:Name="FormatNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,6"/>
             </StackPanel>
           </Border>

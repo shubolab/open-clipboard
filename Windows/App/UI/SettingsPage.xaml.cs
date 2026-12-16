@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
 using OpenClipboard.Core;
 
@@ -43,15 +44,22 @@ public partial class SettingsPage : UserControl
         Loaded += (_, _) => panel.InspectStorage(this);
     }
 
+    private static void Highlight(Button button, bool active)
+    {
+        button.SetResourceReference(ForegroundProperty, active ? "Accent" : "Secondary");
+        if (active) button.SetResourceReference(BackgroundProperty, "AccentSoft");
+        else button.ClearValue(BackgroundProperty);
+        AutomationProperties.SetItemStatus(button, active ? "已选中" : "");
+    }
+
+    private void FormatClicked(object sender, RoutedEventArgs e) =>
+        Change(p => p.FormatKey = (TextModifier)FormatChoices.Children.IndexOf((Button)sender));
+
     private void Render()
     {
-        foreach (Button button in Themes.Children)
-        {
-            bool active = (string)button.Tag == prefs.Theme;
-            button.SetResourceReference(ForegroundProperty, active ? "Accent" : "Secondary");
-            if (active) button.SetResourceReference(BackgroundProperty, "AccentSoft");
-            else button.ClearValue(BackgroundProperty);
-        }
+        foreach (Button button in Themes.Children) Highlight(button, (string)button.Tag == prefs.Theme);
+        for (int i = 0; i < FormatChoices.Children.Count; ++i)
+            Highlight((Button)FormatChoices.Children[i], (int)prefs.FormatKey == i);
         KeyLabel.Text = panel.ActiveKey == "" ? "选择快捷键" : panel.ActiveKey;
         if (KeyLabel.Text.Length > 20) KeyLabel.Text = KeyLabel.Text.Replace(" + ", "+");
         var digit = HotKeys.ModifierName(HotKeys.Modifier(prefs.Numbers));
@@ -67,9 +75,13 @@ public partial class SettingsPage : UserControl
         Paste.IsChecked = prefs.AutoPaste;
         Promote.IsChecked = !prefs.KeepOrder;
         Plain.IsChecked = prefs.PlainText;
-        FormatNote.Text = prefs.PlainText
-            ? "忽略文本格式。按 Shift + Enter 临时使用原格式。"
-            : "保留原格式。按 Shift + Enter 可临时使用纯文本。";
+        var format = prefs.PasteKeys;
+        FormatNote.Text = prefs.FormatKey == TextModifier.Off
+            ? "Shift + Enter 可粘贴纯文本。也可以从右键菜单选择格式。"
+            : $"按 {format.Name} + Enter 或按住 {format.Name} 双击，临时使用{format.Alternate}。" +
+              (prefs.FormatKey == TextModifier.Control ? "Ctrl + C 仍按默认格式复制。"
+                : $"Ctrl + {format.Name} + C 只复制{format.Alternate}。") +
+              (format.Shared ? $"数字快选也会直接使用{format.Alternate}。" : "");
         NearPointer.IsChecked = prefs.NearPointer;
         Vim.IsChecked = prefs.Vim;
         ShowFooter.IsChecked = !prefs.HideFooter;

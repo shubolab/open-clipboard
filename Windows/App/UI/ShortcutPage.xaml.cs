@@ -112,7 +112,7 @@ public partial class ShortcutPage : UserControl
             Keycap(button, HotKeys.Label(action), key, recording == action);
             reset.IsEnabled = key != "" && (action != GlobalAction.History || key != HotKeys.Default);
             var active = panel.ActiveBinding(action);
-            state.Text = key == active ? "" : HotKeys.Reserved(prefs, key) ? "数字快选优先，已暂停此键。"
+            state.Text = key == active ? "" : HotKeys.Reserved(prefs, key) ? "数字快选或格式切换优先，已暂停此键。"
                 : "该组合已被占用，稍后自动重试。";
             if (action == GlobalAction.History && key != active)
                 state.Text += active != "" ? " 当前使用 " + active : " 可从托盘打开。";
@@ -129,9 +129,7 @@ public partial class ShortcutPage : UserControl
         Select(Alt, prefs.Numbers == NumberModifier.Alt);
         Select(Ctrl, prefs.Numbers == NumberModifier.Control);
         Select(Both, prefs.Numbers == NumberModifier.ControlAlt);
-        var modifier = HotKeys.ModifierName(HotKeys.Modifier(prefs.Numbers));
-        NumberNote.Text = $"按住 {modifier} 查看编号，1–9 和 0 选取前十条。加 Shift 临时" +
-            (prefs.PlainText ? "使用原格式。" : "使用纯文本。") +
+        NumberNote.Text = prefs.PasteKeys.DigitHint +
             (prefs.Numbers == NumberModifier.Control ? "布局改用 Alt + 1–3。" : "支持数字小键盘。");
     }
 

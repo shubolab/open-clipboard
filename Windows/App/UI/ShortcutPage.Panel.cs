@@ -58,7 +58,7 @@ public partial class ShortcutPage
             Keycap(key, PanelKeys.Label(action), name, localRecording == action);
             reset.IsEnabled = name != PanelKeys.Default(action);
             clear.IsEnabled = name != "";
-            state.Text = PanelKeys.Reserved(prefs, name) ? "数字快选或布局优先，已暂停此键。" : "";
+            state.Text = PanelKeys.Reserved(prefs, name) ? "数字快选、格式切换或布局优先，已暂停此键。" : "";
             state.Visibility = state.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         RestorePanel.IsEnabled = prefs.PanelBindings?.Count > 0;
