@@ -100,6 +100,7 @@ internal static partial class Program
                 store.Groups.Single(g => g.Key == PasteNow.HoldingKey).Name == "迁入", "idempotent with renamed holding list");
         }
         CheckSmartMigration(Path.Combine(path, "smart"));
+        CheckSmartSubjects(Path.Combine(path, "subjects"));
         CheckPasteNowFields(Path.Combine(path, "fields"));
         CheckPortableExport(Path.Combine(path, "export"));
         using var reopened = new History(path);
@@ -117,14 +118,16 @@ internal static partial class Program
         var imported = Smart("""{"appBundleID":"com.example.notes"}""");
         var source = imported.Groups.Single(g => g.Smart);
         Check(source.Rules.Length == 2 && !source.Any && source.Rules[1].Value == "备忘录" &&
-            source.Matches(imported.Entries.Single(e => e.Item.Title == "备忘").Item, DateTime.Today),
+            !source.Matches(imported.Entries.Single(e => e.Item.Title == "备忘").Item, DateTime.Today) &&
+            source.Matches(Clip.FromText("设计", "备忘录"), DateTime.Today),
             "source app and body compound predicate");
         Check(!source.Matches(Clip.FromText("别的", "备忘录").With(title: "设计"), DateTime.Today), "match body, not title");
         Check(Smart("""{"creationDate":{"dynamicDate":"thisWeek"}}""").Groups.Single(g => g.Smart).Rules[1].Value == "本周",
             "Monday calendar period");
         var unknown = Smart("""{"containText":"方案","unexpected":true}""");
         Check(unknown.SkippedGroups == 1 && unknown.Groups.All(g => !g.Smart), "reject entire filter for extra predicate key");
-        Check(Smart("""{"uniformType":"public.image"}""").SkippedGroups == 1, "never approximate incompatible UTI");
+        Check(Smart("""{"uniformType":"public.image"}""").Groups.Single(g => g.Smart).Rules[1].Field == RuleField.UniformType,
+            "retain an exact type rather than converting to a local kind");
         using var local = new History(path);
         local.Add(new Entry(Clip.FromText("设计", "notepad")));
         local.SaveGroup(new ClipGroup("设计日", [new(RuleField.Body, "设计"), new(RuleField.Date, "2026-12-16")]));

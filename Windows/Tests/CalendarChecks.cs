@@ -17,6 +17,14 @@ internal static partial class Program
         var now = date;
         using var store = History.Demo(Enumerable.Range(0, 40).Select(i =>
             new Entry(Text($"日历 {i}").Item.With(time: date.AddMinutes(-i).ToUniversalTime()))));
+        var rolling = new ClipGroup("过去一天", [new(RuleField.PastDays, "1")]);
+        store.SaveGroup(rolling);
+        var until = date.AddMinutes(-39).ToUniversalTime().AddDays(1);
+        Check(MainWindow.NextExpiry(store.Items, store.Groups, date.ToUniversalTime()) == until.Ticks + 1 &&
+            MainWindow.NextExpiry(store.Items, store.Groups, until) == until.Ticks + 1 &&
+            MainWindow.NextExpiry(store.Items, store.Groups, until.AddTicks(1)) == until.AddMinutes(1).Ticks + 1 &&
+            MainWindow.NextExpiry(store.Items, store.Groups, until.AddHours(1)) == long.MaxValue,
+            "first elapsed interval is inclusive, then moves forward to the next clip");
         var panel = new MainWindow(store, worker, localNow: () => now)
         {
             WindowStartupLocation = WindowStartupLocation.Manual, Left = -21800, Top = -21700,
@@ -31,9 +39,9 @@ internal static partial class Program
         panel.Show();
         Pump();
         panel.SidebarButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        string Count()
+        string Count(string key = "Today")
         {
-            var tab = panel.SideTabs.Children.Cast<Button>().Single(b => (string)b.Tag == "Today");
+            var tab = panel.SideTabs.Children.Cast<Button>().Single(b => (string)b.Tag == key);
             return ((TextBlock)((DockPanel)tab.Content).Children[1]).Text;
         }
         WaitFor(() => panel.Sidebar.IsVisible && Count() == "40", "initial day totals");
@@ -56,6 +64,21 @@ internal static partial class Program
             ids.SequenceEqual(panel.SelectionFor((Row)panel.List.SelectedItem)), "day rollover preserves viewport and selection");
         panel.MoveSelection(-1, true);
         Check(panel.List.SelectedItems.Count == 3, "preserve reverse anchor at midnight");
+        var keep = First();
+        WaitFor(() => Count(rolling.Key) == "1", "rolling sidebar uses the time, not the start of the day");
+        now = now.AddSeconds(1);
+        panel.CheckCalendar();
+        WaitFor(() => Count(rolling.Key) == "0", "rolling count expires on a visible nonrolling group");
+        Check(First() == keep && panel.List.SelectedItems.Count == 3, "an unrelated expiry keeps visible rows and selection");
+        now = until.AddMinutes(37).ToLocalTime();
+        Signal();
+        WaitFor(() => Count(rolling.Key) == "3", "rolling group after clock correction");
+        panel.ChangeFilter(rolling.Key);
+        Check(panel.List.Items.Count == 3, "rolling group at the inclusive edge");
+        now = now.AddSeconds(2);
+        panel.CheckCalendar();
+        WaitFor(() => panel.List.Items.Count == 2 && Count(rolling.Key) == "2", "rolling results and sidebar expire together");
+        panel.ChangeFilter("All");
 
         // An offset can change while the local date does not.
         first = First();

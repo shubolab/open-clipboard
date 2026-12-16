@@ -37,7 +37,8 @@ internal static partial class PasteNow
             static string? Type(XElement e) => (string?)e.Attribute("type");
             var mode = root.Element("composeType");
             var predicates = root.Element("predicateTypes");
-            if (root.Element("ruleName") is not XElement label || Type(label) != "string" ||
+            if (Type(root) != "object" || root.Elements().GroupBy(e => e.Name).Any(g => g.Count() != 1) ||
+                root.Element("ruleName") is not XElement label || Type(label) != "string" ||
                 mode == null || Type(mode) != "number" || mode.Value is not ("0" or "1") ||
                 predicates == null || Type(predicates) != "array" || predicates.Elements().Count() is < 1 or > 32) return null;
             var rules = new List<SmartRule>();
@@ -53,17 +54,21 @@ internal static partial class PasteNow
                     if (value.IndexOfAny([',', '，', ';', '；', '\n', '\r']) >= 0) return null;
                     rules.Add(new SmartRule(RuleField.Source, value));
                 }
-                else if (field.Name == "containText" && Type(field) == "string" && value == value.Trim())
+                else if (field.Name == "containText" && Type(field) == "string")
                     rules.Add(new SmartRule(RuleField.Body, value));
+                else if (field.Name == "fileExtension" && Type(field) == "string")
+                    rules.Add(new SmartRule(RuleField.FileSuffix, value));
+                else if (field.Name == "uniformType" && Type(field) == "string")
+                    rules.Add(new SmartRule(RuleField.UniformType, value));
                 else if (field.Name == "creationDate" && Type(field) == "object" && field.Elements().Count() == 1)
                 {
                     var date = field.Elements().Single();
                     int index = Array.IndexOf(Periods, date.Value);
                     if (date.Name == "dynamicDate" && Type(date) == "string" && index >= 0)
-                        rules.Add(new SmartRule(RuleField.Date, SmartRule.Dates[index]));
+                        rules.Add(new SmartRule(RuleField.PortableDate, SmartRule.Dates[index]));
                     else if (date.Name == "staticDate" && Type(date) == "number" &&
                         double.TryParse(date.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds))
-                        rules.Add(new SmartRule(RuleField.Date, Date(seconds).ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+                        rules.Add(new SmartRule(RuleField.PortableDate, Date(seconds).ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
                     else return null;
                 }
                 else return null;
@@ -91,6 +96,8 @@ internal static partial class PasteNow
     {
         [DataMember(EmitDefaultValue = false)] internal string? appBundleID;
         [DataMember(EmitDefaultValue = false)] internal string? containText;
+        [DataMember(EmitDefaultValue = false)] internal string? fileExtension;
+        [DataMember(EmitDefaultValue = false)] internal string? uniformType;
         [DataMember(EmitDefaultValue = false)] internal When? creationDate;
     }
 
@@ -109,7 +116,7 @@ internal static partial class PasteNow
         bool any = group.Any;
         foreach (var rule in group.Rules)
         {
-            if (rule.Field == RuleField.Date)
+            if (rule.Field is RuleField.Date or RuleField.PortableDate)
             {
                 int index = Array.IndexOf(SmartRule.Dates, rule.Value);
                 if (index >= 0)
@@ -122,6 +129,8 @@ internal static partial class PasteNow
                 }
             }
             else if (rule.Field == RuleField.Body) predicates.Add(new Predicate { containText = rule.Value });
+            else if (rule.Field == RuleField.FileSuffix) predicates.Add(new Predicate { fileExtension = rule.Value });
+            else if (rule.Field == RuleField.UniformType) predicates.Add(new Predicate { uniformType = rule.Value });
             else if (rule.Field == RuleField.Source)
             {
                 var values = rule.SourceValues.SelectMany(v => sources.TryGetValue(v, out var matches) ?

@@ -4,10 +4,12 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
+using System.Text;
 
 namespace OpenClipboard.Core;
 
-internal enum RuleField { Date, Kind, Contains, Excludes, Source, Extension, Body }
+// Persisted numeric values in encrypted group plans and archives. Append only.
+internal enum RuleField { Date, Kind, Contains, Excludes, Source, Extension, Body, FileSuffix, UniformType, PastDays, HistorySearch, PortableDate }
 
 [DataContract]
 internal sealed class SmartRule
@@ -40,8 +42,31 @@ internal sealed class SmartRule
     public SmartRule(RuleField field, string value)
     {
         Field = field;
-        Value = value.Trim();
+        Value = field switch
+        {
+            RuleField.Body or RuleField.UniformType => value,
+            RuleField.FileSuffix => NormalizeSuffix(value),
+            _ => value.Trim()
+        };
     }
+
+    private static string NormalizeSuffix(string value)
+    {
+        int first = 0;
+        while (first < value.Length && (value[first] is '*' or '.' || char.IsWhiteSpace(value[first]))) first++;
+        return value.Substring(first).TrimEnd().ToLowerInvariant();
+    }
+
+    internal bool NeedsPortableArchive => Field > RuleField.Body ||
+        Field == RuleField.Body && (Value.Length > 1024 || Value != Value.Trim());
+
+    internal static int ValueLimit(RuleField field) => field == RuleField.Body ? 4096 : 1024;
+
+    internal bool Days(out int days) =>
+        int.TryParse(Value, NumberStyles.None, CultureInfo.InvariantCulture, out days) && days is >= 0 and <= 365000;
+
+    private string[]? queryTerms;
+    private const CompareOptions Literal = CompareOptions.IgnoreCase | CompareOptions.IgnoreWidth;
 
     public static string SourceName(string process) => process.ToLowerInvariant() switch
     {
@@ -61,10 +86,19 @@ internal sealed class SmartRule
 
     public void Validate()
     {
-        if (!Enum.IsDefined(typeof(RuleField), Field) || string.IsNullOrWhiteSpace(Value) || Value.Length > 1024)
+        if (!Enum.IsDefined(typeof(RuleField), Field) || string.IsNullOrEmpty(Value) ||
+            Field != RuleField.Body && string.IsNullOrWhiteSpace(Value) || Value.Contains('\0') || Value.Length > ValueLimit(Field))
             throw new InvalidDataException("请填写每条筛选条件。");
-        if (Field == RuleField.Date && !Dates.Contains(Value) && !SpecificDate(out _))
+        if (Field is RuleField.Date or RuleField.PortableDate && !Dates.Contains(Value) && !SpecificDate(out _))
             throw new InvalidDataException("请使用有效日期，例如 2026-12-16。");
+        if (Field == RuleField.PastDays && !Days(out _))
+            throw new InvalidDataException("请输入 0 到 365000 的整数。");
+        if (Field == RuleField.Body && Encoding.UTF8.GetByteCount(Value) > 4096)
+            throw new InvalidDataException("正文条件最多 4096 个 UTF-8 字节。");
+        if (Field == RuleField.FileSuffix && (NormalizeSuffix(Value) != Value || Encoding.UTF8.GetByteCount(Value) > 1024))
+            throw new InvalidDataException("扩展名最多 1024 个 UTF-8 字节。");
+        if (Field == RuleField.UniformType && !PasteNowFields.ValidType(Value))
+            throw new InvalidDataException("类型标识不能有空白，最多 512 字节。");
         if (Field == RuleField.Kind && !Kinds.Contains(Value)) throw new InvalidDataException("请选择内容类型。");
         if (Field is RuleField.Source or RuleField.Extension && Values().Length == 0)
             throw new InvalidDataException("请填写应用或文件扩展名。");
@@ -75,7 +109,19 @@ internal sealed class SmartRule
         switch (Field)
         {
             case RuleField.Body:
-                return Compare.IndexOf(item.Text, Value, CompareOptions.IgnoreCase | CompareOptions.IgnoreWidth) >= 0;
+                return PasteNowFields.Body(item) is string body && Compare.IndexOf(body, Value, Literal) >= 0;
+            case RuleField.FileSuffix:
+                return (item.Portable is { } imported ? imported.Primary == "public.file-url" : item.Kind == Kind.Files) &&
+                    PasteNowFields.Body(item) is string path && Compare.IsSuffix(path, "." + Value, Literal);
+            case RuleField.UniformType:
+                var (primary, secondary) = PasteNowFields.Types(item);
+                return Value == primary || Value == secondary;
+            case RuleField.HistorySearch:
+                return HistorySearch.Matches(item, queryTerms ??= HistorySearch.Terms(Value));
+            case RuleField.PastDays:
+                return Days(out int days) && today.ToUniversalTime() - item.CopiedUtc <= TimeSpan.FromDays(days);
+            case RuleField.PortableDate:
+                return PortableDate(item.CopiedUtc, today.Date);
             case RuleField.Contains:
             case RuleField.Excludes:
                 bool found = Index(item.Title, Value) >= 0 || Index(item.Text, Value) >= 0 ||
@@ -115,6 +161,27 @@ internal sealed class SmartRule
             default: return false;
         }
     }
+
+    // The imported intervals on main use an inclusive upper boundary.
+    // Yesterday is a fixed 24-hour span. Weeks start on Monday.
+    private bool PortableDate(DateTime copied, DateTime day)
+    {
+        if (Value == "昨天")
+        {
+            TimeSpan elapsed = day.ToUniversalTime() - copied;
+            return elapsed >= TimeSpan.Zero && elapsed <= TimeSpan.FromDays(1);
+        }
+        var local = copied.ToLocalTime();
+        if (SpecificDate(out var date)) return local >= date && local - date <= TimeSpan.FromDays(1);
+        return Value switch
+        {
+            "今天" => local >= day,
+            "本周" => (local.Date - day).Days >= -(((int)day.DayOfWeek + 6) % 7),
+            "本月" => local.Year > day.Year || local.Year == day.Year && local.Month >= day.Month,
+            "今年" => local.Year >= day.Year,
+            _ => false
+        };
+    }
 }
 
 // Keys are independent of display names and locale. These immutable objects
@@ -132,6 +199,7 @@ internal sealed class ClipGroup
     [DataMember(EmitDefaultValue = false)] public bool Removed { get; private set; }
     public bool SystemGroup => Key is "All" or "Pinned";
     public bool Smart => Rules.Length > 0;
+    internal bool Rolling => Rules.Any(rule => rule.Field == RuleField.PastDays);
     public bool Regular => !Smart && !SystemGroup;
     public bool CanAdd => Regular || Key == "Pinned";
 

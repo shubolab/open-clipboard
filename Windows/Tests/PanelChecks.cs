@@ -43,6 +43,12 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--smart"))
+        {
+            CheckSmartEditor(worker, screenshots);
+            CheckCalendar(worker);
+            return;
+        }
         if (options.Contains("--targets"))
         {
             CheckTargetOpener(path, worker);
@@ -542,6 +548,7 @@ internal static partial class Program
             "title search leaves body unchanged");
         panel.Search.Clear();
         CheckGroupUi(panel, history, Render);
+        CheckSmartEditor(worker, screenshots);
         CheckDatabaseUi(panel, history, screenshots);
         CheckPreviews(panel, history, screenshots);
         CheckRichView(panel, history, worker, Render);

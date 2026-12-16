@@ -191,11 +191,11 @@ public partial class MainWindow
     private async void CountSidebar()
     {
         if (!Sidebar.IsVisible || HistorySuspended || exiting) return;
-        var now = localNow().Date;
-        if (countedItems == items && countedDate == now) return;
+        var now = localNow();
+        if (countedItems == items && countedDate == now.Date) return;
         var snapshot = countedItems = items;
         var plan = visibleGroups;
-        countedDate = now;
+        countedDate = now.Date;
         countWork?.Cancel();
         using var source = countWork = new CancellationTokenSource();
         var token = source.Token;

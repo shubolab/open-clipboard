@@ -35,6 +35,7 @@ public partial class DatabaseWindow : Window
     private bool Ready => !loading && !busy && !closed && TransferHost.Content == null;
     internal bool Searching => loading;
     internal bool Working => busy;
+    internal bool Rolling => groups.Any(g => g.Key == scope && g.Rolling);
     private bool Previewing => Inspector.Visibility == Visibility.Visible;
 
     internal DatabaseWindow(MainWindow panel, Core.Clip[] items, ClipGroup[] groups, string key, bool demo)

@@ -15,6 +15,7 @@
           <ui:Symbol Kind="Close" Width="15" Height="15"/>
         </Button>
         <Button x:Name="Sources" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="SourcesClicked" Content="选择应用…" FontSize="12" Height="28"/>
+        <Button x:Name="Suggestions" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="SuggestionsClicked" FontSize="12" Height="28" Visibility="Collapsed" Padding="5,0"/>
       </DockPanel>
       <Grid>
         <Button x:Name="Choice" Style="{StaticResource Flat}" Background="{DynamicResource Overlay}" Padding="10,0"
@@ -27,6 +28,7 @@
         <TextBox x:Name="Input" Padding="10,8" MaxLength="1024" TextChanged="ValueChanged" AutomationProperties.Name="条件内容"/>
         <TextBlock x:Name="Hint" IsHitTestVisible="False" Foreground="{DynamicResource Muted}" Margin="11,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </Grid>
+      <TextBlock x:Name="Explanation" Style="{StaticResource Small}" TextWrapping="Wrap" LineHeight="18" Margin="2,7,2,0" Visibility="Collapsed"/>
     </StackPanel>
   </Border>
 </UserControl>

@@ -98,7 +98,7 @@ internal sealed class ArchiveFile
             throw new InvalidDataException("缩略图总量超过 96 MiB，未生成归档。");
         using var file = new BinaryWriter(output, Utf8, true);
         byte[] salt = Guid.NewGuid().ToByteArray();
-        bool portable = items.Any(c => c.Portable != null);
+        bool portable = items.Any(c => c.Portable != null) || groups.Any(g => g.Rules.Any(r => r.NeedsPortableArchive));
         bool documents = portable || items.Any(c => c.Kind == Kind.Pdf);
         bool hints = documents || items.Any(c => c.SuggestedFormats.Length != 0);
         bool snapshots = hints || items.Any(c => c.FileImages.Length != 0);
@@ -120,7 +120,7 @@ internal sealed class ArchiveFile
                 foreach (var rule in group.Rules)
                 {
                     writer.Write((byte)rule.Field);
-                    Put(writer, rule.Value, 1024);
+                    Put(writer, rule.Value, SmartRule.ValueLimit(rule.Field));
                 }
                 // Remove deleted IDs and place not-yet-ranked members exactly
                 // where they appear in the list at the instant of export.
@@ -218,7 +218,11 @@ internal sealed class ArchiveFile
                     bool any = input.ReadBoolean();
                     var rules = new SmartRule[Count(input, 32)];
                     for (int r = 0; r < rules.Length; r++)
-                        rules[r] = new SmartRule((RuleField)input.ReadByte(), ReadString(input, 1024));
+                    {
+                        var field = (RuleField)input.ReadByte();
+                        rules[r] = new SmartRule(field, ReadString(input, portable ? SmartRule.ValueLimit(field) : 1024));
+                        if (!portable && rules[r].NeedsPortableArchive) throw Bad();
+                    }
                     var order = new long[Count(input, size)];
                     for (int j = 0; j < order.Length; j++) order[j] = input.ReadInt64();
                     var group = new ClipGroup(name, rules, any, key, order);

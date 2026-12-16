@@ -58,7 +58,11 @@ public partial class MainWindow
         inspector?.CheckHistory(currentItems);
         RefreshPreviews();
         bool hide = compactGroups ?? hideExtraGroups;
-        if (groups == currentGroups && hide == hideExtraGroups) return;
+        if (groups == currentGroups && hide == hideExtraGroups)
+        {
+            if (clock.IsEnabled && groups.Any(g => g.Rolling)) ScheduleCalendar();
+            return;
+        }
         if (hide && !hideExtraGroups && ActiveGroup.ExtraFilter)
         {
             allHidden = false;
@@ -67,6 +71,7 @@ public partial class MainWindow
         hideExtraGroups = hide;
         groups = currentGroups;
         BuildTabs();
+        ScheduleCalendar();
     }
 
     internal static string FailureMessage(Exception error) => error is IOException or InvalidOperationException or InvalidDataException

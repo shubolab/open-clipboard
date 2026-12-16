@@ -53,24 +53,8 @@ internal static class Results
     public static Row[] Find(IEnumerable<Clip> items, string key, string query, DateTime now) =>
         Find(items, ClipGroup.Defaults().Single(g => g.Key == key), query, now);
 
-    internal static string[] Terms(string query) =>
-        query.Split([' ', '\t', '\r', '\n', '\u3000'], StringSplitOptions.RemoveEmptyEntries).Distinct().ToArray();
-
-    internal static bool Matches(Clip c, string[] terms)
-    {
-        string? source = null;
-        foreach (var term in terms)
-        {
-            if (c.Text.Length <= 1024 && Index(c.Text, term) >= 0) continue;
-            if (Index(c.Source, term) >= 0 || Index(c.KindName, term) >= 0 || Index(c.Title, term) >= 0) continue;
-            if (c.Bookmarks.Length != 0 && c.Bookmarks.Any(link =>
-                Index(link.Title, term) >= 0 || Index(link.Address, term) >= 0 || Index(link.Description, term) >= 0)) continue;
-            source ??= Row.DisplaySource(c.Source);
-            if (source != c.Source && Index(source, term) >= 0) continue;
-            if (c.Text.Length <= 1024 || Index(c.Text, term) < 0) return false;
-        }
-        return true;
-    }
+    internal static string[] Terms(string query) => HistorySearch.Terms(query);
+    internal static bool Matches(Clip c, string[] terms) => HistorySearch.Matches(c, terms);
 
     public static Row[] Find(IEnumerable<Clip> items, ClipGroup group, string query, DateTime now, CancellationToken token = default,
         bool demo = false)

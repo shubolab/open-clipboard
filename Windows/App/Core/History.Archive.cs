@@ -87,12 +87,16 @@ internal sealed partial class History
         // existing local group when its name and role match unambiguously.
         var assigned = new HashSet<string>(incoming.Groups.Select(g => g.Key));
         var keys = new Dictionary<string, string>();
+        // Reimporting a Windows export must keep an existing local calendar
+        // filter, including its local interval boundaries and chosen name.
+        static (RuleField, string) Signature(SmartRule rule) =>
+            (rule.Field == RuleField.PortableDate ? RuleField.Date : rule.Field, rule.Value);
         foreach (var group in incoming.Groups.Where(g => !g.SystemGroup && g.Key != PasteNow.HoldingKey))
         {
             if (Groups.Any(g => g.Key == group.Key)) continue;
             var same = Groups.FirstOrDefault(g => !g.SystemGroup && g.Name == group.Name && !assigned.Contains(g.Key)
                 && (g.Any == group.Any || g.Rules.Length <= 1)
-                && g.Rules.Select(r => (r.Field, r.Value)).SequenceEqual(group.Rules.Select(r => (r.Field, r.Value))));
+                && g.Rules.Select(Signature).SequenceEqual(group.Rules.Select(Signature)));
             if (same != null && assigned.Add(same.Key)) keys.Add(group.Key, same.Key);
         }
         string Local(string key) => keys.TryGetValue(key, out string match) ? match : key;
