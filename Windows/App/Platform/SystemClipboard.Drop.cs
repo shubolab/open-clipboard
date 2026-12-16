@@ -41,6 +41,7 @@ internal static partial class SystemClipboard
         formats.AddRange(PdfFormats);
         formats.AddRange(ImageFormats);
         formats.AddRange(VectorFormats);
+        formats.AddRange(ColorFormats);
         foreach (string name in PropertyList.Names) formats.Add(new ClipFormat(RegisterClipboardFormat(name), name));
         foreach (var format in formats)
         {

@@ -122,6 +122,11 @@ internal static partial class SystemClipboard
                 {
                     if (IsClipboardFormatAvailable(UriList))
                         input.LinkList = (ReadUrls(UriList), false);
+                    else if (!OffersTextAlternative(IsClipboardFormatAvailable) && OfferedColor(IsClipboardFormatAvailable) is { } color)
+                    {
+                        try { input.ColorData = (color.Name, ReadBytes(color.Id, color.Limit) ?? []); }
+                        catch (InvalidDataException) { return new(Words.BadColor, input.Formats); }
+                    }
                     else input.Alternative = ReadTextAlternative(IsClipboardFormatAvailable, OptionalTextFormat);
                 }
             }

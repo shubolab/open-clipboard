@@ -151,6 +151,8 @@
                          Background="Transparent" BorderThickness="0" Padding="12,11" TextWrapping="Wrap" AcceptsReturn="True" ContextMenu="{x:Null}"
                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="{x:Static res:Words.FormatContent}" Visibility="Collapsed"/>
                 <ContentControl x:Name="QuickHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                <Border x:Name="ColorSample" Margin="12,48,12,12" CornerRadius="10" BorderThickness="1"
+                        BorderBrush="{DynamicResource Line}" Visibility="Collapsed"/>
                 <ui:DocumentPages x:Name="Pdf" Visibility="Collapsed"/>
                 <Image x:Name="Picture" Margin="12" Stretch="Uniform" StretchDirection="DownOnly" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed"/>
                 <StackPanel x:Name="Blank" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="330" Margin="18">

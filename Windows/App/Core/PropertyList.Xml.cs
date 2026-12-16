@@ -78,11 +78,13 @@ internal static partial class PropertyList
             {
                 case "true" when text.Length == 0: return Boolean(true);
                 case "false" when text.Length == 0: return Boolean(false);
-                case "data": return Bytes(Convert.FromBase64String(text).Length);
+                case "data":
+                    byte[] data = Convert.FromBase64String(text);
+                    return budget.Data(data, 0, data.Length);
                 case "integer" when text.Length is > 0 and <= 40:
                     var number = BigInteger.Parse(text, NumberStyles.AllowLeadingSign, Stable);
                     if (number < -(BigInteger.One << 127) || number >= (BigInteger.One << 127)) throw Invalid();
-                    return new Scalar(number.ToString(Stable));
+                    return new Scalar(number.ToString(Stable), integer: true);
                 case "real" when text.Length is > 0 and <= 64:
                     return Real(double.Parse(text, NumberStyles.Float, Stable));
                 case "date" when text.EndsWith("Z", StringComparison.Ordinal):

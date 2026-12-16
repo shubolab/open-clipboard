@@ -161,13 +161,15 @@ internal sealed class CaptureInput(string source, string[] formats)
     internal string[] PortablePaths => portablePaths ??= PasteNowCondition.TextPaths(PortableText);
     internal AlternativeText? Alternative { get; set; }
     internal (byte[] Bytes, bool WebKit)? LinkList { get; set; }
+    internal (string Name, byte[] Bytes)? ColorData { get; set; }
     public byte[]? Html { get; set; }
     public byte[]? Rtf { get; set; }
     public (string Name, byte[] Bytes)? Pdf { get; set; }
     public byte[]? Bitmap { get; set; }
     public (string Name, byte[] Bytes)? Vector { get; set; }
     public RasterKind RasterType { get; set; } = RasterKind.Png;
-    public long Size => (LinkList?.Bytes.Length ?? 0) + (Alternative?.Size ?? 0) + (long)(Text?.Length ?? 0) * 2 +
+    public long Size => (ColorData?.Bytes.Length ?? 0) + (LinkList?.Bytes.Length ?? 0) +
+        (Alternative?.Size ?? 0) + (long)(Text?.Length ?? 0) * 2 +
         (Html?.Length ?? 0) + (Rtf?.Length ?? 0) +
         (Bitmap?.Length ?? 0) + (Vector?.Bytes.Length ?? 0) + (Pdf?.Bytes.Length ?? 0) + Clip.PathLength(Paths) * 2;
 
@@ -193,6 +195,13 @@ internal sealed class CaptureInput(string source, string[] formats)
             // limits and duplicate handling as a normal Unicode copy.
             return new CaptureInput(Source, Formats)
                 { Text = value.Text, Html = value.Html, Rtf = value.Rtf }.Filter(settings);
+        }
+        if (ColorData is { } color && Text == null && Paths.Length == 0 && Pdf == null && Bitmap == null && Vector == null)
+        {
+            if (NativeColor.Read(color.Name, color.Bytes) is not ColorValue value) return Skip(Words.BadColor);
+            // Keep the provider format for exclusion rules. Only a normalized
+            // string can go to history, never the source's object archive.
+            return new CaptureInput(Source, Formats) { Text = value.Hex }.Filter(settings);
         }
         if ((Paths.Length != 0 || Pdf != null) && !settings.Files) return Skip(Words.NoFiles);
         if (string.IsNullOrWhiteSpace(Text) && Paths.Length == 0 && Pdf == null && (Bitmap != null || Vector != null) && !settings.Images)

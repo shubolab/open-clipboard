@@ -13,6 +13,14 @@ internal static partial class SystemClipboard
     private static readonly uint WebKitUrls = RegisterClipboardFormat(PropertyList.Links);
     private static readonly uint DynamicUrls = RegisterClipboardFormat(PropertyList.WebKit);
     private static readonly uint UriList = RegisterClipboardFormat("text/uri-list");
+    private static readonly ClipFormat[] ColorFormats =
+    [
+        new(RegisterClipboardFormat(NativeColor.Gtk), NativeColor.Gtk),
+        new(RegisterClipboardFormat(NativeColor.Apple), NativeColor.Apple)
+    ];
+
+    private static ClipFormat? OfferedColor(Func<uint, bool> has) =>
+        Array.Find(ColorFormats, f => f.Id != 0 && has(f.Id));
 
     private static uint WebKitType(Func<uint, bool> has) =>
         has(WebKitUrls) ? WebKitUrls : has(DynamicUrls) ? DynamicUrls : 0;

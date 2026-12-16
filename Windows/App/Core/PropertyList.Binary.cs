@@ -132,18 +132,22 @@ internal static partial class PropertyList
                 {
                     byte[] reversed = new byte[16];
                     for (int i = 0; i < 16; ++i) reversed[i] = data[position + 15 - i];
-                    return new Scalar(new BigInteger(reversed).ToString(Stable));
+                    return new Scalar(new BigInteger(reversed).ToString(Stable), integer: true);
                 }
                 var n = Unsigned(position, width, end);
-                return new Scalar(width == 8 ? unchecked((long)n).ToString(Stable) : n.ToString(Stable));
+                return new Scalar(width == 8 ? unchecked((long)n).ToString(Stable) : n.ToString(Stable), integer: true);
             }
-            if (type == 8) return new Scalar("UID(" + Unsigned(position, small + 1, end).ToString(Stable) + ")");
+            if (type == 8)
+            {
+                ulong uid = Unsigned(position, small + 1, end);
+                return new Scalar("UID(" + uid.ToString(Stable) + ")", uid: uid);
+            }
             if (type is 5 or 6 or 7) return StringAt(offset);
             int length = Length(small, ref position, end);
             if (type == 4)
             {
                 Require(position, length, end);
-                return Bytes(length);
+                return budget.Data(data, position, length);
             }
             if (type is not (10 or 13) || !path.Add(index)) throw Invalid();
             try

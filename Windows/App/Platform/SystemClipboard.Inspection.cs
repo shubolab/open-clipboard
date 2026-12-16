@@ -110,7 +110,8 @@ internal static partial class SystemClipboard
     {
         ulong size = GlobalSize(handle).ToUInt64();
         if (size == 0) throw new InvalidDataException(Words.NoFormatBytes);
-        int limit = (format.Image || format.Pdf || format.Plist) && size > (ulong)format.Limit ? FormatPreview.HexLimit : format.Limit;
+        int limit = (format.Image || format.Pdf || format.Plist || format.Color) && size > (ulong)format.Limit
+            ? FormatPreview.HexLimit : format.Limit;
         var prefix = new byte[(int)Math.Min((ulong)limit, size)];
         IntPtr pointer = GlobalLock(handle);
         if (pointer == IntPtr.Zero) throw new Win32Exception();

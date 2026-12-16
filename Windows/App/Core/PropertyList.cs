@@ -24,9 +24,14 @@ internal static partial class PropertyList
     private static readonly Encoding Little = new UnicodeEncoding(false, false, true);
     private static readonly Encoding Big = new UnicodeEncoding(true, false, true);
     private static readonly CultureInfo Stable = CultureInfo.InvariantCulture;
-    private sealed class Scalar(string display) { internal string Display { get; } = display; }
+    private sealed class Scalar(string display, bool integer = false, ulong? uid = null, byte[]? payload = null)
+    {
+        internal string Display { get; } = display;
+        internal bool Integer { get; } = integer;
+        internal ulong? Uid { get; } = uid;
+        internal byte[]? Payload { get; } = payload;
+    }
     private static Scalar Boolean(bool value) => new(value ? "true" : "false");
-    private static Scalar Bytes(int length) => new("<" + length.ToString("N0", Stable) + Words.ByteSuffix);
     private static Scalar Date(DateTime value) => new(value.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", Stable));
     private static Scalar Real(double value)
     {
@@ -39,10 +44,23 @@ internal static partial class PropertyList
 
     // Count visits, not distinct offsets. One binary value may be referenced
     // thousands of times. Bound expanded strings separately from object count.
-    private sealed class Budget(CancellationToken token)
+    private sealed class Budget(CancellationToken token, bool color)
     {
         private int remaining = 1024, characters = Limit;
         internal bool Cut { get; private set; }
+
+        internal Scalar Data(byte[] bytes, int offset, int length)
+        {
+            // The inspector displays only the length. For the small, explicit
+            // color reader, keep a bounded sequence of component bytes.
+            byte[]? components = null;
+            if (color && length is > 0 and <= 256 && Charge(length))
+            {
+                components = new byte[length];
+                Buffer.BlockCopy(bytes, offset, components, 0, length);
+            }
+            return new Scalar("<" + length.ToString("N0", Stable) + Words.ByteSuffix, payload: components);
+        }
 
         internal bool Enter(int depth)
         {
@@ -82,12 +100,12 @@ internal static partial class PropertyList
             && prefix.IndexOf("<plist", StringComparison.Ordinal) >= 0;
     }
 
-    private static object? Parse(byte[] bytes, CancellationToken token, out bool cut)
+    private static object? Parse(byte[] bytes, CancellationToken token, out bool cut, bool color = false)
     {
         cut = false;
         token.ThrowIfCancellationRequested();
         if (bytes.Length is 0 or > Limit) return null;
-        var budget = new Budget(token);
+        var budget = new Budget(token, color);
         try
         {
             var value = Binary(bytes) ? new BinaryReader(bytes, budget).Read() : ReadXml(bytes, budget);

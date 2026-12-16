@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -96,7 +97,9 @@ public partial class InspectorWindow : Window
         Copy.ToolTip = Words.CopyPreviewTip;
         Picture.Source = null;
         Body.Clear();
-        Body.Visibility = Picture.Visibility = Progress.Visibility = Visibility.Collapsed;
+        Body.Visibility = Picture.Visibility = Progress.Visibility = ColorSample.Visibility = Visibility.Collapsed;
+        ColorSample.Background = null;
+        AutomationProperties.SetName(ColorSample, "");
         Blank.Visibility = Visibility.Visible;
         View.IsEnabled = Raw.IsEnabled = Copy.IsEnabled = false;
         Read.Visibility = Visibility.Collapsed;
@@ -151,7 +154,7 @@ public partial class InspectorWindow : Window
         }
         // Explorer publishes shell bookkeeping before CF_HDROP. Keep the
         // native order and numbers but start on a previewable representation.
-        int first = Array.FindIndex(formats, f => f.Files || f.Pdf || f.Text || f.Image || f.Plist);
+        int first = Array.FindIndex(formats, f => f.Files || f.Pdf || f.Text || f.Image || f.Plist || f.Color);
         Formats.SelectedIndex = first >= 0 ? first : Math.Max(0, Array.FindIndex(formats, f => f.Memory));
         Formats.ScrollIntoView(Formats.SelectedItem);
         if (IsActive) Formats.Focus();
@@ -356,6 +359,18 @@ public partial class InspectorWindow : Window
         Copy.IsEnabled = Raw.IsEnabled = true;
         Picture.Source = showBytes ? null : preview.Picture;
         Picture.Visibility = Picture.Source == null ? Visibility.Collapsed : Visibility.Visible;
+        if (!showBytes && preview.Swatch is { } color)
+        {
+            ColorSample.Background = ColorSwatch.Paint(color, 10);
+            ColorSample.Visibility = Visibility.Visible;
+            AutomationProperties.SetName(ColorSample, color.Hex + "  " + color.Functional);
+        }
+        else
+        {
+            ColorSample.Visibility = Visibility.Collapsed;
+            ColorSample.Background = null;
+            AutomationProperties.SetName(ColorSample, "");
+        }
         Body.TextWrapping = showBytes ? TextWrapping.NoWrap : TextWrapping.Wrap;
         Body.HorizontalScrollBarVisibility = showBytes ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         Body.FontSize = showBytes ? 12 : 14;

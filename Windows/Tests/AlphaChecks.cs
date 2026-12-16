@@ -14,6 +14,7 @@ internal static partial class Program
 {
     private static void CheckAlphaCodes(string path)
     {
+        CheckColorData();
         const string token = "  #71A8  ";
         var before = Clip.FromText(token, "paint");
         var display = before.WithColors(HexRecognition.WithHash);

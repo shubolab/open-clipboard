@@ -24,7 +24,8 @@ internal static partial class SystemClipboard
             if (Offers(source, Private) || Offers(source, Ignore) || Offers(source, Internal)) return false;
             return Offers(source, DropFiles) || Offers(source, UnicodeText) || Offers(source, WebUrl) ||
                 OffersImage(id => Offers(source, id)) || Offers(source, 1) || PdfFormats.Any(f => Offers(source, f.Id)) ||
-                OffersTextAlternative(id => Offers(source, id)) || WebKitType(id => Offers(source, id)) != 0 || Offers(source, UriList);
+                OffersTextAlternative(id => Offers(source, id)) || WebKitType(id => Offers(source, id)) != 0 || Offers(source, UriList) ||
+                OfferedColor(id => Offers(source, id)) != null;
         }
         catch (Exception error) when (error is COMException or InvalidOperationException or ArgumentException) { return false; }
     }
@@ -172,6 +173,9 @@ internal static partial class SystemClipboard
         if (DropBytes(source, 1, Clip.MaxText * 2 + 64) is byte[] ansi) input.Text = DragString(ansi, false);
         else if (unicode == null && Offers(source, UriList))
             input.LinkList = (Optional(UriList, BrowserLinks.Limit) ?? [], false);
+        else if (unicode == null && !OffersTextAlternative(id => Offers(source, id)) &&
+            OfferedColor(id => Offers(source, id)) is { } color)
+            input.ColorData = (color.Name, Optional(color.Id, color.Limit) ?? []);
         else if (unicode == null)
             input.Alternative = ReadTextAlternative(id => Offers(source, id), id => Optional(id, TextFormats.Limit + 16));
         return input;

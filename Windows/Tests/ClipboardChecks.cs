@@ -122,6 +122,7 @@ internal static partial class Program
         CheckRichClipboard(owner, Read, Write);
         CheckNativeTextRecovery(owner);
         CheckNativeLinks(owner);
+        CheckClipboardColors(owner);
         const string browserUrl = "https://example.org/two?q=spring";
         uint web = SystemClipboard.RegisterClipboardFormat("UniformResourceLocatorW");
         SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]>

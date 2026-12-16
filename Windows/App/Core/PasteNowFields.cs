@@ -75,7 +75,7 @@ internal sealed class PasteNowFields
             Kind.Files => ("public.file-url", FileType(clip)),
             Kind.Pdf => (PdfData.Apple, null),
             Kind.Image => ("public.image", clip.Vector ? SvgDocument.Apple : "public.png"),
-            Kind.Color or Kind.Text when clip.MarkedColor => ("public.text", "com.apple.cocoa.pasteboard.color"),
+            Kind.Color or Kind.Text when clip.MarkedColor => ("public.text", NativeColor.Apple),
             Kind.Link when clip.Bookmarks.Length > 1 => ("public.url", "public.text"),
             Kind.Link when clip.Bookmarks.Length == 1 => ("public.url", clip.Text == clip.Bookmarks[0].Address ? null : "public.text"),
             Kind.Link when WebAddress.Parse(clip.Text) != null => ("public.url", null),

@@ -86,12 +86,27 @@ internal static partial class Program
         view.Raw.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Render("inspector-dark");
         Theme.Apply("Light");
+        var swatches = new DroppedFormats();
+        byte[] rgba = ColorArchive();
+        swatches.Add(new ClipFormat(SystemClipboard.RegisterClipboardFormat(NativeColor.Apple), NativeColor.Apple),
+            ((ulong)rgba.Length, rgba));
+        view.DroppedSource(swatches);
+        Check(!view.ColorSample.IsVisible && !view.Copy.IsEnabled, "inspector waits for Enter before decoding a color");
+        KeyDown(view, Key.Return);
+        WaitFor(() => view.ColorSample.IsVisible && view.Body.Text == "#7164E880" && view.Copy.IsEnabled, "decoded color preview");
+        Check(view.Caption.Text.Contains("rgba(113, 100, 232, 0.502)"), "functional CSS and hexadecimal representations");
+        Render("inspector-color");
+        view.Raw.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!view.ColorSample.IsVisible && view.Body.Text.Contains("bplist00"), "raw color bytes");
+        view.View.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(view.ColorSample.IsVisible && view.Body.Text == "#7164E880", "restore color preview");
         var fields = new DroppedFormats();
         byte[] binary = BinaryList();
         fields.Add(new ClipFormat(SystemClipboard.RegisterClipboardFormat(PlistName), PlistName), ((ulong)binary.Length, binary));
         fields.Add(new ClipFormat(13, "CF_UNICODETEXT"), ((ulong)note.Length, note));
         view.DroppedSource(fields);
-        Check(view.FormatName.Text == PlistName && view.Body.Text.Length == 0 && !view.Copy.IsEnabled, "plist stays latent until inspected");
+        Check(view.FormatName.Text == PlistName && view.Body.Text.Length == 0 && !view.Copy.IsEnabled &&
+            view.ColorSample.Background == null && !view.ColorSample.IsVisible, "a new source clears the swatch and stays latent");
         KeyDown(view, Key.Return);
         WaitFor(() => view.Body.IsVisible && view.Body.Text.Contains("星光 🌟") && view.Copy.IsEnabled, "render binary property list");
         Check(view.Caption.Text.Contains("属性列表") && view.Caption.Text.Contains("二进制") && !view.Picture.IsVisible, "plist metadata");

@@ -22,9 +22,10 @@ internal sealed class ClipFormat(uint id, string name)
     public bool Image => Vector || RasterType != RasterKind.Unknown;
     public bool Pdf => Id is >= 0xc000 and <= 0xffff && PdfData.Format(Name) != null;
     public bool Files => Id == 15;
+    internal bool Color { get; } = id is >= 0xc000 and <= 0xffff && NativeColor.Known(name);
     internal bool Plist { get; } = id is >= 0xc000 and <= 0xffff &&
         Array.Exists(PropertyList.Names, n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
-    internal bool DetectList => !Files && !Image && !Pdf && !Url &&
+    internal bool DetectList => !Files && !Image && !Pdf && !Url && !Color &&
         (Id is 1 or 7 or 13 || Id is >= 0xc000 and <= 0xffff && (!Text || Name is "text/plain" or "UTF8_STRING"));
     public bool Url => Id is >= 0xc000 and <= 0xffff && Name is "UniformResourceLocator" or "UniformResourceLocatorW" or "text/uri-list";
     public bool Text => Id is 1 or 7 or 13 || Name is "HTML Format" or "Rich Text Format" or
@@ -33,13 +34,13 @@ internal sealed class ClipFormat(uint id, string name)
     // Only these predefined IDs and registered clipboard formats carry
     // HGLOBAL data. Never treat a bitmap, GDI object or private handle as bytes.
     public bool Memory => Id is 1 or 4 or 5 or 6 or 7 or 8 or 10 or 11 or 12 or 13 or 15 or 16 or 17 or >= 0xc000 and <= 0xffff;
-    public string Icon => Image ? "Image" : Files ? "Files" : Pdf ? "Pdf" : Url ? "Link" : Text ? "Text" : "Database";
+    public string Icon => Image ? "Image" : Files ? "Files" : Pdf ? "Pdf" : Url ? "Link" : Color ? "Color" : Text ? "Text" : "Database";
     public string Category => Pdf ? "PDF" : Vector ? "SVG" : Image ? Words.Picture : Files ? Words.FileList : Id == 16 ? Words.Locale :
         Url ? Words.Url : Name is "HTML Format" or "text/html" ? "HTML" : Name is "Rich Text Format" or "text/rtf" or "application/rtf" ? "RTF" :
-        Text ? Words.Text : Plist ? Words.Plist : Memory ? Words.Binary : Words.SystemObject;
+        Text ? Words.Text : Color ? Words.Color : Plist ? Words.Plist : Memory ? Words.Binary : Words.SystemObject;
     public string Label => Category + "  ·  " + Code;
     public int Limit => Pdf ? PdfData.Limit : Vector ? SvgDocument.Limit + 64 : Image ? FormatPreview.ImageLimit :
-        Plist ? PropertyList.Limit : Files || Text ? FormatPreview.TextLimit : FormatPreview.HexLimit;
+        Color ? NativeColor.Limit : Plist ? PropertyList.Limit : Files || Text ? FormatPreview.TextLimit : FormatPreview.HexLimit;
 }
 
 internal sealed class FormatPreview
@@ -58,6 +59,7 @@ internal sealed class FormatPreview
     public string? Note { get; }
     public bool HexOnly => Picture == null && Text == null && !Paged;
     internal bool Structured { get; private set; }
+    internal ColorValue? Swatch { get; private set; }
 
     private FormatPreview(ClipFormat format, ulong size, byte[] bytes, string? text, BitmapSource? picture, string? note)
     {
@@ -78,6 +80,12 @@ internal sealed class FormatPreview
         string[] files = [];
         BitmapSource? picture = null;
         if (size == 0 || data.Length == 0) throw new InvalidDataException(Words.NoData);
+        if (format.Color)
+        {
+            if (size != (ulong)data.Length || NativeColor.Read(format.Name, data, token) is not ColorValue color)
+                return new FormatPreview(format, size, data, null, null, Words.BadColor);
+            return new FormatPreview(format, size, data, color.Hex, null, color.Functional) { Swatch = color };
+        }
         if (parseList && (format.Plist || format.DetectList && PropertyList.Signature(data)))
         {
             bool binary = PropertyList.Binary(data);

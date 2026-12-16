@@ -148,6 +148,19 @@ internal static partial class PasteNow
             if (!PdfData.Complete(pdf)) return null;
             return Entry.FromPdf(pdf, source, PdfData.Apple);
         }
+        // colorHex defaults to zero even for items without a color. Require
+        // a real representation and never replace the user's explicit text.
+        if (!file && !link && (formats.ContainsKey(NativeColor.Apple) || formats.ContainsKey(NativeColor.Gtk)) &&
+            !formats.Keys.Any(t => t is PlainType or "public.text" or "public.utf16-plain-text" or
+                "public.utf16-external-plain-text" or "public.url" or "public.rtf" or "public.html"))
+        {
+            foreach (string type in new[] { NativeColor.Apple, NativeColor.Gtk })
+            {
+                if (!formats.TryGetValue(type, out var bytes) || NativeColor.Read(type, bytes, token) is not ColorValue color) continue;
+                downgraded = true;
+                return new Entry(Clip.FromText(color.Hex, source));
+            }
+        }
         bool image = input.baseUniformType is "public.image" or "public.png" or "public.jpeg" or "public.tiff"
             or "com.compuserve.gif" or "com.microsoft.bmp" or Raster.IconType or "public.heic" or "com.adobe.pdf" or SvgDocument.Apple;
         if (!file && !link && (image || formats.ContainsKey(Raster.IconType) || formats.ContainsKey(SvgDocument.Apple) || formats.ContainsKey("public.png") || formats.ContainsKey("public.jpeg") ||
@@ -160,7 +173,7 @@ internal static partial class PasteNow
         string? text = file ? ReadText(formats, "public.file-url") : link ? ReadText(formats, "public.url") : null;
         text ??= ReadText(formats, PlainType, "public.text", "public.utf16-plain-text", "public.utf16-external-plain-text", "public.url");
         if (text == null && (file || link || input.baseUniformType is PlainType or "public.text" or "public.utf16-plain-text"
-            or "public.utf16-external-plain-text" or "public.rtf" or "public.html" or "com.apple.cocoa.pasteboard.color"
+            or "public.utf16-external-plain-text" or "public.rtf" or "public.html" or NativeColor.Apple
             or "public.color" || formats.ContainsKey("public.rtf") || formats.ContainsKey("public.html")))
             text = input.text;
         if (!file && !link && string.IsNullOrWhiteSpace(text) &&
