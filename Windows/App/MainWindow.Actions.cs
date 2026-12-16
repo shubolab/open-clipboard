@@ -76,7 +76,7 @@ public partial class MainWindow
     }
 
     internal static string FailureMessage(Exception error) => error is IOException or InvalidOperationException or InvalidDataException
-        ? error.Message : "操作失败，请重试或检查本地存储。";
+        ? error.Message : Words.TryAgain;
 
     private void ShowFailure(Exception error)
     {
@@ -92,7 +92,7 @@ public partial class MainWindow
         if (!manual && SystemClipboard.OwnedBy(handle)) return;
         if (preferences.Paused)
         {
-            if (manual) Notice("已暂停记录，请先继续记录。");
+            if (manual) Notice(Words.ResumeFirst);
             return;
         }
         if (manual)
@@ -123,7 +123,7 @@ public partial class MainWindow
             if (Page.Content is PrivacyPage privacy) InspectHits(privacy);
             if (snapshot == null)
             {
-                if (manual || requestedSave == sequence) Notice(reason == "" ? "未记录当前内容。" : reason);
+                if (manual || requestedSave == sequence) Notice(reason == "" ? Words.NotSaved : reason);
                 return;
             }
             if (ignoredSequence == sequence) ignoredSequence = null;
@@ -133,7 +133,7 @@ public partial class MainWindow
             ApplySnapshot(snapshot, groups);
             ++revision;
             if (IsVisible && !HistorySuspended) RefreshAfterCopy();
-            if (manual || requestedSave == sequence) Notice($"已保存 {count} 条" + (skipped > 0 ? $"，跳过 {skipped} 条" : ""));
+            if (manual || requestedSave == sequence) Notice(string.Format(Words.SavedCount, count) + (skipped > 0 ? string.Format(Words.SkippedCount, skipped) : ""));
         }
         catch (Exception error)
         {
@@ -174,7 +174,7 @@ public partial class MainWindow
         }
         if (!ids.SequenceEqual(displayed.Select(c => c.Id)))
         {
-            Notice("选区已变化，请重新选择。");
+            Notice(Words.SelectionChanged);
             return;
         }
         if (!copyOnly && ids.Length > 1 && format == null && CanPastePictures && target != null &&
@@ -244,19 +244,19 @@ public partial class MainWindow
                     writing = false;
                     if (IsVisible) Refresh(ids[0], ids, preferences.KeepOrder ? Scroller?.VerticalOffset : null);
                     UpdateStatus();
-                    if (!automatic) Notice("已复制");
+                    if (!automatic) Notice(Words.CopiedOk);
                 }
                 if (destination != null && automatic && !delivered)
                     Notice(SystemClipboard.Sequence == result.written && SystemClipboard.OwnedBy(handle)
-                        ? "已复制，请在目标应用按 Ctrl + V" : "剪贴板已更新，已停止粘贴");
+                        ? Words.PasteManually : Words.PasteInterrupted);
             }
             else
             {
                 writing = false;
                 if (IsVisible) Refresh(ids[0], ids, preferences.KeepOrder ? Scroller?.VerticalOffset : null);
-                Notice(format == OutputFormat.RecordLink ? history.IsDemo ? "已复制链接 · 仅供示例空间使用" : "已复制条目链接 · 仅本机有效" :
-                    format is OutputFormat style ? "已复制 · " + TextOutput.Label(style) :
-                    ids.Length > 1 ? $"已复制 {ids.Length} 条" : plain ? "已复制纯文本" : "已复制");
+                Notice(format == OutputFormat.RecordLink ? history.IsDemo ? Words.CopiedDemoLink : Words.CopiedLocalLink :
+                    format is OutputFormat style ? Words.CopiedPrefix + TextOutput.Label(style) :
+                    ids.Length > 1 ? string.Format(Words.CopiedCount, ids.Length) : plain ? Words.CopiedPlain : Words.CopiedOk);
             }
         }
         catch (Exception error) { ShowFailure(error); }
@@ -295,7 +295,7 @@ public partial class MainWindow
                 Search.Clear();
                 ChangeFilter(Filter.All, reset: true);
             }
-            if (batch.Length == 0) { Notice("示例已经存在"); return; }
+            if (batch.Length == 0) { Notice(Words.ExistingSamples); return; }
             StartSampleUndo(batch);
         }
         finally { addingSamples = false; }
@@ -305,7 +305,7 @@ public partial class MainWindow
     {
         if (!await Update(history.RemoveSamples)) return;
         ForgetSampleUndo();
-        Notice("已移除未使用的示例");
+        Notice(Words.RemovedSamples);
     }
 
     private async void TogglePause() => await CaptureRequest(preferences.Paused ? CaptureCommand.Resume : CaptureCommand.Pause);
@@ -320,13 +320,13 @@ public partial class MainWindow
         var next = preferences.Clone();
         next.Paused = stop;
         if (!await SavePreferences(next) || preferences.Paused != stop) return CaptureReply.Failed;
-        Notice(stop ? "已暂停记录" : "已继续记录");
+        Notice(stop ? Words.Paused : Words.Resumed);
         return CaptureReply.Ok;
     }
 
     internal async Task<bool> SavePreferences(Preferences next)
     {
-        if (applyingPortableRules) { Notice("正在保存导入的规则，请稍后重试。"); return false; }
+        if (applyingPortableRules) { Notice(Words.SavingRules); return false; }
         var old = preferences;
         Clip[]? reviewed = null;
         if (next.HistoryBytes < old.HistoryBytes || next.Limit < old.Limit)
@@ -358,7 +358,7 @@ public partial class MainWindow
         }
         if (!RegisterShortcuts(next, old))
         {
-            Notice("快捷键已被占用，请选择其他组合。");
+            Notice(Words.ShortcutTaken);
             return false;
         }
         bool changeRestart = old.OfferRestart != next.OfferRestart;
@@ -366,7 +366,7 @@ public partial class MainWindow
         if (changeRestart && !ApplyRestart(next.OfferRestart))
         {
             RegisterShortcuts(old);
-            Notice("Windows 暂时无法更改恢复设置，已保留原选项。");
+            Notice(Words.RestartUnavailable);
             return false;
         }
         if (next.Paused || !next.FetchLinkTitles) CancelTitles();
@@ -402,7 +402,7 @@ public partial class MainWindow
         if (Multiple && List.SelectedItems.Contains(row) && action is "Edit" or "Title" or "ExportNative")
         {
             if (action == "Edit") ChoosePicture(OrderedSelection(), this);
-            else Notice("请先单独选中要操作的记录。");
+            else Notice(Words.SelectOne);
             return;
         }
         switch (action)
@@ -428,13 +428,13 @@ public partial class MainWindow
             case "More": ShowMenu(row, anchor); break;
             case "Reveal":
                 var revealIds = SelectionFor(row);
-                if (await Update(() => history.Reveal(revealIds), id)) Notice("已在首页显示");
+                if (await Update(() => history.Reveal(revealIds), id)) Notice(Words.BackInAll);
                 break;
             case "Pin":
                 var selected = SelectionFor(row);
                 bool added = false;
                 if (await Update(() => added = history.SetMembership(selected, "Pinned"), id))
-                    Notice((added ? "已置顶" : "已取消置顶") + (selected.Length > 1 ? $" {selected.Length} 条" : ""));
+                    Notice((added ? Words.PinnedDone : Words.UnpinnedDone) + (selected.Length > 1 ? string.Format(Words.CountSuffix, selected.Length) : ""));
                 break;
             case "Delete":
                 var ids = SelectionFor(row);
@@ -442,9 +442,9 @@ public partial class MainWindow
                 else
                 {
                     int hide = OnHome ? OrderedSelection().Count(r => r.Clip.Groups.Length > 0) : 0;
-                    Notice(hide == 0 ? $"删除选中的 {ids.Length} 条记录？" :
-                        hide == ids.Length ? $"从首页隐藏 {hide} 条？" : $"隐藏 {hide} 条，删除 {ids.Length - hide} 条？", ConfirmDeletion);
-                    UndoButton.Content = hide > 0 ? "确认移除" : "确认删除";
+                    Notice(hide == 0 ? string.Format(Words.DeleteSelected, ids.Length) :
+                        hide == ids.Length ? string.Format(Words.HideSelected, hide) : string.Format(Words.HideAndDelete, hide, ids.Length - hide), ConfirmDeletion);
+                    UndoButton.Content = hide > 0 ? Words.ConfirmRemove : Words.ConfirmDelete;
                     confirmingDelete = ids;
                 }
                 break;
@@ -470,9 +470,9 @@ public partial class MainWindow
         ForgetUndo();
         removed = deleted;
         undoTimer.Start();
-        Notice(deleted.Hidden.Length == 0 ? $"已删除 {ids.Length} 条记录" :
-            deleted.Deleted.Length == 0 ? $"已从首页隐藏 {ids.Length} 条，分组内保留" :
-            $"已隐藏 {deleted.Hidden.Length} 条，删除 {deleted.Deleted.Length} 条", Restore);
+        Notice(deleted.Hidden.Length == 0 ? string.Format(Words.DeletedCount, ids.Length) :
+            deleted.Deleted.Length == 0 ? string.Format(Words.HiddenCount, ids.Length) :
+            string.Format(Words.HiddenDeleted, deleted.Hidden.Length, deleted.Deleted.Length), Restore);
     }
 
     private async void Restore()
@@ -484,9 +484,9 @@ public partial class MainWindow
         int restored = 0;
         if (await Update(() => restored = history.Undo(entries), entries.Ids[0], reselect: entries.Ids))
         {
-            Notice(restored == entries.Ids.Length ? $"已恢复 {restored} 条记录" : $"已恢复 {restored} 条，跳过已有内容",
+            Notice(restored == entries.Ids.Length ? string.Format(Words.RestoredCount, restored) : string.Format(Words.RestoredSkip, restored),
                 CanUndoSamples ? UndoSamples : null);
-            if (CanUndoSamples) UndoButton.Content = "撤销示例";
+            if (CanUndoSamples) UndoButton.Content = Words.UndoSamples;
         }
     }
 
@@ -499,7 +499,7 @@ public partial class MainWindow
         void Run(Action action)
         {
             if (valid()) action();
-            else Notice("选区已变化，请重新打开菜单。");
+            else Notice(Words.ReopenMenu);
         }
         var menu = new ContextMenu
         {
@@ -517,84 +517,84 @@ public partial class MainWindow
         if (group)
         {
             var rows = OrderedSelection();
-            var suffix = $" {rows.Length} 条";
+            var suffix = string.Format(Words.CountSuffix, rows.Length);
             bool text = rows.All(r => r.Clip.Editable);
             bool take = text || rows.All(r => r.Clip.Kind == Kind.Files);
             bool images = rows.All(r => r.Clip.Kind == Kind.Image);
             bool illustrated = !take && !images && PictureDocument.Supports(rows.Select(r => r.Clip).ToArray());
             if (images)
             {
-                if (CanPastePictures) Add($"逐张粘贴至 {TargetName} · {rows.Length:N0} 张", "Confirm", "Enter");
-                Add("合并复制图片", "Copy", "Ctrl+C");
-                Add("选择图片标记…", "Edit", "Ctrl+E");
-                Add($"保存 {rows.Length:N0} 张图片…", "Save", "Ctrl+S");
+                if (CanPastePictures) Add(string.Format(Words.PasteSeries, TargetName, rows.Length), "Confirm", "Enter");
+                Add(Words.CopyImages, "Copy", "Ctrl+C");
+                Add(Words.ChooseImage, "Edit", "Ctrl+E");
+                Add(string.Format(Words.SaveImages, rows.Length), "Save", "Ctrl+S");
             }
             if (illustrated)
             {
-                if (CanPastePictures) Add("图文粘贴至 " + TargetName, "Confirm", "Enter");
-                Add("合并复制图文", "Copy", "Ctrl+C");
+                if (CanPastePictures) Add(Words.PasteMixedPrefix + TargetName, "Confirm", "Enter");
+                Add(Words.CopyMixed, "Copy", "Ctrl+C");
             }
-            if (take && CanPaste) Add("粘贴至 " + TargetName + suffix, "Confirm", "Enter");
+            if (take && CanPaste) Add(Words.PasteToPrefix + TargetName + suffix, "Confirm", "Enter");
             bool rich = (text || illustrated) && rows.Any(r => r.Clip.HasFormatting);
             if (CanPaste && rich && (!illustrated || CanPastePictures))
             {
-                if (illustrated) Add(preferences.PlainText ? "粘贴图文并保留文字格式" : "粘贴图文并清除文字格式",
+                if (illustrated) Add(preferences.PlainText ? Words.PasteMixedStyled : Words.PasteMixedPlain,
                     preferences.PlainText ? "Original" : "Plain", PasteKeys.EnterHint);
-                else if (preferences.PlainText) Add("合并粘贴格式", "Original", PasteKeys.EnterHint);
-                else Add("粘贴纯文本", "Plain", PasteKeys.EnterHint);
+                else if (preferences.PlainText) Add(Words.CombinedPasteFormat, "Original", PasteKeys.EnterHint);
+                else Add(Words.PastePlain, "Plain", PasteKeys.EnterHint);
             }
-            if (take) Add("复制" + suffix, "Copy", "Ctrl+C");
+            if (take) Add(Words.Copy + suffix, "Copy", "Ctrl+C");
             if (rich)
             {
-                if (illustrated) Add(preferences.PlainText ? "复制图文并保留文字格式" : "复制图文并清除文字格式",
+                if (illustrated) Add(preferences.PlainText ? Words.CopyMixedStyled : Words.CopyMixedPlain,
                     preferences.PlainText ? "CopyOriginal" : "CopyPlain", PasteKeys.CopyHint);
-                else if (preferences.PlainText) Add("合并复制格式", "CopyOriginal", PasteKeys.CopyHint);
-                else Add("复制纯文本", "CopyPlain", PasteKeys.CopyHint);
+                else if (preferences.PlainText) Add(Words.CombinedCopyFormat, "CopyOriginal", PasteKeys.CopyHint);
+                else Add(Words.CopyPlain, "CopyPlain", PasteKeys.CopyHint);
             }
             AddFormats(menu, row, Run);
             if (SharePackage.Supports(rows.Select(r => r.Clip).ToArray()))
-                Add("共享" + suffix + "…", "Share", ShareHint);
+                Add(Words.Share + suffix + "…", "Share", ShareHint);
             if (take || images || illustrated || rows.All(r => r.Clip.Binary || r.Clip.Kind == Kind.Files)) menu.Items.Add(new Separator());
             menu.Items.Add(MembershipChoices(rows.Select(r => r.Clip).ToArray(), Run));
-            Add((rows.All(r => r.Clip.Pinned) ? "取消置顶" : "置顶") + suffix, "Pin", "Ctrl+P");
-            if (rows.Any(r => r.Clip.Hidden)) Add("在首页显示", "Reveal");
-            Add((OnHome && rows.Any(r => r.Clip.Groups.Length > 0) ? "从首页移除" : "删除") + suffix, "Delete", "Del");
+            Add((rows.All(r => r.Clip.Pinned) ? Words.Unpin : Words.Pin) + suffix, "Pin", "Ctrl+P");
+            if (rows.Any(r => r.Clip.Hidden)) Add(Words.ShowInAll, "Reveal");
+            Add((OnHome && rows.Any(r => r.Clip.Groups.Length > 0) ? Words.RemoveFromAll : Words.Delete) + suffix, "Delete", "Del");
         }
         else
         {
             if (CanPaste)
             {
-                Add("粘贴至 " + TargetName, "Confirm", "Enter");
+                Add(Words.PasteToPrefix + TargetName, "Confirm", "Enter");
                 if (row.Clip.HasFormatting)
                 {
-                    if (preferences.PlainText) Add("粘贴原格式", "Original", PasteKeys.EnterHint);
-                    else Add("粘贴纯文本", "Plain", PasteKeys.EnterHint);
+                    if (preferences.PlainText) Add(Words.PasteOriginal, "Original", PasteKeys.EnterHint);
+                    else Add(Words.PastePlain, "Plain", PasteKeys.EnterHint);
                 }
             }
-            Add("复制", "Copy", "Ctrl+C");
+            Add(Words.Copy, "Copy", "Ctrl+C");
             if (row.Clip.HasFormatting)
             {
-                if (preferences.PlainText) Add("复制原格式", "CopyOriginal", PasteKeys.CopyHint);
-                else Add("复制纯文本", "CopyPlain", PasteKeys.CopyHint);
+                if (preferences.PlainText) Add(Words.CopyOriginal, "CopyOriginal", PasteKeys.CopyHint);
+                else Add(Words.CopyPlain, "CopyPlain", PasteKeys.CopyHint);
             }
             AddFormats(menu, row, Run);
             menu.Items.Add(new Separator());
-            Add("查看详情", "Preview", "Space");
-            Add("在独立窗口预览", "Detach", "Ctrl+Shift+P");
-            Add("检查数据格式…", "Inspect");
+            Add(Words.Details, "Preview", "Space");
+            Add(Words.OpenDetached, "Detach", "Ctrl+Shift+P");
+            Add(Words.InspectFormats, "Inspect");
             if (row.Targets is { Count: > 0 } targets)
                 TargetCommands.Add(menu, targets, locate => Run(() => ChooseTarget(row, locate)));
             Add(Exports.Label(row.Clip), "Save", "Ctrl+S");
-            if (extended) Add("导出原始数据…", "ExportNative", "JSON");
-            else Add("共享…", "Share", ShareHint);
+            if (extended) Add(Words.ExportRaw, "ExportNative", "JSON");
+            else Add(Words.ShareMore, "Share", ShareHint);
             menu.Items.Add(MembershipChoices([row.Clip], Run));
-            Add(row.Clip.Pinned ? "取消置顶" : "置顶", "Pin", "Ctrl+P");
-            Add("修改标题", "Title", "Ctrl+T");
-            if (row.Clip.Editable) Add("编辑文本", "Edit", "Ctrl+E");
-            if (row.Clip.Kind == Kind.Image) Add("标记图片", "Edit", "Ctrl+E");
+            Add(row.Clip.Pinned ? Words.Unpin : Words.Pin, "Pin", "Ctrl+P");
+            Add(Words.Rename, "Title", "Ctrl+T");
+            if (row.Clip.Editable) Add(Words.EditText, "Edit", "Ctrl+E");
+            if (row.Clip.Kind == Kind.Image) Add(Words.Annotate, "Edit", "Ctrl+E");
             AddExclusions(menu, row, Run, extended);
-            if (row.Clip.Hidden) Add("在首页显示", "Reveal");
-            Add(OnHome && row.Clip.Groups.Length > 0 ? "从首页隐藏" : "删除", "Delete", "Del");
+            if (row.Clip.Hidden) Add(Words.ShowInAll, "Reveal");
+            Add(OnHome && row.Clip.Groups.Length > 0 ? Words.HideFromAll : Words.Delete, "Delete", "Del");
         }
         return menu;
     }
@@ -620,7 +620,7 @@ public partial class MainWindow
         e.Handled = true;
         if (doubleSelection != null && doubleSelection.Except(List.Items.Cast<Row>().Select(r => r.Clip.Id)).Any())
         {
-            Notice("选区已变化，请重新选择。");
+            Notice(Words.SelectionChanged);
             return;
         }
         Confirm(row, asText: PasteKeys.ForPointer(Keyboard.Modifiers), ids: doubleSelection);

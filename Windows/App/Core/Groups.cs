@@ -106,20 +106,20 @@ internal sealed class SmartRule
     {
         if (!Enum.IsDefined(typeof(RuleField), Field) || string.IsNullOrEmpty(Value) ||
             Field != RuleField.Body && string.IsNullOrWhiteSpace(Value) || Value.Contains('\0') || Value.Length > ValueLimit(Field))
-            throw new InvalidDataException("请填写每条筛选条件。");
+            throw new InvalidDataException(Words.EnterAllConditions);
         if (Field is RuleField.Date or RuleField.PortableDate && !Dates.Contains(Value) && !SpecificDate(out _))
-            throw new InvalidDataException("请使用有效日期，例如 2026-12-16。");
+            throw new InvalidDataException(Words.InvalidDate);
         if (Field == RuleField.PastDays && !Days(out _))
-            throw new InvalidDataException("请输入 0 到 365000 的整数。");
+            throw new InvalidDataException(Words.DayRange);
         if (Field == RuleField.Body && Encoding.UTF8.GetByteCount(Value) > 4096)
-            throw new InvalidDataException("正文条件最多 4096 个 UTF-8 字节。");
+            throw new InvalidDataException(Words.BodySize);
         if (Field == RuleField.FileSuffix && (NormalizeSuffix(Value) != Value || Encoding.UTF8.GetByteCount(Value) > 1024))
-            throw new InvalidDataException("扩展名最多 1024 个 UTF-8 字节。");
+            throw new InvalidDataException(Words.ExtensionSize);
         if (Field == RuleField.UniformType && !PasteNowFields.ValidType(Value))
-            throw new InvalidDataException("类型标识不能有空白，最多 512 字节。");
-        if (Field == RuleField.Kind && !Kinds.Contains(Value)) throw new InvalidDataException("请选择内容类型。");
+            throw new InvalidDataException(Words.TypeSize);
+        if (Field == RuleField.Kind && !Kinds.Contains(Value)) throw new InvalidDataException(Words.ChooseKind);
         if (Field is RuleField.Source or RuleField.Extension && Values().Length == 0)
-            throw new InvalidDataException("请填写应用或文件扩展名。");
+            throw new InvalidDataException(Words.ChooseAppOrSuffix);
     }
 
     public bool Matches(Clip item, DateTime today)
@@ -267,10 +267,10 @@ internal sealed class ClipGroup
     public void Validate()
     {
         if (string.IsNullOrWhiteSpace(Key) || string.IsNullOrWhiteSpace(Name) || Name.Length > 40 || Name.Any(char.IsControl))
-            throw new InvalidDataException("分组名称需要 1 到 40 个字符。");
+            throw new InvalidDataException(Words.GroupNameLength);
         if (Rules == null || Order == null || SystemGroup && Smart || Rules.Length > 32 ||
             Removed && (Key != "Pinned" || Order.Length != 0))
-            throw new InvalidDataException("分组规则无效。");
+            throw new InvalidDataException(Words.InvalidGroup);
         foreach (var rule in Rules) rule.Validate();
     }
 

@@ -16,7 +16,7 @@ public partial class MainWindow
     private string ViewKey => filter;
     internal ViewMode CurrentView => preferences.ViewFor(ViewKey);
     private int GridColumns => TilePanel.ColumnsFor(Math.Max(0, List.ActualWidth - 32));
-    private static readonly string[] ViewTitles = ["丰富列表", "简洁列表", "网格视图"];
+    private static readonly string[] ViewTitles = [Words.RichList, Words.CompactList, Words.GridView];
 
     internal void ApplyLayout()
     {
@@ -31,7 +31,7 @@ public partial class MainWindow
         });
         List.ItemsPanel = (ItemsPanelTemplate)FindResource(view == ViewMode.Grid ? "Tiles" : "Rows");
         LayoutIcon.Kind = view.ToString();
-        LayoutButton.ToolTip = "切换布局  ·  " + ViewTitles[(int)view];
+        LayoutButton.ToolTip = Words.SwitchLayoutPrefix + ViewTitles[(int)view];
     }
 
     internal async void SwitchView(ViewMode view)
@@ -95,7 +95,7 @@ public partial class MainWindow
             AutomationProperties.SetName(choice, ViewTitles[i]);
             if (view == CurrentView)
             {
-                AutomationProperties.SetItemStatus(choice, "当前布局");
+                AutomationProperties.SetItemStatus(choice, Words.CurrentLayout);
                 header.Children.Add(new Symbol { Kind = "Check", Width = 15, Height = 15, Margin = new Thickness(9, 0, 0, 0) });
                 header.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
             }
@@ -103,19 +103,19 @@ public partial class MainWindow
             menu.Items.Add(choice);
         }
         menu.Items.Add(new Separator());
-        if (RoomForSidebar) Command(menu, ShowSidebar ? "隐藏分组侧栏" : "显示分组侧栏", ToggleSidebar, "Ctrl+B");
-        Command(menu, preferences.HideFooter ? "显示底部状态栏" : "隐藏底部状态栏", ToggleFooter, "Ctrl+/");
+        if (RoomForSidebar) Command(menu, ShowSidebar ? Words.HideSidebar : Words.ShowSidebar, ToggleSidebar, "Ctrl+B");
+        Command(menu, preferences.HideFooter ? Words.ShowFooter : Words.HideFooter, ToggleFooter, "Ctrl+/");
         if (more)
         {
             ExtraGroupsOption(menu);
-            Command(menu, "查找分组…", () => PickGroup(), GroupShortcut);
+            Command(menu, Words.FindGroupMenu, () => PickGroup(), GroupShortcut);
             menu.Items.Add(new Separator());
-            Command(menu, standalone ? "切换到浮窗" : "打开独立窗口", SwitchWindowMode, "Ctrl+Shift+Space");
+            Command(menu, standalone ? Words.Float : Words.Standalone, SwitchWindowMode, "Ctrl+Shift+Space");
             Command(menu, (string)StayButton.ToolTip, TogglePin);
-            Command(menu, preferences.Paused ? "继续记录剪贴板" : "暂停记录剪贴板", TogglePause, ActiveBinding(GlobalAction.Pause));
+            Command(menu, preferences.Paused ? Words.ResumeClipboard : Words.PauseClipboard, TogglePause, ActiveBinding(GlobalAction.Pause));
             menu.Items.Add(new Separator());
-            Command(menu, "设置", Settings, "Ctrl+,");
-            Command(menu, "常用操作", () => Guide(GuideSection.Keys), "F1");
+            Command(menu, Words.Settings, Settings, "Ctrl+,");
+            Command(menu, Words.CommonActions, () => Guide(GuideSection.Keys), "F1");
         }
         return menu;
     }
@@ -150,7 +150,7 @@ public partial class MainWindow
     {
         var next = preferences.Clone();
         next.HideFooter = !next.HideFooter;
-        if (await SavePreferences(next) && next.HideFooter) Notice("右键齿轮或按 Ctrl + / 恢复状态栏");
+        if (await SavePreferences(next) && next.HideFooter) Notice(Words.RestoreFooter);
     }
 
     private void BrowsePage(Key key)
@@ -196,12 +196,12 @@ public partial class MainWindow
         bool series = images && CanPastePictures;
         ChooseImage.Visibility = images && ResultsSurface.ActualWidth >= 586 ? Visibility.Visible : Visibility.Collapsed;
         SavePictures.Visibility = images && ResultsSurface.ActualWidth >= 500 ? Visibility.Visible : Visibility.Collapsed;
-        string label = CanPastePictures ? (series ? "逐张粘贴至 " : "图文粘贴至 ") + TargetName :
-            images ? "合并复制图片" : "合并复制图文";
+        string label = CanPastePictures ? (series ? Words.PasteSequenceTo : Words.PasteMixedPrefix) + TargetName :
+            images ? Words.CopyImages : Words.CopyMixed;
         PicturesVerb.Text = label;
         PastePictures.ToolTip = label + "  Enter\n" + (series ?
-            "每张间隔约一秒。重新呼出历史、复制或操作鼠标键盘会停止。\nCtrl+C 合并复制图片。" :
-            "按显示顺序合成一份文档。纯文本应用将显示图片尺寸标记。");
+            Words.SequenceHelp :
+            Words.PasteDocumentHelp);
         System.Windows.Automation.AutomationProperties.SetName(PastePictures, label);
     }
 }

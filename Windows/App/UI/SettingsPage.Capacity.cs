@@ -13,46 +13,46 @@ public partial class SettingsPage
     internal void ShowUsage(Capacity usage)
     {
         long budget = prefs.HistoryBytes;
-        BudgetLabel.Text = prefs.HistoryMiB == 0 ? "按类型限制" : $"{prefs.HistoryMiB} MiB";
+        BudgetLabel.Text = prefs.HistoryMiB == 0 ? Words.PerType : $"{prefs.HistoryMiB} MiB";
         AutomationProperties.SetItemStatus(Budget, BudgetLabel.Text);
-        UsageTotal.Text = $"已用 {DatabaseRow.Size(usage.Total)} / {DatabaseRow.Size(budget)}";
+        UsageTotal.Text = string.Format(Words.UsedCapacity, DatabaseRow.Size(usage.Total), DatabaseRow.Size(budget));
         UsageRatio.Text = usage.Total == 0 ? "0%" : usage.Total < budget / 100 ? "<1%" :
-            usage.Total < budget ? $"{Math.Floor(usage.Total * 100d / budget)}%" : "已满";
+            usage.Total < budget ? $"{Math.Floor(usage.Total * 100d / budget)}%" : Words.Full;
         UsageRatio.SetResourceReference(ForegroundProperty, usage.Total >= budget ? "Danger" : "Accent");
-        UsageProtected.Text = $"置顶和分组 {DatabaseRow.Size(usage.Protected)}";
-        UsageOrdinary.Text = $"普通 {DatabaseRow.Size(usage.Total - usage.Protected)}";
+        UsageProtected.Text = string.Format(Words.ProtectedSpace, DatabaseRow.Size(usage.Protected));
+        UsageOrdinary.Text = string.Format(Words.RecentSpace, DatabaseRow.Size(usage.Total - usage.Protected));
         ProtectedPortion.Width = new GridLength(usage.Protected, GridUnitType.Star);
         RegularPortion.Width = new GridLength(usage.Total - usage.Protected, GridUnitType.Star);
         FreePortion.Width = new GridLength(Math.Max(0, budget - usage.Total), GridUnitType.Star);
-        UsageHint.Text = $"文字与路径 {DatabaseRow.Size(usage.Text)} / 24 MiB　图片与 PDF {DatabaseRow.Size(usage.Images)} / 128 MiB" +
-            (usage.Snapshots > 0 || prefs.FileImages ? $"\n文件快照另计 {DatabaseRow.Size(usage.Snapshots)} / 64 MiB" : "");
-        Meter.ToolTip = "置顶和普通分组中的记录不会自动删除，仍占用容量。每种类型还有单独的上限。";
+        UsageHint.Text = string.Format(Words.UsageDetails, DatabaseRow.Size(usage.Text), DatabaseRow.Size(usage.Images)) +
+            (usage.Snapshots > 0 || prefs.FileImages ? string.Format(Words.SnapshotUsage, DatabaseRow.Size(usage.Snapshots)) : "");
+        Meter.ToolTip = Words.CapacityHelp;
     }
 
-    private const string Custom = "自定义…", ByType = "按类型限制";
     private void ChooseLimit(object sender, RoutedEventArgs e) =>
-        Choose(Limit, ["100", "300", "500", "1000", "2000", "5000", "10000", Custom], choice =>
+        Choices<int?>(Limit, [100, 300, 500, 1000, 2000, 5000, 10000, null], n => n?.ToString() ?? Words.Custom, choice =>
         {
-            if (choice == Custom) ShowCustom(false);
-            else SetLimit(false, int.Parse(choice));
-        });
+            if (choice == null) ShowCustom(false);
+            else SetLimit(false, choice.Value);
+        }).IsOpen = true;
 
     private void ChooseBudget(object sender, RoutedEventArgs e) =>
-        Choose(Budget, ["8 MiB", "16 MiB", "32 MiB", "64 MiB", "128 MiB", ByType, Custom], choice =>
+        Choices<int?>(Budget, [8, 16, 32, 64, 128, 0, null],
+            n => n == null ? Words.Custom : n == 0 ? Words.PerType : n + " MiB", choice =>
         {
-            if (choice == Custom) ShowCustom(true);
-            else SetLimit(true, choice == ByType ? 0 : int.Parse(choice.Split(' ')[0]));
-        });
+            if (choice == null) ShowCustom(true);
+            else SetLimit(true, choice.Value);
+        }).IsOpen = true;
 
     internal void ShowCustom(bool bytes)
     {
         customBytes = bytes;
         CustomAge.Visibility = Visibility.Collapsed;
-        CustomLabel.Text = bytes ? "自定义容量" : "自定义条数";
-        CustomUnit.Text = bytes ? "MiB" : "条";
+        CustomLabel.Text = bytes ? Words.CustomStorage : Words.CustomCount;
+        CustomUnit.Text = bytes ? "MiB" : Words.ClipsUnit;
         AutomationProperties.SetName(CustomValue, CustomLabel.Text);
         CustomHint.SetResourceReference(ForegroundProperty, "Muted");
-        CustomHint.Text = bytes ? $"0 到 {Capacity.MaxMiB}，填 0 时只按各类型的容量上限清理。" : "可设置 1 到 10,000 条普通记录。";
+        CustomHint.Text = bytes ? string.Format(Words.CapacityRange, Capacity.MaxMiB) : Words.HistoryRange;
         CustomValue.Text = (bytes ? prefs.HistoryMiB : prefs.Limit).ToString();
         CustomLimit.Visibility = Visibility.Visible;
         CustomValue.Focus();
@@ -68,7 +68,7 @@ public partial class SettingsPage
             (customBytes ? amount is < 0 or > Capacity.MaxMiB : amount is < 1 or > 10000))
         {
             CustomHint.SetResourceReference(ForegroundProperty, "Danger");
-            CustomHint.Text = customBytes ? $"请输入 0 到 {Capacity.MaxMiB} 之间的整数。" : "请输入 1 到 10,000 之间的整数。";
+            CustomHint.Text = customBytes ? string.Format(Words.CapacityRangeError, Capacity.MaxMiB) : Words.HistoryRangeError;
             CustomValue.Focus();
             CustomValue.SelectAll();
             return;

@@ -22,14 +22,14 @@ public partial class SettingsPage
     private bool? wide;
     private readonly (string Short, string Full, string Icon)[] labels =
     [
-        ("通用", "通用", "Settings"), ("隐私", "记录与隐私", "Shield"),
-        ("数据", "数据管理", "Database"), ("关于", "关于", "Help")
+        (Words.General, Words.General, "Settings"), (Words.PrivacyShort, Words.Privacy, "Shield"),
+        (Words.Data, Words.DataManagement, "Database"), (Words.About, Words.About, "Help")
     ];
 
     private void InitializeNavigation(bool demo)
     {
         Logo.Source = Examples.Art("Brand");
-        if (demo) PrivacyNote.Text = "当前为内存示例空间。退出后清空临时记录和设置。";
+        if (demo) PrivacyNote.Text = Words.DemoOnly;
         for (int i = 0; i < labels.Length; ++i)
         {
             var section = (SettingsSection)i;
@@ -97,7 +97,7 @@ public partial class SettingsPage
             if (active) button.SetResourceReference(BackgroundProperty, "AccentSoft");
             else button.ClearValue(BackgroundProperty);
             button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
-            AutomationProperties.SetItemStatus(button, active ? "已选" : "");
+            AutomationProperties.SetItemStatus(button, active ? Words.Selected : "");
             pages[i].Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         }
         if (IsLoaded)

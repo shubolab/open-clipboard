@@ -60,14 +60,14 @@ public partial class MainWindow
                 return history.Get(clip.Id);
             }), (clip, i) => worker.Run(() => history.GetSnapshot(clip, i, token)), token), token);
             if (!prepare.IsCompleted && await Task.WhenAny(prepare, Task.Delay(380)) != prepare && Current())
-                ReportExport(owner, "正在准备共享…");
+                ReportExport(owner, Words.PreparingShare);
             var data = await prepare;
             if (!Current()) return;
             var live = items.ToDictionary(item => item.Id);
             if (selected.Any(c => !live.TryGetValue(c.Id, out var now) || now.Digest != c.Digest ||
                 now.Title != c.Title || now.FileImages != c.FileImages))
             {
-                ReportExport(owner, "记录已变化，请重新选择。");
+                ReportExport(owner, Words.ChangedReselect);
                 return;
             }
             openingPicker = true;
@@ -78,7 +78,7 @@ public partial class MainWindow
         catch (Exception error)
         {
             if (Current()) ReportExport(owner, error is InvalidOperationException or InvalidDataException
-                ? error.Message : "无法打开 Windows 共享，请复制或另存。");
+                ? error.Message : Words.NoShare);
         }
         finally
         {

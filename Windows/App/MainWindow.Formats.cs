@@ -39,16 +39,16 @@ public partial class MainWindow
 
         MenuItem Submenu(bool copy)
         {
-            var sub = new MenuItem { Header = copy ? "复制为" : "粘贴为" };
+            var sub = new MenuItem { Header = copy ? Words.CopyAs : Words.PasteAs };
             void Add(OutputFormat format)
             {
                 var option = new MenuItem { Header = TextOutput.Label(format), Tag = format };
                 if (format == OutputFormat.RecordLink)
-                    option.ToolTip = history.IsDemo ? "只在示例空间中定位" : "仅供本机使用，打开后定位这条记录";
+                    option.ToolTip = history.IsDemo ? Words.DemoLinkHelp : Words.ClipLinkHelp;
                 if (format == OutputFormat.FilePictures)
-                    option.ToolTip = "现在读取本机图片。长边最多 1,600 像素，任意一张不可用时整批取消。";
+                    option.ToolTip = Words.ReadLocalHelp;
                 if (format == OutputFormat.SnapshotPictures)
-                    option.ToolTip = "使用记录中保存的图片，不读取当前文件。长边最多 1,600 像素。";
+                    option.ToolTip = Words.ReadSnapshotHelp;
                 option.Click += (_, _) => run(() => TakeFormat(row, copy, format));
                 sub.Items.Add(option);
             }
@@ -58,7 +58,7 @@ public partial class MainWindow
                 if (copy && selected.Length == 1)
                 {
                     Add(OutputFormat.RecordLink);
-                    var share = new MenuItem { Header = "共享条目链接…", ToolTip = "链接只在这台电脑和当前空间有效" };
+                    var share = new MenuItem { Header = Words.ShareClipLink, ToolTip = Words.LinkScope };
                     share.Click += (_, _) => run(() => ShareSelection(row, true));
                     sub.Items.Add(share);
                     if (text || files) sub.Items.Add(new Separator());
@@ -87,7 +87,7 @@ public partial class MainWindow
                 Populate(text && TextOutput.Marked(selected));
             else
             {
-                sub.Items.Add(new MenuItem { Header = "正在检查列表格式…", IsEnabled = false });
+                sub.Items.Add(new MenuItem { Header = Words.CheckingFormats, IsEnabled = false });
                 CancellationTokenSource? work = null;
                 bool complete = false;
                 sub.SubmenuOpened += async (_, _) =>

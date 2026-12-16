@@ -16,11 +16,11 @@ public partial class GroupChoiceSheet : UserControl, ISheet
     internal GroupChoiceSheet(ClipGroup[] groups, string scope, Core.Clip[] selected)
     {
         InitializeComponent();
-        Heading.Text = selected.Length == 0 ? "切换分组" : $"添加到分组  ·  已选 {selected.Length:N0} 条";
+        Heading.Text = selected.Length == 0 ? Words.SwitchGroup : string.Format(Words.AddSelected, selected.Length);
         // Hidden records are a database filter only. They must never be
         // offered as a destination when assigning memberships.
         if (selected.Length == 0)
-            groups = [new ClipGroup("全部记录", key: Filter.All), new ClipGroup("首页已隐藏", key: DatabaseQuery.Hidden),
+            groups = [new ClipGroup(Words.AllClips, key: Filter.All), new ClipGroup(Words.HiddenHome, key: DatabaseQuery.Hidden),
                 .. groups.Where(g => g.Key != Filter.All)];
         Picker = new GroupPicker(groups, scope, selected);
         Picker.Create.Visibility = Visibility.Collapsed;

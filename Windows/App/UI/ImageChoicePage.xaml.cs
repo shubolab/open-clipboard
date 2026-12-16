@@ -54,7 +54,7 @@ public partial class ImageChoicePage : UserControl, ISheet
         var current = rows[index];
         Number.Text = $"{Index + 1:N0} / {rows.Length:N0}";
         Description.ToolTip = Description.Text = current.Caption;
-        Info.Text = "正在读取原图…";
+        Info.Text = Words.LoadingOriginal;
         Previous.IsEnabled = Index > 0;
         Next.IsEnabled = Index < rows.Length - 1;
         Choose.IsEnabled = true;
@@ -70,7 +70,7 @@ public partial class ImageChoicePage : UserControl, ISheet
                 Width = 70, Height = 50, Margin = new Thickness(3, 0, 3, 0), Padding = new Thickness(0),
                 Background = new ImageBrush(rows[i].Thumbnail) { Stretch = Stretch.UniformToFill },
                 BorderThickness = new Thickness(0), IsTabStop = false, Focusable = false,
-                ToolTip = $"第 {i + 1:N0} 张  ·  {rows[i].Caption}"
+                ToolTip = string.Format(Words.NthImage, i + 1, rows[i].Caption)
             };
             System.Windows.Automation.AutomationProperties.SetName(item, (string)item.ToolTip);
             item.Click += (_, _) => ShowAt(position);
@@ -100,7 +100,7 @@ public partial class ImageChoicePage : UserControl, ISheet
                     if (closed) return;
                     if (version != request) continue;
                     Preview.Source = full;
-                    Info.Text = $"{DatabaseRow.Size(image.Cost)}  ·  {row.Date}  ·  ← → 选图";
+                    Info.Text = string.Format(Words.SelectImageKeys, DatabaseRow.Size(image.Cost), row.Date);
                     try { MarkupPage.Validate(image.Width, image.Height); }
                     catch (InvalidDataException error)
                     {
@@ -116,8 +116,8 @@ public partial class ImageChoicePage : UserControl, ISheet
                     if (closed) return;
                     if (version != request) continue;
                     Preview.Source = null;
-                    Warning.Text = "无法读取这张图片，请重新选择。";
-                    Info.Text = "可用 ← → 查看其他图片";
+                    Warning.Text = Words.ReadImageFailed;
+                    Info.Text = Words.BrowseImages;
                     Choose.IsEnabled = false;
                     return;
                 }

@@ -31,7 +31,7 @@ public partial class ShortcutPage
         var clear = new Button
         {
             Style = (Style)FindResource("Icon"), Width = 25, Height = 29, Margin = new Thickness(4, 0, 0, 0),
-            ToolTip = "清除「" + label + "」快捷键", Content = new Symbol { Kind = "Close", Width = 15, Height = 15 }
+            ToolTip = Words.ClearKeyPrefix + label + Words.KeySuffix, Content = new Symbol { Kind = "Close", Width = 15, Height = 15 }
         };
         AutomationProperties.SetAutomationId(clear, "ClearPanel" + action);
         AutomationProperties.SetName(clear, (string)clear.ToolTip);
@@ -58,13 +58,13 @@ public partial class ShortcutPage
             Keycap(key, PanelKeys.Label(action), name, localRecording == action);
             reset.IsEnabled = name != PanelKeys.Default(action);
             clear.IsEnabled = name != "";
-            state.Text = PanelKeys.Reserved(prefs, name) ? "数字快选、格式切换或布局优先，已暂停此键。" : "";
+            state.Text = PanelKeys.Reserved(prefs, name) ? Words.PausedKey : "";
             state.Visibility = state.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         RestorePanel.IsEnabled = prefs.PanelBindings?.Count > 0;
         LocalTip.SetResourceReference(ForegroundProperty, localRecording == null ? "Muted" : "Accent");
-        LocalTip.Text = localRecording != null ? "按下组合键即可保存。Esc 取消，退格键清除。" :
-            "只在历史面板生效。点击键位后按新组合，或使用 F6 等功能键。";
+        LocalTip.Text = localRecording != null ? Words.RecordGlobal :
+            Words.PanelTip;
     }
 
     private void LocalError(string text)

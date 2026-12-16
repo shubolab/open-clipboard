@@ -12,9 +12,9 @@ internal static class TargetCommands
 {
     internal static string Label(TargetAction action) => action switch
     {
-        TargetAction.Document => "打开文件",
-        TargetAction.Locate => "定位文件",
-        _ => "浏览器打开"
+        TargetAction.Document => Words.OpenFile,
+        TargetAction.Locate => Words.ShowFile,
+        _ => Words.OpenBrowser
     };
 
     internal static void Add(ContextMenu menu, TargetList targets, Action<bool> choose)
@@ -22,13 +22,13 @@ internal static class TargetCommands
         if (targets.Count == 0) return;
         bool group = targets.Count > 1;
         var primary = DocumentOpening.ActionFor(targets.Values[0], targets.Files);
-        string title = group ? targets.Files ? "选择文件打开…" : "浏览器打开…" : Label(primary);
+        string title = group ? targets.Files ? Words.ChooseFileToOpen : Words.OpenBrowserMenu : Label(primary);
         var open = new MenuItem { Header = title, InputGestureText = "Ctrl+O" };
         open.Click += (_, _) => choose(false);
         menu.Items.Add(open);
         if (targets.Files && (group || primary == TargetAction.Document))
         {
-            var locate = new MenuItem { Header = group ? "定位文件…" : "定位文件", InputGestureText = "Ctrl+Shift+O" };
+            var locate = new MenuItem { Header = group ? Words.LocateFile : Words.ShowFile, InputGestureText = "Ctrl+Shift+O" };
             locate.Click += (_, _) => choose(true);
             menu.Items.Add(locate);
         }
@@ -42,7 +42,7 @@ internal static class TargetCommands
         {
             string? name = await Task.Run(() => DocumentOpening.Association(targets.Values[0], targets.Files));
             if (!menu.IsOpen || string.IsNullOrWhiteSpace(name)) return;
-            string label = $"使用 {name} 打开";
+            string label = string.Format(Words.OpenWith, name);
             item.Header = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 245 };
             System.Windows.Automation.AutomationProperties.SetName(item, label);
             item.ToolTip = label;

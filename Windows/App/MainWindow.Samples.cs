@@ -19,8 +19,8 @@ public partial class MainWindow
         sampleBatch = batch;
         sampleAge.Restart();
         sampleUndoTimer.Start();
-        Notice($"已添加 {batch.Length} 条示例", removed == null ? UndoSamples : Restore);
-        if (removed != null) UndoButton.Content = "撤销删除";
+        Notice(string.Format(Words.AddedSamples, batch.Length), removed == null ? UndoSamples : Restore);
+        if (removed != null) UndoButton.Content = Words.UndoDelete;
     }
 
     private void ForgetSampleUndo()
@@ -34,12 +34,12 @@ public partial class MainWindow
     internal async void UndoSamples()
     {
         if (exiting || choosingFile || addingSamples) return;
-        if (!CanUndoSamples || sampleBatch is not { } batch) { Notice("示例撤销时间已过"); return; }
+        if (!CanUndoSamples || sampleBatch is not { } batch) { Notice(Words.SamplesExpired); return; }
         ForgetSampleUndo();
         int count = 0;
         if (!await Update(() => count = history.UndoSamples(batch))) return;
-        string message = count == batch.Length ? $"已撤销 {count} 条示例" : $"已撤销 {count} 条，跳过已使用或移除的示例";
+        string message = count == batch.Length ? string.Format(Words.SamplesUndone, count) : string.Format(Words.SamplesSkipped, count);
         Notice(message, removed == null ? null : Restore);
-        if (removed != null) UndoButton.Content = "撤销删除";
+        if (removed != null) UndoButton.Content = Words.UndoDelete;
     }
 }

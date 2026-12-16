@@ -15,7 +15,7 @@ public partial class MainWindow
         if (exiting || choosingFile || Busy || writing || rows.Length < 2) return;
         if (rows.Any(r => r.Clip.Kind != Kind.Image))
         {
-            ReportExport(owner, "请选择多张图片，或单独选中要编辑的记录。");
+            ReportExport(owner, Words.SelectForEdit);
             return;
         }
         pending?.Cancel();
@@ -58,7 +58,7 @@ public partial class MainWindow
             // modal editor is open. Keep it above any pinned reference images.
             view.Topmost = Topmost || (origin?.Topmost ?? false) || previews.Count > 0;
             view.ShowDialog();
-            if (view.Saved && !exiting) ReportExport(origin, "图片已保存到历史，剪贴板保持不变");
+            if (view.Saved && !exiting) ReportExport(origin, Words.ImageSavedHistory);
         }
         catch (Exception error) { ReportExport(origin, FailureMessage(error)); }
         finally { markup = null; choosingFile = false; }

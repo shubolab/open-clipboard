@@ -57,13 +57,13 @@ public partial class MainWindow
         token.ThrowIfCancellationRequested();
         var entry = history.Get(item.Id);
         token.ThrowIfCancellationRequested();
-        if (entry.Item.Digest != item.Digest) throw new InvalidOperationException("这条记录已更改。");
+        if (entry.Item.Digest != item.Digest) throw new InvalidOperationException(Words.ClipChanged);
         return new StoredFormats(entry);
     });
 
     internal async Task CopyInspection(BitmapSource? picture, string text, CancellationToken token)
     {
-        if (writing || exiting) throw new InvalidOperationException("请稍后重试。");
+        if (writing || exiting) throw new InvalidOperationException(Words.RetrySoon);
         uint sequence = SystemClipboard.Sequence;
         writing = true;
         try
@@ -84,7 +84,7 @@ public partial class MainWindow
     {
         var dialog = new SaveFileDialog
         {
-            Title = "导出原始数据", Filter = "原始剪贴板数据 (*.json)|*.json", AddExtension = true,
+            Title = Words.ExportRawData, Filter = Words.RawFilter, AddExtension = true,
             DefaultExt = ".json", FileName = $"Open Clipboard {item.Id} Formats.json", OverwritePrompt = true
         };
         return Transfer(owner, dialog, "Save", (path, token) => PrepareNativeExport(item, path, token, data));
@@ -95,10 +95,10 @@ public partial class MainWindow
     {
         prepare.ThrowIfCancellationRequested();
         if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("请将原始数据保存为 .json 文件。");
+            throw new InvalidDataException(Words.SaveRawJson);
         bool replace = File.Exists(path);
         var data = saved ?? await LoadFormats(item, prepare);
-        if (!data.Matches(item)) throw new InvalidOperationException("检查的数据与记录不一致，请重新选择。");
+        if (!data.Matches(item)) throw new InvalidOperationException(Words.InspectionChanged);
         Task<bool> Verify(CancellationToken token) => worker.Run(() =>
         {
             token.ThrowIfCancellationRequested();
@@ -107,10 +107,10 @@ public partial class MainWindow
         });
         if (saved != null) await Verify(prepare);
         prepare.ThrowIfCancellationRequested();
-        return new TransferPlan($"导出记录 #{item.Id} 的 {data.Formats.Length} 种格式",
+        return new TransferPlan(string.Format(Words.ClipFormats, item.Id, data.Formats.Length),
             string.Join(Environment.NewLine, data.Formats.Select(f => $"{f.Name}  {DatabaseRow.Size(data.SizeOf(f))}")),
-            "此 JSON 未加密，包含已存格式的原始字节，可能含来源网址或文件路径。跨平台迁移请使用数据库的 PasteNow 导出。",
-            "导出原始数据", async token =>
+            Words.RawExportHelp,
+            Words.ExportRawData, async token =>
             {
                 await Verify(token);
                 await Task.Run(() => Exports.WriteFile(path, replace, stream => data.Export(stream, token), () =>
@@ -119,7 +119,7 @@ public partial class MainWindow
                     Verify(token).GetAwaiter().GetResult();
                     token.ThrowIfCancellationRequested();
                 }), token);
-                return "原始数据已导出";
+                return Words.RawExported;
             });
     }
 }

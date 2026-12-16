@@ -39,14 +39,14 @@ public partial class App : Application
         if (link != null && (!first || link.Demo))
         {
             if (first || !LinkChannel.Send(link))
-                MessageBox.Show(link.Demo ? "示例空间未打开，此链接不可用。" : "当前窗口无法接收链接，请在本机历史搜索框中粘贴链接。",
+                MessageBox.Show(link.Demo ? Words.DemoNotOpen : Words.LinkDeliveryFailed,
                     "Open Clipboard", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
         }
         if (!first)
         {
-            if (demo) MessageBox.Show("请先从托盘退出 Open Clipboard，再打开示例空间。", "Open Clipboard");
+            if (demo) MessageBox.Show(Words.ExitBeforeDemo, "Open Clipboard");
             else if (!e.Args.Contains("--background")) show.Set();
             Shutdown();
             return;
@@ -92,7 +92,7 @@ public partial class App : Application
         }
         catch (Exception error)
         {
-            MessageBox.Show("启动失败。请检查本地数据目录或剪贴板是否可用。\n\n" + error.GetBaseException().Message,
+            MessageBox.Show(Words.StartupFailed + error.GetBaseException().Message,
                 "Open Clipboard", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
         }

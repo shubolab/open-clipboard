@@ -18,13 +18,13 @@ public partial class MainWindow
 
     private bool MayDiscard() => Page.Content switch
     {
-        DetailPage { Dirty: true } => Ask("放弃尚未保存的文本吗？"),
-        TitlePage { Dirty: true } => Ask("放弃尚未保存的标题吗？"),
+        DetailPage { Dirty: true } => Ask(Words.DiscardText),
+        TitlePage { Dirty: true } => Ask(Words.DiscardTitle),
         QuickRulePage { Saving: true } => false,
-        QuickRulePage { Dirty: true } => Ask("放弃尚未保存的排除条件吗？"),
-        ExclusionEditor { Dirty: true } => Ask("放弃尚未保存的排除规则吗？"),
-        GroupEditor { Dirty: true } => Ask("放弃尚未保存的分组改动吗？"),
-        ExcludedAppsPage { Dirty: true } => Ask("放弃尚未添加的进程名吗？"),
+        QuickRulePage { Dirty: true } => Ask(Words.DiscardConditions),
+        ExclusionEditor { Dirty: true } => Ask(Words.DiscardExclusions),
+        GroupEditor { Dirty: true } => Ask(Words.DiscardGroup),
+        ExcludedAppsPage { Dirty: true } => Ask(Words.DiscardNames),
         _ => true
     };
 
@@ -124,7 +124,7 @@ public partial class MainWindow
 
     internal void ShowHistory()
     {
-        ShowPage(null, history.IsDemo ? "示例空间" : "Open Clipboard");
+        ShowPage(null, history.IsDemo ? Words.Demo : "Open Clipboard");
         Search.Focus();
     }
 
@@ -143,7 +143,7 @@ public partial class MainWindow
         if (exiting || choosingFile || !IsVisible || !MayDiscard()) return;
         if (Page.Content is GuidePage active) { active.Select(section); return; }
         var guide = new GuidePage(this, preferences, section, first, Page.Content is SettingsPage, history.IsDemo);
-        ShowPage(guide, "Open Clipboard 帮助");
+        ShowPage(guide, Words.Help);
         if (!preferences.WelcomePending) return;
         var next = preferences.Clone();
         next.WelcomePending = false;
@@ -153,14 +153,14 @@ public partial class MainWindow
     internal void Shortcuts()
     {
         if (choosingFile || !MayDiscard()) return;
-        ShowPage(new ShortcutPage(this, preferences), "快捷键");
+        ShowPage(new ShortcutPage(this, preferences), Words.Shortcuts);
     }
 
     internal void Settings()
     {
         if (choosingFile) return;
         if (Page.Content != null && !MayDiscard()) return;
-        ShowPage(new SettingsPage(this, preferences, SavePreferences, lastSettings, history.IsDemo), "设置");
+        ShowPage(new SettingsPage(this, preferences, SavePreferences, lastSettings, history.IsDemo), Words.Settings);
         RefreshLogin();
     }
 
@@ -181,7 +181,7 @@ public partial class MainWindow
                 if (!CanPaste)
                 {
                     UpdateStatus();
-                    Notice("粘贴目标已不可用，请重新呼出面板");
+                    Notice(Words.TargetUnavailable);
                     return;
                 }
                 Confirm(row, asText: PasteKeys.ForPointer(Keyboard.Modifiers));
@@ -210,9 +210,9 @@ public partial class MainWindow
             ShowHistory();
             Search.Clear();
             ChangeFilter(destination.Key, reset: true);
-            Notice("已保存文本");
+            Notice(Words.SavedText);
         };
-        ShowPage(detail, edit ? row == null ? "新建文本" : "编辑文本" : "记录详情");
+        ShowPage(detail, edit ? row == null ? Words.NewText : Words.EditText : Words.ClipDetails);
         if (row?.Clip.Kind == Kind.Image)
         {
             try { await detail.ReadPicture(this, row.Clip); }
@@ -235,9 +235,9 @@ public partial class MainWindow
             page.IsEnabled = true;
             if (!ok || Page.Content != page) return;
             ShowHistory();
-            Notice(string.IsNullOrWhiteSpace(title) ? "已移除标题" : "已保存标题");
+            Notice(string.IsNullOrWhiteSpace(title) ? Words.TitleRemoved : Words.SavedTitle);
         };
-        ShowPage(page, "修改标题");
+        ShowPage(page, Words.Rename);
     }
 
     internal bool ConfirmRetention(Preferences proposed)
@@ -246,6 +246,6 @@ public partial class MainWindow
         var affected = items.Where(c => !c.Pinned && !c.Hidden && c.CopiedUtc < cutoff).ToArray();
         if (affected.Length == 0) return true;
         int hide = affected.Count(c => c.Groups.Length > 0);
-        return Ask($"按新的保留时长，将立即删除 {affected.Length - hide} 条普通记录，从首页隐藏 {hide} 条已分组记录。\n清理无法撤销，继续吗？");
+        return Ask(string.Format(Words.RetentionConfirm, affected.Length - hide, hide));
     }
 }

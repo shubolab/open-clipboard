@@ -80,7 +80,7 @@ public partial class MainWindow
         follow.Stop();
         if (suspended.Reader != null && Page.Content is DetailPage { CanUnload: true } old)
         {
-            ShowPage(null, history.IsDemo ? "示例空间" : "Open Clipboard");
+            ShowPage(null, history.IsDemo ? Words.Demo : "Open Clipboard");
             old.ReleasePreview();
         }
         ReleaseResults();
@@ -132,7 +132,7 @@ public partial class MainWindow
         if (changed)
         {
             CancelSelection();
-            Notice("部分记录已变化，请核对选区。");
+            Notice(Words.CheckSelection);
         }
         if (ids.Length == 0 && (changed || saved.Unselected)) List.UnselectAll();
         else RestoreRows(rows, ids.Length == 0 ? null : ids[0], ids, view.Reverse);
@@ -155,7 +155,7 @@ public partial class MainWindow
             else
             {
                 CancelSelection();
-                Notice("预览的记录已变化，请重新选择。");
+                Notice(Words.PreviewChanged);
             }
         }
         else if (IsActive || Keyboard.FocusedElement == null)

@@ -11,7 +11,7 @@ public partial class GroupPicker : UserControl
 {
     private sealed class Option(ClipGroup? group, string state, int count)
     {
-        public string Label => group?.Label ?? "无";
+        public string Label => group?.Label ?? Words.None;
         public string Key => group?.Key ?? "";
         public int Members => count;
         public string State => state;
@@ -33,11 +33,11 @@ public partial class GroupPicker : UserControl
         var list = groups.Where(g => count == 0 ? !g.Removed : g.CanAdd).Select(group =>
         {
             int members = membership.Members(group.Key);
-            string state = count > 0 ? members == count ? "✓  已加入" : members > 0 ? "−  部分加入" : ""
-                : group.Key == current ? "当前" : group.Smart ? "智能" : "";
+            string state = count > 0 ? members == count ? Words.Joined : members > 0 ? Words.PartialJoin : ""
+                : group.Key == current ? Words.Current : group.Smart ? Words.Smart : "";
             return new Option(group, state, members);
         }).ToList();
-        if (count != 0) list.Add(new Option(null, "取消置顶并移出分组", 0));
+        if (count != 0) list.Add(new Option(null, Words.UnpinRemove, 0));
         choices = list.ToArray();
         Refresh(count == 0 ? current : null);
         TextCompositionManager.AddPreviewTextInputStartHandler(Query, (_, _) => Composing(true));
@@ -51,7 +51,7 @@ public partial class GroupPicker : UserControl
         if (composing == active) return;
         composing = active;
         Options.IsEnabled = Create.IsEnabled = !active;
-        if (active) Status.Text = "输入中…";
+        if (active) Status.Text = Words.Composing;
         else Refresh((Options.SelectedItem as Option)?.Key);
     }
 
@@ -75,11 +75,11 @@ public partial class GroupPicker : UserControl
     {
         if (Options.SelectedItem is not Option option)
         {
-            Status.Text = Create.Visibility == Visibility.Visible ? "可新建普通分组" : "试试其他名称";
+            Status.Text = Create.Visibility == Visibility.Visible ? Words.CreateGroupHelp : Words.AnotherName;
             return;
         }
-        Status.Text = count == 0 ? "↑ ↓ 选择   ·   Enter 切换" : option.Key == "" ? "保留所选记录" :
-            $"已加入 {option.Members} / {count} 条   ·   Enter " + (option.Members == count ? "移出" : "加入");
+        Status.Text = count == 0 ? Words.ChooseGroupKeys : option.Key == "" ? Words.KeepSelection :
+            string.Format(Words.JoinedStatus, option.Members, count) + (option.Members == count ? Words.LeaveGroup : Words.JoinGroup);
     }
 
     private void OnKey(object sender, KeyEventArgs e)

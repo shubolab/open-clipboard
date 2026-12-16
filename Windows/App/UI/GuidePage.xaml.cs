@@ -44,20 +44,20 @@ public partial class GuidePage : UserControl
     {
         settings = current;
         string key = panel.ActiveKey;
-        Subtitle.Text = demo ? "示例空间会在退出时清空。" : "随时找回复制过的文字、链接、图片和文件。";
-        CaptureTitle.Text = current.Paused ? "剪贴板记录已暂停" : "像平常一样复制";
-        CaptureHint.Text = current.Paused ? "从托盘右键菜单选择「继续记录」，或先试用示例。" :
-            "在其他应用按 Ctrl + C，内容会加入本机历史。";
-        HotKey.Text = key == "" ? "从托盘打开" : key;
-        HistoryHint.Text = key == "" ? "快捷键已被占用，点托盘图标打开历史。" :
-            current.RecallStandalone ? "优先唤回已打开的独立窗口。按 Ctrl + Shift + Space 切回浮窗。" :
-            (key == current.HotKey ? "" : "备用组合已生效。") + "在要粘贴的位置呼出浮窗，直接输入关键词。";
+        Subtitle.Text = demo ? Words.DemoClears : Words.WelcomeMessage;
+        CaptureTitle.Text = current.Paused ? Words.WelcomePaused : Words.WelcomeCopy;
+        CaptureHint.Text = current.Paused ? Words.WelcomeResume :
+            Words.WelcomeOtherApp;
+        HotKey.Text = key == "" ? Words.FromTray : key;
+        HistoryHint.Text = key == "" ? Words.WelcomeBusy :
+            current.RecallStandalone ? Words.WelcomeStandalone :
+            (key == current.HotKey ? "" : Words.WelcomeFallback) + Words.WelcomeSearch;
         bool automatic = current.AutoPaste && key != "";
-        TakeTitle.Text = automatic ? "选中后按 Enter 粘贴" : "选中后按 Enter 复制";
-        TakeHint.Text = automatic ? "用 ↑ ↓ 选择，底栏显示粘贴目标。独立窗口中只复制。" :
-            "回到原来的输入框，按 Ctrl + V 粘贴。";
-        Privacy.Text = demo ? "示例不会写入正式历史。复制和粘贴会使用系统剪贴板。" :
-            "历史使用当前 Windows 账户加密，可在设置里排除应用或内容。";
+        TakeTitle.Text = automatic ? Words.WelcomePaste : Words.WelcomeCopyOnly;
+        TakeHint.Text = automatic ? Words.WelcomeChoose :
+            Words.WelcomeManual;
+        Privacy.Text = demo ? Words.DemoPrivacy :
+            Words.WelcomeEncryption;
         if (Section == GuideSection.Keys) RenderKeys();
     }
 
@@ -78,12 +78,12 @@ public partial class GuidePage : UserControl
         Toggle(UpdatesTab, UpdatesSection, section == GuideSection.Changes);
         SecondaryAction.Content = section switch
         {
-            GuideSection.Welcome => "创建示例项目", GuideSection.Keys => "快捷键设置", _ => "在 GitHub 查看"
+            GuideSection.Welcome => Words.CreateSamples, GuideSection.Keys => Words.ShortcutSettings, _ => Words.ViewGithub
         };
         SecondaryAction.ToolTip = section switch
         {
-            GuideSection.Welcome => "只加入历史，不修改系统剪贴板",
-            GuideSection.Keys => "修改呼出键和数字快选",
+            GuideSection.Welcome => Words.SamplesHelp,
+            GuideSection.Keys => Words.ShortcutHelp,
             _ => ReleaseNotes.PublicUrl
         };
         if (section == GuideSection.Keys) RenderKeys();
@@ -126,6 +126,6 @@ public partial class GuidePage : UserControl
         if (Section == GuideSection.Welcome) { panel.AddSamples(); return; }
         if (Section == GuideSection.Keys) { panel.Shortcuts(); return; }
         try { await Task.Run(() => Exports.Reveal(ReleaseNotes.PublicUrl, false)); }
-        catch (Exception) { if (IsVisible) MessageBox.Show(panel, "无法打开默认浏览器。", "Open Clipboard"); }
+        catch (Exception) { if (IsVisible) MessageBox.Show(panel, Words.NoDefaultBrowser, "Open Clipboard"); }
     }
 }

@@ -23,7 +23,7 @@ public partial class DiagnosticsPage : UserControl
         this.log = log;
         snapshot = log.Take();
         InitializeComponent();
-        Render("本机快照");
+        Render(Words.LocalSnapshot);
         Loaded += (_, _) => Scroll.Focus();
         Unloaded += (_, _) => sharing?.Cancel();
     }
@@ -34,7 +34,7 @@ public partial class DiagnosticsPage : UserControl
         exported = null;
         AfterExport.Visibility = Visibility.Collapsed;
         Refresh.Visibility = Save.Visibility = Visibility.Visible;
-        Clear.Content = "清除变化";
+        Clear.Content = Words.ClearChanges;
         Clear.IsEnabled = snapshot.Events.Count > 0;
         Status.Text = message;
         Rows.Children.Clear();
@@ -61,7 +61,7 @@ public partial class DiagnosticsPage : UserControl
     {
         if (saving) return;
         snapshot = log.Take();
-        Render("已刷新");
+        Render(Words.Refreshed);
     }
 
     private void ClearClicked(object sender, RoutedEventArgs e)
@@ -70,13 +70,13 @@ public partial class DiagnosticsPage : UserControl
         if (!confirming)
         {
             confirming = true;
-            Clear.Content = "确认清除";
-            Status.Text = "仅清除此页所列变化";
+            Clear.Content = Words.ConfirmClear;
+            Status.Text = Words.ClearShown;
             return;
         }
         log.ClearThrough(snapshot);
         snapshot = log.Take();
-        Render("已清除所列变化");
+        Render(Words.ClearedChanges);
     }
 
     private void RefreshClicked(object sender, RoutedEventArgs e) => Update();
@@ -100,7 +100,7 @@ public partial class DiagnosticsPage : UserControl
     internal void ShowExport(string path)
     {
         exported = path;
-        Status.Text = "已导出诊断报告";
+        Status.Text = Words.ReportExported;
         Save.Visibility = Refresh.Visibility = Visibility.Collapsed;
         AfterExport.Visibility = Visibility.Visible;
         Clear.IsEnabled = false;
@@ -110,7 +110,7 @@ public partial class DiagnosticsPage : UserControl
     private void DoneClicked(object sender, RoutedEventArgs e)
     {
         if (saving) return;
-        Render("已导出诊断报告");
+        Render(Words.ReportExported);
         Scroll.Focus();
     }
 
@@ -135,8 +135,8 @@ public partial class DiagnosticsPage : UserControl
         {
             if (IsLoaded && !cancel.IsCancellationRequested)
             {
-                if (verified) Status.Text = "无法打开 Windows 共享";
-                else Render("无法核对本机文件，请重新导出");
+                if (verified) Status.Text = Words.ShareUnavailable;
+                else Render(Words.VerifyReport);
             }
         }
         finally
@@ -151,7 +151,7 @@ public partial class DiagnosticsPage : UserControl
     {
         if (key == Key.Escape && sharing != null) sharing.Cancel();
         else if (key == Key.Escape && exported != null) DoneClicked(this, new RoutedEventArgs());
-        else if (key == Key.Escape && confirming) Render("已取消");
+        else if (key == Key.Escape && confirming) Render(Words.Cancelled);
         else if (mods == ModifierKeys.None && key == Key.F5) { if (!repeat) Update(); }
         else if (mods == ModifierKeys.Control && key == Key.S) { if (!repeat) Export(); }
         else return false;

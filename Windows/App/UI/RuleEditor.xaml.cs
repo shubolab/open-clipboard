@@ -11,16 +11,16 @@ namespace OpenClipboard.UI;
 
 public partial class RuleEditor : UserControl
 {
-    private static readonly string[] Fields = ["创建日期", "内容类型", "文字包含", "文字不包含", "来源应用", "文件扩展名",
-        "正文包含", "首个文件后缀", "类型标识", "最近 N 天", "历史搜索", "日期范围"];
+    private static readonly string[] Fields = [Words.CreatedDate, Words.ContentType, Words.IncludesText, Words.DoesNotIncludeText, Words.SourceApp, Words.Extension,
+        Words.BodyIncludes, Words.FirstExtension, Words.UniformType, Words.PastDays, Words.HistorySearch, Words.DateRange];
     private static readonly RuleField[] Local = [RuleField.Date, RuleField.PastDays, RuleField.Kind, RuleField.Source,
         RuleField.HistorySearch, RuleField.Contains, RuleField.Excludes, RuleField.Extension];
     private static readonly RuleField[] Portable = [RuleField.Body, RuleField.FileSuffix, RuleField.UniformType, RuleField.PortableDate];
     private static readonly (string Name, string Value)[] Types =
     [
-        ("文本", "public.text"), ("图片", "public.image"), ("链接", "public.url"), ("文件", "public.file-url"),
+        (Words.Text, "public.text"), (Words.Image, "public.image"), (Words.Link, "public.url"), (Words.File, "public.file-url"),
         ("PDF", PdfData.Apple), ("PNG", "public.png"), ("JPEG", "public.jpeg"), ("HTML", "public.html"),
-        ("RTF", "public.rtf"), ("颜色", "com.apple.cocoa.pasteboard.color")
+        ("RTF", "public.rtf"), (Words.Color, "com.apple.cocoa.pasteboard.color")
     ];
     private RuleField field;
     private string selectedValue = "";
@@ -56,33 +56,33 @@ public partial class RuleEditor : UserControl
         Input.Visibility = dropdown ? Visibility.Collapsed : Visibility.Visible;
         Sources.Visibility = field == RuleField.Source ? Visibility.Visible : Visibility.Collapsed;
         Suggestions.Visibility = field is RuleField.UniformType or RuleField.PastDays ? Visibility.Visible : Visibility.Collapsed;
-        Suggestions.Content = field == RuleField.UniformType ? "常用类型…" : "常用天数…";
+        Suggestions.Content = field == RuleField.UniformType ? Words.CommonTypes : Words.CommonDays;
         Input.MaxLength = SmartRule.ValueLimit(field);
-        AutomationProperties.SetName(Input, Fields[(int)field] + " · 条件内容");
-        AutomationProperties.SetName(Field, Fields[(int)field] + " · 更改条件");
+        AutomationProperties.SetName(Input, Fields[(int)field] + Words.ConditionSuffix);
+        AutomationProperties.SetName(Field, Fields[(int)field] + Words.ChangeConditionSuffix);
         selectedValue = dropdown ? rule.Value : "";
         ValueName.Text = Words.RuleValue(selectedValue);
         Hint.Text = field switch
         {
-            RuleField.Body => "保留两端空格",
-            RuleField.Extension => "例如 pdf, png, jpg",
-            RuleField.FileSuffix => "一个后缀，例如 pdf 或 tar.gz",
-            RuleField.UniformType => "例如 public.image",
-            RuleField.PastDays => "天数，例如 7",
-            RuleField.HistorySearch => "例如 记事本 设计",
-            RuleField.Source => "例如 chrome, notepad.exe",
-            RuleField.Date or RuleField.PortableDate => "指定日期，例如 2026-12-16",
-            _ => "输入标题或正文中的关键词"
+            RuleField.Body => Words.PreserveSpace,
+            RuleField.Extension => Words.FileExample,
+            RuleField.FileSuffix => Words.SuffixExample,
+            RuleField.UniformType => Words.TypeExample,
+            RuleField.PastDays => Words.DaysExample,
+            RuleField.HistorySearch => Words.SearchExample,
+            RuleField.Source => Words.SourceExample,
+            RuleField.Date or RuleField.PortableDate => Words.DateExample,
+            _ => Words.TextExample
         };
         Explanation.Text = field switch
         {
-            RuleField.Body => "按 PasteNow 正文匹配，导入的摘要可能与原文不同。",
-            RuleField.FileSuffix => "只检查第一个文件，兼容 PasteNow 导入的文件路径。",
-            RuleField.UniformType => "精确匹配 PasteNow 主类型或次类型，区分大小写。",
-            RuleField.PastDays => "从当前时刻倒推，每天按 24 小时计。",
-            RuleField.HistorySearch => "用空格分隔关键词，标题、正文和来源可分别命中。",
-            RuleField.PortableDate => "沿用 PasteNow 日期边界，昨天和指定日期包括次日零点。",
-            RuleField.Extension => "任一文件符合即可。多个扩展名用逗号分隔。",
+            RuleField.Body => Words.BodyHelp,
+            RuleField.FileSuffix => Words.SuffixHelp,
+            RuleField.UniformType => Words.UniformHelp,
+            RuleField.PastDays => Words.DaysHelp,
+            RuleField.HistorySearch => Words.HistorySearchHelp,
+            RuleField.PortableDate => Words.DateHelp,
+            RuleField.Extension => Words.ExtensionHelp,
             _ => ""
         };
         Explanation.Visibility = Explanation.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -125,7 +125,7 @@ public partial class RuleEditor : UserControl
         var menu = new ContextMenu { PlacementTarget = Suggestions, Placement = PlacementMode.Bottom };
         var current = field;
         var rows = current == RuleField.UniformType ? Types :
-            new[] { "1", "3", "7", "14", "30", "60", "90", "180", "365" }.Select(n => (Name: n + " 天", Value: n)).ToArray();
+            new[] { "1", "3", "7", "14", "30", "60", "90", "180", "365" }.Select(n => (Name: n + Words.DaySuffix, Value: n)).ToArray();
         foreach (var (title, value) in rows)
         {
             var entry = new MenuItem { Header = title, IsChecked = Input.Text == value,
@@ -145,9 +145,9 @@ public partial class RuleEditor : UserControl
     private void SuggestionsClicked(object sender, RoutedEventArgs e) => SuggestionMenu().IsOpen = true;
 
     private void ValueClicked(object sender, RoutedEventArgs e) =>
-        Pick(Choice, field == RuleField.Kind ? SmartRule.Kinds : [.. SmartRule.Dates, "指定日期…"], value =>
+        Pick(Choice, field == RuleField.Kind ? SmartRule.Kinds : [.. SmartRule.Dates, Words.SpecificDate], value =>
         {
-            Set(new SmartRule(field, value == "指定日期…" ? DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : value));
+            Set(new SmartRule(field, value == Words.SpecificDate ? DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : value));
             if (Input.IsVisible) { Input.Focus(); Input.SelectAll(); }
         }, Words.RuleValue);
 

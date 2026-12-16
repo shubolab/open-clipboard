@@ -34,13 +34,13 @@ public partial class ShortcutPage : UserControl
         var reset = new Button
         {
             Style = (Style)FindResource("Icon"), Width = 25, Height = 29, Margin = new Thickness(4, 0, -3, 0),
-            ToolTip = primary ? "恢复「" + label + "」默认快捷键" : "清除「" + label + "」快捷键",
+            ToolTip = primary ? Words.RestoreKeyPrefix + label + Words.DefaultKeySuffix : Words.ClearKeyPrefix + label + Words.KeySuffix,
             Content = new Symbol { Kind = primary ? "Return" : "Close", Width = 15, Height = 15 }
         };
         var key = new Button
         {
             Style = (Style)FindResource("Flat"), Padding = new Thickness(9, 0, 9, 0), Height = 31,
-            MinWidth = 74, MaxWidth = 155, FontSize = 12.5, ToolTip = "录制「" + label + "」快捷键"
+            MinWidth = 74, MaxWidth = 155, FontSize = 12.5, ToolTip = Words.RecordKeyPrefix + label + Words.KeySuffix
         };
         AutomationProperties.SetAutomationId(key, "Bind" + id);
         AutomationProperties.SetAutomationId(reset, (clear == null ? "Clear" : "Default") + id);
@@ -89,12 +89,12 @@ public partial class ShortcutPage : UserControl
         if (selected) button.SetResourceReference(BackgroundProperty, "AccentSoft");
         else button.ClearValue(BackgroundProperty);
         button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
-        AutomationProperties.SetItemStatus(button, selected ? "已选" : "");
+        AutomationProperties.SetItemStatus(button, selected ? Words.Selected : "");
     }
 
     private static void Keycap(Button button, string label, string key, bool listening)
     {
-        var title = listening ? "请按组合键…" : key == "" ? "未设置" : key.Replace(" + ", "+");
+        var title = listening ? Words.PressKeys : key == "" ? Words.Unset : key.Replace(" + ", "+");
         button.Content = new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis };
         button.SetResourceReference(BackgroundProperty, listening ? "Action" : "Overlay");
         if (listening) button.Foreground = System.Windows.Media.Brushes.White;
@@ -112,25 +112,25 @@ public partial class ShortcutPage : UserControl
             Keycap(button, HotKeys.Label(action), key, recording == action);
             reset.IsEnabled = key != "" && (action != GlobalAction.History || key != HotKeys.Default);
             var active = panel.ActiveBinding(action);
-            state.Text = key == active ? "" : HotKeys.Reserved(prefs, key) ? "数字快选或格式切换优先，已暂停此键。"
-                : "该组合已被占用，稍后自动重试。";
+            state.Text = key == active ? "" : HotKeys.Reserved(prefs, key) ? Words.ConflictingKeys
+                : Words.KeyInUse;
             if (action == GlobalAction.History && key != active)
-                state.Text += active != "" ? " 当前使用 " + active : " 可从托盘打开。";
+                state.Text += active != "" ? Words.ActiveKey + active : Words.OpenFromTray;
             state.Visibility = state.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
         Tip.SetResourceReference(ForegroundProperty, recording != null ? "Accent" : "Muted");
-        Tip.Text = recording != null ? "按下组合键即可保存。Esc 取消，退格键重置此项。"
-            : "点按键位后录制。用 Ctrl、Alt、Shift 中至少两个键，再加字母、数字、空格或功能键。";
+        Tip.Text = recording != null ? Words.RecordPanel
+            : Words.ShortcutInstructions;
         Select(Latest, !prefs.QuickFromView);
         Select(Current, prefs.QuickFromView);
-        SourceNote.Text = (prefs.QuickFromView ? "取当前视图的第一条。面板关闭时沿用呼出偏好，无匹配则保留剪贴板。"
-            : "始终取首页第一条，忽略当前搜索和分组。") +
-            (prefs.AutoPaste ? "在目标应用按快贴键，无需打开面板。" : "已关闭自动粘贴，快贴键仅复制。");
+        SourceNote.Text = (prefs.QuickFromView ? Words.QuickCurrent
+            : Words.QuickRecent) +
+            (prefs.AutoPaste ? Words.QuickHint : Words.QuickCopy);
         Select(Alt, prefs.Numbers == NumberModifier.Alt);
         Select(Ctrl, prefs.Numbers == NumberModifier.Control);
         Select(Both, prefs.Numbers == NumberModifier.ControlAlt);
         NumberNote.Text = prefs.PasteKeys.DigitHint +
-            (prefs.Numbers == NumberModifier.Control ? "布局改用 Alt + 1–3。" : "支持数字小键盘。");
+            (prefs.Numbers == NumberModifier.Control ? Words.LayoutAlt : Words.NumericPad);
     }
 
     internal bool Recording => recording != null || localRecording != null;
@@ -156,7 +156,7 @@ public partial class ShortcutPage : UserControl
             else
             {
                 string name = PanelKeys.Format(modifiers, key);
-                if (name == "") LocalError("此组合受保护或不支持，请尝试 Alt 加字母或 F6 等功能键。");
+                if (name == "") LocalError(Words.ReservedPanel);
                 else AssignLocal(local, name);
             }
             return;
@@ -168,13 +168,13 @@ public partial class ShortcutPage : UserControl
             return;
         }
         var value = HotKeys.Format(modifiers, key);
-        if (value == "") Tip.Text = "该组合受保护或不支持，请试用 Ctrl + Alt + 字母。";
+        if (value == "") Tip.Text = Words.ReservedGlobal;
         else Assign(action, value);
     }
 
     internal void CaptureBinding(string key)
     {
-        if (localRecording != null) LocalError("此键正在用于全局操作，请先修改对应的全局快捷键。");
+        if (localRecording != null) LocalError(Words.InUseGlobal);
         else if (recording is { } action) Assign(action, key);
     }
 

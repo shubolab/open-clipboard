@@ -74,13 +74,13 @@ public partial class MainWindow
                     }
                 }
                 Check();
-                pasteProgress = $"正在粘贴第 {sent + 1} / {pictures.Length} 张图片…";
+                pasteProgress = string.Format(Words.PastingNumber, sent + 1, pictures.Length);
                 UpdateActivity();
                 sequence = await worker.Run(() =>
                 {
                     Check();
                     if (sent == 0 && !history.ImagesUnchanged(pictures))
-                        throw new InvalidOperationException("图片已改变，请重新选择。");
+                        throw new InvalidOperationException(Words.SelectImageAgain);
                     var picture = history.PictureForPaste(pictures[sent]);
                     return SystemClipboard.Write(handle, picture, sequence, cancelled: () =>
                         token.IsCancellationRequested || !focused() || wrote && !SystemClipboard.OwnedBy(handle));
@@ -115,9 +115,9 @@ public partial class MainWindow
         }
         if (exiting) return sent;
         if (!wrote && !token.IsCancellationRequested && SystemClipboard.Sequence != sequence)
-            Notice("剪贴板已更新，已保留新内容。");
+            Notice(Words.KeptClipboard);
         if (sent < pictures.Length && !token.IsCancellationRequested && wrote)
-            Notice($"已停止粘贴，已发送 {sent} / {pictures.Length} 张图片。");
+            Notice(string.Format(Words.SequenceStopped, sent, pictures.Length));
         if (!wrote) return sent;
 
         // Update order once for the actual prefix, never promote unsent

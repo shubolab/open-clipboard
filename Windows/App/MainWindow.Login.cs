@@ -50,7 +50,7 @@ public partial class MainWindow
         ShowLogin();
         if (quitAfterLogin) { quitAfterLogin = false; Exit(); return; }
         bool applied = loginState.Status == (enabled ? LoginStatus.On : LoginStatus.Off);
-        if (applied) Notice(enabled ? "已添加登录启动项" : "已关闭登录启动");
+        if (applied) Notice(enabled ? Words.LoginOn : Words.LoginOff);
         else if (Page.Content is not SettingsPage || !IsVisible) Notice(loginState.Note);
     }
 }

@@ -18,14 +18,14 @@ public partial class MainWindow
         return styles.GetValue(source, key => worker.Run(() =>
         {
             var entry = history.Get(key.Id);
-            if (entry.Item.Digest != key.Digest) throw new InvalidOperationException("记录已改变，请重新打开。");
+            if (entry.Item.Digest != key.Digest) throw new InvalidOperationException(Words.ReopenClip);
             return StyledText.Read(entry);
         }));
     }
 
     internal async Task CopyFragment(StyledText value, Func<bool> cancelled)
     {
-        if (writing || exiting) throw new InvalidOperationException("请稍后重试。");
+        if (writing || exiting) throw new InvalidOperationException(Words.RetrySoon);
         uint sequence = SystemClipboard.Sequence;
         writing = true;
         try

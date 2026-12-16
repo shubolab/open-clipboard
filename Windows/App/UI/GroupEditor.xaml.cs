@@ -37,8 +37,8 @@ public partial class GroupEditor : UserControl
         if (initial.Key == Filter.Pinned)
         {
             GroupIcon.Kind = "Pin";
-            Purpose.Text = "置顶分组";
-            Guidance.Text = "改名会保留已置顶的记录和手动排序。将记录拖到此分组或按 Ctrl + P 即可置顶。";
+            Purpose.Text = Words.PinGroup;
+            Guidance.Text = Words.PinGroupHelp;
         }
         GroupName.Text = initial.Label;
         foreach (var rule in initial.Rules) Add(rule);
@@ -53,7 +53,7 @@ public partial class GroupEditor : UserControl
     }
 
     private void CombineClicked(object sender, RoutedEventArgs e) =>
-        RuleEditor.Pick(Combine, ["符合所有条件", "符合任一条件"], label => { any = label == "符合任一条件"; Refresh(); });
+        RuleEditor.Pick(Combine, [Words.MatchAll, Words.MatchAny], label => { any = label == Words.MatchAny; Refresh(); });
 
     internal void Add(SmartRule rule)
     {
@@ -105,7 +105,7 @@ public partial class GroupEditor : UserControl
     {
         counting?.Cancel();
         Placeholder.Visibility = GroupName.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Mode.Text = any ? "符合任一条件" : "符合所有条件";
+        Mode.Text = any ? Words.MatchAny : Words.MatchAll;
         foreach (var rule in Editors) rule.Remove.Visibility = Rules.Children.Count == 1 ? Visibility.Collapsed : Visibility.Visible;
         AddRule.IsEnabled = Rules.Children.Count < (any ? 32 : 5);
         var group = Value();
@@ -113,8 +113,8 @@ public partial class GroupEditor : UserControl
         try { foreach (var rule in group.Rules) rule.Validate(); }
         catch (InvalidDataException error) { Commit.IsEnabled = false; Status.Text = error.Message; return; }
         Commit.IsEnabled = valid && Sources.Content == null;
-        if (!smart) { Status.Text = "Enter 保存   ·   Esc 返回"; return; }
-        Status.Text = "正在筛选…";
+        if (!smart) { Status.Text = Words.SaveKeys; return; }
+        Status.Text = Words.Filtering;
         using var request = counting = new CancellationTokenSource();
         var token = request.Token;
         try
@@ -122,7 +122,7 @@ public partial class GroupEditor : UserControl
             await Task.Delay(120, token);
             var now = DateTime.Now;
             int count = await Task.Run(() => items.Count(c => { token.ThrowIfCancellationRequested(); return group.Matches(c, now); }), token);
-            if (!token.IsCancellationRequested) Status.Text = $"当前匹配 {count:N0} 条记录";
+            if (!token.IsCancellationRequested) Status.Text = string.Format(Words.MatchCount, count);
         }
         catch (OperationCanceledException) { }
         finally { if (counting == request) counting = null; }

@@ -41,7 +41,7 @@ public partial class MainWindow
         bool canSplit = ActualWidth >= PanelPlacement.MinPreviewWidth;
         bool show = reading && canSplit && !layout.HideQuickList;
         QuickListButton.Visibility = reading && (canSplit || CanWidenReader) ? Visibility.Visible : Visibility.Collapsed;
-        string title = show ? "收起预览候选" : "显示预览候选";
+        string title = show ? Words.HideQuickList : Words.ShowQuickList;
         QuickListButton.ToolTip = title + "  Ctrl+B";
         AutomationProperties.SetName(QuickListButton, title);
         bool changed = show != (QuickPane.Visibility == Visibility.Visible);
@@ -114,7 +114,7 @@ public partial class MainWindow
         bool hide = QuickPane.Visibility == Visibility.Visible;
         if (!hide && CanWidenReader && !WidenReader())
         {
-            Notice("当前屏幕空间不足，已保留单栏预览");
+            Notice(Words.SinglePane);
             return;
         }
         RememberLayout(layout.WithQuickList(hide, layout.QuickListWidth));

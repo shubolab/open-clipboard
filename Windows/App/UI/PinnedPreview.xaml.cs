@@ -26,7 +26,7 @@ public partial class PinnedPreview : Window
         this.row = row;
         InitializeComponent();
         Number.Text = "#" + row.Clip.Id;
-        Title = "独立预览 " + Number.Text + " · Open Clipboard";
+        Title = Words.PreviewPrefix + Number.Text + " · Open Clipboard";
         Host.Content = Detail = PreviewPage(from);
         SetPin();
         timer.Tick += (_, _) => { timer.Stop(); Toast.Visibility = Visibility.Collapsed; };
@@ -112,8 +112,8 @@ public partial class PinnedPreview : Window
         try
         {
             await panel.CopyLibrary([row.Clip], plain, style, source.Token);
-            Notice(style is OutputFormat output ? "已复制 · " + TextOutput.Label(output)
-                : plain && row.Clip.HasFormatting ? "已复制纯文本" : "已复制");
+            Notice(style is OutputFormat output ? Words.CopiedPrefix + TextOutput.Label(output)
+                : plain && row.Clip.HasFormatting ? Words.CopiedPlain : Words.CopiedOk);
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { Notice(MainWindow.FailureMessage(error)); }
@@ -124,7 +124,7 @@ public partial class PinnedPreview : Window
     {
         if (Topmost) Stay.SetResourceReference(BackgroundProperty, "AccentSoft"); else Stay.ClearValue(BackgroundProperty);
         Stay.SetResourceReference(ForegroundProperty, Topmost ? "Accent" : "Secondary");
-        Stay.ToolTip = Topmost ? "取消窗口置顶" : "窗口置顶";
+        Stay.ToolTip = Topmost ? Words.UnpinWindow : Words.PinnedWindow;
     }
 
     private void ToggleTop(object sender, RoutedEventArgs e) { Topmost = !Topmost; SetPin(); }

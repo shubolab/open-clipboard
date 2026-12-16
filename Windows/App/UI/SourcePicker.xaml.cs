@@ -18,8 +18,8 @@ public partial class SourcePicker : UserControl
         public SourceBadge Icon => icon;
         public string Initial => StringInfo.GetNextTextElement(Name).ToUpperInvariant();
         public string Process => process;
-        public string Details => count > 0 ? $"{process}  ·  {count:N0} 条记录" : process + "  ·  手动添加";
-        public string Label => Name + (Checked ? "，已选" : "，未选");
+        public string Details => count > 0 ? string.Format(Words.SourceCount, process, count) : process + Words.AddedManually;
+        public string Label => Name + (Checked ? Words.SelectedSuffix : Words.NotSelectedSuffix);
         public event PropertyChangedEventHandler? PropertyChanged;
         public bool Checked { get; private set; } = chosen;
         public void Set(bool value)
@@ -47,7 +47,7 @@ public partial class SourcePicker : UserControl
         existing = current;
         this.excluding = excluding;
         InitializeComponent();
-        if (excluding) { Heading.Text = "从历史中选择"; Commit.Content = "添加"; }
+        if (excluding) { Heading.Text = Words.ChooseHistory; Commit.Content = Words.Add; }
         counts = items.GroupBy(c => c.Source, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
         var known = counts.Keys.Where(ProcessNames.Valid).ToArray();
@@ -102,21 +102,21 @@ public partial class SourcePicker : UserControl
         int matches = List.Items.Count;
         int checkedHere = List.Items.Cast<Item>().Count(row => row.Checked);
         bool filtered = Search.Text.Trim().Length > 0;
-        All.Content = filtered ? "全选结果" : "全选";
-        Clear.Content = filtered ? "取消选择结果" : "取消全选";
+        All.Content = filtered ? Words.SelectMatches : Words.SelectAll;
+        Clear.Content = filtered ? Words.DeselectMatches : Words.DeselectAll;
         All.IsEnabled = !composing && checkedHere < matches;
         Clear.IsEnabled = !composing && checkedHere > 0;
-        ResultCount.Text = composing ? "输入中…" : $"{checkedHere:N0} / {matches:N0}";
-        ResultCount.ToolTip = $"当前结果已选 {checkedHere:N0} / {matches:N0}，共选 {selected.Count:N0} 个应用";
+        ResultCount.Text = composing ? Words.Composing : $"{checkedHere:N0} / {matches:N0}";
+        ResultCount.ToolTip = string.Format(Words.AppMatchCount, checkedHere, matches, selected.Count);
         string? error = null;
         if (excluding && selected.Count != 0)
         {
             try { ProcessNames.Add(existing, selected.ToArray()); }
             catch (System.IO.InvalidDataException ex) { error = ex.Message; }
         }
-        else if (!excluding && Value.Length > 1024) error = "智能分组的应用名合计最多 1,024 个字符。";
+        else if (!excluding && Value.Length > 1024) error = Words.AppNameLimit;
         Commit.IsEnabled = !composing && error == null && selected.Count != 0;
-        Count.Text = error == null ? $"已选 {selected.Count:N0} 个应用" : "超出上限，请减少选择";
+        Count.Text = error == null ? string.Format(Words.AppsSelected, selected.Count) : Words.TooManyApps;
         Count.ToolTip = error ?? Count.Text;
     }
     private void QueryChanged(object sender, TextChangedEventArgs e) => Refresh();
@@ -150,7 +150,7 @@ public partial class SourcePicker : UserControl
             names = names.Where(name => !excluded.Contains(ProcessNames.Stem(name))).ToArray();
             if (names.Length == 0)
             {
-                if (Window.GetWindow(this) is MainWindow panel) panel.AppNotice("这些应用已在排除列表中");
+                if (Window.GetWindow(this) is MainWindow panel) panel.AppNotice(Words.AlreadyExcluded);
                 return;
             }
         }

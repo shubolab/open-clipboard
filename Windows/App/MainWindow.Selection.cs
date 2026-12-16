@@ -61,19 +61,19 @@ public partial class MainWindow
 
     private void UpdateCount()
     {
-        Count.Text = Multiple ? $"已选 {List.SelectedItems.Count:N0}" : $"{List.Items.Count:N0} 条";
+        Count.Text = Multiple ? string.Format(Words.SelectedCount, List.SelectedItems.Count) : string.Format(Words.ClipCount, List.Items.Count);
         bool images = Multiple && selectedImages == List.SelectedItems.Count;
         bool mixed = Multiple && !images && (selectedImages + selectedDocuments > 0 || selectedFiles > 0 && selectedFiles != List.SelectedItems.Count);
         bool illustrated = mixed && selectedImages > 0 && selectedFiles + selectedDocuments == 0;
-        Count.ToolTip = images && CanPastePictures ? "按显示顺序逐张粘贴，间隔约一秒。Ctrl+C 合并复制。" :
-            images ? "按显示顺序合并复制、保存或拖出" :
-            illustrated ? "文字和图片按显示顺序合并，每条之间换行" :
-            mixed && selectedImages + selectedDocuments == List.SelectedItems.Count ? "图片和 PDF 可按显示顺序一起拖出" :
+        Count.ToolTip = images && CanPastePictures ? Words.SeriesHint :
+            images ? Words.ImageSelectionHint :
+            illustrated ? Words.MixedSelectionHint :
+            mixed && selectedImages + selectedDocuments == List.SelectedItems.Count ? Words.ImagePdfHint :
             mixed && selectedFiles > 0 && selectedDocuments == 0 ?
-                "右键可将本机图片文件与文字合并，其他类型可以一起整理" :
-            mixed ? "多种类型的记录可以一起整理" :
-            Multiple && selectedFiles > 0 ? "按显示顺序取用文件。可在右键菜单选择完整路径。" :
-            Multiple ? "按显示顺序取用，文字以换行连接" : null;
+                Words.FileSelectionHint :
+            mixed ? Words.OrganizeSelection :
+            Multiple && selectedFiles > 0 ? Words.FileOrderHint :
+            Multiple ? Words.TextOrderHint : null;
         ImageTools.Visibility = images || illustrated ? Visibility.Visible : Visibility.Collapsed;
         MixedTools.Visibility = mixed && !illustrated ? Visibility.Visible : Visibility.Collapsed;
         TakeTools.Visibility = images || mixed ? Visibility.Collapsed : Visibility.Visible;
@@ -106,7 +106,7 @@ public partial class MainWindow
             {
                 List.UnselectAll();
                 CancelSelection();
-                Notice("选区内的记录已变化，请重新选择。");
+                Notice(Words.SelectionChangedAgain);
                 return;
             }
             anchor = Array.IndexOf(rows, members[0]);
@@ -133,7 +133,7 @@ public partial class MainWindow
                 int start = Math.Min(anchor, next), end = Math.Max(anchor, next);
                 if (end - start >= MaxSelection)
                 {
-                    Notice("一次最多选择 10,000 条，请缩小范围。");
+                    Notice(Words.NarrowSelection);
                     return;
                 }
                 if (contiguous && current >= 0 && Math.Abs(current - next) <= 6)
@@ -148,7 +148,7 @@ public partial class MainWindow
                 {
                     List.UnselectAll();
                     anchor = List.SelectionLead = -1;
-                    Notice("选区已变化，请重新选择。");
+                    Notice(Words.SelectionChanged);
                     return;
                 }
             }
@@ -171,7 +171,7 @@ public partial class MainWindow
     {
         if (List.Items.Count > MaxSelection)
         {
-            Notice("一次最多选择 10,000 条，请先搜索或切换分组。");
+            Notice(Words.FilterSelection);
             return false;
         }
         if (!List.IsKeyboardFocusWithin) List.Focus();

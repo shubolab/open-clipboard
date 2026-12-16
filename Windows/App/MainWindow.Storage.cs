@@ -22,12 +22,12 @@ public partial class MainWindow
         try
         {
             long freed = affected.Sum(c => (long)c.HistoryBytes);
-            var proposal = new TransferPlan($"清理 {affected.Length:N0} 条普通记录？",
-                $"历史内容将减少 {DatabaseRow.Size(freed)}，剩余 {DatabaseRow.Size(usage.Total - freed)}。" +
-                $"置顶和普通分组中的 {snapshot.Length - usage.Ordinary:N0} 条记录都会保留。",
-                "清理无法撤销。若确认期间历史有变化，将取消本次调整。",
-                "应用并清理", _ => Task.FromResult("confirmed"));
-            var sheet = new TransferSheet("调整历史上限", $"普通记录 {next.Limit:N0} 条 · 容量 {DatabaseRow.Size(next.HistoryBytes)}",
+            var proposal = new TransferPlan(string.Format(Words.RemoveOlder, affected.Length),
+                string.Format(Words.CapacityAfter, DatabaseRow.Size(freed), DatabaseRow.Size(usage.Total - freed)) +
+                string.Format(Words.KeptGroups, snapshot.Length - usage.Ordinary),
+                Words.CleanupWarning,
+                Words.ApplyCleanup, _ => Task.FromResult("confirmed"));
+            var sheet = new TransferSheet(Words.AdjustLimit, string.Format(Words.ClipBudget, next.Limit, DatabaseRow.Size(next.HistoryBytes)),
                 "Database", _ => Task.FromResult(proposal));
             sheet.Apply.SetResourceReference(Control.BackgroundProperty, "DangerBg");
             sheet.Apply.SetResourceReference(Control.ForegroundProperty, "Danger");
@@ -54,8 +54,8 @@ public partial class MainWindow
         {
             var (counts, bytes, path) = await worker.Run(history.Inspect);
             if (Page.Content != page || exiting) return;
-            page.Store.Text = path == null ? "内存示例空间" : "数据库  " + DatabaseRow.Size(bytes);
-            page.Store.ToolTip = path ?? "退出应用后清空";
+            page.Store.Text = path == null ? Words.MemoryDemo : Words.DatabasePrefix + DatabaseRow.Size(bytes);
+            page.Store.ToolTip = path ?? Words.ClearOnQuit;
             page.Locate.IsEnabled = path != null;
             page.Added.Text = counts.Added.ToString("N0");
             page.Copies.Text = counts.Copies.ToString("N0");
@@ -86,7 +86,7 @@ public partial class MainWindow
         var snapshot = items;
         int count = snapshot.Count(c => !c.Protected);
         int hide = snapshot.Count(c => !c.Pinned && !c.Hidden && c.Groups.Length > 0);
-        if (!clipboard && count + hide == 0) { Notice("没有可清理的普通记录"); return; }
+        if (!clipboard && count + hide == 0) { Notice(Words.NoRecent); return; }
         bool reopen = !IsVisible;
         if (reopen || !IsActive) Open();
         pending?.Cancel();
@@ -94,27 +94,27 @@ public partial class MainWindow
         choosingFile = true;
         try
         {
-            var clear = clipboard ? new TransferPlan("清空当前系统剪贴板？",
-                "只移除现在可粘贴的内容，应用内历史记录和分组都将保留。",
-                "无法撤销。如果确认前又复制了新内容，本次清空会取消。", "清空剪贴板", async token =>
+            var clear = clipboard ? new TransferPlan(Words.ClearClipboardQuestion,
+                Words.ClearClipboardHelp,
+                Words.ClearClipboardWarning, Words.ClearClipboard, async token =>
                 {
                     await worker.Run(() => { SystemClipboard.Clear(handle, sequence, token); return true; });
-                    return "已清空当前剪贴板";
-                }) : new TransferPlan($"删除 {count:N0} 条普通历史？", $"另有 {hide:N0} 条已分组记录只从首页隐藏。置顶内容保留。",
-                    "无法撤销。系统剪贴板保持原样。", "清空普通历史", async token =>
+                    return Words.ClipboardCleared;
+                }) : new TransferPlan(string.Format(Words.ClearRecentQuestion, count), string.Format(Words.HideGrouped, hide),
+                    Words.ClearRecentWarning, Words.ClearRecent, async token =>
                     {
                         await ModifyLibrary(h =>
                         {
                             token.ThrowIfCancellationRequested();
-                            if (!snapshot.SequenceEqual(h.Items)) throw new InvalidOperationException("历史已变化，请重新核对后再清理。");
+                            if (!snapshot.SequenceEqual(h.Items)) throw new InvalidOperationException(Words.CheckHistory);
                             h.Clear();
                             return true;
                         });
                         ForgetSampleUndo();
                         ForgetUndo();
-                        return "已清空普通历史";
+                        return Words.ClearedRecent;
                     });
-            var sheet = new TransferSheet(clipboard ? "清空当前剪贴板" : "清空普通历史", "Open Clipboard", "Trash",
+            var sheet = new TransferSheet(clipboard ? Words.ClearCurrent : Words.ClearRecent, "Open Clipboard", "Trash",
                 _ => Task.FromResult(clear));
             sheet.Apply.SetResourceReference(Control.BackgroundProperty, "DangerBg");
             sheet.Apply.SetResourceReference(Control.ForegroundProperty, "Danger");
@@ -133,20 +133,20 @@ public partial class MainWindow
         var snapshot = items;
         int pinned = snapshot.Count(c => c.Pinned);
         int grouped = snapshot.Count(c => c.Pinned && c.Groups.Length > 0);
-        string retention = grouped == 0 ? "这些记录将按普通历史规则清理。" :
-            grouped == pinned ? "这些记录都在普通分组中，仍受保护。" :
-            $"其中 {grouped:N0} 条仍受普通分组保护，其余 {pinned - grouped:N0} 条将按普通历史规则清理。";
+        string retention = grouped == 0 ? Words.UnpinnedPolicy :
+            grouped == pinned ? Words.AllProtected :
+            string.Format(Words.SomeProtected, grouped, pinned - grouped);
         pending?.Cancel();
         CancelSelection();
         ClearNotice();
         choosingFile = true;
         try
         {
-            var plan = new TransferPlan($"移除「{group.Label}」分组？",
-                pinned > 0 ? $"取消 {pinned:N0} 条记录的置顶并清除手动排序。原记录保留。{retention}" :
-                "这个分组中没有置顶记录。其他分组和剪贴板内容都会保留。",
-                "再次置顶或恢复默认分组可找回标签，原有名称和置顶关系会丢失。",
-                pinned == 0 ? "移除分组" : "取消置顶并移除", async token =>
+            var plan = new TransferPlan(string.Format(Words.RemoveGroupConfirm, group.Label),
+                pinned > 0 ? string.Format(Words.UnpinCount, pinned, retention) :
+                Words.NoPins,
+                Words.PinRemovalHelp,
+                pinned == 0 ? Words.RemoveGroup : Words.UnpinAndRemove, async token =>
                 {
                     await ModifyLibrary(h =>
                     {
@@ -154,9 +154,9 @@ public partial class MainWindow
                         h.RemovePins(group, snapshot);
                         return true;
                     });
-                    return pinned == 0 ? "已移除置顶分组" : $"已取消 {pinned:N0} 条置顶，原记录已保留";
+                    return pinned == 0 ? Words.PinnedRemoved : string.Format(Words.UnpinnedCount, pinned);
                 });
-            var sheet = new TransferSheet("移除置顶分组", "Open Clipboard", "Pin", _ => Task.FromResult(plan));
+            var sheet = new TransferSheet(Words.RemovePinnedGroup, "Open Clipboard", "Pin", _ => Task.FromResult(plan));
             sheet.Apply.SetResourceReference(Control.BackgroundProperty, "DangerBg");
             sheet.Apply.SetResourceReference(Control.ForegroundProperty, "Danger");
             if (await Present(Workspace, TransferHost, sheet) is string message && !exiting)
@@ -175,24 +175,24 @@ public partial class MainWindow
         choosingFile = true;
         try
         {
-            var sheet = new TransferSheet("重置数据库", "Open Clipboard", "Trash", _ =>
+            var sheet = new TransferSheet(Words.ResetDb, "Open Clipboard", "Trash", _ =>
             {
                 var snapshot = items;
                 var plan = groups;
-                return Task.FromResult(new TransferPlan($"永久删除全部 {snapshot.Length:N0} 条记录？",
-                    "包括置顶和首页隐藏的记录。自建分组和使用统计也会清空，默认分组将恢复。",
-                    "无法撤销，建议先导出归档。偏好设置、排除规则和当前系统剪贴板会保留。",
-                    "永久删除", async token =>
+                return Task.FromResult(new TransferPlan(string.Format(Words.DeleteEverything, snapshot.Length),
+                    Words.ResetDetails,
+                    Words.ResetHelp,
+                    Words.DeleteForever, async token =>
                     {
                         await ModifyLibrary(h =>
                         {
                             token.ThrowIfCancellationRequested();
                             if (!System.Linq.Enumerable.SequenceEqual(snapshot, h.Items) || plan != h.Groups)
-                                throw new InvalidOperationException("历史已变化，请重新核对后再重置。");
+                                throw new InvalidOperationException(Words.CheckBeforeReset);
                             h.Reset();
                             return true;
                         });
-                        return "已重置数据库";
+                        return Words.ResetDone;
                     }));
             });
             sheet.Apply.SetResourceReference(Control.BackgroundProperty, "DangerBg");

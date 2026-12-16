@@ -62,7 +62,7 @@ public partial class DetailPage
                     var (start, length) = RichFlow.Selection(RichBody, formatted.Text.Length);
                     if (length == 0) return;
                     await panel.CopyFragment(formatted.Slice(start, length), () => false);
-                    if (IsVisible) Length.Text = $"已复制 {length:N0} 字符";
+                    if (IsVisible) Length.Text = string.Format(Words.CopiedChars, length);
                 }
                 catch (Exception error) { if (IsVisible) Length.Text = MainWindow.FailureMessage(error); }
             }, (_, e) => { e.CanExecute = !RichBody.Selection.IsEmpty; e.Handled = true; }));
@@ -101,8 +101,8 @@ public partial class DetailPage
         resumeOffset = null;
         Body.Visibility = display ? Visibility.Collapsed : Visibility.Visible;
         RichCard.Visibility = display ? Visibility.Visible : Visibility.Collapsed;
-        ViewChoice.Content = display ? "显示纯文本" : "显示格式";
-        ViewChoice.ToolTip = display ? "切换为纯文本视图，不会修改记录" : "离线预览常见文字样式";
+        ViewChoice.Content = display ? Words.ShowPlain : Words.ShowFormatting;
+        ViewChoice.ToolTip = display ? Words.ShowPlainHelp : Words.ShowStyledHelp;
         SelectPreview(start, length);
         autoSelected = automatic;
         if (focus) ActiveText.Focus();

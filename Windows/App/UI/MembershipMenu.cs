@@ -49,18 +49,18 @@ internal sealed class MembershipIndex
         {
             int n = Members(group.Key);
             bool join = n < Total;
-            string verb = group.Key == Filter.Pinned ? join ? "置顶" : "取消置顶" : join ? "加入" : "移出";
+            string verb = group.Key == Filter.Pinned ? join ? Words.Pin : Words.Unpin : join ? Words.JoinGroup : Words.LeaveGroup;
             var hint = n == 0 ? "" : join ? $"−  {n:N0} / {Total:N0}" : "✓";
-            Option(group.Label, hint, $"{group.Label}   ·   已加入 {n:N0} / {Total:N0} 条，选择后{verb}",
+            Option(group.Label, hint, string.Format(Words.GroupMembers, group.Label, n, Total, verb),
                 () => choose(group.Key, join), group.Key);
         }
 
-        Option("查找分组…", shortcut, "输入名称筛选分组", find);
-        if (create != null) Option("新建分组…", "", "新建普通分组并加入所选记录", create);
+        Option(Words.FindGroupMenu, shortcut, Words.SearchGroupsHelp, find);
+        if (create != null) Option(Words.NewGroupMenu, "", Words.AddNewGroupHelp, create);
         menu.Items.Add(new Separator());
         if (groups.FirstOrDefault(g => g.Key == Filter.Pinned) is { } pinned) Add(pinned);
         if (Compact(groups)) foreach (var group in groups.Where(g => g.Regular)) Add(group);
         menu.Items.Add(new Separator());
-        Option("无", "", "取消置顶并移出所有普通分组，保留记录", () => choose(null, null), "");
+        Option(Words.None, "", Words.NoGroupHelp, () => choose(null, null), "");
     }
 }

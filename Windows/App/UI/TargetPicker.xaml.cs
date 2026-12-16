@@ -38,8 +38,8 @@ public partial class TargetPicker : UserControl
         initial = current;
         matches = Enumerable.Range(0, targets.Count).ToArray();
         InitializeComponent();
-        Caption.Text = targets.Files ? "选择文件" : "选择链接";
-        Hint.Text = targets.Files ? "筛选文件名或目录" : "筛选标题、说明或网址";
+        Caption.Text = targets.Files ? Words.SelectFile : Words.ChooseLink;
+        Hint.Text = targets.Files ? Words.FilterByPath : Words.FilterByUrl;
         List = new TargetPane(targets, _ => RefreshCommand(), true);
         Rows.Content = List;
         List.Links.MouseDoubleClick += (_, e) =>
@@ -59,7 +59,7 @@ public partial class TargetPicker : UserControl
     private void RefreshCommand()
     {
         int index = Index;
-        Choose.Content = !open ? "查看" : !targets.Files ? "打开链接" : index < 0 ? "选择文件" :
+        Choose.Content = !open ? Words.View : !targets.Files ? Words.OpenLink : index < 0 ? Words.SelectFile :
             TargetCommands.Label(DocumentOpening.ActionFor(targets.Values[index], true, locate));
         Choose.ToolTip = Choose.Content + "  Enter";
     }
@@ -81,7 +81,7 @@ public partial class TargetPicker : UserControl
         First.IsEnabled = Previous.IsEnabled = start > 0;
         Last.IsEnabled = Next.IsEnabled = start + PerPage < length;
         Position.Text = length == 0 ? "—" : $"{page + 1} / {(length + PerPage - 1) / PerPage}";
-        Count.Text = terms.Length == 0 ? $"共 {length:N0} 项" : $"{length:N0} / {targets.Count:N0} 项";
+        Count.Text = terms.Length == 0 ? string.Format(Words.TotalTargets, length) : string.Format(Words.FilteredTargets, length, targets.Count);
     }
 
     private async void QueryChanged(object sender, TextChangedEventArgs e)
@@ -101,7 +101,7 @@ public partial class TargetPicker : UserControl
             else
             {
                 Rows.IsEnabled = Choose.IsEnabled = First.IsEnabled = Previous.IsEnabled = Next.IsEnabled = Last.IsEnabled = false;
-                Count.Text = "筛选中…";
+                Count.Text = Words.FilteringItems;
                 await Task.Delay(75, next.Token);
                 result = await Task.Run(() => targets.Filter(words, next.Token), next.Token);
             }

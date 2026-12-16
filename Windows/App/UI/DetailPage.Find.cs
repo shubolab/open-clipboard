@@ -135,7 +135,7 @@ public partial class DetailPage
             if (version != findVersion || !FindBar.IsVisible) return;
         }
         else match = Find();
-        FindStatus.Text = match.Start < 0 ? "无匹配" : "";
+        FindStatus.Text = match.Start < 0 ? Words.NoMatch : "";
         ShowHit(match);
     }
 
@@ -157,7 +157,7 @@ public partial class DetailPage
         if (!Editing || FindBox.Text.Length == 0) return;
         if (Body.SelectedText != FindBox.Text) { FindLocal(false, false); return; }
         if (Body.Text.Length - Body.SelectionLength + ReplaceBox.Text.Length > Core.Clip.MaxText)
-        { FindStatus.Text = "超出上限"; return; }
+        { FindStatus.Text = Words.OverLimit; return; }
         int end = Body.SelectionStart + ReplaceBox.Text.Length;
         Body.SelectedText = ReplaceBox.Text;
         Body.Select(end, 0);
@@ -170,7 +170,7 @@ public partial class DetailPage
         if (!Editing) return;
         ++findVersion;
         var (result, count) = TextEdits.ReplaceAll(Body.Text, FindBox.Text, ReplaceBox.Text);
-        if (count <= 0) { FindStatus.Text = count == 0 ? "无匹配" : "超出上限"; return; }
+        if (count <= 0) { FindStatus.Text = count == 0 ? Words.NoMatch : Words.OverLimit; return; }
         int caret = Body.SelectionStart;
         Body.BeginChange();
         try
@@ -181,6 +181,6 @@ public partial class DetailPage
         }
         finally { Body.EndChange(); }
         Body.Focus();
-        FindStatus.Text = $"已替换 {count:N0} 处";
+        FindStatus.Text = string.Format(Words.Replaced, count);
     }
 }

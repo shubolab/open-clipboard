@@ -14,10 +14,10 @@ internal static class Examples
     {
         var examples = Create(now);
         string notes = string.Join("\r\n\r\n", Enumerable.Range(1, 420).Select(i =>
-            $"第 {i} 站    {(i % 3 == 0 ? "湖畔" : i % 3 == 1 ? "山间" : "城里")}的清晨\r\n" +
-            "沿着石板路向前，转过一排梧桐。晨光穿过树叶，在白墙上留下浅浅的影子。" +
-            (i % 200 == 1 ? "停下来画一幅速写。" : "")));
-        examples.Add(new Entry(Clip.FromText(notes, "旅行手记").With(time: now.ToUniversalTime().AddHours(-2), sample: true)));
+            string.Format(Words.Stop, i, (i % 3 == 0 ? Words.Lakeside : i % 3 == 1 ? Words.Mountain : Words.City)) +
+            Words.MorningNote +
+            (i % 200 == 1 ? Words.DrawNote : "")));
+        examples.Add(new Entry(Clip.FromText(notes, Words.TravelNotes).With(time: now.ToUniversalTime().AddHours(-2), sample: true)));
         return examples;
     }
 
@@ -35,18 +35,19 @@ internal static class Examples
         void Add(Clip clip, int minutes, bool pin = false, byte[]? content = null) =>
             list.Add(new Entry(clip.With(time: now.ToUniversalTime().AddMinutes(-minutes), sample: true, pinned: pin), content));
 
-        Add(Clip.FromText("周五下午三点在湖畔咖啡馆见，记得带上新做的设计稿。", "notepad"), 1, true);
+        Add(Clip.FromText(Words.Friday, "notepad"), 1, true);
         Add(Clip.FromText("https://github.com/shubolab/open-clipboard", "msedge"), 4);
         Add(Clip.FromImage(png, "SnippingTool"), 11, content: png);
         Add(Clip.FromText("#7164E8", "Figma"), 16);
-        Add(Clip.FromText("把喜欢的文字、图片和链接收藏起来。", "WeChat"), 25);
+        Add(Clip.FromText(Words.Favorite, "WeChat"), 25);
         Add(Clip.FromText("dotnet build -c Release", "Code"), 38);
-        Add(Clip.FromText("https://learn.microsoft.com/zh-cn/windows/", "Chrome"), 51);
+        Add(Clip.FromText(Words.IsChinese ? "https://learn.microsoft.com/zh-cn/windows/" :
+            "https://learn.microsoft.com/en-us/windows/", "Chrome"), 51);
         var checklist = new StyledText.Builder();
-        checklist.Add("旅行清单", new LetterStyle { Ink = 0x5748CC, Paper = 0xF2F1FF, Bold = true, HalfPoints = 32 });
-        checklist.Add("\r\n相机、充电线、移动电源、耳机、");
-        checklist.Add("速写本", new LetterStyle { Ink = 0x0A6565, Paper = 0xFFEBAC, Underline = true });
-        checklist.Add("。");
+        checklist.Add(Words.Checklist, new LetterStyle { Ink = 0x5748CC, Paper = 0xF2F1FF, Bold = true, HalfPoints = 32 });
+        checklist.Add(Words.Items);
+        checklist.Add(Words.Sketchbook, new LetterStyle { Ink = 0x0A6565, Paper = 0xFFEBAC, Underline = true });
+        checklist.Add(Words.IsChinese ? "。" : ".");
         var note = checklist.Build().Encode("OneNote");
         Add(note.Item, 72, content: note.Attachment);
         return list;

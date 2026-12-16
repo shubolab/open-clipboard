@@ -46,7 +46,7 @@ public partial class TargetPane : UserControl
         InitializeComponent();
         if (picker)
         {
-            System.Windows.Automation.AutomationProperties.SetName(Links, targets.Files ? "组内文件" : "组内链接");
+            System.Windows.Automation.AutomationProperties.SetName(Links, targets.Files ? Words.GroupFiles : Words.LinksInGroup);
             Links.IsTextSearchEnabled = false;
         }
         else Populate(targets, Enumerable.Range(0, targets.Count).ToArray(), []);

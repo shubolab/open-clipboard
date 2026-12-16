@@ -105,7 +105,7 @@ public partial class MainWindow
             if (index >= numbered.Count)
             {
                 ClearNumbers();
-                Notice("当前可见范围没有这个编号，请重新选择。");
+                Notice(Words.NumberUnavailable);
                 return;
             }
         }

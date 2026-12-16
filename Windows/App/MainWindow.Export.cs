@@ -35,15 +35,15 @@ public partial class MainWindow
     {
         var name = ImageSetExport.Name;
         int n = images.Length;
-        var sheet = new TransferSheet("保存多张图片", parent, "Image", _ =>
-            Task.FromResult(new TransferPlan($"保存 {n:N0} 张图片  ·  {DatabaseRow.Size(images.Sum(c => (long)Exports.FileBytes(c)))}",
-                $"新建「{name}」文件夹。\n按显示顺序保存为 {ImageSetExport.Number(0, n, images[0])} 到 {ImageSetExport.Number(n - 1, n, images[n - 1])}。",
-                "保存原尺寸图片。同名文件夹会自动加编号，已有文件保持不变。",
-                "保存图片", async token =>
+        var sheet = new TransferSheet(Words.SaveMultiple, parent, "Image", _ =>
+            Task.FromResult(new TransferPlan(string.Format(Words.SaveImagesTo, n, DatabaseRow.Size(images.Sum(c => (long)Exports.FileBytes(c)))),
+                string.Format(Words.CreateImageFolder, name, ImageSetExport.Number(0, n, images[0]), ImageSetExport.Number(n - 1, n, images[n - 1])),
+                Words.SaveImagesHelp,
+                Words.SaveImage, async token =>
                 {
                     var folder = await Task.Run(() => ImageSetExport.Save(parent, images, ExportAttachment,
                         () => worker.Run(() => history.ImagesUnchanged(images)).GetAwaiter().GetResult(), token), token);
-                    return $"已将 {n:N0} 张图片保存到「{Path.GetFileName(folder)}」";
+                    return string.Format(Words.SavedImagesTo, n, Path.GetFileName(folder));
                 })));
         sheet.FileLabel.Text = parent;
         sheet.ShowImages(images);
@@ -58,13 +58,13 @@ public partial class MainWindow
         var images = rows.Select(r => r.Clip).ToArray();
         if (images.Length < 2 || images.Any(c => c.Kind != Kind.Image))
         {
-            ReportExport(owner, "批量保存时请只选图片。");
+            ReportExport(owner, Words.ImagesOnly);
             return;
         }
         choosingFile = true;
         try
         {
-            var parent = FolderPicker.Choose(owner, $"为 {images.Length:N0} 张图片选择保存位置");
+            var parent = FolderPicker.Choose(owner, string.Format(Words.ChooseImageFolder, images.Length));
             if (parent == null || exiting || !owner.IsVisible) return;
             var sheet = ImageExportSheet(images, parent);
             var result = owner is DatabaseWindow data
@@ -87,9 +87,9 @@ public partial class MainWindow
         string suffix = image.Extension;
         var dialog = new SaveFileDialog
         {
-            Title = "另存图片快照", Filter = $"{image.Format} 图片 (*{suffix})|*{suffix}",
+            Title = Words.SaveSnapshot, Filter = string.Format(Words.PictureFilter, image.Format, suffix, suffix),
             DefaultExt = suffix, AddExtension = true, OverwritePrompt = true,
-            FileName = $"快照 {clip.CopiedUtc.ToLocalTime():yyyyMMdd-HHmmss} ({image.Slot.Index + 1}){suffix}",
+            FileName = string.Format(Words.SnapshotFile, clip.CopiedUtc.ToLocalTime(), image.Slot.Index + 1, suffix),
             RestoreDirectory = true, ValidateNames = true
         };
         choosingFile = true;
@@ -99,11 +99,11 @@ public partial class MainWindow
             string path = dialog.FileName;
             bool replace = File.Exists(path);
             var current = await ReadSnapshot(clip, image.Slot.Index, default);
-            if (!image.Bytes.SequenceEqual(current.Bytes)) throw new InvalidOperationException("快照已更新，请重新打开预览。");
+            if (!image.Bytes.SequenceEqual(current.Bytes)) throw new InvalidOperationException(Words.SnapshotChanged);
             await Task.Run(() => Exports.SaveSnapshot(current, path, replace));
-            ReportExport(owner, "已保存 " + image.Format + " 快照");
+            ReportExport(owner, Words.SavedPrefix + image.Format + Words.SnapshotSuffix);
         }
-        catch (UnauthorizedAccessException) { ReportExport(owner, "无法写入，请选择其他位置。"); }
+        catch (UnauthorizedAccessException) { ReportExport(owner, Words.CannotWrite); }
         catch (Exception error) { ReportExport(owner, FailureMessage(error)); }
         finally { choosingFile = false; }
     }
@@ -117,9 +117,9 @@ public partial class MainWindow
         bool pdf = row.Clip.Kind == Kind.Pdf;
         var dialog = new SaveFileDialog
         {
-            Title = "保存剪贴内容",
-            Filter = row.Clip.Vector ? "SVG 矢量图片 (*.svg)|*.svg|PNG 图片 (*.png)|*.png" :
-                picture ? "PNG 图片 (*.png)|*.png" : pdf ? "PDF 文档 (*.pdf)|*.pdf" : "UTF-8 文本 (*.txt)|*.txt",
+            Title = Words.SaveClipboard,
+            Filter = row.Clip.Vector ? Words.SvgFilter :
+                picture ? Words.PngFilter : pdf ? Words.PdfFilter : Words.TextFilter,
             DefaultExt = Exports.Suffix(row.Clip),
             FileName = Exports.Name(row.Clip), AddExtension = true, OverwritePrompt = true,
             RestoreDirectory = true, ValidateNames = true
@@ -131,12 +131,12 @@ public partial class MainWindow
             string destination = dialog.FileName;
             bool existing = File.Exists(destination);
             var entry = await worker.Run(() => history.Get(row.Clip.Id));
-            if (entry.Item.Digest != row.Clip.Digest) throw new InvalidOperationException("内容已变化，请重新选择。");
+            if (entry.Item.Digest != row.Clip.Digest) throw new InvalidOperationException(Words.ContentChanged);
             await Task.Run(() => Exports.Save(entry, destination, existing));
             ReportExport(owner, entry.Item.Vector && destination.EndsWith(".svg", StringComparison.OrdinalIgnoreCase) ?
-                "已保存原始 SVG" : picture ? "已保存 PNG 图片" : pdf ? "已保存原始 PDF" : "已保存 UTF-8 文本");
+                Words.SvgSaved : picture ? Words.PngSaved : pdf ? Words.PdfSaved : Words.TextSavedUtf);
         }
-        catch (UnauthorizedAccessException) { ReportExport(owner, "无法写入，请选择其他位置。"); }
+        catch (UnauthorizedAccessException) { ReportExport(owner, Words.CannotWrite); }
         catch (Exception error) { ReportExport(owner, FailureMessage(error)); }
         finally { choosingFile = false; }
     }
@@ -171,14 +171,14 @@ public partial class MainWindow
         try
         {
             if (!items.Any(c => c.Id == row.Clip.Id && c.Digest == row.Clip.Digest))
-                throw new InvalidOperationException("内容已变化，请重新选择。");
+                throw new InvalidOperationException(Words.ContentChanged);
             var sameView = detail?.TargetScope() ?? MenuValid(row);
             bool Current() => !exiting && !writing && !choosingFile && sameView() &&
                 items.Any(c => c.Id == row.Clip.Id && c.Digest == row.Clip.Digest);
             await Targets.Open(owner ?? this, value, action, Current);
         }
         catch (Win32Exception) { ReportExport(owner, action is TargetAction.Locate or TargetAction.Document
-            ? "无法打开或定位文件。" : "未找到可用的浏览器。"); }
+            ? Words.OpenFailed : Words.NoBrowser); }
         catch (Exception error) { ReportExport(owner, FailureMessage(error)); }
     }
 }

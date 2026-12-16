@@ -40,18 +40,18 @@ public partial class MainWindow
             dragProcess = Desktop.DraggingProcess();
             offered = SystemClipboard.CanImportDrop(source);
         }
-        string? skip = !list && group.Smart ? "智能分组按规则筛选，请拖到历史区域"
-            : pendingDrops + reading >= 8 || queuedBytes >= QueueLimit ? "保存队列已满，请稍后重试"
-            : preferences.IsExcluded(dragProcess) ? dragProcess == "" ? "无法识别来源，已停止拖入" : "已排除来源应用"
-            : !offered ? "无法接收此内容，或来源要求跳过" : null;
+        string? skip = !list && group.Smart ? Words.DropSmart
+            : pendingDrops + reading >= 8 || queuedBytes >= QueueLimit ? Words.QueueFull
+            : preferences.IsExcluded(dragProcess) ? dragProcess == "" ? Words.UnknownDragSource : Words.ExcludedSource
+            : !offered ? Words.CannotDrop : null;
         DropVisual.Visibility = Visibility.Visible;
         DropFrame.Visibility = Visibility.Visible;
         DropBanner.Visibility = Visibility.Visible;
         DropPlace.Visibility = Visibility.Collapsed;
         if (skip != null) { DropLabel.Text = skip; return false; }
         e.Effects = DragDropEffects.Copy;
-        DropLabel.Text = (group.CanAdd ? $"添加到「{group.Label}」" : "添加到历史") +
-            (preferences.Paused ? "  ·  监控仍暂停" : "");
+        DropLabel.Text = (group.CanAdd ? string.Format(Words.AddToGroup, group.Label) : Words.AddToHistory) +
+            (preferences.Paused ? Words.RemainsPaused : "");
         if (list)
         {
             if (CanReorder) DrawPosition(e);
@@ -108,7 +108,7 @@ public partial class MainWindow
             e.Effects = DragDropEffects.None;
             var point = WhereToDrop(e, group, list);
             var input = SystemClipboard.ImportDrop(source, dragProcess ?? "", preferences);
-            if (input.Size > QueueLimit - queuedBytes) { Notice("拖入内容超过队列容量，请稍后重试。"); return; }
+            if (input.Size > QueueLimit - queuedBytes) { Notice(Words.DropTooLarge); return; }
             e.Effects = DragDropEffects.Copy;
             QueueDrop(input, point);
         }
@@ -126,12 +126,12 @@ public partial class MainWindow
             var (added, report) = await ModifyLibrary(store => store.AcceptDrop(input, point));
             if (exiting || !IsVisible) return;
             if (Page.Content is PrivacyPage privacy) InspectHits(privacy);
-            if (added.Length == 0) { Notice(report.Reason.Length == 0 ? "未添加记录" : report.Reason); return; }
+            if (added.Length == 0) { Notice(report.Reason.Length == 0 ? Words.NothingAdded : report.Reason); return; }
             var targetGroup = groups.FirstOrDefault(g => g.Key == point.Group);
             if (Page.Content == null && ActiveGroup.Key == (point.Group ?? Filter.All) && Search.Text == "")
                 Refresh(added[0].Id, added.Select(c => c.Id).ToArray());
-            Notice($"已添加 {added.Length} 条到" + (targetGroup == null ? "历史" : $"「{targetGroup.Label}」") +
-                (report.Skipped == 0 ? "" : $"，跳过 {report.Skipped} 条"));
+            Notice(string.Format(Words.AddedTo, added.Length) + (targetGroup == null ? Words.HistoryShort : Words.Quoted(targetGroup.Label)) +
+                (report.Skipped == 0 ? "" : string.Format(Words.SkippedCount, report.Skipped)));
         }
         catch (Exception error) { ShowFailure(error); }
         finally { --pendingDrops; queuedBytes -= cost; }

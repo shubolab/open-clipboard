@@ -69,7 +69,7 @@ public partial class FilePane : UserControl
         kind = FilePreview.Identify(path);
         string name = TargetList.FileName(value);
         int dot = name.LastIndexOf('.');
-        string suffix = dot >= 0 && name.Length - dot is >= 2 and <= 8 ? name.Substring(dot + 1).ToUpperInvariant() : "文件";
+        string suffix = dot >= 0 && name.Length - dot is >= 2 and <= 8 ? name.Substring(dot + 1).ToUpperInvariant() : Words.File;
         Extension.Text = suffix;
         Icon.Kind = kind switch { FileContent.Image => "Image", FileContent.Text or FileContent.Pdf => "Text", _ => "Files" };
         Render();
@@ -116,28 +116,28 @@ public partial class FilePane : UserControl
         Reset();
         if (IsLoaded && !HasSnapshot) SnapshotOnly = false;
         Stored.Visibility = HasSnapshot ? Visibility.Visible : Visibility.Collapsed;
-        Stored.Content = "查看快照";
+        Stored.Content = Words.Snapshot;
         Stored.IsEnabled = true;
-        Stored.ToolTip = "仅查看保存的图片，不读取原文件  F6";
+        Stored.ToolTip = Words.ViewSnapshotTip;
         Toggle.Visibility = !inspecting && (kind != FileContent.Path || EnabledForGroup) ? Visibility.Visible : Visibility.Collapsed;
-        Toggle.Content = EnabledForGroup ? "停止预览" : SnapshotOnly ? "读取原图  F4" : "预览内容  F4";
-        Toggle.ToolTip = EnabledForGroup ? "停止读取本组文件  F4" : "按需读取本机文件，组内翻页也会预览  F4";
+        Toggle.Content = EnabledForGroup ? Words.StopPreview : SnapshotOnly ? Words.LoadOriginal : Words.PreviewFile;
+        Toggle.ToolTip = EnabledForGroup ? Words.StopGroupRead : Words.LoadGroupHelp;
         Refresh.Visibility = EnabledForGroup && kind != FileContent.Path ? Visibility.Visible : Visibility.Collapsed;
         Refresh.IsEnabled = false;
         if (!SnapshotOnly && kind == FileContent.Path)
         {
-            Status(LocalFile.Candidate(path) ? "此类型暂不提供内容预览" : "只预览普通本机文件", "仅记录路径");
+            Status(LocalFile.Candidate(path) ? Words.UnsupportedPreview : Words.RegularFileOnly, Words.PathOnly);
             return;
         }
         if (!SnapshotOnly && !EnabledForGroup)
         {
-            if (HasSnapshot) Status("可查看复制时的图片，或按 F4 读取原文件", "已保留快照");
-            else Status("开启后可随翻页预览本组本机文件",
-                (kind switch { FileContent.Image => "图片", FileContent.Pdf => "PDF", _ => "文本" }) + "  ·  未读取");
+            if (HasSnapshot) Status(Words.SnapshotHint, Words.SnapshotSaved);
+            else Status(Words.BatchPreviewHelp,
+                (kind switch { FileContent.Image => Words.Image, FileContent.Pdf => "PDF", _ => Words.Text }) + Words.Unread);
             return;
         }
         if (!IsLoaded) return;
-        Status(SnapshotOnly ? "正在读取图片快照…" : "正在读取本机文件…", "读取中");
+        Status(SnapshotOnly ? Words.LoadingSnapshot : Words.LoadingFile, Words.Reading);
         using var source = request = new CancellationTokenSource();
         try
         {
@@ -161,11 +161,11 @@ public partial class FilePane : UserControl
                 result = await Task.Run(() => FilePreview.RenderImage(image.Bytes, token, image.Format == "SVG"), token);
                 if (request != source || !IsLoaded) return;
                 Shown = image;
-                Stored.Content = "另存快照";
-                Stored.ToolTip = "按原格式保存这张快照  F6";
-                prefix = SnapshotOnly ? "快照  ·  " : "快照 · 原图缺失  ·  ";
+                Stored.Content = Words.SaveSnapshotAs;
+                Stored.ToolTip = Words.SaveSnapshotTip;
+                prefix = SnapshotOnly ? Words.SnapshotPrefix : Words.MissingSnapshotPrefix;
             }
-            else if (HasSnapshot) prefix = "原图  ·  ";
+            else if (HasSnapshot) prefix = Words.ImagePrefix;
             string summary = prefix + result.Description + "  ·  " + DatabaseRow.Size(result.Size);
             string compact = Shown == null ? summary :
                 prefix + result.Description.Substring(result.Description.LastIndexOf('·') + 1).Trim();
@@ -173,7 +173,7 @@ public partial class FilePane : UserControl
             Picture.Source = result.Image;
             if (result.PdfBytes != null || result.Tiff != null)
             {
-                pageInfo = prefix + "PgUp / PgDn 翻页  ·  " + DatabaseRow.Size(result.Size);
+                pageInfo = prefix + Words.PageKeys + DatabaseRow.Size(result.Size);
                 if (result.Tiff != null) Pdf.Open(result.Tiff, startPage);
                 else Pdf.Open(result.PdfBytes!, startPage);
             }
@@ -191,12 +191,12 @@ public partial class FilePane : UserControl
         {
             if (request == source && IsLoaded) Status(error switch
             {
-                FileNotFoundException or DirectoryNotFoundException => "未找到原文件，仍可复制路径",
-                UnauthorizedAccessException => "没有权限读取此文件",
+                FileNotFoundException or DirectoryNotFoundException => Words.MissingFile,
+                UnauthorizedAccessException => Words.AccessDenied,
                 InvalidDataException invalid => invalid.Message,
-                IOException => "无法读取文件，请检查是否被占用",
-                _ => "无法显示此文件的内容"
-            }, "预览不可用");
+                IOException => Words.FileBusy,
+                _ => Words.CannotShowFile
+            }, Words.NoPreview);
         }
         finally
         {
@@ -211,7 +211,7 @@ public partial class FilePane : UserControl
         try
         {
             await panel.CopyInspection(frame.Picture, "", source.Token);
-            if (!source.IsCancellationRequested) Status("", $"第 {frame.Page + 1} 页已复制为图片", pageInfo);
+            if (!source.IsCancellationRequested) Status("", string.Format(Words.PageCopied, frame.Page + 1), pageInfo);
         }
         catch (Exception error)
         {

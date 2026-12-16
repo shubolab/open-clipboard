@@ -68,7 +68,7 @@ public partial class MainWindow
             if (source != null) return store.EditText(source.Id, source.Digest, value);
             var entry = value.Encode("Open Clipboard");
             if (store.Settings.ItemMiB != 0 && entry.Item.Cost > store.Settings.ItemMiB * 1024L * 1024L)
-                throw new InvalidDataException("文本超过单条大小上限。");
+                throw new InvalidDataException(Words.TextLimit);
             return store.Add(entry, group);
         });
         if (exiting) return;
@@ -81,7 +81,7 @@ public partial class MainWindow
         {
             if (Page.Content == null && source == null && Search.Text.Length == 0 && (group == null || group == ActiveGroup.Key))
                 Refresh(saved.Id);
-            Notice("文本已保存到历史");
+            Notice(Words.TextInHistory);
         }
     }
 

@@ -92,8 +92,8 @@ internal sealed class Row : INotifyPropertyChanged
     public string Caption => caption ??= Clip.Title.Length == 0 ? Original : Clip.Title + "  ·  " + Original;
     public string Original => original ??= Clip.Kind switch
     {
-        Kind.Image => $"{Clip.Width} × {Clip.Height} 像素",
-        Kind.Pdf => "PDF 文档  ·  " + DatabaseRow.Size(Clip.Cost),
+        Kind.Image => string.Format(Words.Pixels, Clip.Width, Clip.Height),
+        Kind.Pdf => Words.PdfPrefix + DatabaseRow.Size(Clip.Cost),
         Kind.Files or Kind.Link when Targets is { Count: > 0 } => Snippet(Targets.Caption(Terms), Terms),
         _ => Snippet(Clip.Text, Terms)
     };
@@ -162,7 +162,8 @@ internal sealed class Row : INotifyPropertyChanged
         }
     }
     public event PropertyChangedEventHandler? PropertyChanged;
-    public string Name => $"{Clip.KindName}，{Caption}，{Meta}，{When}";
+    public string Name => Words.IsChinese ? $"{Clip.KindName}，{Caption}，{Meta}，{When}" :
+        $"{Clip.KindName}, {Caption}, {Meta}, {When}";
     public Visibility PinVisible => Clip.Pinned ? Visibility.Visible : Visibility.Collapsed;
     public Brush? Swatch => Clip.Kind == Kind.Color
         ? new SolidColorBrush((Color)ColorConverter.ConvertFromString(TextOutput.Hex(Clip.Text))) : null;
@@ -205,15 +206,16 @@ internal sealed class Row : INotifyPropertyChanged
 
     private string FormatDate(DateTime date) =>
         date.Date == now.Date ? date.ToString("HH:mm")
-            : date.Date == now.Date.AddDays(-1) ? "昨天 " + date.ToString("HH:mm")
-            : date.ToString(date.Year == now.Year ? "M 月 d 日" : "yyyy/MM/dd");
+            : date.Date == now.Date.AddDays(-1) ? Words.YesterdayPrefix + date.ToString("HH:mm")
+            : date.ToString(date.Year == now.Year ? Words.ShortDate : "yyyy/MM/dd",
+                Words.IsChinese ? System.Globalization.CultureInfo.CurrentCulture : System.Globalization.CultureInfo.InvariantCulture);
 
     private string Describe(bool fileCard = false)
     {
         string source = DisplaySource(Clip.Source);
-        string kind = Targets is { Count: > 1 } ? $"{Targets.Count} 个{Clip.KindName}" : Clip.KindName;
-        if (Clip.HasFormatting && Clip.Kind != Kind.Text) kind += " · 富文本";
-        if (Clip.FileImages.Length > 0) kind += Clip.FileImages.Length == 1 ? " · 有快照" : $" · {Clip.FileImages.Length} 张快照";
+        string kind = Targets is { Count: > 1 } ? string.Format(Words.TargetCount, Targets.Count, Clip.KindName) : Clip.KindName;
+        if (Clip.HasFormatting && Clip.Kind != Kind.Text) kind += Words.RichSuffix;
+        if (Clip.FileImages.Length > 0) kind += Clip.FileImages.Length == 1 ? Words.SnapshotMark : string.Format(Words.SnapshotTotal, Clip.FileImages.Length);
         string description = string.IsNullOrEmpty(source) ? kind : $"{source}  ·  {kind}";
         if (fileCard)
         {
@@ -221,7 +223,7 @@ internal sealed class Row : INotifyPropertyChanged
                 description = kind + (Clip.Title != "" ? "  ·  " + Clip.Title : "") + (source != "" ? "  ·  " + source : "");
             else if (Clip.Title != "") description = Clip.Title + "  ·  " + description;
         }
-        return Clip.Hidden ? description + "  ·  首页已隐藏" : description;
+        return Clip.Hidden ? description + Words.HiddenSuffix : description;
     }
 
     public static string DisplaySource(string process) => SmartRule.SourceName(process);

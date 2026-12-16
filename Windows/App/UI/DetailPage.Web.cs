@@ -30,8 +30,8 @@ public partial class DetailPage
         Address.Visibility = Visibility.Collapsed;
         WebTools.Visibility = Visibility.Visible;
         ShowOrigin(uri);
-        WebState.Text = "加载后访问网站";
-        OpenWeb.ToolTip = "在默认浏览器中打开  Ctrl+O";
+        WebState.Text = Words.LoadVisitsSite;
+        OpenWeb.ToolTip = Words.OpenBrowserTip;
         SizeChanged += (_, _) => FitWeb();
         Loaded += async (_, _) =>
         {
@@ -52,7 +52,7 @@ public partial class DetailPage
         Summary.Visibility = small ? Visibility.Collapsed : Visibility.Visible;
         WebTools.Padding = small ? new Thickness(9, 5, 9, 5) : new Thickness(12, 9, 12, 9);
         WebTools.Margin = new Thickness(0, 0, 0, small ? 5 : 10);
-        OpenWeb.Content = ActualWidth < 346 ? "外部打开" : "浏览器打开";
+        OpenWeb.Content = ActualWidth < 346 ? Words.ExternalOpen : Words.OpenBrowser;
     }
 
     private void ShowOrigin(Uri address)
@@ -82,9 +82,9 @@ public partial class DetailPage
         automatic = auto;
         if (FindBar.IsVisible) CloseFind();
         WebError.Visibility = Visibility.Collapsed;
-        WebToggle.Content = "显示网址";
-        WebToggle.ToolTip = "关闭网页并返回原网址  F4";
-        WebState.Text = "正在加载…";
+        WebToggle.Content = Words.ShowUrl;
+        WebToggle.ToolTip = Words.BackToUrl;
+        WebState.Text = Words.Loading;
         if (!auto) WebToggle.Focus();
         else if (Body.IsKeyboardFocusWithin) { Focusable = true; Focus(); }
         ViewStyles(false);
@@ -104,7 +104,7 @@ public partial class DetailPage
                 if (busy) webTimeout?.Start();
                 WebSound.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
                 UpdateWebTitle();
-                WebState.Text = busy ? "正在加载…" : "临时会话";
+                WebState.Text = busy ? Words.Loading : Words.TemporarySession;
             };
             session.TitleChanged += () => { if (web == session) UpdateWebTitle(); };
             session.Failed += reason => { if (web == session) StopWeb(reason); };
@@ -112,7 +112,7 @@ public partial class DetailPage
             webTimeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(25) };
             webTimeout.Tick += (_, _) =>
             {
-                if (web == session) StopWeb("加载超时，请稍后重试或在浏览器中打开。");
+                if (web == session) StopWeb(Words.LoadTimeout);
             };
             webTimeout.Start();
             Matches.Visibility = Body.Visibility = FindButton.Visibility = Visibility.Collapsed;
@@ -122,7 +122,7 @@ public partial class DetailPage
         }
         catch (Exception)
         {
-            if (web == created) StopWeb("无法启动网页预览。请检查 Microsoft Edge WebView2 运行时，或在浏览器中打开。");
+            if (web == created) StopWeb(Words.WebViewMissing);
         }
     }
 
@@ -142,12 +142,12 @@ public partial class DetailPage
         WebTitle.Visibility = WebCard.Visibility = WebSound.Visibility = Visibility.Collapsed;
         WebTitle.ToolTip = null;
         AudioIcon.Kind = "Muted";
-        WebSound.ToolTip = "取消网页静音";
+        WebSound.ToolTip = Words.UnmutePage;
         Body.Visibility = FindButton.Visibility = Visibility.Visible;
         Matches.Visibility = terms.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        WebToggle.Content = message == null ? "加载网页" : "重试";
-        WebToggle.ToolTip = "用临时会话加载网页  F4";
-        WebState.Text = message == null ? "加载后访问网站" : "未加载";
+        WebToggle.Content = message == null ? Words.LoadPage : Words.Retry;
+        WebToggle.ToolTip = Words.LoadPageTip;
+        WebState.Text = message == null ? Words.LoadVisitsSite : Words.NotLoaded;
         WebError.Text = message ?? "";
         WebError.Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
         ShowOrigin(initialAddress);
@@ -160,9 +160,9 @@ public partial class DetailPage
         {
             web.Muted = !web.Muted;
             AudioIcon.Kind = web.Muted ? "Muted" : "Sound";
-            WebSound.ToolTip = web.Muted ? "取消网页静音" : "将网页静音";
+            WebSound.ToolTip = web.Muted ? Words.UnmutePage : Words.MutePage;
         }
-        catch (Exception) { StopWeb("网页连接已断开，请重试。"); }
+        catch (Exception) { StopWeb(Words.WebDisconnected); }
     }
 
     private bool HandleWebKey(KeyEventArgs e, Key key, ModifierKeys mods)
@@ -225,7 +225,7 @@ public partial class DetailPage
     {
         var title = SuggestedTitle;
         WebTitle.Visibility = title == null ? Visibility.Collapsed : Visibility.Visible;
-        WebTitle.ToolTip = title == null ? null : FileLabel.Tip("用网页标题命名  Ctrl+T\n" + title);
+        WebTitle.ToolTip = title == null ? null : FileLabel.Tip(Words.NameFromLink + title);
     }
 
     private void WebTitleClicked(object sender, RoutedEventArgs e) => BeginNaming();
@@ -236,7 +236,7 @@ public partial class DetailPage
         var item = naming = WebRow.Clip;
         webPanel.CancelTitle(item.Id);
         WebInput.Text = proposed;
-        NamingNote.Text = item.Title.Length == 0 ? "确认后保存到历史，原网址不变。" : "将替换当前标题「" + item.Title + "」";
+        NamingNote.Text = item.Title.Length == 0 ? Words.LinkTitleHelp : Words.ReplaceTitlePrefix + Words.Quoted(item.Title);
         NamingNote.ToolTip = FileLabel.Tip(NamingNote.Text);
         WebNaming.Visibility = Visibility.Visible;
         WebActions.Visibility = Visibility.Collapsed;
@@ -268,14 +268,14 @@ public partial class DetailPage
     {
         if (naming is not { } expected || webPanel == null || !WebNaming.IsEnabled) return;
         string value = WebInput.Text.Trim();
-        if (value.Length == 0) { NamingNote.Text = "请填写标题，或按 Esc 取消。"; WebInput.Focus(); return; }
+        if (value.Length == 0) { NamingNote.Text = Words.NeedTitle; WebInput.Focus(); return; }
         WebNaming.IsEnabled = false;
         try
         {
             await webPanel.ModifyLibrary(store => { store.Rename(expected, value); return true; });
             if (naming != expected || !IsVisible) return;
             EndNaming();
-            WebState.Text = "标题已保存";
+            WebState.Text = Words.SavedTitleOk;
         }
         catch (Exception error)
         {
@@ -299,8 +299,8 @@ public partial class DetailPage
             };
             menu.Items.Add(item);
         }
-        Add("使用默认浏览器打开", false);
-        Add("使用 Microsoft Edge 打开", true);
+        Add(Words.UseDefaultBrowser, false);
+        Add(Words.UseEdge, true);
         menu.IsOpen = true;
     }
 }

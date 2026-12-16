@@ -20,13 +20,13 @@ public partial class MainWindow
     internal void ManageExcludedApps()
     {
         if (choosingFile || exiting || !MayDiscard()) return;
-        ShowPage(new ExcludedAppsPage(this, preferences.Exclusions), "排除应用");
+        ShowPage(new ExcludedAppsPage(this, preferences.Exclusions), Words.ExcludeApps);
     }
 
     internal async Task<bool> SaveExcludedApps(ExcludedAppsPage page, string expected, string text)
     {
         if (exiting || choosingFile || Page.Content != page) return false;
-        if (expected != preferences.Exclusions) { Notice("列表已变化，请重新打开后再修改。"); return false; }
+        if (expected != preferences.Exclusions) { Notice(Words.ListChanged); return false; }
         var next = preferences.Clone();
         next.Exclusions = text;
         return await SavePreferences(next) && !exiting && Page.Content == page;
@@ -42,7 +42,7 @@ public partial class MainWindow
         {
             var picker = new OpenFileDialog
             {
-                Title = "选择应用程序", Filter = "Windows 应用程序 (*.exe)|*.exe",
+                Title = Words.SelectApplication, Filter = Words.ExecutableFilter,
                 Multiselect = true, RestoreDirectory = true, ValidateNames = true,
                 CheckFileExists = true, CheckPathExists = true
             };
@@ -61,7 +61,7 @@ public partial class MainWindow
         choosingFile = true;
         try
         {
-            var directory = FolderPicker.Choose(this, "选择要排除的文件夹");
+            var directory = FolderPicker.Choose(this, Words.ChooseExcludedFolder);
             return !exiting && Page.Content == editor ? directory : null;
         }
         catch (Exception error) { ShowFailure(error); return null; }
@@ -76,7 +76,7 @@ public partial class MainWindow
     private void ShowRules(string? highlight = null)
     {
         var page = new PrivacyPage(this, preferences);
-        ShowPage(page, "内容排除规则");
+        ShowPage(page, Words.ContentRules);
         page.Highlight(highlight);
     }
 
@@ -85,10 +85,10 @@ public partial class MainWindow
         bool editing = rule != null && preferences.Rules.Any(r => r.Id == rule.Id);
         if (!editing && preferences.Rules.Length >= Exclusion.Limit)
         {
-            Notice("已有 128 条规则，请先移除不再使用的规则。");
+            Notice(Words.RuleLimit);
             return;
         }
-        ShowPage(new ExclusionEditor(this, preferences.Rules, rule, fromHistory), editing ? "编辑排除规则" : "添加排除规则");
+        ShowPage(new ExclusionEditor(this, preferences.Rules, rule, fromHistory), editing ? Words.EditExclusion : Words.AddExclusion);
     }
 
     internal void SuggestRules(Row row)
@@ -96,25 +96,25 @@ public partial class MainWindow
         if (choosingFile || exiting || Page.Content != null) return;
         if (preferences.Rules.Length >= Exclusion.Limit)
         {
-            Notice("已有 128 条规则，请先移除不再使用的规则。");
+            Notice(Words.RuleLimit);
             return;
         }
         var options = RuleSuggestion.For(row.Clip, row.Targets?.Best ?? 0);
         if (options.Length == 0) { EditExclusion(fromHistory: true); return; }
-        ShowPage(new QuickRulePage(this, preferences.Rules, options, row), "添加排除规则");
+        ShowPage(new QuickRulePage(this, preferences.Rules, options, row), Words.AddExclusion);
     }
 
     internal void AddExclusions(ContextMenu menu, Row row, Action<Action> run, bool extended = false)
     {
-        var quick = new MenuItem { Header = "添加排除规则…", ToolTip = "从这条记录勾选多项条件。Alt + 右键或 Ctrl+Shift+F10 可编辑单项。" };
+        var quick = new MenuItem { Header = Words.AddExclusionMenu, ToolTip = Words.QuickRuleTip };
         quick.Click += (_, _) => run(() => SuggestRules(row));
         menu.Items.Add(quick);
         if (!extended) return;
-        var options = new MenuItem { Header = "排除规则" };
+        var options = new MenuItem { Header = Words.Exclusions };
         foreach (var candidate in RuleSuggestion.For(row.Clip, row.Targets?.Best ?? 0))
         {
             string title = candidate.Id.StartsWith("Format", StringComparison.Ordinal) ?
-                "格式 · " + candidate.Rule.Pattern : candidate.Label;
+                Words.FormatPrefix + candidate.Rule.Pattern : candidate.Label;
             var item = new MenuItem { Header = new TextBlock { Text = title, MaxWidth = 300,
                 TextTrimming = System.Windows.TextTrimming.CharacterEllipsis } };
             item.Click += (_, _) => run(() => EditExclusion(candidate.Rule, fromHistory: true));
@@ -143,7 +143,7 @@ public partial class MainWindow
             // The UI receives no text, image data or file paths.
             return (data.Outcome, data.Formats, data.Match);
         });
-        if (sequence != SystemClipboard.Sequence || preferences != settings) return ("剪贴板或规则已更新，请重试", [], null);
+        if (sequence != SystemClipboard.Sequence || preferences != settings) return (Words.ClipboardRuleChanged, [], null);
         return probe;
     }
 
@@ -151,7 +151,7 @@ public partial class MainWindow
     {
         if (!preferences.Rules.SequenceEqual(expected))
         {
-            Notice("规则已更改，请重新打开。");
+            Notice(Words.RuleChanged);
             return false;
         }
         var next = preferences.Clone();
@@ -165,30 +165,30 @@ public partial class MainWindow
         if (editor.FromHistory)
         {
             ShowHistory();
-            Notice("排除规则已保存");
+            Notice(Words.ExclusionSaved);
         }
         else
         {
             ShowRules(key);
-            ((PrivacyPage)Page.Content).Outcome.Text = "排除规则已保存";
+            ((PrivacyPage)Page.Content).Outcome.Text = Words.ExclusionSaved;
         }
     }
 
     internal async void TransferRules(bool import)
     {
-        const string filter = "Open Clipboard 内容排除规则 (*.json)|*.json";
+        string filter = Words.RuleFileFilter;
         var original = preferences.Rules;
         FileDialog dialog = import ? new OpenFileDialog
         {
-            Title = "导入内容排除规则", Filter = filter, CheckFileExists = true, Multiselect = false
+            Title = Words.ImportContentRules, Filter = filter, CheckFileExists = true, Multiselect = false
         } : new SaveFileDialog
         {
-            Title = "导出内容排除规则", Filter = filter, DefaultExt = ".json", AddExtension = true,
+            Title = Words.ExportContentRules, Filter = filter, DefaultExt = ".json", AddExtension = true,
             OverwritePrompt = true, FileName = "Open Clipboard Rules.json"
         };
         var result = await Transfer(this, dialog, "Shield", async (path, token) =>
         {
-            if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("请选择 .json 文件。");
+            if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException(Words.ChooseJson);
             if (import)
             {
                 var imported = await Task.Run(() =>
@@ -198,23 +198,23 @@ public partial class MainWindow
                 }, token);
                 var merged = RuleArchive.Merge(original, imported);
                 int added = merged.Length - original.Length;
-                return new TransferPlan($"新增 {added} 条规则，跳过 {imported.Length - added} 条重复条件",
-                    "现有规则和启用状态会保留。新规则从下次复制开始生效。",
-                    "跨平台导入后请核对进程名、目录、格式名和正则语法。仅导入你信任的文件。",
-                    "确认导入", async cancellation =>
+                return new TransferPlan(string.Format(Words.AddedRules, added, imported.Length - added),
+                    Words.KeepExistingRules,
+                    Words.CheckImportedRules,
+                    Words.ConfirmImport, async cancellation =>
                     {
                         cancellation.ThrowIfCancellationRequested();
-                        if (!await SaveRules(original, merged)) throw new InvalidOperationException("导入失败，请重试。");
-                        return $"已添加 {added} 条内容排除规则";
+                        if (!await SaveRules(original, merged)) throw new InvalidOperationException(Words.ImportFailed);
+                        return string.Format(Words.RulesImported, added);
                     });
             }
             bool replace = File.Exists(path);
-            return new TransferPlan($"导出 {original.Length} 条内容排除规则",
-                "包含规则名称、匹配条件与启用状态。不会导出历史记录、命中统计或单独的应用排除列表。",
-                "JSON 文件未加密，匹配条件可能含有私密文字。请妥善保存。", "确认导出", async cancellation =>
+            return new TransferPlan(string.Format(Words.ExportRuleCount, original.Length),
+                Words.RuleExportContents,
+                Words.RuleFileWarning, Words.ConfirmExport, async cancellation =>
                 {
                     await Task.Run(() => Exports.WriteFile(path, replace, stream => RuleArchive.Write(stream, original)), cancellation);
-                    return $"已导出 {original.Length} 条内容排除规则";
+                    return string.Format(Words.RuleExported, original.Length);
                 });
         });
         if (!exiting && result != null) Notice(result);

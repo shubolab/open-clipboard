@@ -13,29 +13,29 @@ public partial class MainWindow
     {
         if (choosingFile || exiting || Page.Content is not SettingsPage) return;
         if (desktop == null) diagnostics.Settings(false, preferences.Paused, false, false, preferences.AutoPaste);
-        ShowPage(new DiagnosticsPage(this, diagnostics), "本机诊断报告");
+        ShowPage(new DiagnosticsPage(this, diagnostics), Words.Diagnostics);
     }
 
     internal async Task<(string Message, string? Path)> SaveDiagnosticReport(DiagnosticLog.Snapshot report)
     {
-        if (exiting || choosingFile) return ("请稍后重试", null);
+        if (exiting || choosingFile) return (Words.TryShortly, null);
         choosingFile = true;
         try
         {
             var dialog = new SaveFileDialog
             {
-                Title = "导出本机诊断报告", Filter = "UTF-8 文本 (*.txt)|*.txt", DefaultExt = ".txt",
-                FileName = "Open Clipboard - 诊断报告 " + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt",
+                Title = Words.ExportDiagnostics, Filter = Words.TextFilter, DefaultExt = ".txt",
+                FileName = Words.ReportFilePrefix + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt",
                 AddExtension = true, OverwritePrompt = true, RestoreDirectory = true, ValidateNames = true
             };
-            if (dialog.ShowDialog(this) != true) return ("已取消导出", null);
+            if (dialog.ShowDialog(this) != true) return (Words.ExportCanceled, null);
             string fileName = dialog.FileName;
-            if (!fileName.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) return ("请另存为 TXT 文本", null);
+            if (!fileName.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) return (Words.SaveAsText, null);
             bool exists = File.Exists(fileName);
             await Task.Run(() => report.Export(fileName, exists));
-            return ("已导出诊断报告", fileName);
+            return (Words.ReportExported, fileName);
         }
-        catch (Exception) { return ("无法导出，请换个位置重试", null); }
+        catch (Exception) { return (Words.ExportFailed, null); }
         finally { choosingFile = false; }
     }
 }

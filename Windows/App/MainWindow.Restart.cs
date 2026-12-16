@@ -29,7 +29,7 @@ public partial class MainWindow
         if (exiting || choosingFile || restart == null || history.IsDemo) return;
         bool ok = ApplyRestart(preferences.OfferRestart);
         UpdateStatus();
-        Notice(ok ? restartActive ? "已开启意外退出提示" : "已关闭意外退出提示" : "Windows 暂时无法更改恢复设置");
+        Notice(ok ? restartActive ? Words.RestartEnabled : Words.RestartDisabled : Words.RestartUpdateError);
     }
 
     private void ReviewRestart()
@@ -37,7 +37,7 @@ public partial class MainWindow
         if (!CanSuggestRestart || choosingFile || exiting) return;
         Open();
         if (!inEditor && Page.Content is null or GuidePage or SettingsPage) SuggestRestart();
-        else Notice("请先完成当前操作，再查看恢复建议。");
+        else Notice(Words.FinishBeforeRestart);
     }
 
     internal async void SuggestRestart()
@@ -69,7 +69,7 @@ public partial class MainWindow
         if (await SavePreferences(next))
         {
             restartSuggestion = false;
-            Notice(answer == RestartChoice.Never ? "已关闭恢复建议，可在通用设置中更改" : "已开启意外退出提示");
+            Notice(answer == RestartChoice.Never ? Words.SuggestionOff : Words.RestartEnabled);
         }
     }
 }

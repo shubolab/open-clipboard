@@ -42,7 +42,7 @@ public partial class MainWindow
 
     internal static async Task<T> Present<T>(FrameworkElement workspace, ContentControl host, UserControl sheet, Task<T> completion)
     {
-        if (host.Content != null) throw new InvalidOperationException("请先完成当前操作。");
+        if (host.Content != null) throw new InvalidOperationException(Words.FinishCurrent);
         var focus = Keyboard.FocusedElement;
         workspace.IsEnabled = false;
         host.Content = sheet;
@@ -61,7 +61,7 @@ public partial class MainWindow
     {
         internal Window Owner { get; } = owner;
         internal string Title { get; } = title;
-        internal string Stage { get; set; } = "选择文件";
+        internal string Stage { get; set; } = Words.SelectFile;
         internal TransferSheet? Sheet { get; set; }
         internal TaskCompletionSource<bool> Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -75,7 +75,7 @@ public partial class MainWindow
         string? text = transfer == null ? null : transfer.Title + " · " + transfer.Stage;
         TransferProgress.Visibility = text != null && transfer?.Owner != this ? Visibility.Visible : Visibility.Collapsed;
         TransferStage.Text = TransferProgress.Visibility == Visibility.Visible ? text : "";
-        System.Windows.Automation.AutomationProperties.SetName(TransferProgress, TransferStage.Text + "，返回操作窗口");
+        System.Windows.Automation.AutomationProperties.SetName(TransferProgress, TransferStage.Text + Words.BackToProgress);
         database?.DisplayTransfer(transfer?.Owner == database ? null : text);
     }
 
@@ -113,7 +113,7 @@ public partial class MainWindow
     internal async Task<string?> RunTransfer(Window owner, string title, Func<TransferSheet?> choose)
     {
         if (exiting || requestingExit || ActivateFileTransfer()) return null;
-        if (choosingFile || writing) { ReportExport(owner, "请先完成当前操作。"); return null; }
+        if (choosingFile || writing) { ReportExport(owner, Words.FinishCurrent); return null; }
         pending?.Cancel();
         CancelSelection();
         choosingFile = true;
@@ -130,7 +130,7 @@ public partial class MainWindow
             var sheet = current.Sheet = choose();
             if (sheet == null || exiting || !owner.IsVisible) return null;
             sheet.StageChanged += Stage;
-            Stage("正在检查");
+            Stage(Words.Checking);
             if (owner is InspectorWindow viewer) return await Present(viewer.Workspace, viewer.TransferHost, sheet);
             return owner is DatabaseWindow data
                 ? await Present(data.Workspace, data.TransferHost, sheet)
@@ -151,7 +151,7 @@ public partial class MainWindow
     {
         var dialog = new OpenFileDialog
         {
-            Title = "逐行导入文本", Filter = "UTF-8 文本 (*.txt)|*.txt|所有文件 (*.*)|*.*",
+            Title = Words.ImportTextLines, Filter = Words.LineFilter,
             CheckFileExists = true, Multiselect = false
         };
         var result = await Transfer(owner, dialog, "Text", (path, token) => PrepareTextImport(path, group, token));
@@ -170,15 +170,15 @@ public partial class MainWindow
         var batch = await Task.Run(() => TextLines.Read(path, token, limit), token);
         var known = new HashSet<string>(items.Select(c => c.Digest));
         int existing = batch.Items.Count(c => known.Contains(c.Digest));
-        string destination = group.CanAdd ? "「" + group.Label + "」" : "全部历史";
-        return new TransferPlan($"导入 {batch.Items.Length:N0} 条到{destination}",
-            $"预计新增 {batch.Items.Length - existing:N0} 条，合并已有内容 {existing:N0} 条。\n已忽略空行和 {batch.DuplicateCount:N0} 个重复行。",
-            "按原文顺序导入。已有内容会更新时间并保留标题和原分组。" +
-            (group.Smart ? "智能分组只显示符合条件的记录。" : ""),
-            "确认导入", cancel => ApplyImport(() => history.ImportLines(batch, group.Key, cancel)));
+        string destination = group.CanAdd ? Words.Quoted(group.Label) : Words.AllHistory;
+        return new TransferPlan(string.Format(Words.ImportInto, batch.Items.Length, destination),
+            string.Format(Words.LineSummary, batch.Items.Length - existing, existing, batch.DuplicateCount),
+            Words.LineHelp +
+            (group.Smart ? Words.SmartOnly : ""),
+            Words.ConfirmImport, cancel => ApplyImport(() => history.ImportLines(batch, group.Key, cancel)));
     }
 
-    private const string ArchiveFilter = "Open Clipboard 本机归档 (*.ocwin)|*.ocwin";
+    private static string ArchiveFilter => Words.BackupFilter;
 
     // Called by background export jobs. Keep disk I/O off the clipboard
     // queue and fetch at most one original attachment at a time.
@@ -186,7 +186,7 @@ public partial class MainWindow
     {
         var entry = worker.Run(() => history.GetFull(clip)).GetAwaiter().GetResult();
         if (entry.Item.Digest != clip.Digest)
-            throw new InvalidOperationException("记录已改变，请重新导出。");
+            throw new InvalidOperationException(Words.ChangedExport);
         return entry;
     }
 
@@ -194,25 +194,25 @@ public partial class MainWindow
     {
         var dialog = new SaveFileDialog
         {
-            Title = "导出本机归档", Filter = ArchiveFilter, DefaultExt = ".ocwin", AddExtension = true,
+            Title = Words.ExportLocal, Filter = ArchiveFilter, DefaultExt = ".ocwin", AddExtension = true,
             OverwritePrompt = true, FileName = "Open Clipboard " + DateTime.Now.ToString("yyyy-MM-dd HHmmss") + ".ocwin"
         };
         var result = await Transfer(owner, dialog, "Shield", (path, _) =>
         {
             if (!path.EndsWith(".ocwin", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("请将归档保存为 .ocwin 文件。");
+                throw new InvalidDataException(Words.BackupExtension);
             bool replace = File.Exists(path);
             var clips = items;
             var plan = groups;
             var count = clips.Length;
-            return Task.FromResult(new TransferPlan($"备份 {count:N0} 条记录和 {plan.Length} 个分组",
-                $"含 {clips.Count(c => c.Pinned):N0} 条置顶和 {clips.Count(c => c.Hidden):N0} 条首页隐藏记录。\n保留标题、分组顺序、原始格式、文件路径和 {clips.Sum(c => c.FileImages.Length):N0} 张图片快照。",
-                "使用本机当前 Windows 账户加密。请妥善保存，重装系统或更换账户后可能无法恢复。",
-                "确认导出", async token =>
+            return Task.FromResult(new TransferPlan(string.Format(Words.BackupSummary, count, plan.Length),
+                string.Format(Words.BackupDetails, clips.Count(c => c.Pinned), clips.Count(c => c.Hidden), clips.Sum(c => c.FileImages.Length)),
+                Words.BackupSecurity,
+                Words.ConfirmExport, async token =>
                 {
                     await Task.Run(() => Exports.WriteFile(path, replace, stream =>
                         ArchiveFile.Write(stream, plan, clips, ExportAttachment, token)), token);
-                    return $"已导出 {count:N0} 条记录";
+                    return string.Format(Words.ExportedCount, count);
                 }));
         });
         if (result != null && owner == this && !exiting) Notice(result);
@@ -223,7 +223,7 @@ public partial class MainWindow
     {
         var dialog = new OpenFileDialog
         {
-            Title = "导入本机归档", Filter = ArchiveFilter, CheckFileExists = true, Multiselect = false
+            Title = Words.ImportLocal, Filter = ArchiveFilter, CheckFileExists = true, Multiselect = false
         };
         var result = await Transfer(owner, dialog, "Shield", async (path, token) =>
         {
@@ -238,11 +238,11 @@ public partial class MainWindow
             var cutoff = preferences.Cutoff(DateTime.UtcNow);
             int expired = archive.Entries.Count(e => !e.Item.Protected && !known.Contains(e.Item.Digest) && e.Item.CopiedUtc < cutoff);
             int snapshots = archive.Entries.Sum(e => e.Item.FileImages.Length);
-            return new TransferPlan($"合并 {total:N0} 条记录和 {archive.Groups.Length} 个分组",
-                $"归档时间  {archive.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}\n预计新增 {total - merged:N0} 条，合并已有内容 {merged:N0} 条。含 {snapshots:N0} 张图片快照。",
-                "保留本地标题和设置。重复内容合并分组与置顶状态。" +
-                (expired == 0 ? "" : $"其中 {expired:N0} 条已超过保留时长，下次清理将被移除。"),
-                "确认合并", cancel => ApplyImport(() => history.ImportArchive(archive, cancel)));
+            return new TransferPlan(string.Format(Words.MergeSummary, total, archive.Groups.Length),
+                string.Format(Words.MergeDetails, archive.CreatedUtc.ToLocalTime(), total - merged, merged, snapshots),
+                Words.MergeHelp +
+                (expired == 0 ? "" : string.Format(Words.PurgeWarning, expired)),
+                Words.ConfirmMerge, cancel => ApplyImport(() => history.ImportArchive(archive, cancel)));
         });
         if (result != null && owner == this && !exiting) Notice(result);
         return result;

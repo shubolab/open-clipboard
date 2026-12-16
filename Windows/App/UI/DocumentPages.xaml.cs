@@ -51,9 +51,9 @@ public partial class DocumentPages : UserControl
         pages = count;
         tiff = count != 0;
         string type = FormatName.Text = tiff ? "TIFF" : "PDF";
-        AutomationProperties.SetName(PageImage, type + " 当前页");
-        AutomationProperties.SetName(Previous, "上一页 " + type);
-        AutomationProperties.SetName(Next, "下一页 " + type);
+        AutomationProperties.SetName(PageImage, type + Words.CurrentPageSuffix);
+        AutomationProperties.SetName(Previous, Words.PreviousPagePrefix + type);
+        AutomationProperties.SetName(Next, Words.NextPagePrefix + type);
         ShowPage(Math.Max(0, pages > 0 ? Math.Min(page, pages - 1) : page));
     }
 
@@ -82,7 +82,7 @@ public partial class DocumentPages : UserControl
         PageImage.Source = null;
         Message.Visibility = Progress.Visibility = Visibility.Visible;
         Retry.Visibility = Visibility.Collapsed;
-        Explanation.Text = $"正在渲染第 {index + 1} 页…";
+        Explanation.Text = string.Format(Words.RenderingPage, index + 1);
         UpdateButtons();
         try
         {
@@ -91,7 +91,7 @@ public partial class DocumentPages : UserControl
             {
                 var frame = await ArtworkProcess.ReadPage(document, index, source.Token, tiff: true);
                 if (request != source) return;
-                if (frame.Pages != pages) throw new InvalidDataException("TIFF 页数不匹配。");
+                if (frame.Pages != pages) throw new InvalidDataException(Words.TiffMismatch);
                 result = new PageFrame(index, frame.Pages, frame.Picture);
             }
             else result = await PdfRenderer.Render(document, index, source.Token);
@@ -107,7 +107,7 @@ public partial class DocumentPages : UserControl
             if (request != source) return;
             Progress.Visibility = Visibility.Collapsed;
             Retry.Visibility = Visibility.Visible;
-            Explanation.Text = error is InvalidDataException ? error.Message : FormatName.Text + " 预览暂不可用。";
+            Explanation.Text = error is InvalidDataException ? error.Message : FormatName.Text + Words.PreviewUnavailable;
         }
         finally
         {

@@ -34,17 +34,17 @@ public partial class MainWindow
         TabBar.Visibility = sidebar ? Visibility.Collapsed : Visibility.Visible;
         TabRow.Height = new GridLength(sidebar ? 13 : 55);
         SidebarButton.Visibility = home && RoomForSidebar && ActualWidth >= 410 ? Visibility.Visible : Visibility.Collapsed;
-        SidebarButton.ToolTip = (sidebar ? "隐藏" : "显示") + "分组侧栏  Ctrl+B";
+        SidebarButton.ToolTip = (sidebar ? Words.Hide : Words.Show) + Words.SidebarShortcut;
         WindowMode.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
         ModeIcon.Kind = standalone ? "Collapse" : "Expand";
-        string modeAction = !standalone ? "打开独立窗口" : returnTarget != null && preferences.AutoPaste ?
-            "切回浮窗后可粘贴至上一个应用" : "切换到浮窗";
+        string modeAction = !standalone ? Words.Standalone : returnTarget != null && preferences.AutoPaste ?
+            Words.FloatHint : Words.Float;
         WindowMode.ToolTip = modeAction + "  Ctrl+Shift+Space";
         System.Windows.Automation.AutomationProperties.SetName(WindowMode, modeAction);
         WindowCommands.Visibility = standalone && ActualWidth >= 450 ? Visibility.Visible : Visibility.Collapsed;
         bool maximized = WindowState == WindowState.Maximized;
         MaximizeIcon.Kind = maximized ? "Restore" : "Maximize";
-        Maximize.ToolTip = maximized ? "向下还原" : "最大化";
+        Maximize.ToolTip = maximized ? Words.RestoreDown : Words.Maximize;
         if (sidebar) CountSidebar();
         else if (changed && countWork != null)
         {
@@ -111,7 +111,7 @@ public partial class MainWindow
     {
         if (!RoomForSidebar)
         {
-            Notice("拉宽独立窗口即可使用分组侧栏");
+            Notice(Words.WidenHint);
             return;
         }
         pending?.Cancel();
@@ -221,8 +221,9 @@ public partial class MainWindow
                 var count = sideCounts[plan[i].Key].Text = values[i].ToString("N0");
                 if (SideTabs.Children[i] is Button tab)
                 {
-                    tab.ToolTip = TabHint(plan[i]) + "  ·  " + count + " 条";
-                    System.Windows.Automation.AutomationProperties.SetItemStatus(tab, count + " 条");
+                    string description = Words.CountClips(values[i]);
+                    tab.ToolTip = TabHint(plan[i]) + "  ·  " + description;
+                    System.Windows.Automation.AutomationProperties.SetItemStatus(tab, description);
                 }
             }
         }

@@ -51,7 +51,7 @@ public partial class MainWindow
             if (current == null) { CancelPreviewDrag(); return; }
             var row = new Row(current, Results.Terms(Search.Text), DateTime.Now);
             previewCue = new DragCue(Surface, row, 1, false);
-            previewCue.Card.Amount.Text = "独立预览";
+            previewCue.Card.Amount.Text = Words.DetachedPreview;
             previewCue.Card.Pill.Visibility = Visibility.Visible;
         }
         previewCue.Position(true);
@@ -83,7 +83,7 @@ public partial class MainWindow
     {
         if (Busy || Page.Content is not DetailPage { Editing: false, ItemId: long id } detail) return;
         var current = items.FirstOrDefault(c => c.Id == id && c.Digest == detail.Digest);
-        if (current == null) { Notice("内容已变化，请重新选择。"); return; }
+        if (current == null) { Notice(Words.ContentChanged); return; }
         PinPreview(new Row(current, Results.Terms(Search.Text), DateTime.Now), this, detail, drop);
     }
 
@@ -103,8 +103,8 @@ public partial class MainWindow
         if (choosingFile || exiting || writing) return;
         if (!items.Any(c => c.Id == row.Clip.Id && c.Digest == row.Clip.Digest))
         {
-            if (origin is DatabaseWindow data) data.Notice("内容已变化，请重新选择。");
-            else Notice("内容已变化，请重新选择。");
+            if (origin is DatabaseWindow data) data.Notice(Words.ContentChanged);
+            else Notice(Words.ContentChanged);
             return;
         }
         pending?.Cancel();

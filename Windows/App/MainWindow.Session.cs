@@ -62,7 +62,7 @@ public partial class MainWindow
         if (choosingFile || inEditor || menuOpen || Page.Content is ExcludedAppsPage { Dirty: true }
             or ShortcutPage { Recording: true } || draggedRows != null || draggedTab != null)
         {
-            if (IsVisible) Notice("请先完成当前操作，再打开条目链接。");
+            if (IsVisible) Notice(Words.FinishBeforeLink);
             return;
         }
         pending?.Cancel();

@@ -20,9 +20,9 @@ public partial class DetailPage
         PdfCard.Visibility = Visibility.Visible;
         Pdf = new DocumentPages();
         Length.Text = "PDF  ·  " + DatabaseRow.Size(item.Cost);
-        Export.ToolTip = "保存原始 PDF  Ctrl+S";
-        Commit.ToolTip = CopyRecord.ToolTip = "复制整份 PDF";
-        DocumentNotice("正在读取 PDF…");
+        Export.ToolTip = Words.SavePdfTip;
+        Commit.ToolTip = CopyRecord.ToolTip = Words.CopyPdf;
+        DocumentNotice(Words.ReadingPdf);
     }
 
     private void DocumentNotice(string text)
@@ -76,7 +76,7 @@ public partial class DetailPage
             try
             {
                 await panel.CopyInspection(frame.Picture, "", copying.Token);
-                if (!copying.IsCancellationRequested) Length.Text = $"已复制第 {frame.Page + 1} 页图片";
+                if (!copying.IsCancellationRequested) Length.Text = string.Format(Words.CopiedPage, frame.Page + 1);
             }
             catch (Exception error)
             {

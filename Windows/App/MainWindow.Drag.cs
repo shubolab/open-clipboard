@@ -93,7 +93,7 @@ public partial class MainWindow
                 var snapshot = items;
                 var wanted = new System.Collections.Generic.HashSet<long>(ids);
                 var selected = List.Items.Cast<Row>().Where(r => wanted.Contains(r.Clip.Id)).Select(r => r.Clip).ToArray();
-                if (!selected.Select(c => c.Id).SequenceEqual(ids)) { Notice("选区已变化，请重新选择。"); return; }
+                if (!selected.Select(c => c.Id).SequenceEqual(ids)) { Notice(Words.SelectionChanged); return; }
                 if (DragData.Supports(selected))
                 {
                     int gesture = mouseGesture;
@@ -120,10 +120,10 @@ public partial class MainWindow
                         : DragData.FromSnapshot(selected, plain, Valid, AttachmentBytes);
                     using var cue = new DragCue(Surface, row, ids.Length, plain);
                     NativeDrag.Copy(data, Valid, cue.Position);
-                    if (data.Invalidated || !Valid()) Notice("选区已变化或无法读取，请重试。");
+                    if (data.Invalidated || !Valid()) Notice(Words.UnreadableSelection);
                     return;
                 }
-                Notice("此选区仅支持面板内拖动。可分批拖出同类记录。");
+                Notice(Words.LocalDrag);
             }
 
             // Groups and mixed selections stay inside this panel. No record
@@ -140,7 +140,7 @@ public partial class MainWindow
             }
             else DragDrop.DoDragDrop(source, marker, DragDropEffects.Move);
         }
-        catch (System.Runtime.InteropServices.COMException) { Notice("拖放未完成，请重试。"); }
+        catch (System.Runtime.InteropServices.COMException) { Notice(Words.DragFailed); }
         catch (Exception error) { ShowFailure(error); }
         finally
         {
@@ -173,7 +173,7 @@ public partial class MainWindow
             if (members.Length != ids.Count || !List.SelectRows(members))
             {
                 draggedRows = null;
-                Notice("选区已变化，请重新选择。");
+                Notice(Words.SelectionChanged);
                 return;
             }
         }
@@ -228,6 +228,6 @@ public partial class MainWindow
         // it before replacing the view and reselect by the dragged IDs.
         if (List.IsKeyboardFocusWithin) Search.Focus();
         if (await Update(() => history.SetOrder(key, reordered), moved[0], offset: Scroller?.VerticalOffset, reselect: moved))
-            Notice("已更新分组内的顺序");
+            Notice(Words.OrderSaved);
     }
 }

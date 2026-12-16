@@ -59,7 +59,7 @@ public partial class MainWindow
         var entry = history.Get(item.Id);
         token.ThrowIfCancellationRequested();
         if (entry.Item.Digest != item.Digest || entry.Image == null)
-            throw new InvalidOperationException("图片已变化，请重新选择。");
+            throw new InvalidOperationException(Words.ImageChanged);
         return Pictures.Decode(entry.Image, 1920);
     });
 
@@ -68,14 +68,14 @@ public partial class MainWindow
         token.ThrowIfCancellationRequested();
         var entry = history.Get(item.Id);
         if (entry.Item.Digest != item.Digest || entry.Pdf == null)
-            throw new InvalidOperationException("PDF 已变化，请重新选择。");
+            throw new InvalidOperationException(Words.PdfChanged);
         token.ThrowIfCancellationRequested();
         return entry.Pdf;
     });
 
     internal async Task CopyLibrary(Core.Clip[] selected, bool? plain, OutputFormat? style, CancellationToken token)
     {
-        if (writing) throw new InvalidOperationException("正在使用剪贴板，请稍后再试。");
+        if (writing) throw new InvalidOperationException(Words.ClipboardBusy);
         var sequence = SystemClipboard.Sequence;
         var ids = selected.Select(c => c.Id).ToArray();
         bool asText = (plain ?? preferences.PlainText) && selected.Any(item => item.Editable);

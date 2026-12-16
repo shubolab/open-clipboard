@@ -66,7 +66,7 @@ public partial class MainWindow
             if (Stale() || QuickQuery() != query || groups != snapshot.Groups) return;
             if (result == null)
             {
-                if (shown) Notice("没有可用的记录，剪贴板已保留。");
+                if (shown) Notice(Words.NoClipAvailable);
                 return;
             }
             pending = null;

@@ -38,7 +38,7 @@ public partial class MainWindow : Window
     private long? SelectedId => Selected?.Clip.Id;
     private string Shortcut => desktop?.Shortcut ?? preferences.HotKey;
     private bool CanPaste => !standalone && (editorTarget?.CanInsert == true || target?.Available == true) && preferences.AutoPaste;
-    private string TargetName => editorTarget != null ? "文本编辑器" : Row.DisplaySource(SystemClipboard.ProcessName(target?.Handle ?? IntPtr.Zero)) is { Length: > 0 } name ? name : "上一个应用";
+    private string TargetName => editorTarget != null ? Words.TextEditor : Row.DisplaySource(SystemClipboard.ProcessName(target?.Handle ?? IntPtr.Zero)) is { Length: > 0 } name ? name : Words.LastApp;
     private Tray? tray;
     private Desktop? desktop;
     private IntPtr handle;
@@ -84,9 +84,9 @@ public partial class MainWindow : Window
         InitializeComponent();
         if (history.IsDemo)
         {
-            Title = "Open Clipboard · 示例空间";
-            Heading.Text = "示例空间";
-            Heading.ToolTip = "历史和设置仅在本次运行中有效。复制和粘贴会写入系统剪贴板。";
+            Title = Words.DemoTitle;
+            Heading.Text = Words.Demo;
+            Heading.ToolTip = Words.DemoHelp;
         }
         List.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) =>
         {
@@ -432,8 +432,8 @@ public partial class MainWindow : Window
         UpdateStatus();
         if (link != null) return;
         if (Shortcut != preferences.HotKey)
-            Notice(Shortcut == "" ? "快捷键已被占用，请从托盘打开" : "当前使用 " + Shortcut);
-        else if (history.IsDemo && !transient) Notice("示例在退出时清空，复制会写入系统剪贴板");
+            Notice(Shortcut == "" ? Words.HotkeyConflict : Words.FallbackKey + Shortcut);
+        else if (history.IsDemo && !transient) Notice(Words.DemoToast);
     }
 
     private void Dismiss(long[]? confirmed = null)
@@ -481,7 +481,7 @@ public partial class MainWindow : Window
         if (changingLogin)
         {
             quitAfterLogin = true;
-            Notice("启动项设置完成后将退出");
+            Notice(Words.QuitAfterLogin);
             return;
         }
         if (markup != null)
@@ -522,8 +522,8 @@ public partial class MainWindow : Window
         UpdateGroupKeys();
         Footer.Visibility = preferences.HideFooter ? Visibility.Collapsed : Visibility.Visible;
         RecordDot.SetResourceReference(ShapeFill, preferences.Paused ? "Amber" : "Success");
-        RecordStatus.Text = preferences.Paused ? "已暂停" : "记录中";
-        RecordButton.ToolTip = preferences.Paused ? "继续记录剪贴板" : "暂停记录剪贴板";
+        RecordStatus.Text = preferences.Paused ? Words.PausedShort : Words.Recording;
+        RecordButton.ToolTip = preferences.Paused ? Words.ResumeClipboard : Words.PauseClipboard;
         System.Windows.Automation.AutomationProperties.SetName(RecordButton, (string)RecordButton.ToolTip);
         tray?.Update(Shortcut, preferences.Paused, ActiveBinding(GlobalAction.Pause), ActiveBinding(GlobalAction.ClearClipboard),
             ActiveBinding(GlobalAction.Inspector), preferences.Watch);
@@ -532,14 +532,14 @@ public partial class MainWindow : Window
         if (Page.Content is PrivacyPage rules) rules.Sync(preferences);
         if (Page.Content is GuidePage guide) guide.Sync(preferences);
         string? destination = CanPaste ? TargetName : null;
-        ConfirmVerb.Text = destination == null ? "复制" : "粘贴至 " + destination;
-        ConfirmVerb.ToolTip = destination == null ? "复制到剪贴板" : ConfirmVerb.Text;
+        ConfirmVerb.Text = destination == null ? Words.Copy : Words.PasteToPrefix + destination;
+        ConfirmVerb.ToolTip = destination == null ? Words.CopyClipboard : ConfirmVerb.Text;
         FitFooter();
         if (Page.Content is DetailPage detail) detail.SetDestination(destination);
         if (Topmost) StayButton.SetResourceReference(BackgroundProperty, "AccentSoft"); else StayButton.ClearValue(BackgroundProperty);
         StayButton.SetResourceReference(ForegroundProperty, Topmost ? "Accent" : "Secondary");
-        StayButton.ToolTip = standalone ? (Topmost ? "取消窗口置顶" : "窗口置顶") :
-            (Topmost ? "取消固定浮窗" : "保持浮窗打开");
+        StayButton.ToolTip = standalone ? (Topmost ? Words.UnpinWindow : Words.PinnedWindow) :
+            (Topmost ? Words.Unstick : Words.Sticky);
         System.Windows.Automation.AutomationProperties.SetName(StayButton, (string)StayButton.ToolTip);
     }
 
@@ -554,8 +554,8 @@ public partial class MainWindow : Window
         }
         else if (show || Activity.Visibility == Visibility.Visible)
         {
-            Activity.Text = reading > 0 ? "正在读取剪贴板…" : writing ? pasteProgress ?? "正在加载条目…" :
-                Search.Text.Trim().Length > 0 ? "正在搜索…" : "正在加载历史…";
+            Activity.Text = reading > 0 ? Words.ReadingClipboard : writing ? pasteProgress ?? Words.LoadingClip :
+                Search.Text.Trim().Length > 0 ? Words.Searching : Words.LoadingHistory;
             Activity.Visibility = Visibility.Visible;
         }
         else if (!activityDelay.IsEnabled) activityDelay.Start();
@@ -639,7 +639,7 @@ public partial class MainWindow : Window
         {
             CancelSelection(keepDigit: true);
             List.UnselectAll();
-            Notice(holdViewport ? "选中的记录已变化，请重新选择。" : "上次选中的记录已变化，请重新选择。");
+            Notice(holdViewport ? Words.SelectedChanged : Words.LastClipChanged);
         }
         else RestoreRows(rows, select, group, reversed);
         if (resumeOffset != null) RestoreOffset(resumeOffset.Value, version);
@@ -653,23 +653,23 @@ public partial class MainWindow : Window
     private void UpdateEmpty(string query)
     {
         bool help = query.Length == 0 && filter == Filter.All;
-        string key = Shortcut.Length == 0 ? "点击托盘图标" : "按 " + Shortcut;
-        EmptyTitle.Text = query.Length > 0 ? "没有匹配的记录"
-            : !help ? filter == Filter.Pinned ? "还没有置顶内容" : "「" + ActiveGroup.Label + "」暂无记录"
-            : preferences.Paused ? "已暂停记录" : "剪贴板还是空的";
-        EmptyText.Text = query.Length > 0 ? "试试更短的关键词，或清除当前搜索。"
-            : !help ? filter == Filter.Pinned ? "选中常用内容按 Ctrl + P，就能在这里快速找到。" : ActiveGroup.Regular ? "将记录拖到分组，或在这里按 Ctrl + N 新建文本。" : "符合筛选条件的记录会自动出现在这里。"
-            : preferences.Paused ? "继续记录后，新的复制内容会保存在本机。"
-            : "复制文字、图片或文件后，\n" + key + " 随时找回。";
+        string key = Shortcut.Length == 0 ? Words.ClickTray : Words.PressPrefix + Shortcut;
+        EmptyTitle.Text = query.Length > 0 ? Words.NoMatches
+            : !help ? filter == Filter.Pinned ? Words.NoPinsYet : Words.Quoted(ActiveGroup.Label) + Words.EmptyGroupSuffix
+            : preferences.Paused ? Words.Paused : Words.NoHistory;
+        EmptyText.Text = query.Length > 0 ? Words.SearchHint
+            : !help ? filter == Filter.Pinned ? Words.PinEmptyHint : ActiveGroup.Regular ? Words.AddEmptyHint : Words.SmartEmptyHint
+            : preferences.Paused ? Words.ResumeHint
+            : Words.FirstCopyHelp + key + Words.RetrieveHelp;
         if (ClipLink.Exact(query, history.IsDemo) is long id)
         {
-            EmptyTitle.Text = id == 0 ? "链接属于另一个空间" : "没有找到这条记录";
-            EmptyText.Text = id == 0 ? "示例空间与本机历史的链接不能混用。" : filter == Filter.All ?
-                "请在原来的本机历史中打开，或检查记录是否已删除。" : "当前分组中没有这个编号，试试在「全部」中查找。";
+            EmptyTitle.Text = id == 0 ? Words.DifferentWorkspace : Words.MissingClip;
+            EmptyText.Text = id == 0 ? Words.WorkspaceHelp : filter == Filter.All ?
+                Words.MissingClipHelp : Words.MissingIdHelp;
         }
         EmptyTitle.ToolTip = EmptyTitle.Text;
-        EmptyButton.Content = query.Length > 0 ? "清除搜索" : !help ? "查看全部"
-            : preferences.Paused ? "继续记录" : "添加示例体验";
+        EmptyButton.Content = query.Length > 0 ? Words.ClearSearch : !help ? Words.ViewAll
+            : preferences.Paused ? Words.Resume : Words.TrySamples;
         AdjustEmpty();
     }
 
@@ -759,7 +759,7 @@ public partial class MainWindow : Window
         if (tray != null && !IsVisible) { tray.Notice(text); return; }
         ToastText.Text = text;
         undo = revert;
-        UndoButton.Content = "撤销";
+        UndoButton.Content = Words.Undo;
         UndoButton.Visibility = revert != null ? Visibility.Visible : Visibility.Collapsed;
         Toast.Visibility = Visibility.Visible;
         toastTimer.Interval = TimeSpan.FromSeconds(undo == null ? 2.6 : 12);
@@ -782,7 +782,7 @@ public partial class MainWindow : Window
         {
             ClearNotice();
             if (CanUndoSamples && IsVisible && Page.Content == null)
-                Notice("可撤销刚创建的示例", UndoSamples);
+                Notice(Words.UndoSamplesHelp, UndoSamples);
         }
     }
 

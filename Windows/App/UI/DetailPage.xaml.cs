@@ -57,7 +57,7 @@ public partial class DetailPage : UserControl
         Summary.Visibility = row == null || (Local != null && ActualHeight < 376) || (initialAddress != null && ActualHeight < 345) ? Visibility.Collapsed : Visibility.Visible;
         Info.Text = row == null ? "" : row.Clip.Title == "" ? row.Meta : row.Clip.Title + "  ·  " + row.Meta;
         Info.ToolTip = Info.Text;
-        DetachHandle.ToolTip = Info.Text + "\n拖动到想要的位置，松开后打开独立预览  Ctrl+Shift+P";
+        DetachHandle.ToolTip = Info.Text + Words.DragOutTip;
         copiedUtc = row?.Clip.CopiedUtc;
         RefreshTime();
         if (row != null) Local?.UpdateClip(row.Clip);
@@ -148,11 +148,11 @@ public partial class DetailPage : UserControl
         if (targets != null)
         {
             Address.Visibility = Visibility.Visible;
-            FirstPage.ToolTip = "第一项";
-            PrevPage.ToolTip = "上一项  ←";
-            NextPage.ToolTip = "下一项  →";
-            LastPage.ToolTip = "最后一项";
-            PageChoice.ToolTip = targets.Files ? "选择组内文件" : "选择组内链接";
+            FirstPage.ToolTip = Words.FirstItem;
+            PrevPage.ToolTip = Words.PreviousItem;
+            NextPage.ToolTip = Words.NextItem;
+            LastPage.ToolTip = Words.LastItem;
+            PageChoice.ToolTip = targets.Files ? Words.SelectGroupFile : Words.SelectGroupUrl;
             AddressIcon.Kind = targets.Files ? "Files" : "Link";
         }
         else
@@ -176,7 +176,7 @@ public partial class DetailPage : UserControl
             Body.MaxHeight = 64;
             Body.FontSize = 13;
             Body.Padding = new Thickness(11, 8, 11, 8);
-            FindHint.Text = targets.Files ? "在路径中查找" : "在标题、说明和网址中查找";
+            FindHint.Text = targets.Files ? Words.FindInPaths : Words.FindInLinks;
             FindButton.ToolTip = FindHint.Text + "  Ctrl+F";
         }
         (int start, int length) = resume ? from!.Selection : (0, 0);
@@ -199,9 +199,9 @@ public partial class DetailPage : UserControl
             Highlights.Observe(Body, RichBody);
         initial = Body.Text;
         terms = !editing && row != null ? row.Terms : [];
-        Commit.Content = editing ? "保存" : "复制";
-        Commit.ToolTip = editing ? "Ctrl + Enter" : "按原格式复制整条记录";
-        if (editing && row?.Clip.HasFormatting == true) Info.Text = "修改后将保存为纯文本";
+        Commit.Content = editing ? Words.Save : Words.Copy;
+        Commit.ToolTip = editing ? "Ctrl + Enter" : Words.CopyOriginalTip;
+        if (editing && row?.Clip.HasFormatting == true) Info.Text = Words.EditsPlain;
         Edit.Visibility = !editing && row?.Clip.Editable == true ? Visibility.Visible : Visibility.Collapsed;
         Share.Visibility = Export.Visibility = editing ? Visibility.Collapsed : Visibility.Visible;
         UpdateLength();
@@ -212,14 +212,14 @@ public partial class DetailPage : UserControl
             HexCode.Text = TextOutput.Hex(row.Clip.Text);
             RgbCode.Text = TextOutput.Rgb(row.Clip.Text);
             Body.Visibility = Visibility.Collapsed;
-            Length.Text = "原文  " + row.Clip.Text.Trim();
+            Length.Text = Words.OriginalPrefix + row.Clip.Text.Trim();
         }
         if (row?.Thumbnail != null)
         {
             ImageContainer.Visibility = Visibility.Visible;
             Edit.Visibility = Visibility.Visible;
-            Edit.Content = "标记";
-            Edit.ToolTip = "标记图片  Ctrl+E";
+            Edit.Content = Words.Markup;
+            Edit.ToolTip = Words.EditImageTip;
             UpdateImage(row);
             Body.Visibility = Visibility.Collapsed;
         }
@@ -228,9 +228,9 @@ public partial class DetailPage : UserControl
         FindButton.Visibility = Body.Visibility;
         if (editing)
         {
-            FindHint.Text = "查找（区分大小写）";
-            FindBox.ToolTip = "查找及替换区分大小写";
-            FindButton.ToolTip = "查找与替换  Ctrl+H";
+            FindHint.Text = Words.FindCase;
+            FindBox.ToolTip = Words.ReplaceHint;
+            FindButton.ToolTip = Words.ReplaceTip;
         }
         if (resume && from!.Find != null)
         {
@@ -272,8 +272,8 @@ public partial class DetailPage : UserControl
         bool paste = name != null;
         PasteRecord.Visibility = CopyRecord.Visibility = paste ? Visibility.Visible : Visibility.Collapsed;
         Commit.Visibility = paste ? Visibility.Collapsed : Visibility.Visible;
-        PasteRecord.ToolTip = paste ? "粘贴至 " + name + "  Enter" : null;
-        System.Windows.Automation.AutomationProperties.SetName(PasteRecord, paste ? "粘贴至 " + name : "");
+        PasteRecord.ToolTip = paste ? Words.PasteToPrefix + name + "  Enter" : null;
+        System.Windows.Automation.AutomationProperties.SetName(PasteRecord, paste ? Words.PasteToPrefix + name : "");
         FitActions();
     }
 
@@ -300,7 +300,7 @@ public partial class DetailPage : UserControl
             (Edit.Visibility == Visibility.Visible ? tight ? 48 : 60 : 0) -
             (FindButton.Visibility == Visibility.Visible ? icon : 0) - 3 * icon;
         Destination.MaxWidth = Math.Max(46, Math.Min(174, available - 25));
-        Destination.Text = Destination.MaxWidth < 85 ? "粘贴" : "粘贴至 " + targetName;
+        Destination.Text = Destination.MaxWidth < 85 ? Words.Paste : Words.PasteToPrefix + targetName;
     }
 
     private void PasteClicked(object sender, RoutedEventArgs e)
@@ -381,16 +381,16 @@ public partial class DetailPage : UserControl
         current = Math.Max(0, Math.Min(page, sections.Count - 1));
         FirstPage.IsEnabled = PrevPage.IsEnabled = current > 0;
         LastPage.IsEnabled = NextPage.IsEnabled = current + 1 < sections.Count;
-        Position.Text = $"第 {current + 1} / {sections.Count} " + (targets == null ? "段" : "项");
+        Position.Text = string.Format(targets == null ? Words.SectionPosition : Words.ItemPosition, current + 1, sections.Count);
         if (targets != null)
         {
             var action = DocumentOpening.ActionFor(targets.Values[current], targets.Files);
-            Open.Content = action == TargetAction.Document ? "打开原件" : TargetCommands.Label(action);
+            Open.Content = action == TargetAction.Document ? Words.OpenOriginal : TargetCommands.Label(action);
             Open.ToolTip = action switch
             {
-                TargetAction.Document => "用默认应用打开当前原文件  Ctrl+O",
-                TargetAction.Locate => "在资源管理器中定位当前文件  Ctrl+O",
-                _ => "在浏览器中打开当前链接  Ctrl+O"
+                TargetAction.Document => Words.OpenOriginalTip,
+                TargetAction.Locate => Words.RevealCurrentTip,
+                _ => Words.OpenCurrentLinkTip
             };
             LocateOriginal.Visibility = action == TargetAction.Document ? Visibility.Visible : Visibility.Collapsed;
             AddressIcon.Visibility = action == TargetAction.Document ? Visibility.Collapsed : Visibility.Visible;
@@ -459,8 +459,8 @@ public partial class DetailPage : UserControl
     private void UpdateLength()
     {
         Hint.Visibility = Editing && Body.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Length.Text = targets is { Count: > 1 } ? "整组复制" : targets is { Files: true } ? "文件引用" :
-            $"{(Editing ? Body.Text.Length : fullText.Length):N0} 字符" + (Editing ? "   ·   Ctrl + Enter 保存" : "");
+        Length.Text = targets is { Count: > 1 } ? Words.CopyGroup : targets is { Files: true } ? Words.Reference :
+            string.Format(Words.CharacterCount, (Editing ? Body.Text.Length : fullText.Length)) + (Editing ? Words.CtrlEnterSave : "");
         Commit.IsEnabled = !Editing || !string.IsNullOrWhiteSpace(Body.Text);
     }
 
