@@ -44,7 +44,7 @@ internal static class PdfWorker
         };
         using var output = new InMemoryRandomAccessStream();
         await page.RenderToStreamAsync(output, options);
-        if (output.Size is < 8 or > PdfRenderer.MaxFrame) return 2;
+        if (output.Size is < 8 or > ArtworkProcess.MaxFrame) return 2;
         output.Seek(0);
         using var encoded = output.AsStreamForRead();
         using var writer = new BinaryWriter(Console.OpenStandardOutput());

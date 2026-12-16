@@ -1,0 +1,92 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Media.Imaging;
+using OpenClipboard.Core;
+
+namespace OpenClipboard.Platform;
+
+// PDF and SVG workers receive only a bounded document through an anonymous
+// pipe. Never pass a filename, a URL, or a clipboard reference to the worker.
+internal static class ArtworkProcess
+{
+    internal const int Edge = 1600;
+    internal const int MaxFrame = Edge * Edge * 4 + 65536;
+    private static readonly SemaphoreSlim Slots = new(2);
+
+    internal static async Task<(int Pages, BitmapSource Picture)> ReadPage(byte[] bytes, int page, CancellationToken token)
+    {
+        await Slots.WaitAsync(token).ConfigureAwait(false);
+        try { return await Task.Run(() => Run(bytes, page, false, token), token).ConfigureAwait(false); }
+        finally { Slots.Release(); }
+    }
+
+    // File and format previews already run on background workers.
+    internal static BitmapSource ReadVector(byte[] bytes, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (bytes.Length is 0 or > SvgDocument.Limit) throw SvgDocument.Invalid();
+        Slots.Wait(token);
+        try { return Run(bytes, 0, true, token).Picture; }
+        finally { Slots.Release(); }
+    }
+
+    private static (int Pages, BitmapSource Picture) Run(byte[] bytes, int page, bool svg, CancellationToken token)
+    {
+        string kind = svg ? "SVG" : "PDF";
+        var file = typeof(ArtworkProcess).Assembly.Location;
+        using var child = new Process
+        {
+            StartInfo = new ProcessStartInfo(file, svg ? "--svg-image" : "--pdf-page")
+            {
+                WorkingDirectory = Path.GetDirectoryName(file), UseShellExecute = false,
+                CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
+            }
+        };
+        void Stop()
+        {
+            try { if (!child.HasExited) child.Kill(); }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        }
+        token.ThrowIfCancellationRequested();
+        if (!child.Start()) throw new InvalidDataException($"无法启动 {kind} 预览。");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(svg ? 5 : 12));
+        using var cancel = timeout.Token.Register(Stop);
+        try
+        {
+            using (var input = new BinaryWriter(child.StandardInput.BaseStream, Encoding.UTF8, true))
+            {
+                input.Write(page);
+                input.Write(bytes.Length);
+                input.Write(bytes);
+                input.Flush();
+            }
+            using var reader = new BinaryReader(child.StandardOutput.BaseStream);
+            int pages = reader.ReadInt32();
+            int length = reader.ReadInt32();
+            if (pages <= page || svg && pages != 1 || length is < 8 or > MaxFrame)
+                throw new InvalidDataException($"Invalid {kind} frame header {pages} pages, {length} bytes.");
+            byte[] png = reader.ReadBytes(length);
+            if (!child.WaitForExit(3000)) throw new InvalidDataException($"{kind} worker did not exit.");
+            if (png.Length != length || child.ExitCode != 0)
+                throw new InvalidDataException($"{kind} worker status {child.ExitCode}, frame {png.Length}/{length}.");
+            token.ThrowIfCancellationRequested();
+            var (width, height) = Pictures.Dimensions(png);
+            if (width > Edge || height > Edge) throw new InvalidDataException($"Invalid frame bounds {width} x {height}.");
+            return (pages, Pictures.Decode(png));
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or
+            ArgumentException or NotSupportedException)
+        {
+            token.ThrowIfCancellationRequested();
+            throw new InvalidDataException(timeout.IsCancellationRequested ? $"{kind} 渲染超时，请重试。" :
+                svg ? "无法显示此 SVG，请使用自包含的简单静态图形。" :
+                "无法显示此页，PDF 可能已加密、损坏或不受支持。", e);
+        }
+        finally { Stop(); }
+    }
+}
