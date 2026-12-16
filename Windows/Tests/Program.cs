@@ -59,6 +59,12 @@ internal static partial class Program
                 OnTestDesktop(CheckPrivateDesktop);
                 return 0;
             }
+            if (args.Contains("--recover-text"))
+            {
+                CheckTextRecovery();
+                Console.WriteLine($"PASS alternative text ({checks} assertions)");
+                return 0;
+            }
             if (args.Contains("--panel"))
             {
                 OnTestDesktop((worker, _) => CheckUi(Path.Combine(temp, "panel"), worker, args));
@@ -140,6 +146,7 @@ internal static partial class Program
             CheckSampleBatch(Path.Combine(temp, "samples"));
             CheckCapture(Path.Combine(temp, "capture"));
             CheckRichHistory(Path.Combine(temp, "formatted"));
+            CheckTextRecovery();
             CheckStyledText(Path.Combine(temp, "styles"));
             CheckBatch(Path.Combine(temp, "batch"));
             CheckLargeFiles(Path.Combine(temp, "large-files"));

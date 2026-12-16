@@ -120,6 +120,7 @@ internal static partial class Program
         Check(Read()?.Item.Width == 2, "native DIB");
         CheckRasterClipboard(owner);
         CheckRichClipboard(owner, Read, Write);
+        CheckNativeTextRecovery(owner);
         const string browserUrl = "https://example.org/two?q=spring";
         uint web = SystemClipboard.RegisterClipboardFormat("UniformResourceLocatorW");
         SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]>

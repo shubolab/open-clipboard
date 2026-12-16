@@ -23,7 +23,8 @@ internal static partial class SystemClipboard
         {
             if (Offers(source, Private) || Offers(source, Ignore) || Offers(source, Internal)) return false;
             return Offers(source, DropFiles) || Offers(source, UnicodeText) || Offers(source, WebUrl) ||
-                OffersImage(id => Offers(source, id)) || Offers(source, 1) || PdfFormats.Any(f => Offers(source, f.Id));
+                OffersImage(id => Offers(source, id)) || Offers(source, 1) || PdfFormats.Any(f => Offers(source, f.Id)) ||
+                OffersTextAlternative(id => Offers(source, id));
         }
         catch (Exception error) when (error is COMException or InvalidOperationException or ArgumentException) { return false; }
     }
@@ -163,6 +164,8 @@ internal static partial class SystemClipboard
             return input;
         }
         if (DropBytes(source, 1, Clip.MaxText * 2 + 64) is byte[] ansi) input.Text = DragString(ansi, false);
+        else if (unicode == null)
+            input.Alternative = ReadTextAlternative(id => Offers(source, id), id => Optional(id, TextFormats.Limit + 16));
         return input;
     }
 }

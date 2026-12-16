@@ -142,6 +142,14 @@ internal static partial class PasteNow
             or "public.utf16-external-plain-text" or "public.rtf" or "public.html" or "com.apple.cocoa.pasteboard.color"
             or "public.color" || formats.ContainsKey("public.rtf") || formats.ContainsKey("public.html")))
             text = input.text;
+        if (!file && !link && string.IsNullOrWhiteSpace(text) &&
+            !formats.Keys.Any(t => t is PlainType or "public.text" or "public.utf16-plain-text" or "public.utf16-external-plain-text"))
+        {
+            formats.TryGetValue("public.html", out var fragment);
+            formats.TryGetValue("public.rtf", out var rich);
+            if (StyledText.Recover(TextFormats.Html(fragment), rich) is { } recovered)
+                return Entry.FromText(recovered.Text, source, recovered.Html, recovered.Rtf);
+        }
         if (string.IsNullOrWhiteSpace(text) || text!.Length > Clip.MaxText || text.IndexOf('\0') >= 0) return null;
         Utf8.GetByteCount(text);
         if (file)

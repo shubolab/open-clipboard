@@ -13,8 +13,8 @@ internal static class TextFormats
 
     public static byte[]? Pack(byte[]? html, byte[]? rtf)
     {
-        html = Normalize(html, "Version:");
-        rtf = Normalize(rtf, @"{\rtf");
+        html = NormalizeHtml(html);
+        rtf = NormalizeRtf(rtf);
         if ((html?.Length ?? 0) + (rtf?.Length ?? 0) > Limit) rtf = null;
         if (html == null && rtf == null) return null;
         using var stream = new MemoryStream();
@@ -25,6 +25,9 @@ internal static class TextFormats
         if (rtf != null) writer.Write(rtf);
         return stream.ToArray();
     }
+
+    internal static byte[]? NormalizeHtml(byte[]? html) => Normalize(html, "Version:");
+    internal static byte[]? NormalizeRtf(byte[]? rtf) => Normalize(rtf, @"{\rtf");
 
     private static byte[]? Normalize(byte[]? bytes, string prefix)
     {
@@ -44,22 +47,26 @@ internal static class TextFormats
         else
         {
             string header = Encoding.ASCII.GetString(bytes, 0, Math.Min(end, 1024));
-            int first = Offset(header, "StartFragment:");
-            int last = Offset(header, "EndFragment:");
-            if (first < 0 || last <= first || last > end) return null;
+            int first = Offset(header, "StartFragment:", out int firstLine);
+            int last = Offset(header, "EndFragment:", out int lastLine);
+            int content = Offset(header, "StartHTML:");
+            if (first <= Math.Max(firstLine, lastLine) || first < content || last <= first || last > end) return null;
         }
         Array.Resize(ref bytes, end + 1);
         return bytes;
     }
 
-    private static int Offset(string header, string field)
+    private static int Offset(string header, string field) => Offset(header, field, out _);
+
+    private static int Offset(string header, string field, out int lineEnd)
     {
+        lineEnd = -1;
         int index = header.IndexOf(field, StringComparison.OrdinalIgnoreCase);
-        if (index < 0) return -1;
+        if (index < 0 || index > 0 && header[index - 1] is not ('\r' or '\n')) return -1;
         int start = index + field.Length;
-        int end = header.IndexOfAny(['\r', '\n'], start);
-        if (end <= start) return -1;
-        return int.TryParse(header.Substring(start, end - start), out int n) ? n : -1;
+        lineEnd = header.IndexOfAny(['\r', '\n'], start);
+        if (lineEnd <= start) return -1;
+        return int.TryParse(header.Substring(start, lineEnd - start), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? n : -1;
     }
 
     // Windows uses byte indices in a CF_HTML header. AppKit exchanges the

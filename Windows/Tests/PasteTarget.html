@@ -58,6 +58,9 @@
   <button id="selectStory">选中图文标题</button>
   <p id="sample" class="sample"><b>OC-WIN-FMT</b> · <i>彩色样式</i> 🌿</p>
   <button id="selectSample">选中带格式的示例</button>
+  <p id="onlyHtml"><b>OC-WIN-621-64</b> · <i>春日 &amp; 远山 🌿</i><br>第二行 <u>行云</u></p>
+  <button id="selectOnlyHtml">选中仅 HTML 样本</button>
+  <output id="formatTrace"></output>
   <p id="lines">OC-WIN-ML 中文 🌱<br>Second line</p>
   <button id="selectLines">选中两行示例</button>
   <p id="bookmarks"><a href="#album">OC-WIN-621-山水相册</a><br><a href="#notes" title="沿湖步行 40 分钟">湖畔 <b>手记</b> 🌿</a></p>
@@ -130,6 +133,18 @@
   }
   $('selectStory').onclick = () => getSelection().selectAllChildren($('story'));
   $('selectSample').onclick = () => getSelection().selectAllChildren($('sample'));
+  $('selectOnlyHtml').onclick = () => getSelection().selectAllChildren($('onlyHtml'));
+  document.addEventListener('copy', event => {
+    const selection = getSelection();
+    if (!event.isTrusted || selection.rangeCount !== 1 || !event.clipboardData) return;
+    const range = selection.getRangeAt(0);
+    const sample = $('onlyHtml');
+    if (range.startContainer !== sample || range.endContainer !== sample ||
+        range.startOffset !== 0 || range.endOffset !== sample.childNodes.length) return;
+    event.clipboardData.setData('text/html', sample.innerHTML);
+    $('formatTrace').textContent = '样本提交格式 ' + Array.from(event.clipboardData.types).join(', ');
+    event.preventDefault();
+  });
   $('selectLines').onclick = () => getSelection().selectAllChildren($('lines'));
   $('selectBookmarks').onclick = () => getSelection().selectAllChildren($('bookmarks'));
   $('selectHex').onclick = () => { $('hexSource').focus(); $('hexSource').select(); };

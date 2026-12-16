@@ -66,7 +66,8 @@ internal static partial class SystemClipboard
             }
             else
             {
-                if (IsClipboardFormatAvailable(UnicodeText))
+                bool plain = IsClipboardFormatAvailable(UnicodeText);
+                if (plain)
                 {
                     byte[]? bytes;
                     try { bytes = ReadBytes(UnicodeText, (Clip.MaxText + 16) * 2); }
@@ -111,6 +112,8 @@ internal static partial class SystemClipboard
                         catch (Exception e) when (e is InvalidDataException or Win32Exception) { return null; }
                     });
                 }
+                else if (!plain && input.Text == null && input.Pdf == null && !IsClipboardFormatAvailable(WebUrl))
+                    input.Alternative = ReadTextAlternative(IsClipboardFormatAvailable, OptionalTextFormat);
             }
         }
         finally { CloseClipboard(); }

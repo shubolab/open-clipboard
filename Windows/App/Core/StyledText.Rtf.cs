@@ -15,12 +15,15 @@ internal sealed partial class StyledText
         internal LetterStyle Style;
         internal int Fallback, Font;
         internal Destination Target;
+        internal bool Hidden;
     }
 
     // Consume the small text subset of RTF directly. In particular, do not
     // call TextRange.Load or RichEdit on data copied from another process.
-    private static StyledText ParseRtf(byte[] data)
+    private static StyledText ParseRtf(byte[] data, bool strict = false)
     {
+        if (strict && (data.Length < 8 || data[5] != '1' || data[6] is >= 48 and <= 57))
+            throw new InvalidDataException();
         var output = new Builder();
         var stack = new Stack<RtfState>();
         var state = new RtfState { Fallback = 1 };
@@ -28,7 +31,10 @@ internal sealed partial class StyledText
         var fonts = new Dictionary<int, TypefaceKind>();
         var name = new StringBuilder();
         int r = -1, g = -1, b = -1, skip = 0, tokens = 0;
-        Encoding codepage = Encoding.GetEncoding(1252);
+        Encoding Page(int number) => strict
+            ? Encoding.GetEncoding(number, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)
+            : Encoding.GetEncoding(number);
+        Encoding codepage = Page(1252);
         var buffer = new byte[4096];
         int size = 0;
 
@@ -50,7 +56,7 @@ internal sealed partial class StyledText
                     }
                     else if (name.Length < 128) name.Append(c);
                     break;
-                case Destination.Body: output.Add(c, state.Style); break;
+                case Destination.Body when !state.Hidden: output.Add(c, state.Style); break;
             }
         }
 
@@ -66,7 +72,9 @@ internal sealed partial class StyledText
         {
             if (skip > 0) { skip--; return; }
             if (state.Target == Destination.Omit) return;
-            if (size == buffer.Length) Flush();
+            // Do not split a DBCS or UTF-8 code point at a fixed buffer
+            // boundary. Input has already passed the text attachment cap.
+            if (size == buffer.Length) Array.Resize(ref buffer, Math.Min(buffer.Length * 2, data.Length));
             buffer[size++] = value;
         }
 
@@ -146,15 +154,17 @@ internal sealed partial class StyledText
                 case "headerr": case "footerl": case "footerr": case "filetbl": case "listtable": case "listoverridetable":
                 case "object": case "pict": case "shp": case "shppict": case "nonshppict": case "fldinst":
                 case "themedata": case "datastore": case "xmlnstbl": case "annotation": case "footnote":
-                case "pntext": case "listtext": case "v" when on:
+                case "pntext": case "listtext": case "headerf": case "footerf": case "objdata":
                     state.Target = Destination.Omit;
                     break;
+                case "v": state.Hidden = on; break;
                 case "red": r = n; break;
                 case "green": g = n; break;
                 case "blue": b = n; break;
                 case "ansicpg":
                     if (n is 874 or 932 or 936 or 949 or 950 or 65001 or >= 1250 and <= 1258)
-                        codepage = Encoding.GetEncoding(n);
+                        codepage = Page(n);
+                    else if (strict) throw new InvalidDataException();
                     break;
                 case "uc": if (n is < 0 or > 16) throw new InvalidDataException(); state.Fallback = n; break;
                 case "u":
@@ -174,7 +184,7 @@ internal sealed partial class StyledText
                 case "ul": case "uldb": case "uld": case "ulwave": state.Style.Underline = on; break;
                 case "ulnone": state.Style.Underline = false; break;
                 case "strike": state.Style.Strike = on; break;
-                case "plain": state.Style = default; break;
+                case "plain": state.Style = default; state.Hidden = false; break;
                 case "line": case "par": case "row": Literal('\r'); Literal('\n'); break;
                 case "tab": case "cell": Literal('\t'); break;
                 case "emdash": Literal('—'); break;

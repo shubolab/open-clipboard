@@ -10,17 +10,23 @@ internal sealed partial class StyledText
 {
     // Read the copied fragment as tokens. No browser, stylesheet, URL, image,
     // XML resolver, document deserializer or event handler is involved.
-    private static StyledText ParseHtml(string fragment, BookmarkProbe? bookmarks = null)
+    private static StyledText ParseHtml(string fragment, BookmarkProbe? bookmarks = null, bool recover = false)
     {
         var output = new Builder();
-        var open = new Stack<(string Tag, LetterStyle Style)>();
+        var layout = recover ? new HtmlLayout(output) : null;
+        var open = new Stack<(string Tag, LetterStyle Style, bool Hidden, bool Preserve)>();
+        bool hidden = false, preserve = false;
         LetterStyle style = default;
         int cursor = 0, count = 0;
         while (cursor < fragment.Length)
         {
             int start = fragment.IndexOf('<', cursor);
             if (start == -1) start = fragment.Length;
-            if (start > cursor) Literal(output, fragment.Substring(cursor, start - cursor), style);
+            if (!hidden && start > cursor)
+            {
+                if (layout != null) layout.Preserve = preserve;
+                Literal(output, fragment.Substring(cursor, start - cursor), style, layout);
+            }
             if (start == fragment.Length) break;
             if (++count > 65536) throw new InvalidDataException();
             if (string.CompareOrdinal(fragment, start, "<!--", 0, 4) == 0)
@@ -60,22 +66,29 @@ internal sealed partial class StyledText
             }
             if (closing)
             {
-                if (open.Count != 0 && open.Peek().Tag == name) style = open.Pop().Style;
+                if (!hidden) layout?.Tag(name, closing, style);
+                if (open.Count != 0 && open.Peek().Tag == name)
+                    (_, style, hidden, preserve) = open.Pop();
                 continue;
             }
-            if (name is "script" or "style" or "template" or "noscript" or "head" or "iframe" or "object" or "svg" or "math")
+            if (name is "script" or "style")
             {
-                if (tag[tag.Length - 1] == '/') continue;
-                int close = fragment.IndexOf("</" + name, cursor, StringComparison.OrdinalIgnoreCase);
-                if (close < 0 || (close = fragment.IndexOf('>', close)) < 0) throw new InvalidDataException();
-                cursor = close + 1;
+                // Raw text elements can contain literal angle brackets. Only
+                // their own complete closing tag ends the suppressed region.
+                string endTag = "</" + name;
+                while (true)
+                {
+                    int close = fragment.IndexOf(endTag, cursor, StringComparison.OrdinalIgnoreCase);
+                    if (close < 0) throw new InvalidDataException();
+                    cursor = close + endTag.Length;
+                    while (cursor < fragment.Length && char.IsWhiteSpace(fragment[cursor])) ++cursor;
+                    if (cursor < fragment.Length && fragment[cursor] == '>') { ++cursor; break; }
+                }
                 continue;
             }
-            if (name == "br") output.Add("\r\n", style);
-            if (tag[tag.Length - 1] == '/' || name is "br" or "img" or "meta" or "link" or "hr" or "base" or "input" or
-                "col" or "wbr" or "area" or "embed" or "param" or "source" or "track") continue;
-            if (open.Count >= 96) throw new InvalidDataException();
-            open.Push((name, style));
+            var previous = (name, style, hidden, preserve);
+            hidden |= name is "template" or "noscript" or "head" or "iframe" or "object" or "svg" or "math";
+            preserve |= name == "pre";
             switch (name)
             {
                 case "h1": case "h2": case "h3": case "h4": case "h5": case "h6":
@@ -89,14 +102,34 @@ internal sealed partial class StyledText
                 case "pre": case "code": case "kbd": case "samp": style.Face = TypefaceKind.Mono; break;
                 case "mark": style.Paper = 0xFFF09A; break;
             }
-            Attributes(tag, pos, ref style);
+            if (!hidden) Attributes(tag, pos, ref style, ref hidden, ref preserve);
+            if (hidden && bookmarks != null) throw new InvalidDataException();
+            if (!hidden)
+            {
+                layout?.Tag(name, closing, style);
+                if (layout == null && name == "br") output.Add("\r\n", style);
+            }
+            if (tag[tag.Length - 1] == '/' || name is "br" or "img" or "meta" or "link" or "hr" or "base" or "input" or
+                "col" or "wbr" or "area" or "embed" or "param" or "source" or "track")
+            {
+                (_, style, hidden, preserve) = previous;
+                continue;
+            }
+            if (open.Count >= 96) throw new InvalidDataException();
+            open.Push(previous);
         }
+        if (recover && hidden) throw new InvalidDataException();
         return output.Build();
     }
 
-    private static void Literal(Builder output, string text, LetterStyle style)
+    private static void Literal(Builder output, string text, LetterStyle style, HtmlLayout? layout)
     {
-        if (text.IndexOf('&') < 0) { output.Add(text, style); return; }
+        void Add(char value)
+        {
+            if (layout != null) layout.Add(value, style);
+            else output.Add(value, style);
+        }
+        if (layout == null && text.IndexOf('&') < 0) { output.Add(text, style); return; }
         // Bound entity look-ahead even for long runs of malformed ampersands.
         for (int i = 0; i < text.Length; i++)
         {
@@ -105,12 +138,12 @@ internal sealed partial class StyledText
                 int last = text.IndexOf(';', i, Math.Min(32, text.Length - i));
                 if (last > i && text.IndexOf('&', i + 1, last - i) < 0)
                 {
-                    output.Add(WebUtility.HtmlDecode(text.Substring(i, last - i + 1)), style);
+                    foreach (char c in WebUtility.HtmlDecode(text.Substring(i, last - i + 1))) Add(c);
                     i = last;
                     continue;
                 }
             }
-            output.Add(text[i], style);
+            Add(text[i]);
         }
     }
 
@@ -123,7 +156,11 @@ internal sealed partial class StyledText
             while (cursor < tag.Length && !char.IsWhiteSpace(tag[cursor]) && tag[cursor] != '=') cursor++;
             string key = tag.Substring(from, cursor - from).ToLowerInvariant();
             while (cursor < tag.Length && char.IsWhiteSpace(tag[cursor])) cursor++;
-            if (cursor == tag.Length || tag[cursor] != '=') continue;
+            if (cursor == tag.Length || tag[cursor] != '=')
+            {
+                if (key == "hidden") yield return (key, "");
+                continue;
+            }
             cursor++;
             while (cursor < tag.Length && char.IsWhiteSpace(tag[cursor])) cursor++;
             if (cursor == tag.Length) break;
@@ -136,17 +173,19 @@ internal sealed partial class StyledText
         }
     }
 
-    private static void Attributes(string tag, int cursor, ref LetterStyle style)
+    private static void Attributes(string tag, int cursor, ref LetterStyle style, ref bool hidden, ref bool preserve)
     {
         foreach (var (key, value) in ReadAttributes(tag, cursor))
         {
-            if (key == "face") style.Face = LetterStyle.Family(value.Split(',')[0]);
+            if (key == "hidden") hidden = true;
+            else if (key == "face") style.Face = LetterStyle.Family(value.Split(',')[0]);
             else if (key == "color" && Color(value.ToLowerInvariant()) is int rgb) style.Ink = rgb;
-            else if (key == "style" && value.Length <= 16384) ApplyRules(WebUtility.HtmlDecode(value), ref style);
+            else if (key == "style" && value.Length <= 16384)
+                ApplyRules(WebUtility.HtmlDecode(value), ref style, ref hidden, ref preserve);
         }
     }
 
-    private static void ApplyRules(string rules, ref LetterStyle style)
+    private static void ApplyRules(string rules, ref LetterStyle style, ref bool hidden, ref bool preserve)
     {
         foreach (var part in rules.ToLowerInvariant().Split(';'))
         {
@@ -155,6 +194,14 @@ internal sealed partial class StyledText
             string value = part.Substring(colon + 1).Replace("!important", "").Trim();
             switch (part.Substring(0, colon).Trim())
             {
+                case "display" when value == "none":
+                case "visibility" when value is "hidden" or "collapse":
+                case "mso-hide" when value == "all":
+                    hidden = true;
+                    break;
+                case "white-space":
+                    preserve = value is "pre" or "pre-wrap" or "break-spaces";
+                    break;
                 case "font-weight":
                     style.Bold = value is "bold" or "bolder" || (int.TryParse(value, out int weight) && weight >= 600);
                     break;

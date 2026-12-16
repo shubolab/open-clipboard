@@ -54,11 +54,12 @@ internal static class PasteNowCondition
     // unfamiliar identifier or the contents of a custom binary format.
     private static readonly Dictionary<string, string[]> Types = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["public.utf8-plain-text"] = ["CF_UNICODETEXT", "CF_TEXT", "CF_OEMTEXT"],
-        ["public.plain-text"] = ["CF_UNICODETEXT", "CF_TEXT", "CF_OEMTEXT"],
-        ["public.text"] = ["CF_UNICODETEXT", "CF_TEXT", "CF_OEMTEXT", "Rich Text Format", "HTML Format"],
-        ["public.html"] = ["HTML Format"],
-        ["public.rtf"] = ["Rich Text Format"],
+        ["public.utf8-plain-text"] = ["CF_UNICODETEXT", "CF_TEXT", "CF_OEMTEXT", "text/plain", "UTF8_STRING"],
+        ["public.plain-text"] = ["CF_UNICODETEXT", "CF_TEXT", "CF_OEMTEXT", "text/plain", "UTF8_STRING"],
+        ["public.text"] = ["CF_UNICODETEXT", "CF_TEXT", "CF_OEMTEXT", "text/plain", "UTF8_STRING", "Rich Text Format",
+            "HTML Format", "text/html", "text/rtf", "application/rtf"],
+        ["public.html"] = ["HTML Format", "text/html"],
+        ["public.rtf"] = ["Rich Text Format", "text/rtf", "application/rtf"],
         ["public.file-url"] = ["CF_HDROP"],
         ["public.url"] = ["UniformResourceLocator", "UniformResourceLocatorW", "text/uri-list", "CF_HDROP"],
         ["public.png"] = ["PNG", "image/png"],

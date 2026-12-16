@@ -24,13 +24,14 @@ internal sealed class ClipFormat(uint id, string name)
     public bool Files => Id == 15;
     public bool Url => Id is >= 0xc000 and <= 0xffff && Name is "UniformResourceLocator" or "UniformResourceLocatorW" or "text/uri-list";
     public bool Text => Id is 1 or 7 or 13 || Name is "HTML Format" or "Rich Text Format" or
-        "UniformResourceLocator" or "UniformResourceLocatorW" or "text/plain" or "text/html" or "text/uri-list";
+        "UniformResourceLocator" or "UniformResourceLocatorW" or "text/plain" or "UTF8_STRING" or "text/html" or
+        "text/rtf" or "application/rtf" or "text/uri-list";
     // Only these predefined IDs and registered clipboard formats carry
     // HGLOBAL data. Never treat a bitmap, GDI object or private handle as bytes.
     public bool Memory => Id is 1 or 4 or 5 or 6 or 7 or 8 or 10 or 11 or 12 or 13 or 15 or 16 or 17 or >= 0xc000 and <= 0xffff;
     public string Icon => Image ? "Image" : Files ? "Files" : Pdf ? "Pdf" : Url ? "Link" : Text ? "Text" : "Database";
     public string Category => Pdf ? "PDF" : Vector ? "SVG" : Image ? "图像" : Files ? "文件列表" : Id == 16 ? "区域设置" :
-        Url ? "网址" : Name == "HTML Format" ? "HTML" : Name == "Rich Text Format" ? "RTF" :
+        Url ? "网址" : Name is "HTML Format" or "text/html" ? "HTML" : Name is "Rich Text Format" or "text/rtf" or "application/rtf" ? "RTF" :
         Text ? "文本" : Memory ? "二进制" : "系统对象";
     public string Label => Category + "  ·  " + Code;
     public int Limit => Pdf ? PdfData.Limit : Vector ? SvgDocument.Limit + 64 : Image ? FormatPreview.ImageLimit : Files || Text ? FormatPreview.TextLimit : FormatPreview.HexLimit;
@@ -139,7 +140,7 @@ internal sealed class FormatPreview
                     _ => format.Name switch
                     {
                         "UniformResourceLocatorW" => Encoding.Unicode,
-                        "UniformResourceLocator" or "Rich Text Format" => Encoding.Default,
+                        "UniformResourceLocator" or "Rich Text Format" or "text/rtf" or "application/rtf" => Encoding.Default,
                         _ => Encoding.UTF8
                     }
                 };

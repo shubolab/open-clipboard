@@ -157,13 +157,14 @@ internal sealed class CaptureInput(string source, string[] formats)
     }
     internal string? PortableText => text == null ? null : portableText ??= PasteNowCondition.Prefix(text);
     internal string[] PortablePaths => portablePaths ??= PasteNowCondition.TextPaths(PortableText);
+    internal AlternativeText? Alternative { get; set; }
     public byte[]? Html { get; set; }
     public byte[]? Rtf { get; set; }
     public (string Name, byte[] Bytes)? Pdf { get; set; }
     public byte[]? Bitmap { get; set; }
     public (string Name, byte[] Bytes)? Vector { get; set; }
     public RasterKind RasterType { get; set; } = RasterKind.Png;
-    public long Size => (long)(Text?.Length ?? 0) * 2 + (Html?.Length ?? 0) + (Rtf?.Length ?? 0) +
+    public long Size => (Alternative?.Size ?? 0) + (long)(Text?.Length ?? 0) * 2 + (Html?.Length ?? 0) + (Rtf?.Length ?? 0) +
         (Bitmap?.Length ?? 0) + (Vector?.Bytes.Length ?? 0) + (Pdf?.Bytes.Length ?? 0) + Clip.PathLength(Paths) * 2;
 
     public CaptureResult Filter(Preferences settings)
@@ -171,6 +172,18 @@ internal sealed class CaptureInput(string source, string[] formats)
         CaptureResult Skip(string message) => new(message, Formats);
         if (settings.Paused) return Skip("记录已暂停");
         if (settings.IsExcluded(Source)) return Skip(Source == "" ? "无法确认来源应用" : "已排除来源应用");
+        if (Alternative != null && Text == null && Paths.Length == 0 && Pdf == null && Bitmap == null && Vector == null)
+        {
+            bool compact = !settings.KeepLargeExcel && Source.Equals("EXCEL", StringComparison.OrdinalIgnoreCase)
+                && Alternative.LargeSheet;
+            if (Alternative.Resolve(compact) is not { } value)
+                return Skip(compact ? "Excel 表格过大且未提供纯文本" : "无法从剪贴板格式提取有效文字");
+            // Keep the queued byte count and original format names stable.
+            // Apply the same rules (including bookmark destinations), size
+            // limits and duplicate handling as a normal Unicode copy.
+            return new CaptureInput(Source, Formats)
+                { Text = value.Text, Html = value.Html, Rtf = value.Rtf }.Filter(settings);
+        }
         if ((Paths.Length != 0 || Pdf != null) && !settings.Files) return Skip("未开启文件记录");
         if (string.IsNullOrWhiteSpace(Text) && Paths.Length == 0 && Pdf == null && (Bitmap != null || Vector != null) && !settings.Images)
             return Skip("未开启图片记录");
