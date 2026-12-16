@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.38.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.38.0-preview/Open-Clipboard-0.38.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.38.0-preview/Open-Clipboard-0.38.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.38.0-preview)
+[下载 0.39.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.39.0-preview/Open-Clipboard-0.39.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.39.0-preview/Open-Clipboard-0.39.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.39.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -96,7 +96,10 @@
 ## [设置](Docs/settings-wide.png)与[本机诊断报告](Docs/diagnostics.png)
 
 - **Ctrl + 逗号** 打开设置。按 **Ctrl + 1 / 2 / 3 / 4** 直达[通用](Docs/settings.png)、[记录与隐私](Docs/settings-privacy.png)、[数据管理](Docs/storage.png)和[关于](Docs/settings-about.png)。按 **Ctrl + Tab** 切换，配合 Shift 反向切换。焦点在分类时，**Home / End** 直达首末分类。**Page Up / Page Down** 翻页，**Ctrl + Home / End** 跳到当前页的开头或末尾。输入法候选词尚未提交时，面板保留输入焦点。[较窄窗口](Docs/settings-narrow.png)的导航在顶部。每页的滚动位置和上次所在分区保留到退出应用。
-- 自动粘贴遇到问题时，先在目标输入框重试，再打开「关于 → 本机诊断报告」。查看快捷键是否注册、监视是否暂停、最近一次外部回贴是否发出了按键。「按键已发送」仍需在目标窗口核对结果。「检查完成」也可能包含被隐私规则跳过的内容。
+- [监视与反馈](Docs/monitor-small.png)在「记录与隐私」页。默认只接收 Windows 系统通知。如有漏记，可在这里或托盘的「监视间隔」选择每 0.1 秒、0.5 秒或 1 秒补查一次。选择「自适应」时每 0.2 秒补查，连续 25 次没有变化后改为每 0.4 秒一次，下一次变化时恢复。补查只比较剪贴板序号，同一次复制不会因通知和定时器重复收录。
+- 系统通知注册失败时自动回退到 0.5 秒检查，也可以手动选择其他间隔。短时间连续复制时，定时检查只能读到检查时仍在剪贴板上的内容。暂停会停掉定时器，恢复后从下一次复制开始记录。
+- 「收录成功后播放提示音」默认关闭。选择 8 种短音中的一种或点击「试听」可单独听一次，不改变开关。自动或手动收录成功才触发提示，多个文件同时复制只响一次。声音在本机生成，连续复制时不叠播。
+- 自动粘贴遇到问题时，先在目标输入框重试，再打开「关于 → 本机诊断报告」。查看快捷键是否注册、监视是否暂停、当前检查方式、最近一次外部回贴是否发出了按键。「按键已发送」仍需在目标窗口核对结果。「检查完成」也可能包含被隐私规则跳过的内容。
 - 报告仅在本机生成，**F5** 更新快照，**Ctrl + S** 把预览中的同一份内容保存为 UTF-8 文本。报告含版本、内存占用、状态和时间，不含剪贴内容、应用列表、路径或具体快捷键。最近 100 次状态变化仅保留在内存。确认[清除变化](Docs/diagnostics-compact.png)只移除快照中的变化，历史记录不受影响。
 - 导出后默认聚焦「完成」。点[共享报告](Docs/diagnostics-export.png)时会核对本机文件，变更、移动或无法检查时需要重新导出。共享只附上核对过的快照，使用固定的文件名。
 

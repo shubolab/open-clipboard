@@ -62,6 +62,7 @@ public partial class MainWindow
         Notice(FailureMessage(error));
     }
 
+    internal CaptureFeedback Feedback { get; set; } = new();
     private uint? capturingSequence, requestedSave;
 
     private async void Capture(uint sequence, bool manual)
@@ -85,6 +86,7 @@ public partial class MainWindow
         try
         {
             bool online = !manual && preferences.FetchLinkTitles;
+            bool sound = preferences.PlayCaptureSound;
             var (snapshot, count, reason, skipped, link) = await worker.Run(() =>
             {
                 var capture = SystemClipboard.Read(sequence, history.Settings, handle, captureFiles: true);
@@ -102,6 +104,7 @@ public partial class MainWindow
                 return;
             }
             if (ignoredSequence == sequence) ignoredSequence = null;
+            if (sound && preferences.PlayCaptureSound && !preferences.Paused) _ = Feedback.Play(preferences.Tone);
             if (link != null) LookupTitle(link);
             ApplySnapshot(snapshot, groups);
             ++revision;

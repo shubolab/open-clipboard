@@ -271,6 +271,7 @@ internal static partial class Program
             CheckReusePreference(io);
             CheckNativeTitleCapture(io);
             CheckFallbackWatch(io);
+            CheckLiveSounds(io);
         }
         finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
     }

@@ -178,6 +178,37 @@ internal static partial class Program
         panel.Width = 366;
         panel.Height = 418;
         Pump();
+        page.MonitorPreferences.BringIntoView();
+        Pump();
+        Check(page.IntervalLabel.Text == "仅系统通知" && page.ToneLabel.Text == "水滴" &&
+            page.PlayCaptureSound.IsChecked == false && page.Audition.IsEnabled, "watch and sound defaults");
+        var initial = history.Settings.Clone();
+        var preferences = initial.Clone();
+        preferences.Watch = WatchMode.Adaptive;
+        preferences.Tone = CaptureTone.Bubble;
+        var saved = panel.SavePreferences(preferences);
+        WaitFor(() => saved.IsCompleted && saved.Result && page.IntervalNote.Text.Contains("0.4 秒") &&
+            page.ToneLabel.Text == "气泡", "settings reflect changed watch and selected tone");
+        var normal = panel.Feedback;
+        int calls = 0;
+        panel.Feedback = new CaptureFeedback(_ => ++calls == 2);
+        page.Audition.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitFor(() => page.Audition.IsEnabled && page.SoundNote.Text.Contains("无法播放"), "playback failure announced");
+        page.Audition.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitFor(() => page.Audition.IsEnabled && page.SoundNote.Text.Contains("气泡"), "retry preview");
+        Check(!history.Settings.PlayCaptureSound && calls == 2, "preview does not implicitly enable sound");
+        page.PlayCaptureSound.IsChecked = true;
+        page.PlayCaptureSound.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitFor(() => history.Settings.PlayCaptureSound && page.PlayCaptureSound.IsChecked == true, "opt into feedback");
+        Pump();
+        page.MonitorPreferences.BringIntoView();
+        Pump();
+        render("monitor-small");
+        Check(page.MonitorPreferences.ActualHeight <= page.Scroll.ViewportHeight && page.Audition.ActualWidth > 60 &&
+            page.Interval.ActualWidth < page.Scroll.ActualWidth - 110 && page.Scroll.ScrollableWidth < 1, "watch controls fit 366 DIP");
+        panel.Feedback = normal;
+        saved = panel.SavePreferences(initial);
+        WaitFor(() => saved.IsCompleted && saved.Result && page.PlayCaptureSound.IsChecked == false, "reset sound and interval");
         page.HexMode.BringIntoView();
         Pump();
         Check(page.HexMode.ActualWidth > 118 && page.HexMode.ActualWidth < page.Scroll.ActualWidth - 117 &&

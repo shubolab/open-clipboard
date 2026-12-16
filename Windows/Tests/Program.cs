@@ -61,6 +61,7 @@ internal static partial class Program
                 return 0;
             }
             CheckWatch(Path.Combine(temp, "monitor"));
+            CheckSounds(Path.Combine(temp, "feedback"));
             if (args.Contains("--monitor"))
             {
                 CheckDiagnostics(temp);

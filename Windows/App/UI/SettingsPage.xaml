@@ -136,7 +136,7 @@
               <TextBlock x:Name="AppHint" Style="{StaticResource Small}" Margin="0,0,0,6"/>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Label}" Text="剪贴板监视"/>
+          <TextBlock Style="{StaticResource Label}" Text="监视与反馈"/>
           <Border x:Name="MonitorPreferences" Style="{StaticResource Group}">
             <StackPanel>
               <DockPanel Margin="0,5,0,4">
@@ -150,6 +150,28 @@
                 <TextBlock Text="监视间隔" VerticalAlignment="Center"/>
               </DockPanel>
               <TextBlock x:Name="IntervalNote" Style="{StaticResource Small}" Margin="0,0,0,6"/>
+              <Border Style="{StaticResource SeparatorLine}"/>
+              <CheckBox x:Name="PlayCaptureSound" Style="{StaticResource Switch}" Click="SwitchChanged" Content="收录成功后播放提示音"/>
+              <DockPanel Margin="0,4,0,6">
+                <Button x:Name="Audition" DockPanel.Dock="Right" Style="{StaticResource Flat}" Margin="6,0,0,0"
+                        Padding="9,0" Click="PreviewTone" AutomationProperties.Name="试听提示音" ToolTip="试听一次，不改变开关"
+                        Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}">
+                  <StackPanel Orientation="Horizontal">
+                    <ui:Symbol Kind="Sound" Width="15" Height="15" Margin="0,0,5,0"/>
+                    <TextBlock x:Name="PlayLabel" Text="试听"/>
+                  </StackPanel>
+                </Button>
+                <Button x:Name="Tone" DockPanel.Dock="Right" Style="{StaticResource Flat}" Padding="10,0"
+                        Click="ChooseTone" AutomationProperties.Name="提示音" Background="{DynamicResource Overlay}">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="ToneLabel"/>
+                    <ui:Symbol Kind="Down" Width="14" Height="14" Margin="6,0,0,0"/>
+                  </StackPanel>
+                </Button>
+                <TextBlock Text="提示音" VerticalAlignment="Center"/>
+              </DockPanel>
+              <TextBlock x:Name="SoundNote" Style="{StaticResource Small}" Margin="0,0,0,5" AutomationProperties.LiveSetting="Polite"
+                         Text="选择音效可试听。一次复制多项只响一次。"/>
             </StackPanel>
           </Border>
           <TextBlock Style="{StaticResource Label}" Text="内容处理"/>

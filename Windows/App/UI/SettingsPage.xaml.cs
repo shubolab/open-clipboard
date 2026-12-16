@@ -97,6 +97,9 @@ public partial class SettingsPage : UserControl
         ShowFooter.IsChecked = !prefs.HideFooter;
         FloatInTaskbar.IsChecked = prefs.FloatInTaskbar;
         Record.IsChecked = !prefs.Paused;
+        PlayCaptureSound.IsChecked = prefs.PlayCaptureSound;
+        ToneLabel.Text = CaptureFeedback.Label(prefs.Tone);
+        AutomationProperties.SetItemStatus(Tone, ToneLabel.Text);
         IntervalLabel.Text = ClipboardWatch.Label(prefs.Watch);
         AutomationProperties.SetItemStatus(Interval, IntervalLabel.Text);
         IntervalNote.Text = (panel.NotificationsUnavailable
@@ -158,6 +161,7 @@ public partial class SettingsPage : UserControl
     private void SwitchChanged(object sender, RoutedEventArgs e) => Change(p =>
     {
         p.Paused = Record.IsChecked != true;
+        p.PlayCaptureSound = PlayCaptureSound.IsChecked == true;
         p.AutoPaste = Paste.IsChecked == true;
         p.KeepOrder = Promote.IsChecked != true;
         p.PlainText = Plain.IsChecked == true;
@@ -186,6 +190,34 @@ public partial class SettingsPage : UserControl
     }
 
     private void ChooseShortcut(object sender, RoutedEventArgs e) => panel.Shortcuts();
+
+    private static readonly CaptureTone[] Tones = (CaptureTone[])Enum.GetValues(typeof(CaptureTone));
+
+    private void ChooseTone(object sender, RoutedEventArgs e) =>
+        Choose(Tone, Tones.Select(CaptureFeedback.Label), choice =>
+        {
+            var tone = Tones.Single(value => CaptureFeedback.Label(value) == choice);
+            if (tone != prefs.Tone) Change(p => p.Tone = tone);
+            Listen(tone);
+        });
+
+    private void PreviewTone(object sender, RoutedEventArgs e) => Listen(prefs.Tone);
+
+    private async void Listen(CaptureTone tone)
+    {
+        if (!Audition.IsEnabled) return;
+        Audition.IsEnabled = false;
+        PlayLabel.Text = "播放";
+        var result = await panel.Feedback.Play(tone);
+        PlayLabel.Text = "试听";
+        Audition.IsEnabled = true;
+        SoundNote.Text = result switch
+        {
+            Playback.Busy => "正在播放另一声提示音，请稍后再试。",
+            Playback.Unavailable => "无法播放，请检查音频输出设备。",
+            _ => $"已试听「{CaptureFeedback.Label(tone)}」。一次复制多项只响一次。"
+        };
+    }
 
     private static readonly WatchMode[] Intervals = (WatchMode[])Enum.GetValues(typeof(WatchMode));
 
