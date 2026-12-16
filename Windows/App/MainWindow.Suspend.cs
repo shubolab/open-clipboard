@@ -76,7 +76,7 @@ public partial class MainWindow
         returnTarget = null;
         suspended = resumingView ?? CaptureView();
         resumingView = null;
-        clock.Stop();
+        ScheduleCalendar();
         follow.Stop();
         if (suspended.Reader != null && Page.Content is DetailPage { CanUnload: true } old)
         {
@@ -114,7 +114,7 @@ public partial class MainWindow
     {
         if (suspended is not { } saved || !IsVisible || exiting) return;
         suspended = null;
-        clock.Start();
+        ScheduleCalendar();
         filter = ResumeGroup(saved.View.Section);
         if (filter == saved.View.Section && Search.Text == saved.View.Search) resumingView = saved;
         Refresh();

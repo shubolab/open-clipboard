@@ -43,6 +43,11 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--calendar"))
+        {
+            CheckCalendar(worker);
+            return;
+        }
         if (options.Contains("--groups"))
         {
             CheckExtraGroups(path, worker, screenshots);
@@ -510,6 +515,7 @@ internal static partial class Program
         CheckFileLabels(worker, screenshots);
         CheckFloatingSidebar(worker, screenshots);
         CheckExtraGroups(Path.Combine(path, "groups"), worker, screenshots);
+        CheckCalendar(worker);
         CheckSuspendedHistory(worker);
         CheckRecall(worker, screenshots);
         CheckSearchCaptions(worker, screenshots);

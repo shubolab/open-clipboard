@@ -21,6 +21,7 @@ internal sealed class Desktop : IDisposable
     public event Action<GlobalAction>? ShortcutPressed;
     public event Action<uint>? Changed;
     public event Action? ThemeChanged;
+    public event Action? TimeChanged;
     public event Action<IntPtr>? Activating;
     public event Action? Resized;
     public event Action? Moved;
@@ -110,6 +111,9 @@ internal sealed class Desktop : IDisposable
                 // Some owners flush several formats before we pump the queue.
                 // These notifications all refer to the same final clipboard.
                 CheckNow();
+                break;
+            case 0x001E: // WM_TIMECHANGE, including a switch of the Windows time zone
+                TimeChanged?.Invoke();
                 break;
             case 0x001A:
                 ThemeChanged?.Invoke();

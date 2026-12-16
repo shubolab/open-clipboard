@@ -18,7 +18,8 @@ public partial class MainWindow
     {
         if (database != null) return database;
         var view = database = new DatabaseWindow(this, items, groups, key, history.IsDemo);
-        view.Closed += (_, _) => { if (database == view) database = null; };
+        view.IsVisibleChanged += (_, _) => ScheduleCalendar();
+        view.Closed += (_, _) => { if (database == view) database = null; ScheduleCalendar(); };
         return view;
     }
 

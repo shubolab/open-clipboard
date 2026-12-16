@@ -190,10 +190,12 @@ public partial class MainWindow
     // potentially expensive smart rules off both the UI and clipboard queues.
     private async void CountSidebar()
     {
-        if (!Sidebar.IsVisible || HistorySuspended || exiting || countedItems == items && countedDate == DateTime.Today) return;
+        if (!Sidebar.IsVisible || HistorySuspended || exiting) return;
+        var now = localNow().Date;
+        if (countedItems == items && countedDate == now) return;
         var snapshot = countedItems = items;
         var plan = visibleGroups;
-        var now = countedDate = DateTime.Today;
+        countedDate = now;
         countWork?.Cancel();
         using var source = countWork = new CancellationTokenSource();
         var token = source.Token;

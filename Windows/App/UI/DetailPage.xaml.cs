@@ -42,13 +42,17 @@ public partial class DetailPage : UserControl
     internal event Action<string, bool, bool>? OpenRequested;
     internal string? CurrentTarget => targets?.Values[current];
 
+    private DateTime? copiedUtc;
+    internal void RefreshTime() => When.Text = copiedUtc is DateTime utc ? Row.LocalTimestamp(utc) : "";
+
     internal void UpdateInfo(Row? row)
     {
         WebRow = row?.Clip.Kind == Kind.Link ? row : null;
         Summary.Visibility = row == null || (Local != null && ActualHeight < 376) || (initialAddress != null && ActualHeight < 345) ? Visibility.Collapsed : Visibility.Visible;
         Info.Text = row == null ? "" : row.Clip.Title == "" ? row.Meta : row.Clip.Title + "  ·  " + row.Meta;
         Info.ToolTip = Info.Text;
-        When.Text = row?.Date ?? "";
+        copiedUtc = row?.Clip.CopiedUtc;
+        RefreshTime();
         if (row != null) Local?.UpdateClip(row.Clip);
     }
 

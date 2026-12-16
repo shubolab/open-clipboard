@@ -22,7 +22,6 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly DispatcherTimer activityDelay = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private readonly DispatcherTimer undoTimer = new() { Interval = TimeSpan.FromSeconds(12) };
-    private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMinutes(1) };
     private readonly DispatcherTimer retention = new() { Interval = TimeSpan.FromHours(1) };
     private readonly DispatcherTimer follow = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private readonly DispatcherTimer retryKeys = new() { Interval = TimeSpan.FromSeconds(30) };
@@ -56,14 +55,14 @@ public partial class MainWindow : Window
     private long[]? confirmingDelete;
     private Action? undo;
     private int request;
-    private DateTime today = DateTime.Today;
     private DateTime lastHide = DateTime.MinValue;
 
     internal TargetOpener Targets { get; }
 
     internal MainWindow(History history, SerialWorker worker, TargetOpener? targets = null, ILoginStartup? login = null,
-        SourceIcons? icons = null, IRestartRegistration? restart = null, bool interrupted = false)
+        SourceIcons? icons = null, IRestartRegistration? restart = null, bool interrupted = false, Func<DateTime>? localNow = null)
     {
+        this.localNow = localNow ?? (() => DateTime.Now);
         Targets = targets ?? new TargetOpener();
         this.history = history;
         sourceIcons = icons ?? new SourceIcons();
@@ -123,18 +122,15 @@ public partial class MainWindow : Window
         toastTimer.Tick += (_, _) => ClearNotice();
         undoTimer.Tick += (_, _) => ForgetUndo();
         sampleUndoTimer.Tick += (_, _) => ForgetSampleUndo();
-        clock.Tick += (_, _) =>
-        {
-            if (today != DateTime.Today) Refresh(SelectedId);
-        };
+        clock.Tick += (_, _) => CheckCalendar();
         IsVisibleChanged += (_, _) =>
         {
+            ScheduleCalendar();
             if (IsVisible && !HistorySuspended)
             {
-                clock.Start();
                 if (!switchingMode && List.ItemsSource == null) Refresh();
             }
-            else { clock.Stop(); follow.Stop(); }
+            else follow.Stop();
             UpdateActivity();
         };
         // Keep the footer accurate as the user moves between applications.
@@ -251,6 +247,7 @@ public partial class MainWindow : Window
         desktop.Resized += SaveWindowSize;
         desktop.Moved += SaveWindowOrigin;
         desktop.Changed += sequence => Capture(sequence, false);
+        desktop.TimeChanged += SystemTimeChanged;
         desktop.Activating += previous =>
         {
             // Only a pinned panel opened via the global shortcut follows focus.
@@ -409,7 +406,7 @@ public partial class MainWindow : Window
         if (waking)
         {
             if (link == null) ResumeHistory();
-            else { suspended = null; clock.Start(); }
+            else { suspended = null; ScheduleCalendar(); }
         }
         if (Page.Content == null)
         {
@@ -552,8 +549,7 @@ public partial class MainWindow : Window
         searchToken?.Cancel();
         int version = ++request;
         if (holdViewport) anchoredRequest = version;
-        today = DateTime.Today;
-        var now = DateTime.Now;
+        var now = localNow();
         var entries = items;
         var category = ActiveGroup;
         if (resumingView is { } waking && (waking.View.Section != category.Key || waking.View.Search != Search.Text))
