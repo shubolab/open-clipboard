@@ -21,10 +21,10 @@ internal static partial class Program
         {
             UseShellExecute = false
         });
-        if (!child.WaitForExit(20000))
+        if (!child.WaitForExit(40000))
         {
             child.Kill();
-            throw new TimeoutException("Clipboard test exceeded 20s.");
+            throw new TimeoutException("Clipboard test exceeded 40s.");
         }
         Check(child.ExitCode == 0, "isolated clipboard process");
     }
@@ -33,7 +33,8 @@ internal static partial class Program
     {
         // A separate window station has its own clipboard. Never fall back to
         // the interactive station, even when running in unattended builds.
-        var station = CreateWindowStation("OpenClipboard.Test." + Guid.NewGuid().ToString("N"), 0, 0x37f, IntPtr.Zero);
+        var stationId = Guid.NewGuid();
+        var station = CreateWindowStation(TestStation(stationId), 0, 0x37f, IntPtr.Zero);
         if (station == IntPtr.Zero || !SetProcessWindowStation(station) || GetProcessWindowStation() != station)
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Private station unavailable");
         var desktop = CreateDesktop("Test", IntPtr.Zero, IntPtr.Zero, 0, 0x1ff, IntPtr.Zero);
@@ -48,7 +49,7 @@ internal static partial class Program
             try
             {
                 if (!SetThreadDesktop(desktop)) throw new Win32Exception(Marshal.GetLastWin32Error());
-                CheckPrivateDesktop(io);
+                CheckPrivateDesktop(io, stationId);
             }
             catch (Exception e) { error = e; }
         });
@@ -58,7 +59,7 @@ internal static partial class Program
         if (error != null) throw new Exception("Private desktop test failed", error);
     }
 
-    private static void CheckPrivateDesktop(SerialWorker io)
+    private static void CheckPrivateDesktop(SerialWorker io, Guid stationId)
     {
         var owner = CreateWindowEx(0, "STATIC", "Owner", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
         Check(owner != IntPtr.Zero, "test owner");
@@ -150,6 +151,7 @@ internal static partial class Program
             Pump();
             Check(changed != 0 && changed == SystemClipboard.Sequence, "clipboard change notification");
         }
+        CheckDragTransport(stationId);
         CheckPanelCapture(io);
         DestroyWindow(owner);
         Console.WriteLine($"PASS isolated Win32 clipboard ({checks} assertions)");
