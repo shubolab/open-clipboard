@@ -31,12 +31,13 @@ internal static partial class SystemClipboard
         var formats = new List<ClipFormat>
         {
             new(DropFiles, "CF_HDROP"), new(UnicodeText, "CF_UNICODETEXT"), new(Html, "HTML Format"),
-            new(Rtf, "Rich Text Format"), new(Png, "PNG"), new(Dib, "CF_DIB"), new(17, "CF_DIBV5"),
+            new(Rtf, "Rich Text Format"),
             new(1, "CF_TEXT"), new(WebUrl, "UniformResourceLocatorW"),
             new(RegisterClipboardFormat("UniformResourceLocator"), "UniformResourceLocator"),
             new(RegisterClipboardFormat("text/uri-list"), "text/uri-list")
         };
         formats.AddRange(PdfFormats);
+        formats.AddRange(ImageFormats);
         foreach (var format in formats)
         {
             try

@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 
 namespace OpenClipboard.Core;
 
@@ -33,15 +32,11 @@ internal sealed class FileSnapshot
     private bool Matches(string path) => path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) ||
         Format == "JPEG" && path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase);
 
-    public static string Identify(byte[] data)
+    public static string Identify(byte[] data) => Raster.Identify(data) switch
     {
-        bool Starts(params byte[] signature) => data.Take(signature.Length).SequenceEqual(signature);
-        return Starts(137, 80, 78, 71, 13, 10, 26, 10) ? "PNG" :
-            Starts(255, 216, 255) ? "JPEG" :
-            Starts(66, 77) ? "BMP" :
-            Starts(71, 73, 70, 56, 55, 97) || Starts(71, 73, 70, 56, 57, 97) ? "GIF" :
-            throw new InvalidDataException("无法识别图片内容。");
-    }
+        RasterKind.Png => "PNG", RasterKind.Jpeg => "JPEG", RasterKind.Bmp => "BMP", RasterKind.Gif => "GIF",
+        _ => throw new InvalidDataException("无法识别图片内容。")
+    };
 
     internal static InvalidDataException Invalid() => new("图片快照不完整或格式不受支持。");
 

@@ -109,6 +109,7 @@ internal static partial class Program
         prefs.Images = true;
         SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [8] = Pictures.AsDib(png) }, SystemClipboard.Sequence);
         Check(Read()?.Item.Width == 2, "native DIB");
+        CheckRasterClipboard(owner);
         CheckRichClipboard(owner, Read, Write);
         const string browserUrl = "https://example.org/two?q=spring";
         uint web = SystemClipboard.RegisterClipboardFormat("UniformResourceLocatorW");

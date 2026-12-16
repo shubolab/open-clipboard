@@ -12,9 +12,6 @@ namespace OpenClipboard.Platform;
 
 internal static partial class SystemClipboard
 {
-    private static readonly uint Jpeg = RegisterClipboardFormat("JFIF");
-    private static readonly uint PngMime = RegisterClipboardFormat("image/png");
-    private static readonly uint JpegMime = RegisterClipboardFormat("image/jpeg");
     private static readonly uint WebUrl = RegisterClipboardFormat("UniformResourceLocatorW");
     private static readonly uint Internal = RegisterClipboardFormat("OpenClipboard.InternalMove");
 
@@ -26,8 +23,7 @@ internal static partial class SystemClipboard
         {
             if (Offers(source, Private) || Offers(source, Ignore) || Offers(source, Internal)) return false;
             return Offers(source, DropFiles) || Offers(source, UnicodeText) || Offers(source, WebUrl) ||
-                Offers(source, Png) || Offers(source, PngMime) || Offers(source, Jpeg) || Offers(source, JpegMime) ||
-                Offers(source, Dib) || Offers(source, 17) || Offers(source, 1) || PdfFormats.Any(f => Offers(source, f.Id));
+                ImageFormats.Any(f => Offers(source, f.Id)) || Offers(source, 1) || PdfFormats.Any(f => Offers(source, f.Id));
         }
         catch (Exception error) when (error is COMException or InvalidOperationException or ArgumentException) { return false; }
     }
@@ -149,28 +145,10 @@ internal static partial class SystemClipboard
             input.Pdf = (pdf.Name, DropBytes(source, pdf.Id, PdfReadLimit(settings)) ?? throw PdfData.Invalid());
             return input;
         }
-        if (Offers(source, Png) || Offers(source, PngMime) || Offers(source, Jpeg) || Offers(source, JpegMime) ||
-            Offers(source, Dib) || Offers(source, 17))
+        if (ImageFormats.Any(f => Offers(source, f.Id)))
         {
             if (!settings.Images) throw new InvalidOperationException("未开启图片记录。");
-            input.Bitmap = Optional(Png, Clip.MaxImage) ?? Optional(PngMime, Clip.MaxImage);
-            if (input.Bitmap != null)
-            {
-                if (!input.Bitmap.Take(8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
-                    throw new InvalidDataException("PNG 数据无效。");
-                return input;
-            }
-            input.Bitmap = Optional(Jpeg, Clip.MaxImage) ?? Optional(JpegMime, Clip.MaxImage);
-            if (input.Bitmap != null)
-            {
-                if (input.Bitmap.Length < 3 || input.Bitmap[0] != 255 || input.Bitmap[1] != 216 || input.Bitmap[2] != 255)
-                    throw new InvalidDataException("JPEG 数据无效。");
-                input.Jpeg = true;
-                return input;
-            }
-            input.Bitmap = Optional(Dib, 96 * 1024 * 1024) ?? Optional(17, 96 * 1024 * 1024);
-            if (input.Bitmap == null) throw new InvalidDataException("图片太大或无法读取。");
-            input.PackedDib = true;
+            ReadImageBytes(input, id => Offers(source, id), Optional);
             return input;
         }
         if (DropBytes(source, 1, Clip.MaxText * 2 + 64) is byte[] ansi) input.Text = DragString(ansi, false);

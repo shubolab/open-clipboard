@@ -40,7 +40,7 @@ internal static class FormatHints
 
     internal static string[] From(IEnumerable<string> formats) =>
         formats.Where(name => Valid(name) && !name.StartsWith("CF_", StringComparison.OrdinalIgnoreCase) &&
-                !Common.Contains(name) && PdfData.Format(name) == null)
+                !Common.Contains(name) && PdfData.Format(name) == null && Raster.Named(name) == RasterKind.Unknown)
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(Limit).ToArray();
 
     internal static string[] Validate(string[] names)

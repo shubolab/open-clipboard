@@ -16,7 +16,7 @@ internal sealed class RuleSuggestion(string id, string label, Exclusion rule, bo
     internal bool Preselect { get; } = preselect;
 
     internal static Exclusion Images() => new(ExclusionField.Format, Comparison.Regex,
-        @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|JFIF|JPEG|image/(?:png|jpeg|bmp))\z", "图片格式");
+        @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|CF_TIFF|JFIF|JPEG|GIF|TIFF|image/(?:png|jpe?g|bmp|gif|tiff))\z", "图片格式");
 
     private static bool Fits(string text) => !string.IsNullOrWhiteSpace(text) &&
         Encoding.UTF8.GetByteCount(text) <= Exclusion.PatternLimit;

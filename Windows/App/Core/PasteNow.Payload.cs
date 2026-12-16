@@ -54,12 +54,11 @@ internal static partial class PasteNow
 
     private static Entry? ReadImage(Dictionary<string, byte[]> formats, string source, ref long pixels)
     {
-        foreach (string type in new[] { "public.png", "public.jpeg", "public.image" })
+        foreach (string type in new[] { "public.png", "public.tiff", "public.jpeg", "com.compuserve.gif", "com.microsoft.bmp", "public.image" })
         {
             if (!formats.TryGetValue(type, out var bytes) || bytes.Length < 8 || bytes.Length > Clip.MaxImage) continue;
-            bool png = bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71 &&
-                bytes[4] == 13 && bytes[5] == 10 && bytes[6] == 26 && bytes[7] == 10;
-            if (!png && !(bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255)) continue;
+            var kind = Raster.Identify(bytes);
+            if (kind == RasterKind.Unknown) continue;
             try
             {
                 var size = Pictures.Dimensions(bytes);
@@ -67,7 +66,7 @@ internal static partial class PasteNow
                 // duplicates, so even a small archive cannot inflate indefinitely.
                 pixels += (long)size.Width * size.Height;
                 if (pixels > 160000000) throw new InvalidOperationException("图片总像素超过 1.6 亿，请分组导入。");
-                if (!png) bytes = Pictures.AsPng(Pictures.Decode(bytes));
+                bytes = Raster.ToPng(bytes, kind);
                 return new Entry(Clip.FromImage(bytes, source), bytes);
             }
             catch (Exception error) when (error is InvalidDataException or NotSupportedException or
@@ -90,8 +89,9 @@ internal static partial class PasteNow
             return Entry.FromPdf(pdf, source, PdfData.Apple);
         }
         bool image = input.baseUniformType is "public.image" or "public.png" or "public.jpeg" or "public.tiff"
-            or "public.heic" or "com.adobe.pdf";
-        if (!file && !link && (image || formats.ContainsKey("public.png") || formats.ContainsKey("public.jpeg")))
+            or "com.compuserve.gif" or "com.microsoft.bmp" or "public.heic" or "com.adobe.pdf";
+        if (!file && !link && (image || formats.ContainsKey("public.png") || formats.ContainsKey("public.jpeg") ||
+            formats.ContainsKey("public.tiff") || formats.ContainsKey("com.compuserve.gif") || formats.ContainsKey("com.microsoft.bmp")))
         {
             var picture = ReadImage(formats, source, ref pixels);
             if (picture != null) return picture;

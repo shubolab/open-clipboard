@@ -12,7 +12,12 @@ internal sealed class ClipFormat(uint id, string name)
     public uint Id { get; } = id;
     public string Name { get; } = name;
     public string Code => $"0x{Id:X4}";
-    public bool Image => Id is 8 or 17 || Name is "PNG" or "JFIF" or "image/png" or "image/jpeg";
+    internal RasterKind RasterType { get; } = id switch
+    {
+        8 or 17 => RasterKind.Dib, 6 => RasterKind.Tiff,
+        >= 0xc000 and <= 0xffff => Raster.Named(name), _ => RasterKind.Unknown
+    };
+    public bool Image => RasterType != RasterKind.Unknown;
     public bool Pdf => Id is >= 0xc000 and <= 0xffff && PdfData.Format(Name) != null;
     public bool Files => Id == 15;
     public bool Url => Id is >= 0xc000 and <= 0xffff && Name is "UniformResourceLocator" or "UniformResourceLocatorW" or "text/uri-list";
@@ -80,14 +85,12 @@ internal sealed class FormatPreview
                         CheckPixels(BitConverter.ToInt32(bytes, 4), Math.Abs((long)BitConverter.ToInt32(bytes, 8)));
                         bytes = Pictures.DibToPng(bytes);
                     }
-                    else
-                    {
-                        if (bytes.Length < 8 || !(bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71 ||
-                            bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255)) throw new InvalidDataException();
-                    }
+                    else if (Raster.Identify(bytes) != format.RasterType) throw new InvalidDataException();
                     var (width, height) = Pictures.Dimensions(bytes);
                     CheckPixels(width, height);
-                    picture = Pictures.Decode(bytes, 1600);
+                    picture = Raster.Decode(bytes, format.RasterType, 1600);
+                    if (width != height && (picture.PixelWidth > picture.PixelHeight) != (width > height) &&
+                        picture.PixelWidth != picture.PixelHeight) (width, height) = (height, width);
                     note = $"{width:N0} × {height:N0} 像素" + (Math.Max(width, height) > 1600 ? "  ·  已缩小预览" : "");
                 }
                 catch (Exception e) when (e is InvalidDataException or NotSupportedException or FileFormatException or

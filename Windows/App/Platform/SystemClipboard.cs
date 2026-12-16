@@ -94,15 +94,14 @@ internal static partial class SystemClipboard
                     if (bytes == null) return new("无法读取 PDF", input.Formats);
                     input.Pdf = (pdf.Name, bytes);
                 }
-                if (input.Text == null && input.Pdf == null && (IsClipboardFormatAvailable(Png) || IsClipboardFormatAvailable(Dib)))
+                if (input.Text == null && input.Pdf == null && Array.Exists(ImageFormats, f => IsClipboardFormatAvailable(f.Id)))
                 {
                     if (!preferences.Images) return new("未开启图片记录", input.Formats);
-                    if (IsClipboardFormatAvailable(Png)) input.Bitmap = ReadBytes(Png, Clip.MaxImage);
-                    if (input.Bitmap == null && IsClipboardFormatAvailable(Dib))
+                    ReadImageBytes(input, IsClipboardFormatAvailable, (id, limit) =>
                     {
-                        input.Bitmap = ReadBytes(Dib, 96 * 1024 * 1024);
-                        input.PackedDib = true;
-                    }
+                        try { return ReadBytes(id, limit); }
+                        catch (Exception e) when (e is InvalidDataException or Win32Exception) { return null; }
+                    });
                 }
             }
         }
@@ -135,7 +134,7 @@ internal static partial class SystemClipboard
     {
         string? name = id switch
         {
-            1 => "CF_TEXT", 2 => "CF_BITMAP", 3 => "CF_METAFILEPICT", 7 => "CF_OEMTEXT",
+            1 => "CF_TEXT", 2 => "CF_BITMAP", 3 => "CF_METAFILEPICT", 6 => "CF_TIFF", 7 => "CF_OEMTEXT",
             Dib => "CF_DIB", 9 => "CF_PALETTE", UnicodeText => "CF_UNICODETEXT",
             14 => "CF_ENHMETAFILE", DropFiles => "CF_HDROP", 16 => "CF_LOCALE", 17 => "CF_DIBV5",
             _ => null

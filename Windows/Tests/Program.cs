@@ -37,11 +37,20 @@ internal static partial class Program
                 Console.WriteLine($"PASS large history ({checks} assertions)");
                 return 0;
             }
-            CheckPdfRendering();
-            CheckPdfHistory(Path.Combine(temp, "documents"), args.Contains("--screenshots"));
-            if (args.Contains("--pdf"))
+            if (!args.Contains("--raster"))
             {
-                Console.WriteLine($"PASS native PDF ({checks} assertions)");
+                CheckPdfRendering();
+                CheckPdfHistory(Path.Combine(temp, "documents"), args.Contains("--screenshots"));
+                if (args.Contains("--pdf"))
+                {
+                    Console.WriteLine($"PASS native PDF ({checks} assertions)");
+                    return 0;
+                }
+            }
+            CheckRasters();
+            if (args.Contains("--raster"))
+            {
+                Console.WriteLine($"PASS native images ({checks} assertions)");
                 return 0;
             }
             CheckHistory(temp);
