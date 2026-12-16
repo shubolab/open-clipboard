@@ -64,6 +64,18 @@
               <TextBlock Text="内容排除规则" VerticalAlignment="Center"/>
             </DockPanel>
             <Border Style="{StaticResource SeparatorLine}"/>
+            <DockPanel Margin="0,7,0,6">
+              <Button x:Name="ManageApps" AutomationProperties.Name="排除应用" ToolTip="管理不记录的应用" DockPanel.Dock="Right" Style="{StaticResource Flat}" Height="31"
+                      Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}" Padding="11,0">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock x:Name="AppCount"/>
+                  <ui:Symbol Kind="Right" Width="13" Height="13" Margin="5,0,0,0"/>
+                </StackPanel>
+              </Button>
+              <TextBlock Text="不记录这些应用" VerticalAlignment="Center"/>
+            </DockPanel>
+            <TextBlock x:Name="AppHint" Style="{StaticResource Small}" Margin="0,0,0,6"/>
+            <Border Style="{StaticResource SeparatorLine}"/>
             <CheckBox x:Name="Record" Style="{StaticResource Switch}" Click="SwitchChanged" Content="记录剪贴板"/>
             <CheckBox x:Name="Images" Style="{StaticResource Switch}" Click="SwitchChanged" Content="记录图片"/>
             <CheckBox x:Name="Files" Style="{StaticResource Switch}" Click="SwitchChanged" Content="记录文件路径"/>
@@ -110,18 +122,6 @@
               <TextBlock Style="{StaticResource Small}" Text="0 表示不按时间清理" VerticalAlignment="Center"/>
             </DockPanel>
             <TextBlock x:Name="AgeNote" Style="{StaticResource Small}" Margin="0,0,0,6"/>
-            <Border Style="{StaticResource SeparatorLine}"/>
-            <DockPanel Margin="0,7,0,6">
-              <Button x:Name="ManageApps" DockPanel.Dock="Right" Style="{StaticResource Flat}" Height="31"
-                      Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}" Padding="11,0">
-                <StackPanel Orientation="Horizontal">
-                  <TextBlock x:Name="AppCount"/>
-                  <ui:Symbol Kind="Right" Width="13" Height="13" Margin="5,0,0,0"/>
-                </StackPanel>
-              </Button>
-              <TextBlock Text="不记录这些应用" VerticalAlignment="Center"/>
-            </DockPanel>
-            <TextBlock x:Name="AppHint" Style="{StaticResource Small}" Margin="0,0,0,6"/>
             <Border Style="{StaticResource SeparatorLine}"/>
             <DockPanel Margin="0,5,0,3">
               <Button x:Name="ClearCurrent" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ClearBoardClicked"

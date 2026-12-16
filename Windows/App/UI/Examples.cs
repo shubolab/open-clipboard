@@ -35,11 +35,11 @@ internal static class Examples
         void Add(Clip clip, int minutes, bool pin = false, byte[]? content = null) =>
             list.Add(new Entry(clip.With(time: now.ToUniversalTime().AddMinutes(-minutes), sample: true, pinned: pin), content));
 
-        Add(Clip.FromText("周五下午三点在湖畔咖啡馆见，记得带上新做的设计稿。", "记事本"), 1, true);
+        Add(Clip.FromText("周五下午三点在湖畔咖啡馆见，记得带上新做的设计稿。", "notepad"), 1, true);
         Add(Clip.FromText("https://github.com/shubolab/open-clipboard", "msedge"), 4);
-        Add(Clip.FromImage(png, "截图工具"), 11, content: png);
+        Add(Clip.FromImage(png, "SnippingTool"), 11, content: png);
         Add(Clip.FromText("#7164E8", "Figma"), 16);
-        Add(Clip.FromText("把喜欢的文字、图片和链接收藏起来。", "微信"), 25);
+        Add(Clip.FromText("把喜欢的文字、图片和链接收藏起来。", "WeChat"), 25);
         Add(Clip.FromText("dotnet build -c Release", "Code"), 38);
         Add(Clip.FromText("https://learn.microsoft.com/zh-cn/windows/", "Chrome"), 51);
         var checklist = new StyledText.Builder();

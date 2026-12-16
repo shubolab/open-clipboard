@@ -83,12 +83,12 @@ internal static partial class Program
         Check(sources.List.Items.Count == 1 && sources.Count.Text.Contains("2 个应用"), "source search retains hidden checks");
         Check(!sources.All.IsEnabled && sources.Clear.IsEnabled && sources.ResultCount.Text == "1 / 1", "bulk selection availability");
         Click(sources.Clear);
-        Check(sources.Value == "记事本" && sources.All.IsEnabled && !sources.Clear.IsEnabled && sources.ResultCount.Text == "0 / 1",
+        Check(sources.Value == "notepad" && sources.All.IsEnabled && !sources.Clear.IsEnabled && sources.ResultCount.Text == "0 / 1",
             "uncheck only matching sources, keep filtered-out entries");
         sources.Composing(true);
         sources.Search.Text = "";
         Click(sources.All);
-        Check(!sources.Commit.IsEnabled && !sources.List.IsEnabled && sources.Value == "记事本", "IME cannot select stale results");
+        Check(!sources.Commit.IsEnabled && !sources.List.IsEnabled && sources.Value == "notepad", "IME cannot select stale results");
         sources.Composing(false);
         Click(sources.All);
         Check(!sources.All.IsEnabled && ProcessNames.Read(sources.Value).Contains("chrome", StringComparer.OrdinalIgnoreCase) &&

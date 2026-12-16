@@ -15,8 +15,7 @@ public partial class SourcePicker : UserControl
     {
         public string Name => SmartRule.SourceName(process);
         public string Process => process;
-        public string Details => string.Equals(Name, process, StringComparison.OrdinalIgnoreCase) ?
-            count > 0 ? $"{count:N0} 条记录" : "已保存的条件" : process;
+        public string Details => count > 0 ? $"{process}  ·  {count:N0} 条记录" : process + "  ·  手动添加";
         public event PropertyChangedEventHandler? PropertyChanged;
         public bool Checked { get; private set; } = chosen;
         public void Set(bool value)
@@ -70,7 +69,8 @@ public partial class SourcePicker : UserControl
         if (composing) { Summary(); return; }
         var previous = (List.SelectedItem as Item)?.Process;
         string text = Search.Text.Trim();
-        var rows = applications.Where(s => Results.Index(s, text) >= 0 || Results.Index(SmartRule.SourceName(s), text) >= 0)
+        var rows = applications.Where(s => Results.Index(s, text) >= 0 || Results.Index(SmartRule.SourceName(s), text) >= 0 ||
+                text.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && Results.Index(s + ".exe", text) >= 0)
             .Select(s => new Item(s, selected.Contains(s), counts.TryGetValue(s, out int count) ? count : 0)).ToArray();
         List.ItemsSource = rows;
         List.SelectedIndex = rows.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(rows, i => i.Process == previous));

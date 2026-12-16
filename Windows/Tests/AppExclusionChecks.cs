@@ -53,6 +53,8 @@ internal static partial class Program
         WaitFor(() => apps.IsEnabled && !apps.Undo.IsEnabled && history.Settings.Exclusions == added, "restore exact previous list");
         Click(apps.FromHistory);
         var picker = (SourcePicker)apps.Picker.Content;
+        picker.Search.Text = "notepad.exe";
+        Check(picker.List.Items.Count == 0, "exclude app already added manually from history picker");
         picker.Search.Text = "msedge";
         Click(picker.All);
         render("apps-history");
