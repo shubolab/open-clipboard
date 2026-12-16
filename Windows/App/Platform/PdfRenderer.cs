@@ -21,11 +21,9 @@ internal sealed class PdfFrame(int page, int pages, BitmapSource picture)
 // A hung decoder cannot block history, paste, or the next selected page.
 internal static class PdfRenderer
 {
-    internal const int Limit = 16 * 1024 * 1024, Edge = 1600;
+    internal const int Edge = 1600;
     internal const int MaxFrame = Edge * Edge * 4 + 65536;
     private static readonly SemaphoreSlim Slots = new(2);
-    internal static bool Header(byte[] bytes) => bytes.Length is >= 8 and <= Limit &&
-        bytes[0] == '%' && bytes[1] == 'P' && bytes[2] == 'D' && bytes[3] == 'F' && bytes[4] == '-';
 
     // PdfPageRenderOptions takes DIPs, but the bitmap and the clipboard
     // limits are physical pixels. Round the longest side down first.
@@ -41,8 +39,8 @@ internal static class PdfRenderer
     internal static async Task<PdfFrame> Render(byte[] bytes, int page, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (bytes.Length > Limit) throw new InvalidDataException("PDF 超过 16 MiB 预览上限。");
-        if (page < 0 || !Header(bytes)) throw new InvalidDataException("无法识别 PDF 文件。");
+        if (bytes.Length > PdfData.Limit) throw new InvalidDataException("PDF 超过 16 MiB 预览上限。");
+        if (page < 0 || !PdfData.Header(bytes)) throw new InvalidDataException("无法识别 PDF 文件。");
         await Slots.WaitAsync(token).ConfigureAwait(false);
         try { return await Task.Run(() => ReadPage(bytes, page, token), token).ConfigureAwait(false); }
         finally { Slots.Release(); }

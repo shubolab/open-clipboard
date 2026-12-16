@@ -79,6 +79,54 @@ internal static partial class Program
         Pump();
         Check(!detail.IsLoaded && pane.Picture.Source == null, "switching away disposes content in flight");
 
+        string pdf = Path.Combine(root, "山海手记.pdf");
+        File.WriteAllBytes(pdf, SamplePdf());
+        var guide = new Row(Clip.FromFiles([pdf], "explorer"), [], DateTime.Now);
+        panel.Detail(guide, false);
+        Pump();
+        detail = (DetailPage)panel.Page.Content;
+        pane = detail.Local!;
+        Check(!detail.Paged && !pane.Pdf.IsVisible && pane.Summary.Text.StartsWith("PDF"), "PDF waits for F4");
+        KeyDown(panel, Key.F4);
+        WaitFor(() => pane.Pdf.Current?.Page == 0, "local PDF opening");
+        Check(pane.Pdf.CopyPage.IsEnabled && pane.Pdf.CopyPage.IsVisible && pane.Pdf.Next.IsEnabled &&
+            detail.CurrentTarget == pdf, "page copy is distinct from original file");
+        detail.Body.Text = @"D:\旅行笔记\山海手记.pdf";
+        render("local-pdf");
+        detail.Body.Text = pdf;
+        KeyDown(panel, Key.Right);
+        WaitFor(() => pane.Pdf.Current?.Page == 1, "single PDF arrows");
+        var floatingPdf = new PinnedPreview(panel, guide, detail) { Left = -24000, Top = -24000, ShowInTaskbar = false,
+            ShowActivated = false, Width = 390, Height = 432 };
+        floatingPdf.Show();
+        WaitFor(() => floatingPdf.Detail.Local?.Pdf.Current?.Page == 1, "detached PDF keeps current page");
+        KeyDown(floatingPdf, Key.PageUp);
+        WaitFor(() => floatingPdf.Detail.Local?.Pdf.Current?.Page == 0, "detached PDF turns independently");
+        Check(pane.Pdf.Current?.Page == 1, "detached PDF page does not affect parent");
+        floatingPdf.Close();
+        KeyDown(panel, Key.F4);
+        Check(pane.Pdf.Current == null && !pane.Pdf.IsVisible && pane.Summary.Text.Contains("未读取"),
+            "stopping file preview disposes the PDF");
+        panel.ShowHistory();
+        Pump();
+        panel.Detail(new Row(Clip.FromFiles([pdf, lake], "explorer"), [], DateTime.Now), false);
+        Pump();
+        detail = (DetailPage)panel.Page.Content;
+        pane = detail.Local!;
+        KeyDown(panel, Key.F4);
+        WaitFor(() => pane.Pdf.Current?.Page == 0, "multiple file PDF");
+        KeyDown(panel, Key.PageDown);
+        WaitFor(() => pane.Pdf.Current?.Page == 1 && detail.CurrentTarget == pdf, "PgDn only turns the PDF page");
+        KeyDown(panel, Key.Right);
+        WaitFor(() => pane.Picture.Source != null && pane.Pdf.Current == null, "arrows navigate between files");
+        KeyDown(panel, Key.Left);
+        WaitFor(() => pane.Pdf.Current?.Page == 0 && pane.Picture.Source == null, "return to PDF after image");
+        File.Delete(pdf);
+        KeyDown(panel, Key.F5);
+        WaitFor(() => pane.Detail.Text.Contains("未找到") && pane.Pdf.Current == null, "refresh discards stale PDF");
+        panel.ShowHistory();
+        Pump();
+
         var stored = io.Run(() => history.Add(new Entry(clip.With(sample: true), snapshots: [new FileSnapshot(1, lake, image)]))).Result;
         File.WriteAllBytes(lake, Pixels());
         row = new Row(stored, ["湖光"], DateTime.Now);

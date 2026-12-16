@@ -7,24 +7,34 @@ using System.Windows.Media.Imaging;
 
 namespace OpenClipboard.Core;
 
+internal static class PdfData
+{
+    internal const int Limit = 16 * 1024 * 1024;
+    internal static bool Header(byte[] bytes) => bytes.Length is >= 8 and <= Limit &&
+        bytes[0] == '%' && bytes[1] == 'P' && bytes[2] == 'D' && bytes[3] == 'F' && bytes[4] == '-';
+}
+
 internal sealed class ClipFormat(uint id, string name)
 {
     public uint Id { get; } = id;
     public string Name { get; } = name;
     public string Code => $"0x{Id:X4}";
     public bool Image => Id is 8 or 17 || Name is "PNG" or "JFIF" or "image/png" or "image/jpeg";
+    internal static readonly string[] PdfNames = ["Portable Document Format", "PDF", "application/pdf", "Adobe PDF", "com.adobe.pdf"];
+    public bool Pdf => Id is >= 0xc000 and <= 0xffff &&
+        Array.Exists(PdfNames, value => string.Equals(value, Name, StringComparison.OrdinalIgnoreCase));
     public bool Files => Id == 15;
     public bool Text => Id is 1 or 7 or 13 || Name is "HTML Format" or "Rich Text Format" or
         "UniformResourceLocator" or "UniformResourceLocatorW" or "text/plain" or "text/html" or "text/uri-list";
     // Only these predefined IDs and registered clipboard formats carry
     // HGLOBAL data. Never treat a bitmap, GDI object or private handle as bytes.
     public bool Memory => Id is 1 or 4 or 5 or 6 or 7 or 8 or 10 or 11 or 12 or 13 or 15 or 16 or 17 or >= 0xc000 and <= 0xffff;
-    public string Icon => Image ? "Image" : Files ? "Files" : Text ? "Text" : "Database";
-    public string Category => Image ? "图像" : Files ? "文件列表" : Id == 16 ? "区域设置" :
+    public string Icon => Image ? "Image" : Files ? "Files" : Text || Pdf ? "Text" : "Database";
+    public string Category => Pdf ? "PDF" : Image ? "图像" : Files ? "文件列表" : Id == 16 ? "区域设置" :
         Name == "HTML Format" ? "HTML" : Name == "Rich Text Format" ? "RTF" :
         Text ? "文本" : Memory ? "二进制" : "系统对象";
     public string Label => Category + "  ·  " + Code;
-    public int Limit => Image ? FormatPreview.ImageLimit : Files || Text ? FormatPreview.TextLimit : FormatPreview.HexLimit;
+    public int Limit => Pdf ? PdfData.Limit : Image ? FormatPreview.ImageLimit : Files || Text ? FormatPreview.TextLimit : FormatPreview.HexLimit;
 }
 
 internal sealed class FormatPreview
@@ -35,8 +45,9 @@ internal sealed class FormatPreview
     public string Hex { get; }
     public string? Text { get; }
     public BitmapSource? Picture { get; }
+    public byte[]? PdfBytes { get; private set; }
     public string? Note { get; }
-    public bool HexOnly => Picture == null && Text == null;
+    public bool HexOnly => Picture == null && Text == null && PdfBytes == null;
 
     private FormatPreview(ClipFormat format, ulong size, byte[] bytes, string? text, BitmapSource? picture, string? note)
     {
@@ -54,6 +65,12 @@ internal sealed class FormatPreview
         string? text = null, note = null;
         BitmapSource? picture = null;
         if (size == 0 || data.Length == 0) throw new InvalidDataException("这个格式没有可读取的数据。");
+        if (format.Pdf)
+        {
+            if (size > PdfData.Limit) note = "PDF 超过 16 MiB，仅显示十六进制摘录";
+            else if (size != (ulong)data.Length || !PdfData.Header(data)) note = "无法识别 PDF，仅显示十六进制摘录";
+            return new FormatPreview(format, size, data, null, null, note) { PdfBytes = note == null ? data : null };
+        }
         if (format.Image)
         {
             if (size > ImageLimit || size != (ulong)data.Length) note = "图片大于 32 MiB，仅显示十六进制摘录";

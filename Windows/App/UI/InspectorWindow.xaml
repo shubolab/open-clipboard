@@ -127,6 +127,7 @@
                 <TextBox x:Name="Body" FontFamily="Consolas, Microsoft YaHei UI" FontSize="14" IsReadOnly="True" IsUndoEnabled="False"
                          Background="Transparent" BorderThickness="0" Padding="12,11" TextWrapping="Wrap" AcceptsReturn="True" ContextMenu="{x:Null}"
                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="格式内容" Visibility="Collapsed"/>
+                <ui:PdfView x:Name="Pdf" Visibility="Collapsed"/>
                 <Image x:Name="Picture" Margin="12" Stretch="Uniform" StretchDirection="DownOnly" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed"/>
                 <StackPanel x:Name="Blank" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="330" Margin="18">
                   <Border Width="52" Height="52" Background="{DynamicResource AccentSoft}" CornerRadius="16">

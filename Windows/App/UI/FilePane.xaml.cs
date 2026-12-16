@@ -16,7 +16,9 @@ public partial class FilePane : UserControl
     private string path = "";
     private FileContent kind;
     private string? expandedSummary;
-    private CancellationTokenSource? request;
+    private CancellationTokenSource? request, copy;
+    private int startPage;
+    private string pdfInfo = "";
     internal bool EnabledForGroup { get; private set; }
 
     private MainWindow? panel;
@@ -26,9 +28,16 @@ public partial class FilePane : UserControl
     private bool HasSnapshot => panel != null && clip?.FileImages.Any(s => s.Index == slot) == true;
     internal FileSnapshot? Shown { get; private set; }
 
-    internal FilePane(bool enabled, bool snapshotOnly)
+    internal FilePane(bool enabled, bool snapshotOnly, int resumePage = 0)
     {
         InitializeComponent();
+        startPage = resumePage;
+        Pdf.CopyRequested += CopyPage;
+        Pdf.Changed += () =>
+        {
+            copy?.Cancel();
+            Status("", pdfInfo);
+        };
         EnabledForGroup = enabled;
         SnapshotOnly = snapshotOnly;
         Loaded += (_, _) => Render();
@@ -51,7 +60,7 @@ public partial class FilePane : UserControl
     internal void Target(string value, int position)
     {
         if (path == value && slot == position) return;
-        if (slot >= 0) SnapshotOnly = false;
+        if (slot >= 0) { SnapshotOnly = false; startPage = 0; }
         slot = position;
         path = value;
         kind = FilePreview.Identify(path);
@@ -59,7 +68,7 @@ public partial class FilePane : UserControl
         int dot = name.LastIndexOf('.');
         string suffix = dot >= 0 && name.Length - dot is >= 2 and <= 8 ? name.Substring(dot + 1).ToUpperInvariant() : "文件";
         Extension.Text = suffix;
-        Icon.Kind = kind switch { FileContent.Image => "Image", FileContent.Text => "Text", _ => "Files" };
+        Icon.Kind = kind switch { FileContent.Image => "Image", FileContent.Text or FileContent.Pdf => "Text", _ => "Files" };
         Render();
     }
 
@@ -67,6 +76,8 @@ public partial class FilePane : UserControl
     {
         request?.Cancel();
         request = null;
+        copy?.Cancel();
+        Pdf.Reset();
         Shown = null;
         Picture.Source = null;
         Document.Clear();
@@ -115,7 +126,8 @@ public partial class FilePane : UserControl
         if (!SnapshotOnly && !EnabledForGroup)
         {
             if (HasSnapshot) Status("可查看复制时的图片，或按 F4 读取原文件", "已保留快照");
-            else Status("开启后可随翻页预览本组本机文件", kind == FileContent.Image ? "图片  ·  未读取" : "文本  ·  未读取");
+            else Status("开启后可随翻页预览本组本机文件",
+                (kind switch { FileContent.Image => "图片", FileContent.Pdf => "PDF", _ => "文本" }) + "  ·  未读取");
             return;
         }
         if (!IsLoaded) return;
@@ -153,6 +165,12 @@ public partial class FilePane : UserControl
                 prefix + result.Description.Substring(result.Description.LastIndexOf('·') + 1).Trim();
             Status("", compact, summary);
             Picture.Source = result.Image;
+            if (result.PdfBytes != null)
+            {
+                pdfInfo = "PgUp / PgDn 翻页  ·  " + DatabaseRow.Size(result.Size);
+                Pdf.Open(result.PdfBytes, startPage);
+                startPage = 0;
+            }
             if (result.Text != null)
             {
                 Document.Text = result.Text;
@@ -177,6 +195,22 @@ public partial class FilePane : UserControl
         {
             if (request == source) { request = null; Refresh.IsEnabled = Stored.IsEnabled = true; }
         }
+    }
+
+    private async void CopyPage(PdfFrame frame)
+    {
+        if (copy != null || panel == null || Pdf.Current != frame) return;
+        using var source = copy = new CancellationTokenSource();
+        try
+        {
+            await panel.CopyInspection(frame.Picture, "", source.Token);
+            if (!source.IsCancellationRequested) Status("", $"第 {frame.Page + 1} 页已复制为图片", pdfInfo);
+        }
+        catch (Exception error)
+        {
+            if (!source.IsCancellationRequested) Status("", MainWindow.FailureMessage(error));
+        }
+        finally { if (copy == source) copy = null; }
     }
 
     internal void Switch()

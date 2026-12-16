@@ -45,6 +45,16 @@ internal static partial class Program
         Fails<FileNotFoundException>(() => Read(note), "moved file");
         Directory.CreateDirectory(note);
         Fails<InvalidDataException>(() => Read(note), "directory");
+        string leaflet = Path.Combine(root, "行程.pDf");
+        File.WriteAllBytes(leaflet, SamplePdf());
+        var doc = Read(leaflet);
+        Check(doc.Description == "PDF" && doc.PdfBytes?.Length == SamplePdf().Length &&
+            doc.Text == null && doc.Image == null, "PDF opt-in yields unrendered document");
+        File.WriteAllText(leaflet, "not a PDF");
+        Fails<InvalidDataException>(() => Read(leaflet), "file with a false PDF extension");
+        using (var file = File.Create(leaflet)) file.SetLength(PdfData.Limit + 1L);
+        Fails<InvalidDataException>(() => Read(leaflet), "reject before allocating an oversized PDF");
+        File.Delete(leaflet);
         string photo = Path.Combine(root, "相片.png");
         File.WriteAllBytes(photo, Pixels());
         var image = FilePreview.Load(photo, CancellationToken.None).GetAwaiter().GetResult();

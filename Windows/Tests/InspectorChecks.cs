@@ -24,6 +24,15 @@ internal static partial class Program
         Check(utf8.Text == new string('a', 47999), "preview does not split a UTF-8 scalar");
         var binary = FormatPreview.Create(new ClipFormat(0xcc10, "example"), [0, 1, 32, 65, 255]);
         Check(binary.HexOnly && binary.Hex.StartsWith("0000  00 01 20 41 FF") && binary.Hex.EndsWith(".. A."), "binary representation");
+        var pdf = new ClipFormat(0xc111, "Application/PDF");
+        byte[] sample = SamplePdf();
+        Check(pdf.Pdf && pdf.Category == "PDF" && pdf.Limit == PdfData.Limit &&
+            ClipFormat.PdfNames.All(name => new ClipFormat(0xc000, name).Pdf), "registered PDF formats only");
+        Check(!new ClipFormat(8, "PDF").Pdf && !new ClipFormat(0xc001, "text/pdf").Pdf, "no PDF guessing");
+        Check(FormatPreview.Create(pdf, sample) is { HexOnly: false, PdfBytes: not null, Picture: null },
+            "materialize bytes without eagerly rendering");
+        Check(FormatPreview.Create(pdf, [7, 8]).HexOnly && FormatPreview.Create(pdf, sample, PdfData.Limit + 1UL).HexOnly &&
+            FormatPreview.Create(pdf, sample, (ulong)sample.Length + 1).HexOnly, "PDF format has a bounded fallback");
         var image = new ClipFormat(0xc000, "PNG");
         Check(FormatPreview.Create(image, [1, 2, 3]).HexOnly, "malformed image falls back to bytes");
         Check(FormatPreview.Create(image, Pixels(), FormatPreview.ImageLimit + 1UL).HexOnly, "large image prefix cannot be decoded");
@@ -64,6 +73,18 @@ internal static partial class Program
         var files = new Entry(Clip.FromFiles([@"C:\not a file\猫.txt", @"Z:\not-loaded.png"], "explorer"));
         SystemClipboard.Write(owner, files, SystemClipboard.Sequence);
         Check(Read(SystemClipboard.Inspect(prefs), "CF_HDROP").Text == files.Item.Text, "file paths without probing the filesystem");
+        var pdfType = SystemClipboard.RegisterClipboardFormat("Portable Document Format");
+        var pdf = SamplePdf();
+        SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [pdfType] = pdf }, SystemClipboard.Sequence);
+        var pdfSource = SystemClipboard.Inspect(prefs);
+        Check(Read(pdfSource, "Portable Document Format").PdfBytes?.Take(pdf.Length).SequenceEqual(pdf) == true,
+            "PDF native clipboard bytes");
+        var privatePdf = new Preferences { Rules = [new(ExclusionField.Format, Comparison.Exact, "Portable Document Format")] };
+        Fails<InvalidOperationException>(() => SystemClipboard.Inspect(privatePdf), "excluded PDF representation");
+        SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [pdfType] = new byte[PdfData.Limit + 1] }, SystemClipboard.Sequence);
+        var oversized = Read(SystemClipboard.Inspect(prefs), "Portable Document Format");
+        Check(oversized.HexOnly && oversized.Note?.Contains("16 MiB") == true && oversized.Hex.Split('\n').Length == 256,
+            "oversized PDF read only hex prefix");
         var custom = SystemClipboard.RegisterClipboardFormat("Open Clipboard Example");
         SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [custom] = new byte[8200] }, SystemClipboard.Sequence);
         var raw = Read(SystemClipboard.Inspect(prefs), "Open Clipboard Example");
@@ -84,6 +105,11 @@ internal static partial class Program
         var dropped = SystemClipboard.InspectDrop((System.Runtime.InteropServices.ComTypes.IDataObject)drop);
         drop.SetText("后来的内容");
         Check(dropped.Read(dropped.Formats.First(f => f.Id == 13)).Text == "拖入的段落 🟢", "drag owns only bounded native bytes");
+        var pdfOffer = new System.Windows.DataObject();
+        pdfOffer.SetData("application/pdf", new MemoryStream(pdf), false);
+        var pdfDrop = SystemClipboard.InspectDrop((System.Runtime.InteropServices.ComTypes.IDataObject)pdfOffer);
+        Check(pdfDrop.Read(pdfDrop.Formats.First(f => f.Pdf)).PdfBytes?.Take(pdf.Length).SequenceEqual(pdf) == true,
+            "drag reads PDF snapshot without associated paths");
         var paths = new System.Windows.DataObject();
         paths.SetFileDropList(new System.Collections.Specialized.StringCollection { @"C:\local.txt", @"D:\示例.png" });
         var fileDrop = SystemClipboard.InspectDrop((System.Runtime.InteropServices.ComTypes.IDataObject)paths);

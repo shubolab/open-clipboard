@@ -59,7 +59,8 @@ public partial class DetailPage
             e.Handled = true;
             return true;
         }
-        if (mods == ModifierKeys.None && Local?.Handle(key, e.IsRepeat) == true)
+        if (mods == ModifierKeys.None && Local != null &&
+            (Local.Handle(key, e.IsRepeat) || !FindBar.IsVisible && Local.Pdf.Handle(key, e.IsRepeat, !Paged)))
         { e.Handled = true; return true; }
         if (key == Key.F && mods == ModifierKeys.Control) OpenFind();
         else if (Editing && key == Key.H && mods == ModifierKeys.Control) OpenFind(true);

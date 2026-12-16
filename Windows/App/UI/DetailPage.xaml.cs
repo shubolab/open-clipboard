@@ -71,7 +71,8 @@ public partial class DetailPage : UserControl
         if (targets is { Files: true } or { Count: > 1 })
         {
             FileHost.Content = targets.Files ? new FilePane(resume && from!.Local?.EnabledForGroup == true,
-                resume && from!.Local?.SnapshotOnly == true) : new LinkPane(targets, index => Display(index));
+                resume && from!.Local?.SnapshotOnly == true, resume ? from!.Local?.Pdf.Position ?? 0 : 0) :
+                new LinkPane(targets, index => Display(index));
             FileHost.Visibility = Visibility.Visible;
             FileRow.Height = new GridLength(1, GridUnitType.Star);
             PathRow.Height = GridLength.Auto;

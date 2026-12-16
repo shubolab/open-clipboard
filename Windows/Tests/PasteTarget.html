@@ -132,7 +132,7 @@
   });
   for (const id of fields) {
     $(id).addEventListener('paste', event => {
-      count++;
+      const eventId = ++count;
       const trusted = event.isTrusted;
       const formats = Array.from(event.clipboardData.types).join(', ');
       // Compare with this event's text. Markdown starts with "[" and list
@@ -140,7 +140,10 @@
       // the pasted data in the trace.
       const raw = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
       const expected = id === 'single' ? raw.replace(/\n/g, '') : raw;
-      requestAnimationFrame(() => {
+      requestAnimationFrame(async () => {
+        const images = id === 'rich' ? Array.from($('rich').querySelectorAll('img')) : [];
+        await Promise.all(images.map(image => image.decode().catch(() => {})));
+        if (eventId !== count) return;
         const value = id === 'rich' ? $('rich').innerText : $(id).value;
         const match = value.startsWith('before[') && value.endsWith(']after') && value !== initial;
         const exact = value === 'before[' + expected + ']after';
@@ -152,7 +155,9 @@
         $('status').textContent = '粘贴次数 ' + count + ' · ' + id + ' · ' + (trusted ? '原生事件' : '模拟事件') + ' · ' + (match ? '两侧保留' : '请核对');
         $('trace').textContent = '格式 ' + formats + ' · 焦点 ' + document.activeElement.id +
           ' · 剪贴板 ' + raw.split('\n').length + ' 行 · 输入框 ' + value.split(/\r\n|\r|\n/).length + ' 行' +
-          ' · ' + (exact ? '逐字一致' : '请复核目标格式') +
+          (images.length ? ' · 图片 ' + images.length + ' 张 · ' +
+            images.map(image => image.naturalWidth + ' × ' + image.naturalHeight).join(', ') :
+            ' · ' + (exact ? '逐字一致' : '请复核目标格式')) +
           ' · 加粗 ' + styles.some(style => Number(style.fontWeight) >= 600) +
           ' · 斜体 ' + styles.some(style => style.fontStyle === 'italic' || style.fontStyle === 'oblique') +
           ' · 下划线 ' + styles.some(style => style.textDecorationLine.includes('underline')) +

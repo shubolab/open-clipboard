@@ -86,6 +86,52 @@ internal static partial class Program
         view.Raw.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Render("inspector-dark");
         Theme.Apply("Light");
+        var pages = new DroppedFormats();
+        byte[] pdf = SamplePdf();
+        var pdfType = new ClipFormat(SystemClipboard.RegisterClipboardFormat("application/pdf"), "application/pdf");
+        pages.Add(pdfType, ((ulong)pdf.Length, pdf));
+        pages.Add(new ClipFormat(13, "CF_UNICODETEXT"), ((ulong)note.Length, note));
+        view.DroppedSource(pages);
+        Check(view.Read.IsVisible && !view.Pdf.IsVisible && !view.Copy.IsEnabled, "PDF stays latent until requested");
+        KeyDown(view, Key.Return);
+        WaitFor(() => view.Pdf.Current?.Page == 0 && view.Copy.IsEnabled, "inspector render cover");
+        Check(view.Pdf.Next.IsEnabled && !view.Pdf.Previous.IsEnabled && view.Pdf.IsVisible &&
+            !view.Pdf.CopyPage.IsVisible && !view.Body.IsVisible && view.Caption.Text.Contains("像素"),
+            "only one preview and one copy action");
+        Render("inspector-pdf");
+        KeyDown(view, Key.Right);
+        Check(!view.Copy.IsEnabled && view.Pdf.Current == null, "disable copying while the next page is pending");
+        WaitFor(() => view.Pdf.Current?.Page == 1 && view.Copy.IsEnabled, "turn PDF page in inspector");
+        var frame = view.Pdf.Current;
+        Check(frame!.Picture.PixelWidth < frame.Picture.PixelHeight && !view.Pdf.Next.IsEnabled &&
+            view.Pdf.Previous.IsEnabled, "portrait and page boundaries");
+        Theme.Apply("Dark");
+        view.Width = 645;
+        view.Height = 436;
+        Render("inspector-pdf-small");
+        view.Raw.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(view.Body.IsVisible && view.Body.Text.StartsWith("0000  25 50 44 46") &&
+            view.Copy.IsEnabled && !view.Pdf.IsVisible, "PDF bytes remain available");
+        view.View.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(view.Pdf.Current == frame && view.Copy.IsEnabled, "bytes toggle preserves page");
+        view.Pdf.Previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        KeyDown(view, Key.Right);
+        KeyDown(view, Key.Left);
+        WaitFor(() => view.Pdf.Current?.Page == 0, "rapid page changes prefer last request");
+        KeyDown(view, Key.Right);
+        KeyDown(view, Key.Down);
+        Check(!view.Pdf.IsVisible && view.Pdf.Current == null && !view.Copy.IsEnabled, "format change cancels pending page");
+        view.InspectSelected();
+        WaitFor(() => view.Body.Text == "湖边的晚霞" && view.Pdf.PageImage.Source == null, "new preview stays in place");
+        var corrupt = new DroppedFormats();
+        var damaged = System.Text.Encoding.ASCII.GetBytes("%PDF-1.4\ninvalid");
+        corrupt.Add(pdfType, ((ulong)damaged.Length, damaged));
+        view.DroppedSource(corrupt);
+        view.InspectSelected();
+        WaitFor(() => view.Pdf.Retry.IsVisible && !view.Copy.IsEnabled && view.Raw.IsEnabled, "recoverable PDF error");
+        view.Raw.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(view.Copy.IsEnabled && view.Body.Text.Contains("%PDF-"), "corrupt pages still have byte fallback");
+        Theme.Apply("Light");
         KeyDown(view, Key.Escape);
         Check(!view.IsVisible && view.Picture.Source == null, "close viewer independently");
     }

@@ -57,7 +57,7 @@ internal static partial class Program
         PdfFrame Render(byte[] data, int page, CancellationToken token = default) =>
             PdfRenderer.Render(data, page, token).GetAwaiter().GetResult();
         Fails<InvalidDataException>(() => Render([1, 2, 3], 0), "reject invalid document signature");
-        Fails<InvalidDataException>(() => Render(new byte[PdfRenderer.Limit + 1], 0), "preview document size limit");
+        Fails<InvalidDataException>(() => Render(new byte[PdfData.Limit + 1], 0), "preview document size limit");
         Fails<OperationCanceledException>(() => Render(bytes, 0, new CancellationToken(true)), "cancel before launch");
         foreach (uint dpi in new uint[] { 96, 120, 144, 168, 192, 216, 288, 384, 480 })
         {

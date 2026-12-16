@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using OpenClipboard.Core;
@@ -27,12 +28,13 @@ internal static partial class SystemClipboard
         if (Offers(source, Private) || Offers(source, Ignore) || Offers(source, HistoryFlag))
             throw new InvalidOperationException("来源应用带有隐私限制，无法查看。");
         var snapshot = new DroppedFormats();
-        var formats = new ClipFormat[]
+        var formats = new List<ClipFormat>
         {
             new(DropFiles, "CF_HDROP"), new(UnicodeText, "CF_UNICODETEXT"), new(Html, "HTML Format"),
             new(Rtf, "Rich Text Format"), new(Png, "PNG"), new(Dib, "CF_DIB"), new(17, "CF_DIBV5"),
             new(1, "CF_TEXT")
         };
+        foreach (string name in ClipFormat.PdfNames) formats.Add(new ClipFormat(RegisterClipboardFormat(name), name));
         foreach (var format in formats)
         {
             try

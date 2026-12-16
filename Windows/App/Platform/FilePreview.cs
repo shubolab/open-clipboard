@@ -9,13 +9,14 @@ using OpenClipboard.Core;
 
 namespace OpenClipboard.Platform;
 
-internal enum FileContent { Path, Text, Image }
+internal enum FileContent { Path, Text, Image, Pdf }
 
 internal sealed class FilePreview
 {
     internal const int TextLimit = 65536;
     private static readonly SemaphoreSlim Readers = new(2);
     public string? Text { get; private set; }
+    public byte[]? PdfBytes { get; private set; }
     public BitmapSource? Image { get; private set; }
     public long Size { get; private set; }
     public string Description { get; private set; } = "";
@@ -25,6 +26,7 @@ internal sealed class FilePreview
         if (!LocalFile.Candidate(path)) return FileContent.Path;
         return Path.GetExtension(path).ToLowerInvariant() switch
         {
+            ".pdf" => FileContent.Pdf,
             ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" => FileContent.Image,
             ".txt" or ".md" or ".markdown" or ".log" or ".csv" or ".tsv" or ".ini" or ".toml" or ".json" or
             ".yaml" or ".yml" or ".xml" or ".html" or ".htm" or ".css" or ".sql" or ".c" or ".h" or ".cpp" or
@@ -46,11 +48,17 @@ internal sealed class FilePreview
         var kind = Identify(path);
         if (kind == FileContent.Path) throw new InvalidDataException("此文件只显示路径。");
         bool text = kind == FileContent.Text;
-        var (data, size) = LocalFile.Read(path, text ? TextLimit : Clip.MaxImage, text, token);
+        var (data, size) = LocalFile.Read(path, text ? TextLimit : kind == FileContent.Pdf ? PdfData.Limit : Clip.MaxImage, text, token);
         token.ThrowIfCancellationRequested();
         var result = new FilePreview { Size = size };
         if (size == 0) throw new InvalidDataException("文件为空。");
-        if (text)
+        if (kind == FileContent.Pdf)
+        {
+            if (!PdfData.Header(data)) throw new InvalidDataException("无法识别 PDF 文件。");
+            result.PdfBytes = data;
+            result.Description = "PDF";
+        }
+        else if (text)
         {
             bool prefix = size > data.Length;
             Encoding encoding = data.Length >= 2 && data[0] == 255 && data[1] == 254 ? new UnicodeEncoding(false, true, true) :

@@ -35,6 +35,7 @@ public partial class InspectorWindow : Window
     {
         this.panel = panel;
         InitializeComponent();
+        Pdf.Changed += UpdatePdf;
         if (demo) Heading.Text = Title = "剪贴板查看器 · 示例空间";
         SizeChanged += (_, _) =>
         {
@@ -90,6 +91,8 @@ public partial class InspectorWindow : Window
     private void ClearView()
     {
         preview = null;
+        Pdf.Reset();
+        Copy.ToolTip = "复制当前预览  Ctrl+C";
         Picture.Source = null;
         Body.Clear();
         Body.Visibility = Picture.Visibility = Progress.Visibility = Visibility.Collapsed;
@@ -319,7 +322,8 @@ public partial class InspectorWindow : Window
             if (token.IsCancellationRequested || Selected != format || stale) return;
             preview = result;
             Display(false);
-            Status.Text = "Ctrl + C 复制预览    ·    Ctrl + H 切换字节    ·    F5 刷新剪贴板";
+            Status.Text = result.PdfBytes != null ? "← → 翻页    ·    Ctrl + C 复制当前页图片    ·    Ctrl + H 切换字节" :
+                "Ctrl + C 复制预览    ·    Ctrl + H 切换字节    ·    F5 刷新剪贴板";
         }
         catch (Exception error)
         {
@@ -353,7 +357,8 @@ public partial class InspectorWindow : Window
         Body.HorizontalScrollBarVisibility = showBytes ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         Body.FontSize = showBytes ? 12 : 14;
         Body.Text = showBytes ? preview.Hex : preview.Text ?? "";
-        Body.Visibility = Picture.Source != null ? Visibility.Collapsed : Visibility.Visible;
+        bool pdf = !showBytes && preview.PdfBytes != null;
+        Body.Visibility = Picture.Source != null || pdf ? Visibility.Collapsed : Visibility.Visible;
         Body.ScrollToHome();
         DataSize.Text = $"{preview.Size:N0} 字节";
         string message = showBytes ? preview.Note != null && preview.HexOnly ? preview.Note :
@@ -361,12 +366,30 @@ public partial class InspectorWindow : Window
             preview.Note ?? preview.Format.Category;
         Caption.Text = DataSize.Text + "  ·  " + message;
         Caption.ToolTip = Caption.Text;
+        Copy.ToolTip = pdf ? "复制当前页图片  Ctrl+C" : "复制当前预览  Ctrl+C";
+        if (pdf)
+        {
+            Pdf.Open(preview.PdfBytes!);
+            UpdatePdf();
+        }
+        else Pdf.Visibility = Visibility.Collapsed;
+    }
+
+    private void UpdatePdf()
+    {
+        if (showBytes || preview?.PdfBytes == null) return;
+        var frame = Pdf.Current;
+        Copy.IsEnabled = frame != null;
+        Caption.Text = DataSize.Text + "  ·  PDF" + (frame == null ? "" :
+            $"  ·  {frame.Picture.PixelWidth:N0} × {frame.Picture.PixelHeight:N0} 像素");
+        Caption.ToolTip = Caption.Text;
     }
 
     private async void CopyShown(bool selection)
     {
-        if (Busy || preview == null || copying != null) return;
-        var image = Picture.Source == null ? null : preview.Picture;
+        if (Busy || preview == null || !Copy.IsEnabled || copying != null) return;
+        var frame = showBytes ? null : Pdf.Current;
+        var image = frame?.Picture ?? (Picture.Source == null ? null : preview.Picture);
         string text = selection && Body.SelectionLength > 0 ? Body.SelectedText : Body.Text;
         using var next = copying = new CancellationTokenSource();
         try
@@ -375,7 +398,7 @@ public partial class InspectorWindow : Window
             if (!closed && !next.IsCancellationRequested)
             {
                 CheckSequence();
-                Status.Text = (image == null ? "已复制预览文字" : "已复制预览图片") + (stale ? "  ·  按 F5 查看新剪贴板" : "");
+                Status.Text = (frame != null ? $"已复制第 {frame.Page + 1} 页图片" : image == null ? "已复制预览文字" : "已复制预览图片") + (stale ? "  ·  按 F5 查看新剪贴板" : "");
             }
         }
         catch (Exception error) { if (!next.IsCancellationRequested) Status.Text = MainWindow.FailureMessage(error); }
@@ -399,6 +422,7 @@ public partial class InspectorWindow : Window
         bool ctrl = mods == ModifierKeys.Control, none = mods == ModifierKeys.None;
         if (none && e.Key == Key.Escape || ctrl && e.Key == Key.W) Close();
         else if (none && e.Key == Key.F5 || ctrl && e.Key == Key.R) { if (!e.IsRepeat) SystemSource(true); }
+        else if (none && Pdf.Handle(e.Key, e.IsRepeat, true)) { }
         else if (none && e.Key == Key.Return && Keyboard.FocusedElement is not Button)
         {
             if (!e.IsRepeat) InspectSelected();
