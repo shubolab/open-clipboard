@@ -42,6 +42,7 @@ public partial class MainWindow
     private void SaveWindowSize()
     {
         if (!IsVisible || switchingMode || WindowState != System.Windows.WindowState.Normal) return;
+        readerAnchor = null;
         var sized = layout.Resized(PanelPlacement.Device(handle), standalone, ActualWidth, ActualHeight);
         RememberLayout(PanelPlacement.Remember(handle, sized, standalone));
     }
@@ -49,6 +50,7 @@ public partial class MainWindow
     private void SaveWindowOrigin()
     {
         if (!IsVisible || switchingMode || WindowState != System.Windows.WindowState.Normal) return;
+        if (readerAnchor != null) readerAnchor.Moved = true;
         RememberLayout(PanelPlacement.Remember(handle, layout, standalone));
     }
 

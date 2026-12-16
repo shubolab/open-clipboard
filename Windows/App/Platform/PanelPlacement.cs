@@ -10,6 +10,64 @@ namespace OpenClipboard.Platform;
 internal static class PanelPlacement
 {
     private const int Gap = 12;
+    internal const int MinPreviewWidth = 720;
+
+    // Width is temporarily borrowed by the reader. Avoid persisting these
+    // coordinates as the preferred size of the compact history popup.
+    internal sealed class ReaderAnchor(string device, Rectangle original, double initialScale)
+    {
+        internal bool Moved { get; set; }
+
+        internal Rectangle Fold(Rectangle area, Rectangle current, string display, double scale)
+        {
+            bool same = !Moved && display == device && Math.Abs(scale - initialScale) < .0001;
+            var position = same ? original : current;
+            var size = new Size((int)Math.Round(original.Width * scale / initialScale), current.Height);
+            // A normal round trip is pixel-exact, including a deliberately
+            // edge-aligned popup. Clamp if the display has changed instead.
+            var desired = new Rectangle(position.Location, size);
+            if (area.Contains(desired)) return desired;
+            var frame = Calculate(area, size, Point.Empty, false);
+            frame.X = Math.Max(area.Left + Gap, Math.Min(position.Left, area.Right - Gap - frame.Width));
+            frame.Y = Math.Max(area.Top + Gap, Math.Min(position.Top, area.Bottom - Gap - frame.Height));
+            return frame;
+        }
+    }
+
+    internal static Rectangle? ReaderFrame(Rectangle area, Rectangle current, double scale)
+    {
+        if (scale <= 0 || !current.IntersectsWith(area) || current.Width <= 0 || current.Height <= 0 ||
+            current.Width >= MinPreviewWidth * scale) return null;
+        int width = Math.Min(area.Width - 2 * Gap,
+            (int)Math.Round(Math.Max(806 * scale, current.Width + 332 * scale)));
+        if (width < MinPreviewWidth * scale) return null;
+        // Prefer growing to the right so the list stays under the pointer.
+        // Next to the taskbar grow left, never onto an adjacent monitor.
+        int x = Math.Max(area.Left + Gap, Math.Min(current.Left, area.Right - width - Gap));
+        int y = Math.Max(area.Top, Math.Min(current.Top, area.Bottom - current.Height));
+        return new Rectangle(x, y, width, Math.Min(current.Height, area.Height));
+    }
+
+    internal static ReaderAnchor? WidenReader(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var rect)) return null;
+        var screen = Screen.FromHandle(hwnd);
+        var scale = Scale(screen.WorkingArea);
+        var current = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+        if (ReaderFrame(screen.WorkingArea, current, scale) is not { } next ||
+            !SetWindowPos(hwnd, IntPtr.Zero, next.X, next.Y, next.Width, next.Height, 0x14)) return null;
+        return new ReaderAnchor(screen.DeviceName, current, scale);
+    }
+
+    internal static void FoldReader(IntPtr hwnd, ReaderAnchor anchor)
+    {
+        if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var rect)) return;
+        var screen = Screen.FromHandle(hwnd);
+        var area = screen.WorkingArea;
+        var current = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+        var next = anchor.Fold(area, current, screen.DeviceName, Scale(area));
+        SetWindowPos(hwnd, IntPtr.Zero, next.X, next.Y, next.Width, next.Height, 0x14);
+    }
 
     // All monitor and cursor coordinates are device pixels, including negative
     // origins on displays to the left of the primary screen.

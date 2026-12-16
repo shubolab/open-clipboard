@@ -4,24 +4,43 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using OpenClipboard.Platform;
 using OpenClipboard.UI;
 
 namespace OpenClipboard;
 
 public partial class MainWindow
 {
-    private const int SplitThreshold = 720, MinCandidates = 284, MinReader = 376;
+    private const int MinCandidates = 284, MinReader = 376;
     private bool syncingQuickList;
     private int quickIndex = -1;
+    private PanelPlacement.ReaderAnchor? readerAnchor;
+    private bool CanWidenReader => transient && !standalone && IsVisible && handle != IntPtr.Zero &&
+        WindowState == WindowState.Normal && ActualWidth < PanelPlacement.MinPreviewWidth;
+
+    private bool WidenReader()
+    {
+        if (!CanWidenReader || readerAnchor != null) return false;
+        readerAnchor = PanelPlacement.WidenReader(handle);
+        return readerAnchor != null;
+    }
+
+    private void RestoreReaderFrame()
+    {
+        if (readerAnchor is not { } anchor) return;
+        readerAnchor = null;
+        if (IsVisible && WindowState == WindowState.Normal) PanelPlacement.FoldReader(handle, anchor);
+    }
 
     // The candidates are a second, virtualized view over the exact same rows.
     // Keep the browser's search, selection, grouping and scroll state intact.
     private void FitQuickList()
     {
-        bool canSplit = !exiting && !HistorySuspended && IsVisible && ActualWidth >= SplitThreshold &&
+        bool reading = !exiting && !HistorySuspended && IsVisible &&
             Page.Content is DetailPage { Editing: false } && quickIndex >= 0;
-        bool show = canSplit && !layout.HideQuickList;
-        QuickListButton.Visibility = canSplit ? Visibility.Visible : Visibility.Collapsed;
+        bool canSplit = ActualWidth >= PanelPlacement.MinPreviewWidth;
+        bool show = reading && canSplit && !layout.HideQuickList;
+        QuickListButton.Visibility = reading && (canSplit || CanWidenReader) ? Visibility.Visible : Visibility.Collapsed;
         string title = show ? "收起预览候选" : "显示预览候选";
         QuickListButton.ToolTip = title + "  Ctrl+B";
         AutomationProperties.SetName(QuickListButton, title);
@@ -92,7 +111,14 @@ public partial class MainWindow
     private void ToggleQuickList()
     {
         if (!QuickListButton.IsVisible) return;
-        RememberLayout(layout.WithQuickList(!layout.HideQuickList, layout.QuickListWidth));
+        bool hide = QuickPane.Visibility == Visibility.Visible;
+        if (!hide && CanWidenReader && !WidenReader())
+        {
+            Notice("当前屏幕空间不足，已保留单栏预览");
+            return;
+        }
+        RememberLayout(layout.WithQuickList(hide, layout.QuickListWidth));
+        if (hide) RestoreReaderFrame();
         FitQuickList();
     }
 

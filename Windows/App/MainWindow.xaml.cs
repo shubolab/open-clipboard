@@ -365,7 +365,9 @@ public partial class MainWindow : Window
         if (forcePointer && IsVisible && transient && handle != IntPtr.Zero && (IsActive || Desktop.Foreground == handle))
         {
             if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+            readerAnchor = null;
             PanelPlacement.Apply(handle, IntPtr.Zero, layout, false, PanelAnchor.Pointer);
+            UpdatePreviewNavigation(opening: true);
             return;
         }
         pending?.Cancel();
@@ -390,8 +392,12 @@ public partial class MainWindow : Window
                     fromTray && preferences.Anchor != PanelAnchor.Previous ? PanelAnchor.Taskbar : preferences.Anchor;
                 ShowInTaskbar = standalone || preferences.FloatInTaskbar;
                 if (WindowState == WindowState.Normal)
+                {
+                    readerAnchor = null;
                     PanelPlacement.Apply(handle, target?.Handle ?? IntPtr.Zero, layout, standalone, mode,
                         fromTray ? tray?.LastClick : null);
+                    if (Page.Content is DetailPage) UpdatePreviewNavigation(opening: true);
+                }
             }
             if (resuming) Show();
             UpdateFrame();

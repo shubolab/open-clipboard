@@ -195,6 +195,30 @@ internal static partial class Program
         Check(PanelPlacement.Beside(area, size, parent, 0).Right < parent.Left, "preview uses free space on left");
         Check(area.Contains(PanelPlacement.Beside(area, new System.Drawing.Size(3500, 2200), parent, 3)),
             "fit preview entirely within display work area");
+        foreach (double scale in new[] { 1, 1.25, 1.5, 1.75, 2 })
+        {
+            var original = new System.Drawing.Rectangle(area.Left + 12, area.Top + 14, (int)(436 * scale), 890);
+            var wide = PanelPlacement.ReaderFrame(area, original, scale)!.Value;
+            Check(wide.Left == original.Left && wide.Top == original.Top && wide.Height == original.Height &&
+                wide.Width >= PanelPlacement.MinPreviewWidth * scale && area.Contains(wide), "grow to the right at " + scale);
+            original.X = area.Right - original.Width - 12;
+            wide = PanelPlacement.ReaderFrame(area, original, scale)!.Value;
+            var anchor = new PanelPlacement.ReaderAnchor(first, original, scale);
+            Check(wide.Right == original.Right && area.Contains(wide) && anchor.Fold(area, wide, first, scale) == original,
+                "grow to the left and fold exactly at " + scale);
+            Check(PanelPlacement.ReaderFrame(area, wide, scale) == null, "avoid growing twice at " + scale);
+            anchor.Moved = true;
+            wide.X = area.Left + 75;
+            var folded = anchor.Fold(area, wide, first, scale);
+            Check(folded.Left == wide.Left && folded.Width == original.Width, "user placement wins at " + scale);
+            var moved = anchor.Fold(area, wide, other, 1);
+            Check(moved.Width == 436 && area.Contains(moved), "fold across DPI change at " + scale);
+        }
+        var small = new System.Drawing.Rectangle(0, 0, 1024, 720);
+        Check(PanelPlacement.ReaderFrame(small, new(4, 5, 654, 700), 1.5) == null &&
+            PanelPlacement.ReaderFrame(small, new(-21500, -21500, 436, 500), 1) == null, "small screen and offscreen fallback");
+        var limited = PanelPlacement.ReaderFrame(small, new(582, 12, 436, 600), 1.25)!.Value;
+        Check(small.Contains(limited) && limited.Width == 1000 && limited.Right == 1012, "fit available work area exactly");
         Check(layout.Desired(first, true, 1000).Width == 806 && !layout.HideSidebar, "immutable layout snapshots");
         using (var history = new History(path))
         {

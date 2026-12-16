@@ -64,24 +64,29 @@ public partial class MainWindow
         CancelSelection();
         ClearNotice();
         if (Page.Content is SettingsPage settings) settings.Remember();
+        bool reader = content is DetailPage { Editing: false };
+        bool opening = reader && Page.Content is not DetailPage { Editing: false };
+        if (!reader) RestoreReaderFrame();
         bool browsing = content == null;
         Browser.Visibility = Brand.Visibility = SettingsButton.Visibility = NewButton.Visibility =
             browsing ? Visibility.Visible : Visibility.Collapsed;
         BackButton.Visibility = Page.Visibility = browsing ? Visibility.Collapsed : Visibility.Visible;
-        PreviewNavigation.Visibility = content is DetailPage { Editing: false } ? Visibility.Visible : Visibility.Collapsed;
+        PreviewNavigation.Visibility = reader ? Visibility.Visible : Visibility.Collapsed;
         Heading.Text = heading;
         Page.Content = content;
         Page.MaxWidth = content is DetailPage or SettingsPage ? double.PositiveInfinity : 620;
         UpdateFrame();
-        UpdatePreviewNavigation();
+        UpdatePreviewNavigation(opening);
     }
 
     private int PreviewIndex() => Page.Content is DetailPage { Editing: false, ItemId: long id }
         ? List.Items.IndexOf(List.Items.Cast<Row>().FirstOrDefault(r => r.Clip.Id == id)) : -1;
 
-    private void UpdatePreviewNavigation()
+    private void UpdatePreviewNavigation(bool opening = false)
     {
         int index = quickIndex = PreviewIndex();
+        if (index < 0) RestoreReaderFrame();
+        else if (opening && !layout.HideQuickList) WidenReader();
         FitQuickList();
         if (QuickPane.Visibility == Visibility.Visible) SyncQuickList();
         PreviousRecord.IsEnabled = index > 0 && !Busy;

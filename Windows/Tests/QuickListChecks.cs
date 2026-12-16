@@ -56,6 +56,7 @@ internal static partial class Program
     private static void CheckQuickList(SerialWorker worker, bool screenshots)
     {
         if (screenshots) Directory.CreateDirectory(".build/previews");
+        CheckPopupReader(worker, screenshots);
         using var store = History.Demo(Examples.Create(DateTime.Now));
         var panel = new MainWindow(store, worker)
         {
@@ -155,6 +156,62 @@ internal static partial class Program
         WaitFor(() => panel.List.ItemContainerGenerator.ContainerFromIndex(19) != null, "reveal current on return");
         Check(panel.List.SelectedIndex == 19 && panel.Search.Text == "夏日", "keep query and selection on Escape");
         panel.Hide();
+        panel.Disconnect();
+        panel.Close();
+    }
+
+    private static void CheckPopupReader(SerialWorker worker, bool screenshots)
+    {
+        using var store = History.Demo(Examples.Create(DateTime.Now));
+        var panel = new MainWindow(store, worker);
+        panel.AttachClipboard(false);
+        panel.Open(fromTray: true);
+        WaitFor(() => panel.List.Items.Count == 8, "compact tray fixture");
+        Pump();
+        double width = panel.ActualWidth, height = panel.ActualHeight, left = panel.Left, top = panel.Top;
+        bool Original() => Math.Abs(panel.ActualWidth - width) < 1 && Math.Abs(panel.ActualHeight - height) < 1 &&
+            Math.Abs(panel.Left - left) < 1 && Math.Abs(panel.Top - top) < 1;
+        void Toggle()
+        {
+            panel.QuickListButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+        }
+        Check(width < PanelPlacement.MinPreviewWidth && panel.Browser.IsVisible, "start with a compact history");
+        panel.Detail((Row)panel.List.Items[0], false);
+        Pump();
+        if (SystemParameters.WorkArea.Width >= 760)
+        {
+            Check(panel.QuickPane.IsVisible && panel.ActualWidth >= PanelPlacement.MinPreviewWidth &&
+                Math.Abs(panel.ActualHeight - height) < 1, "borrow width while previewing in a popup");
+            var opened = panel.ActualWidth;
+            KeyDown(panel, Key.Down);
+            Pump();
+            Check(panel.QuickList.SelectedIndex == 1 && panel.ActualWidth == opened, "stable while switching preview");
+            var page = panel.Page.Content;
+            Toggle();
+            Check(Original() && panel.QuickListButton.IsVisible && !panel.QuickPane.IsVisible &&
+                panel.Page.Content == page, "fold compact reader in place");
+            KeyDown(panel, Key.Escape);
+            Pump();
+            panel.Detail((Row)panel.List.Items[1], false);
+            Pump();
+            Check(Original() && !panel.QuickPane.IsVisible, "honor explicitly collapsed compact reader");
+            Toggle();
+            Check(panel.QuickPane.IsVisible && panel.QuickList.SelectedIndex == 1, "expand again without losing the item");
+            KeyDown(panel, Key.Down);
+            WaitFor(() => panel.Page.Content is DetailPage { Picture.Source: System.Windows.Media.Imaging.BitmapSource { PixelWidth: 1280 } },
+                "full image after expanding");
+            RenderExample(panel, "popup-reader", screenshots);
+        }
+        KeyDown(panel, Key.Escape);
+        Pump();
+        Check(Original() && panel.Browser.IsVisible && !panel.QuickPane.IsVisible, "return to exact history frame");
+        panel.Detail((Row)panel.List.SelectedItem, false);
+        Pump();
+        panel.Close();
+        panel.Open(fromTray: true);
+        Pump();
+        Check(Original() && panel.Page.Content == null, "reopening never inherits temporary preview size");
         panel.Disconnect();
         panel.Close();
     }
