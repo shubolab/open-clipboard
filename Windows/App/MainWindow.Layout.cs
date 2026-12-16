@@ -66,13 +66,23 @@ public partial class MainWindow
         OpenPopup(LayoutMenu(true));
     }
 
+    // Right-edge toolbar menus should open inward, even on a narrow
+    // floating panel. WPF selects the alternative above at the work-area edge.
+    private static ContextMenu HeaderMenu(FrameworkElement target) => new()
+    {
+        PlacementTarget = target,
+        Placement = PlacementMode.Custom,
+        CustomPopupPlacementCallback = (menu, button, _) =>
+        [
+            new(new Point(button.Width - menu.Width, button.Height), PopupPrimaryAxis.Horizontal),
+            new(new Point(button.Width - menu.Width, -menu.Height), PopupPrimaryAxis.Horizontal)
+        ]
+    };
+
     internal ContextMenu LayoutMenu(bool more)
     {
-        var menu = new ContextMenu
-        {
-            PlacementTarget = more ? SettingsButton : LayoutButton,
-            Placement = more ? PlacementMode.Bottom : PlacementMode.Top
-        };
+        var menu = more ? HeaderMenu(SettingsButton) :
+            new ContextMenu { PlacementTarget = LayoutButton, Placement = PlacementMode.Top };
         for (int i = 0; i < ViewTitles.Length; i++)
         {
             var view = (ViewMode)i;

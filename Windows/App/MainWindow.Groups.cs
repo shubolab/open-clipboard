@@ -216,7 +216,7 @@ public partial class MainWindow
 
     private void NewMenu()
     {
-        var menu = new ContextMenu { PlacementTarget = NewButton, Placement = PlacementMode.Bottom };
+        var menu = HeaderMenu(NewButton);
         Command(menu, "新建文本", () => EditText(null), "Ctrl+N");
         Command(menu, "新建富文本", () => EditText(null, rich: true));
         Command(menu, "在面板内速记", () => Detail(null, true));
@@ -249,7 +249,8 @@ public partial class MainWindow
     private void QuickGroups(FrameworkElement anchor, bool keyboard = false)
     {
         if (visibleGroups.Length > 20) { PickGroup(); return; }
-        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+        var menu = anchor == GroupButton ? HeaderMenu(anchor) :
+            new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
         Command(menu, "查找分组…", () => PickGroup(), GroupShortcut);
         menu.Items.Add(new Separator());
         foreach (var item in visibleGroups)

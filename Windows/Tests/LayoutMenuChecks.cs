@@ -34,6 +34,16 @@ internal static partial class Program
         }
         Check(panel.LayoutMenu(true).PlacementTarget == panel.SettingsButton &&
             panel.LayoutMenu(false).PlacementTarget == panel.LayoutButton, "menus use their own visible anchor");
+        var placement = panel.LayoutMenu(true).CustomPopupPlacementCallback;
+        foreach (double scale in new[] { 1.0, 1.25, 1.5, 2.0 })
+        {
+            var menu = new Size(231 * scale, 392 * scale);
+            var button = new Size(31 * scale, 31 * scale);
+            var positions = placement(menu, button, new Point());
+            Check(positions.Length == 2 && positions.All(p => p.Point.X + menu.Width == button.Width) &&
+                positions[0].Point.Y == button.Height && positions[1].Point.Y == -menu.Height,
+                "menu aligns inward above or below its button at scale " + scale);
+        }
         panel.Search.Text = "清单";
         panel.MoveSelection(1, true);
         scroll.ScrollToVerticalOffset(810);
