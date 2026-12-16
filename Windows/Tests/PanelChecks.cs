@@ -23,7 +23,7 @@ internal static partial class Program
         Dispatcher.PushFrame(frame);
     }
 
-    private static void CheckUi(string path, bool screenshots, SerialWorker worker, bool richOnly)
+    private static void CheckUi(string path, bool screenshots, SerialWorker worker, bool richOnly, bool cardsOnly)
     {
         var screen = new System.Drawing.Rectangle(-1920, -50, 1920, 1040);
         var size = new System.Drawing.Size(545, 920);
@@ -42,6 +42,12 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (cardsOnly)
+        {
+            if (screenshots) Directory.CreateDirectory(".build/previews");
+            CheckSourceIcons(worker, screenshots);
+            return;
+        }
         using (var demo = History.Demo(Examples.Demo(DateTime.Now)))
         {
             Check(demo.IsDemo && demo.Items.Length == 9 && demo.Settings.Paused, "memory-only example profile starts paused");

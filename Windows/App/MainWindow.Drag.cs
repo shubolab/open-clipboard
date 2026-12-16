@@ -130,7 +130,15 @@ public partial class MainWindow
             // identifiers, text or file paths are published in the marker.
             var marker = new DataObject();
             marker.SetData("OpenClipboard.InternalMove", "1", false);
-            DragDrop.DoDragDrop(source, marker, draggedRows != null ? DragDropEffects.Copy : DragDropEffects.Move);
+            if (row != null && draggedRows != null)
+            {
+                using var cue = new DragCue(Surface, row, draggedRows.Length, false);
+                void Feedback(object sender, GiveFeedbackEventArgs e) => cue.Position((e.Effects & DragDropEffects.Copy) != 0);
+                source.GiveFeedback += Feedback;
+                try { DragDrop.DoDragDrop(source, marker, DragDropEffects.Copy); }
+                finally { source.GiveFeedback -= Feedback; }
+            }
+            else DragDrop.DoDragDrop(source, marker, DragDropEffects.Move);
         }
         catch (System.Runtime.InteropServices.COMException) { Notice("拖放未完成，请重试。"); }
         catch (Exception error) { ShowFailure(error); }

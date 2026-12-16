@@ -1,5 +1,9 @@
 using System;
 using System.Diagnostics;
+using System.IO;
+using System.Windows.Documents;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Linq;
 using System.Threading;
 using System.Windows;
@@ -64,10 +68,60 @@ internal static partial class Program
         Check(Part(2, "SourceMark").ActualWidth == 20 && Part(2, "Tile").ActualWidth > 75 &&
             Part(3, "SourceMark").ActualWidth == 20 && selected.SequenceEqual(panel.SelectionFor((Row)panel.List.Items[0])) &&
             reads == 1, "inset icons keep picture, color, rows and selection intact");
+        void TestCue(int index, string? file = null)
+        {
+            var row = (Row)panel.List.Items[index];
+            var source = (ListBoxItem)panel.List.ItemContainerGenerator.ContainerFromIndex(index);
+            var neighbor = (ListBoxItem)panel.List.ItemContainerGenerator.ContainerFromIndex(0);
+            var size = source.RenderSize;
+            var before = panel.List.SelectedItems.Cast<Row>().ToArray();
+            using (var cue = new DragCue(panel.Surface, row, before.Length, true))
+            {
+                cue.Position(false);
+                WaitFor(() => cue.Card.IsVisible && source.Opacity == 0, "preview replaces only the drag origin");
+                Pump();
+                cue.Card.UpdateLayout();
+                Check(!cue.Card.IsHitTestVisible && cue.Card.Opacity < .9, "drag feedback ignores pointer and dims");
+                Check(source.RenderSize == size && neighbor.Opacity == 1 && row.Moving,
+                    $"non-droppable feedback keeps list bounds {source.RenderSize} vs {size}, neighbor {neighbor.Opacity}, moving {row.Moving}");
+                string caption = string.Concat(cue.Card.Title.Inlines.OfType<Run>().Select(run => run.Text));
+                Check(caption == row.Caption, $"actual pressed card [{caption}] vs [{row.Caption}], context {cue.Card.Title.DataContext == row}");
+                cue.Position(true);
+                Pump();
+                cue.Card.UpdateLayout();
+                Check(cue.Card.Opacity > .9 && cue.Card.Pill.IsVisible == (before.Length > 1) &&
+                    cue.Card.Amount.Text == $"{before.Length} 条", "selection count and permitted target feedback");
+                Check(row.PreviewTile ? cue.Card.Tile.Background is ImageBrush && cue.Card.SmallOrigin.IsVisible :
+                    cue.Card.Origin.IsVisible && cue.Card.Info.Text.Contains("纯文本"), "drag source and thumbnail or modifier");
+                if (screenshots && file != null)
+                {
+                    var bmp = new RenderTargetBitmap((int)cue.Card.ActualWidth, (int)cue.Card.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                    bmp.Render(cue.Card);
+                    File.WriteAllBytes(".build/previews/" + file + ".png", Pictures.AsPng(bmp));
+                }
+            }
+            Pump();
+            Check(!row.Moving && source.Opacity == 1 && before.SequenceEqual(panel.List.SelectedItems.Cast<Row>()),
+                "cancelling restores the original row without changing selection");
+        }
+        TestCue(1, "drag-link");
+        panel.MoveSelection(1, true);
+        TestCue(2, "drag-picture");
+        var highlight = new Row(((Row)panel.List.Items[0]).Clip, ["速写本"], DateTime.Now);
+        using (var cue = new DragCue(panel.Surface, highlight, 1, false))
+        {
+            cue.Position(true);
+            WaitFor(() => cue.Card.Title.Inlines.OfType<Run>().Any(r => r.Text == "速写本" && r.Background != null),
+                "search terms remain highlighted in drag card");
+        }
         panel.SwitchView(ViewMode.Compact);
         RenderExample(panel, "source-compact", screenshots);
         Check(!Part(2, "SourceMark").IsVisible && Part(2, "Tile").IsVisible && !Part(0, "Tile").IsVisible,
             "compact mode keeps previews without source icon");
+        TestCue(2);
+        panel.SwitchView(ViewMode.Grid);
+        RenderExample(panel, "source-grid", screenshots);
+        TestCue(2);
         panel.SwitchView(ViewMode.Rich);
         WaitFor(() => Part(0, "SourceMark").IsVisible, "restore icons after switching view");
         icons.Clear();

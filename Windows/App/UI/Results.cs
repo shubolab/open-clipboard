@@ -122,6 +122,17 @@ internal sealed class Row : INotifyPropertyChanged
     public string TileInfo => Clip.Title.Length > 0 && Clip.Kind is Kind.Color or Kind.Image ? Clip.Title : CardInfo;
     public string When => when ??= FormatDate(Clip.CopiedUtc.ToLocalTime());
     public string Date => Clip.CopiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+    private bool moving;
+    public bool Moving
+    {
+        get => moving;
+        internal set
+        {
+            if (moving == value) return;
+            moving = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Moving)));
+        }
+    }
     private string position = "";
     private double numberOffset;
     public double NumberOffset

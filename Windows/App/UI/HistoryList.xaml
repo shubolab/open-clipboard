@@ -158,6 +158,11 @@
         </ControlTemplate>
       </Setter.Value>
     </Setter>
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding Moving}" Value="True">
+        <Setter Property="Opacity" Value="0"/>
+      </DataTrigger>
+    </Style.Triggers>
   </Style>
   <Style x:Key="CompactItem" TargetType="ListBoxItem" BasedOn="{StaticResource HistoryItem}">
     <Setter Property="Tag" Value="Compact"/>
