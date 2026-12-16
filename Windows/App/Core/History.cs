@@ -254,7 +254,7 @@ internal sealed partial class History : IDisposable
     public Entry Delete(long id) => DeleteMany([id])[0];
 
     public string ConvertSelection(long[] ids, OutputFormat format, System.Threading.CancellationToken token) =>
-        TextOutput.Format(Resolve(ids), format, token);
+        TextOutput.Format(Resolve(ids), format, token, demo: IsDemo);
 
     public Entry[] DeleteMany(long[] ids) => Remove(ids, false).Deleted;
 

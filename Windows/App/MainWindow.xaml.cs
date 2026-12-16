@@ -428,7 +428,7 @@ public partial class MainWindow : Window
             try
             {
                 if (query != "") await Task.Delay(35, token);
-                rows = await Task.Run(() => Results.Find(entries, category, query, now, token), token);
+                rows = await Task.Run(() => Results.Find(entries, category, query, now, token, history.IsDemo), token);
             }
             catch (OperationCanceledException) { return; }
             finally
@@ -438,7 +438,7 @@ public partial class MainWindow : Window
             }
             if (request != version || exiting) return;
         }
-        else rows = Results.Find(entries, category, query, now);
+        else rows = Results.Find(entries, category, query, now, demo: history.IsDemo);
         loading = false;
         List.IsHitTestVisible = true;
         List.ItemsSource = rows;

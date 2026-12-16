@@ -8,7 +8,7 @@ using System.Threading;
 
 namespace OpenClipboard.Core;
 
-internal enum OutputFormat { Numbered, Dash, Star, RemoveMarkers, Markdown, Paths, Hex, Rgb }
+internal enum OutputFormat { Numbered, Dash, Star, RemoveMarkers, Markdown, Paths, Hex, Rgb, RecordLink }
 
 // Selection order comes from the visible results. Never write an intermediate
 // format to history or the clipboard. Each conversion either succeeds in full
@@ -26,6 +26,7 @@ internal static class TextOutput
         OutputFormat.RemoveMarkers => "移除项目符号",
         OutputFormat.Markdown => "Markdown",
         OutputFormat.Paths => "完整路径",
+        OutputFormat.RecordLink => "条目链接",
         OutputFormat.Hex => "HEX 颜色",
         OutputFormat.Rgb => "RGB 颜色",
         _ => throw new ArgumentOutOfRangeException(nameof(format))
@@ -108,8 +109,11 @@ internal static class TextOutput
         return label.Append("](").Append(destination).Append(')').ToString();
     }
 
-    public static string Format(Clip[] selected, OutputFormat format, CancellationToken token = default, int limit = MaxBytes)
+    public static string Format(Clip[] selected, OutputFormat format, CancellationToken token = default, int limit = MaxBytes,
+        bool demo = false)
     {
+        if (format == OutputFormat.RecordLink && selected.Length != 1)
+            throw new InvalidOperationException("复制条目链接时请单独选择一条记录。");
         int remaining = Math.Min(MaxBytes, limit);
         var output = new StringBuilder();
         int number = 0;
@@ -131,6 +135,9 @@ internal static class TextOutput
             token.ThrowIfCancellationRequested();
             switch (format)
             {
+                case OutputFormat.RecordLink:
+                    Append(new ClipLink(item.Id, demo).Address);
+                    break;
                 case OutputFormat.Markdown:
                     var links = Links(item.Text);
                     if (!item.Editable || links.Length == 0) throw new InvalidOperationException("请选择有效的网页链接。");

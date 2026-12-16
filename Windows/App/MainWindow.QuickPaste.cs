@@ -59,7 +59,7 @@ public partial class MainWindow
             var query = QuickQuery();
             var group = snapshot.Groups.FirstOrDefault(g => g.Key == query.Key) ?? snapshot.Groups[0];
             var result = await Task.Run(() => Results.Query(snapshot.Items, group,
-                Results.Terms(query.Search), DateTime.Now, token).FirstOrDefault(), token);
+                Results.Terms(query.Search), DateTime.Now, token, history.IsDemo).FirstOrDefault(), token);
             if (Stale() || QuickQuery() != query || groups != snapshot.Groups) return;
             if (result == null)
             {

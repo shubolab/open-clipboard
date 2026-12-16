@@ -36,12 +36,17 @@ internal sealed class DatabaseRow
 internal static class DatabaseQuery
 {
     internal static DatabaseRow[] Find(Clip[] clips, ClipGroup[] groups, string key, string query, SearchBy by,
-        Column column = Column.Copied, bool descending = true, CancellationToken token = default)
+        Column column = Column.Copied, bool descending = true, CancellationToken token = default, bool demo = false)
     {
         var names = groups.ToDictionary(g => g.Key, g => g.Name);
         var group = groups.FirstOrDefault(g => g.Key == key);
         var now = DateTime.Now;
         string term = query.Trim();
+        if (by == SearchBy.Number && ClipLink.Parse(term) is { } link)
+        {
+            if (link.Demo != demo) return [];
+            term = link.Query;
+        }
         bool exact = term.StartsWith("#", StringComparison.Ordinal) || term.StartsWith("id:", StringComparison.OrdinalIgnoreCase);
         long id = 0;
         if (exact && by == SearchBy.Number &&

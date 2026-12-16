@@ -59,15 +59,23 @@ internal static class Results
         terms.All(term => Index(c.Source, term) >= 0 || Index(Row.DisplaySource(c.Source), term) >= 0 ||
             Index(c.KindName, term) >= 0 || Index(c.Title, term) >= 0 || Index(c.Text, term) >= 0);
 
-    public static Row[] Find(IEnumerable<Clip> items, ClipGroup group, string query, DateTime now, CancellationToken token = default)
+    public static Row[] Find(IEnumerable<Clip> items, ClipGroup group, string query, DateTime now, CancellationToken token = default,
+        bool demo = false)
     {
         var terms = Terms(query);
-        return Query(items, group, terms, now, token).Select(c => new Row(c, terms, now)).ToArray();
+        var highlight = terms.Length == 1 && ClipLink.Exact(terms[0], demo) != null ? [] : terms;
+        return Query(items, group, terms, now, token, demo).Select(c => new Row(c, highlight, now)).ToArray();
     }
 
     internal static IEnumerable<Clip> Query(IEnumerable<Clip> items, ClipGroup group, string[] terms,
-        DateTime now, CancellationToken token)
+        DateTime now, CancellationToken token, bool demo = false)
     {
+        if (terms.Length == 1 && ClipLink.Exact(terms[0], demo) is long id)
+            return items.Where(c =>
+            {
+                token.ThrowIfCancellationRequested();
+                return id > 0 && c.Id == id && group.Matches(c, now);
+            });
         var matches = items.Where(c =>
         {
             token.ThrowIfCancellationRequested();

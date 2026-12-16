@@ -16,8 +16,9 @@ namespace OpenClipboard.UI;
 public partial class DatabaseWindow : Window
 {
     private static readonly string[] Modes = ["记录 ID", "文本", "内容或来源"];
-    private static readonly string[] Hints = ["输入部分编号，或用 #12、id:12 精确查找", "查找一段连续的正文", "搜索标题、内容、文件名或来源应用"];
+    private static readonly string[] Hints = ["输入编号、#12、id:12 或粘贴条目链接", "查找一段连续的正文", "搜索标题、内容、文件名或来源应用"];
     private readonly MainWindow panel;
+    private readonly bool demo;
     private Core.Clip[] items;
     private ClipGroup[] groups;
     private string scope;
@@ -39,6 +40,7 @@ public partial class DatabaseWindow : Window
     internal DatabaseWindow(MainWindow panel, Core.Clip[] items, ClipGroup[] groups, string key, bool demo)
     {
         this.panel = panel;
+        this.demo = demo;
         this.items = items;
         this.groups = groups;
         scope = key;
@@ -143,7 +145,7 @@ public partial class DatabaseWindow : Window
         try
         {
             if (text != "" && !preserve) await Task.Delay(65, token);
-            var result = await Task.Run(() => DatabaseQuery.Find(source, plan, key, text, mode, sort, reverse, token), token);
+            var result = await Task.Run(() => DatabaseQuery.Find(source, plan, key, text, mode, sort, reverse, token, demo), token);
             if (token.IsCancellationRequested || closed) return;
             Table.ItemsSource = result;
             // DataGrid resets indicators whenever the source collection changes.
