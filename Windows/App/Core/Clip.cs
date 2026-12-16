@@ -41,7 +41,6 @@ internal sealed class Clip
     };
 
     private static readonly Regex Hex = new(@"\A#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{6})\z");
-    private static readonly char[] Spaces = [' ', '\r', '\n', '\t'];
 
     public static Clip FromText(string text, string source, byte[]? formatting = null)
     {
@@ -49,10 +48,7 @@ internal sealed class Clip
         string value = text.Trim();
         Kind kind = Kind.Text;
         if (Hex.IsMatch(value)) kind = Kind.Color;
-        else if (value.Length <= 8192 && value.IndexOfAny(Spaces) == -1 &&
-            Uri.TryCreate(value, UriKind.Absolute, out var url) &&
-            (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp) && url.Host.Length > 0)
-            kind = Kind.Link;
+        else if (TextOutput.Links(value).Length > 0) kind = Kind.Link;
         var clip = Create(kind, text, source, Encoding.Unicode.GetBytes(text));
         if (formatting != null)
         {

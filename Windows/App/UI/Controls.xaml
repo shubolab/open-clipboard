@@ -205,7 +205,9 @@
         <ControlTemplate TargetType="ContextMenu">
           <Border BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="10"
                   Padding="5" Background="{DynamicResource Card}" MinWidth="175">
-            <ItemsPresenter/>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" MaxHeight="540">
+              <ItemsPresenter/>
+            </ScrollViewer>
           </Border>
         </ControlTemplate>
       </Setter.Value>
@@ -216,15 +218,33 @@
       <Setter.Value>
         <ControlTemplate TargetType="MenuItem">
           <Border x:Name="Menu" Background="Transparent" CornerRadius="6" Padding="10,7">
-            <DockPanel>
-              <TextBlock DockPanel.Dock="Right" Text="{TemplateBinding InputGestureText}" Foreground="{DynamicResource Muted}"
-                         FontSize="12" Margin="26,0,0,0" VerticalAlignment="Center"/>
-              <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
-            </DockPanel>
+            <Grid>
+              <DockPanel>
+                <ui:Symbol x:Name="Chevron" DockPanel.Dock="Right" Kind="Right" Width="14" Height="14" Margin="20,0,0,0"
+                           Foreground="{DynamicResource Secondary}" Visibility="Collapsed"/>
+                <TextBlock x:Name="Gesture" DockPanel.Dock="Right" Text="{TemplateBinding InputGestureText}" Foreground="{DynamicResource Muted}"
+                           FontSize="12" Margin="23,0,0,0" VerticalAlignment="Center"/>
+                <ContentPresenter ContentSource="Header" RecognizesAccessKey="False"/>
+              </DockPanel>
+              <Popup x:Name="PART_Popup" Placement="Right" PlacementTarget="{Binding ElementName=Menu}" VerticalOffset="-6"
+                     AllowsTransparency="True" Focusable="False" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
+                <Border CornerRadius="10" Background="{DynamicResource Card}" Padding="5" BorderThickness="1"
+                        BorderBrush="{DynamicResource Edge}" MinWidth="158" TextElement.Foreground="{DynamicResource Ink}">
+                  <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Cycle"/>
+                </Border>
+              </Popup>
+            </Grid>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsHighlighted" Value="True">
               <Setter TargetName="Menu" Property="Background" Value="{DynamicResource Mouse}"/>
+            </Trigger>
+            <Trigger Property="HasItems" Value="True">
+              <Setter TargetName="Chevron" Property="Visibility" Value="Visible"/>
+              <Setter TargetName="Gesture" Property="Visibility" Value="Collapsed"/>
+            </Trigger>
+            <Trigger Property="IsSubmenuOpen" Value="True">
+              <Setter TargetName="Menu" Property="Background" Value="{DynamicResource AccentSoft}"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".5"/></Trigger>
           </ControlTemplate.Triggers>

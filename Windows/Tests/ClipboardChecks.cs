@@ -281,6 +281,12 @@ internal static partial class Program
         Pump();
         Check(SystemClipboard.Sequence != before && Clipboard.GetText() == expected, "one ordered clipboard batch");
         Check(history.Items.Length == 4 && panel.List.SelectedItems.Count == 3, "keep selection on copy without self-capture");
+        var output = TextOutput.Format(panel.List.Items.Cast<UI.Row>().Take(3).Select(r => r.Clip).ToArray(), OutputFormat.Numbered);
+        panel.TakeFormat((UI.Row)panel.List.SelectedItem, true, OutputFormat.Numbered);
+        io.Run(() => true).Wait();
+        Pump();
+        Check(Clipboard.GetText() == output && panel.List.SelectedItems.Count == 3, "ordered, numbered Win32 clipboard");
+        Check(history.Items.All(c => c.Text != output), "one-shot conversion is not captured");
         before = SystemClipboard.Sequence;
         panel.HandleAction("Delete", (UI.Row)panel.List.SelectedItem);
         Pump();

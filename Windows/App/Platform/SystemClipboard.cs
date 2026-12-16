@@ -175,6 +175,13 @@ internal static class SystemClipboard
         return WriteFormats(window, formats, sequence, cancelled);
     }
 
+    internal static uint WriteText(IntPtr window, string text, uint sequence, Func<bool> cancelled)
+    {
+        if (string.IsNullOrEmpty(text) || text.IndexOf('\0') >= 0) throw new InvalidDataException("转换结果无效。");
+        var formats = new Dictionary<uint, byte[]> { [UnicodeText] = Encoding.Unicode.GetBytes(text + "\0") };
+        return WriteFormats(window, formats, sequence, cancelled);
+    }
+
     internal static uint WriteFormats(IntPtr window, Dictionary<uint, byte[]> formats, uint sequence, Func<bool>? cancelled = null)
     {
         if (window == IntPtr.Zero || formats.Count == 0) throw new ArgumentException();

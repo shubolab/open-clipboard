@@ -93,7 +93,7 @@ public partial class MainWindow
         }
     }
 
-    private async void Confirm(Row row, bool copyOnly = false, bool? asText = null, bool filePaths = false, long[]? ids = null)
+    private async void Confirm(Row row, bool copyOnly = false, bool? asText = null, OutputFormat? format = null, long[]? ids = null)
     {
         if (writing || loading || exiting) return;
         ids ??= SelectionFor(row);
@@ -103,14 +103,15 @@ public partial class MainWindow
         uint sequence = SystemClipboard.Sequence;
         var destination = copyOnly ? null : target;
         bool automatic = preferences.AutoPaste;
-        bool plain = filePaths || row.Clip.HasFormatting && (asText ?? preferences.PlainText);
+        bool plain = row.Clip.HasFormatting && (asText ?? preferences.PlainText);
         writing = true;
         try
         {
             var result = await worker.Run(() =>
             {
-                var item = history.GetSelection(ids);
-                var written = SystemClipboard.Write(handle, item, sequence, plain, () => token.IsCancellationRequested);
+                var written = format is OutputFormat output
+                    ? SystemClipboard.WriteText(handle, history.ConvertSelection(ids, output, token), sequence, () => token.IsCancellationRequested)
+                    : SystemClipboard.Write(handle, history.GetSelection(ids), sequence, plain, () => token.IsCancellationRequested);
                 history.Used(ids);
                 return (written, history.Items);
             });
@@ -146,7 +147,8 @@ public partial class MainWindow
             {
                 writing = false;
                 Refresh(ids[0], ids);
-                Notice(filePaths ? "已复制文件路径" : ids.Length > 1 ? $"已复制 {ids.Length} 条" : plain ? "已复制纯文本" : "已复制");
+                Notice(format is OutputFormat style ? "已复制 · " + TextOutput.Label(style) :
+                    ids.Length > 1 ? $"已复制 {ids.Length} 条" : plain ? "已复制纯文本" : "已复制");
             }
         }
         catch (Exception error) { ShowFailure(error); }
@@ -222,7 +224,7 @@ public partial class MainWindow
         {
             case "Confirm": Confirm(row); break;
             case "Copy": Confirm(row, true); break;
-            case "Path": Confirm(row, true, filePaths: true); break;
+            case "Path": Confirm(row, true, format: OutputFormat.Paths); break;
             case "Plain": Confirm(row, asText: true); break;
             case "Original": Confirm(row, asText: false); break;
             case "CopyPlain": Confirm(row, true, true); break;
@@ -281,18 +283,24 @@ public partial class MainWindow
             Notice(restored == entries.Length ? $"已恢复 {restored} 条记录" : $"已恢复 {restored} 条，跳过已有内容");
     }
 
-    private void ShowMenu(Row row, Button? anchor)
+    private void ShowMenu(Row row, Button? anchor, bool keyboard = false)
     {
+        var valid = MenuValid(row);
+        void Run(Action action)
+        {
+            if (valid()) action();
+            else Notice("选区已变化，请重新打开菜单。");
+        }
         var menu = new ContextMenu
         {
-            PlacementTarget = (UIElement?)anchor ?? List,
-            Placement = anchor == null ? PlacementMode.MousePoint : PlacementMode.Bottom
+            PlacementTarget = keyboard ? (List.ItemContainerGenerator.ContainerFromItem(row) as UIElement ?? List) : (UIElement?)anchor ?? List,
+            Placement = keyboard || anchor != null ? PlacementMode.Bottom : PlacementMode.MousePoint
         };
         void Add(string label, string command, string shortcut = "")
         {
             var menuItem = new MenuItem { Header = label, InputGestureText = shortcut };
             if (command == "Delete") menuItem.SetResourceReference(ForegroundProperty, "Danger");
-            menuItem.Click += (_, _) => HandleAction(command, row);
+            menuItem.Click += (_, _) => Run(() => HandleAction(command, row));
             menu.Items.Add(menuItem);
         }
         bool group = Multiple && List.SelectedItems.Contains(row);
@@ -302,7 +310,7 @@ public partial class MainWindow
             var suffix = $" {rows.Length} 条";
             if (CanPaste) Add("粘贴至 " + TargetName + suffix, "Confirm", "Enter");
             Add("复制" + suffix, "Copy", "Ctrl+C");
-            if (rows.All(r => r.Clip.Kind == Kind.Files)) Add("复制完整路径", "Path");
+            AddFormats(menu, row, Run);
             menu.Items.Add(new Separator());
             Add("添加到分组…", "Groups", "Ctrl+M");
             Add((rows.All(r => r.Clip.Pinned) ? "取消置顶" : "置顶") + suffix, "Pin", "Ctrl+P");
@@ -325,7 +333,7 @@ public partial class MainWindow
                 if (preferences.PlainText) Add("复制原格式", "CopyOriginal");
                 else Add("复制纯文本", "CopyPlain", "Ctrl+Shift+C");
             }
-            if (row.Clip.Kind == Kind.Files) Add("复制完整路径", "Path");
+            AddFormats(menu, row, Run);
             menu.Items.Add(new Separator());
             Add("查看详情", "Preview", "Space");
             Add("添加到分组…", "Groups", "Ctrl+M");
@@ -345,7 +353,8 @@ public partial class MainWindow
     private void ListMenu(object sender, MouseButtonEventArgs e)
     {
         if (Ancestor<ListBoxItem>(e.OriginalSource)?.DataContext is not Row row) return;
-        if (!List.SelectedItems.Contains(row)) { List.UnselectAll(); List.SelectedItem = row; }
+        if (Multiple && Selected != null) row = Selected;
+        else List.SelectedItem = row;
         ShowMenu(row, null);
         e.Handled = true;
     }
@@ -447,6 +456,7 @@ public partial class MainWindow
         else if (ctrl && key == Key.N) Detail(null, true);
         else if (ctrlShift && key == Key.N) EditGroup(null, false);
         else if (ctrl && key == Key.J) PickGroup();
+        else if (bare && key == Key.Apps || shift && key == Key.F10) KeyboardMenu();
         else if (ctrl && key == Key.M && Selected != null) HandleAction("Groups", Selected);
         else if (ctrl && key == Key.Z && (removed != null || undo != null && confirmingDelete == null) && (!Search.IsFocused || Search.Text == "")) UndoLast();
         else if (key == Key.Tab && (ctrl || mods == (ModifierKeys.Control | ModifierKeys.Shift)))
