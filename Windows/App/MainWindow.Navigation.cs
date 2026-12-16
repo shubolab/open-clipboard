@@ -11,19 +11,25 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
-    private enum Pick { None, Take, Copy, Preview, Alternate, Single, SinglePlain, CopyPlain }
+    internal enum Pick { None, Take, Copy, Preview, Alternate, Single, SinglePlain, CopyPlain, Save, Edit, Title, Detach }
     private readonly List<(int Delta, bool Extend)> deferredMoves = [];
     private Pick deferredAction;
     private int deferredIndex = -1;
     private uint deferredSequence;
     private readonly List<Row> numbered = [];
 
-    private void CancelSelection()
+    private void ClearNumbers()
     {
         List.Tag = null;
         foreach (var row in numbered) row.Position = "";
         numbered.Clear();
+    }
+
+    private void CancelSelection(bool keepDigit = false)
+    {
+        ClearNumbers();
         deferredMoves.Clear();
+        if (keepDigit && deferredIndex >= 0) return;
         deferredAction = Pick.None;
         deferredIndex = -1;
     }
@@ -39,8 +45,9 @@ public partial class MainWindow
         MoveSelection(amount, extend);
     }
 
-    private void SelectOrDefer(Pick action, int index = -1)
+    internal void SelectOrDefer(Pick action, int index = -1)
     {
+        if (exiting || choosingFile || Page.Content != null || writing) return;
         if (Busy)
         {
             deferredAction = action;
@@ -54,8 +61,10 @@ public partial class MainWindow
             if (List.Tag == null) NumberVisibleRows();
             row = numbered.ElementAtOrDefault(index);
         }
-        if (row == null || Multiple && action is Pick.Single or Pick.SinglePlain) return;
+        if (row == null || Multiple && action is Pick.Single or Pick.SinglePlain or Pick.Detach) return;
         if (action == Pick.Preview) Detail(row, false);
+        else if (action == Pick.Save) ExportSelection(row);
+        else if (action is Pick.Edit or Pick.Title or Pick.Detach) HandleAction(action.ToString(), row);
         else Confirm(row, action is Pick.Copy or Pick.CopyPlain,
             action is Pick.SinglePlain or Pick.CopyPlain ? true : action == Pick.Alternate ? !preferences.PlainText : null,
             ids: index >= 0 ? [row.Clip.Id] : null);
@@ -71,14 +80,21 @@ public partial class MainWindow
         CancelSelection();
         foreach (var (delta, extend) in steps) MoveSelection(delta, extend);
         if (action == Pick.None || deferredSequence != SystemClipboard.Sequence) return;
-        // Deferred numeric picks start at the first row of the new results.
+        // A shortcut refers to the visible slot *after* restoring scroll and
+        // replaying navigation, even when the selection is on a different page.
         if (index >= 0)
         {
-            if (index >= List.Items.Count) return;
-            if (Multiple) List.UnselectAll();
-            List.SelectedIndex = index;
+            List.UpdateLayout();
+            NumberVisibleRows();
+            if (index >= numbered.Count)
+            {
+                ClearNumbers();
+                Notice("当前可见范围没有这个编号，请重新选择。");
+                return;
+            }
         }
-        SelectOrDefer(action);
+        SelectOrDefer(action, index);
+        if (index >= 0) ClearNumbers();
     }
 
     internal void NumberVisibleRows()

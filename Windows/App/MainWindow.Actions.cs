@@ -538,7 +538,8 @@ public partial class MainWindow
         if (Page.Content is GuidePage guide && guide.HandleKey(key, mods, e.IsRepeat)) { e.Handled = true; return; }
         if (key == Key.Escape)
         {
-            if (confirmingDelete != null) ClearNotice();
+            if (deferredAction == Pick.Preview) CancelSelection();
+            else if (confirmingDelete != null) ClearNotice();
             else if (Page.Content is GuidePage { First: true }) Dismiss();
             else if (Page.Content != null) Back();
             else if (Search.Text != "") ClearClicked(sender, e);
@@ -628,7 +629,7 @@ public partial class MainWindow
         else if (bare && key == Key.Apps || shift && key == Key.F10) KeyboardMenu();
         else if (ctrl && key == Key.M && Selected != null) HandleAction("Groups", Selected);
         else if (ctrl && key == Key.O && Selected != null && !Multiple) { if (!e.IsRepeat) ChooseTarget(Selected); }
-        else if (ctrl && key == Key.S && Selected != null) { if (!e.IsRepeat) ExportSelection(Selected); }
+        else if (ctrl && key == Key.S) { if (!e.IsRepeat) SelectOrDefer(Pick.Save); }
         else if (ctrl && key == Key.Z && confirmingDelete == null && (removed != null || CanUndoSamples) &&
             (!Search.IsFocused || !Search.CanUndo && Search.Text == "")) UndoLast();
         else if (ctrl && key is Key.Left or Key.Right && (!Search.IsFocused || Search.Text.Length == 0))
@@ -665,10 +666,10 @@ public partial class MainWindow
         {
             if (!e.IsRepeat) SelectOrDefer(ctrlShift ? Pick.CopyPlain : Pick.Copy);
         }
-        else if (ctrlShift && key == Key.P && Selected != null && !Multiple) { if (!e.IsRepeat) HandleAction("Detach", Selected); }
+        else if (ctrlShift && key == Key.P) { if (!e.IsRepeat) SelectOrDefer(Pick.Detach); }
         else if (ctrl && key == Key.P && Selected != null && !e.IsRepeat) HandleAction("Pin", Selected);
-        else if (ctrl && key == Key.T && Selected != null) HandleAction("Title", Selected);
-        else if (ctrl && key == Key.E && Selected != null) { if (!e.IsRepeat) HandleAction("Edit", Selected); }
+        else if (ctrl && key == Key.T) { if (!e.IsRepeat) SelectOrDefer(Pick.Title); }
+        else if (ctrl && key == Key.E) { if (!e.IsRepeat) SelectOrDefer(Pick.Edit); }
         else if (bare && key == Key.Delete && !e.IsRepeat && Selected != null && (!Search.IsFocused || Search.Text.Length == 0))
             HandleAction("Delete", Selected);
         else return;

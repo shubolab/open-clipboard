@@ -229,6 +229,7 @@ internal static partial class Program
             CheckClearing(panel, history, io);
             panel.Disconnect();
             panel.Close();
+            CheckDeferredCommands(io);
         }
         finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
     }

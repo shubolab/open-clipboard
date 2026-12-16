@@ -425,7 +425,7 @@ public partial class MainWindow : Window
             (entries.Length > 50 || entries.Any(c => c.Text.Length > 32768)))
         {
             loading = true;
-            List.IsHitTestVisible = false;
+            List.IsHitTestVisible = Empty.IsHitTestVisible = false;
             var cancellation = searchToken = new CancellationTokenSource();
             var token = cancellation.Token;
             try
@@ -443,12 +443,13 @@ public partial class MainWindow : Window
         }
         else rows = Results.Find(entries, category, query, now, demo: history.IsDemo);
         loading = false;
-        List.IsHitTestVisible = true;
+        List.IsHitTestVisible = Empty.IsHitTestVisible = true;
+        ClearNumbers();
         List.ItemsSource = rows;
         if (resumeOffset != null && confirmed is { Length: > 0 } &&
             confirmed.Except(rows.Select(r => r.Clip.Id)).Any())
         {
-            CancelSelection();
+            CancelSelection(keepDigit: true);
             List.UnselectAll();
             Notice("上次选中的记录已变化，请重新选择。");
         }
@@ -476,7 +477,7 @@ public partial class MainWindow : Window
         {
             EmptyTitle.Text = id == 0 ? "链接属于另一个空间" : "没有找到这条记录";
             EmptyText.Text = id == 0 ? "示例空间与本机历史的链接不能混用。" : filter == Filter.All ?
-                "条目链接只在原来的本机历史中有效。记录可能已被删除。" : "当前分组中没有这个编号，试试在「全部」中查找。";
+                "请在原来的本机历史中打开，或检查记录是否已删除。" : "当前分组中没有这个编号，试试在「全部」中查找。";
         }
         EmptyButton.Content = query.Length > 0 ? "清除搜索" : !help ? "查看全部"
             : preferences.Paused ? "继续记录" : "添加示例体验";
