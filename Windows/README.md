@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.5.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.5.0-preview/Open-Clipboard-0.5.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.5.0-preview/Open-Clipboard-0.5.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.5.0-preview)
+[下载 0.5.1 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.5.1-preview/Open-Clipboard-0.5.1-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.5.1-preview/Open-Clipboard-0.5.1-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.5.1-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -43,6 +43,8 @@
 | 丰富列表、简洁列表、网格 | Ctrl + 1、Ctrl + 2、Ctrl + 3，或点左下角的布局图标 |
 | 清除搜索并回到首组顶部 | Ctrl + R |
 | 打开或收起预览、切换记录、长文本翻段 | 空格、↑ / ↓、← / → |
+| 将当前条目移到独立预览 | Ctrl + Shift + P |
+| 在内容中查找、在编辑器中替换 | Ctrl + F、Ctrl + H |
 | 查找下一处或上一处 | 预览中按 F3 或 Ctrl + G，加 Shift 反向查找 |
 | 打开候选菜单、保存文本或图片 | Shift + F10、Ctrl + S |
 | 在资源管理器定位文件或用浏览器打开网页 | Ctrl + O |
@@ -76,6 +78,11 @@
 - 新录制的组合被占用时原来的键位保持可用。启动时首选呼出键不可用，会尝试备用组合。有键位被外部占用时，每 30 秒重试，成功后停止。可在托盘右键菜单查看当前呼出键。
 
 ## 预览和转换
+
+- 在历史列表、详情页或数据库中按 **Ctrl + Shift + P**，把选中的一条记录放进[独立预览](Docs/detached.png)。收起历史后还能继续查看。每条记录只开一个窗口，可以单独取消窗口置顶。窗口置顶不影响历史保留。修改标题会同步显示，删除记录或修改正文会关闭旧窗口。
+- 独立预览中按 Enter 或点击「复制」取整条原格式。按 Ctrl + C 复制手动选中的文字，没有手动选区时取整条。Ctrl + Shift + C 取纯文本，Ctrl + S 另存。Esc 或 Ctrl + W 关闭当前预览。
+- 在预览中按 **Ctrl + F** 可以跨段查找。按 Enter 跳到下一处，加 Shift 反向。按 Esc 收起查找栏。历史列表的搜索词保持不变。
+- [文本编辑器](Docs/replace.png)支持 **Ctrl + H** 查找和替换，按原文匹配，区分大小写。替换为空会删除匹配文字。「全部替换」可以用一次 Ctrl + Z 撤销，超过文字上限会保留原文。
 
 - 右键或 **Shift + F10** 打开菜单，选「复制为」，有自动粘贴目标时也能选「粘贴为」。支持短划线、星号、编号列表和移除行首标记。空行占用编号，CRLF 计一行。列表会去除行首尾空白，以 Windows 换行结束。转换仅对本次生效，保留历史原文，转换结果按 UTF-8 计最多 32 MiB。
 - 单个网址、逐行复制的多个网址或多选链接可生成 Markdown。有自定义标题时使用标题，整组网址每行以网址为标签。最多识别一条记录中的 128 个 HTTP(S) 地址。浏览记录不会自动联网。

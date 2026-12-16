@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using OpenClipboard.Core;
 
 namespace OpenClipboard.UI;
 
@@ -17,17 +18,20 @@ public partial class DetailPage
         else OpenFind();
     }
 
-    internal void OpenFind()
+    internal void OpenFind(bool replace = false)
     {
-        if (Editing || !Body.IsVisible) return;
+        if (!Body.IsVisible) return;
         string seed = HasManualSelection && Body.SelectionLength <= FindBox.MaxLength ? Body.SelectedText
             : firstFind && terms.Length == 1 ? terms[0] : FindBox.Text;
         if (!seed.Contains("\n") && !seed.Contains("\r")) FindBox.Text = seed;
         firstFind = false;
         FindBar.Visibility = Visibility.Visible;
+        ReplaceBar.Visibility = Editing ? Visibility.Visible : Visibility.Collapsed;
+        UpdateReplace();
         Matches.Visibility = Visibility.Collapsed;
-        FindBox.Focus();
-        FindBox.SelectAll();
+        var field = replace && Editing && FindBox.Text.Length != 0 ? ReplaceBox : FindBox;
+        field.Focus();
+        field.SelectAll();
         if (FindBox.Text.Length != 0 && !(HasManualSelection && Body.SelectedText == FindBox.Text))
             FindLocal(false, true);
     }
@@ -37,7 +41,7 @@ public partial class DetailPage
     private void CloseFind()
     {
         ++findVersion;
-        FindBar.Visibility = Visibility.Collapsed;
+        FindBar.Visibility = ReplaceBar.Visibility = Visibility.Collapsed;
         Matches.Visibility = terms.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         FindStatus.Text = "";
         Body.Focus();
@@ -47,15 +51,21 @@ public partial class DetailPage
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var mods = Keyboard.Modifiers;
-        if (Editing || !Body.IsVisible) return false;
+        if (!Body.IsVisible) return false;
         if (key == Key.F && mods == ModifierKeys.Control) OpenFind();
+        else if (Editing && key == Key.H && mods == ModifierKeys.Control) OpenFind(true);
         else if (!FindBar.IsVisible) return false;
         else if (key == Key.Escape) CloseFind();
+        else if (Editing && mods == ModifierKeys.Control && key is Key.S or Key.Enter) return false;
+        else if (ReplaceBox.IsKeyboardFocusWithin && key == Key.Enter && mods == ModifierKeys.None)
+        {
+            if (!e.IsRepeat && Replace.IsEnabled) ReplaceOne();
+        }
         else if (key == Key.F3 && mods is ModifierKeys.None or ModifierKeys.Shift ||
             key == Key.G && (mods == ModifierKeys.Control || mods == (ModifierKeys.Control | ModifierKeys.Shift)) ||
             FindBox.IsKeyboardFocusWithin && key == Key.Enter && mods is ModifierKeys.None or ModifierKeys.Shift)
             Jump((mods & ModifierKeys.Shift) != 0);
-        else return FindBox.IsKeyboardFocusWithin; // Let the text box handle selection, copy, spaces and arrows.
+        else return FindBox.IsKeyboardFocusWithin || ReplaceBox.IsKeyboardFocusWithin;
         e.Handled = true;
         return true;
     }
@@ -63,6 +73,7 @@ public partial class DetailPage
     private void FindChanged(object sender, TextChangedEventArgs e)
     {
         FindHint.Visibility = FindBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (Editing) UpdateReplace();
         if (FindBar.IsVisible) FindLocal(false, true);
     }
 
@@ -78,17 +89,65 @@ public partial class DetailPage
         if (needle.Length == 0) return;
         int start = restart ? 0 : sections.Start(current) +
             (previous ? Body.SelectionStart - 1 : Body.SelectionStart + Body.SelectionLength);
-        var text = fullText;
+        var text = Editing ? Body.Text : fullText;
+        bool edit = Editing;
+        (int, int) Find() => edit ? TextEdits.Find(text, needle, start, previous)
+            : Results.Match(text, [needle], start, previous);
         (int Start, int Length) match;
         if (text.Length > TextSections.Size * 2)
         {
             if (restart) await Task.Delay(70);
             if (version != findVersion || !FindBar.IsVisible) return;
-            match = await Task.Run(() => Results.Match(text, [needle], start, previous));
+            match = await Task.Run(Find);
             if (version != findVersion || !FindBar.IsVisible) return;
         }
-        else match = Results.Match(text, [needle], start, previous);
+        else match = Find();
         FindStatus.Text = match.Start < 0 ? "无匹配" : "";
         ShowHit(match);
+    }
+
+    private void ReplacementChanged(object sender, TextChangedEventArgs e)
+    {
+        ReplaceHint.Visibility = ReplaceBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateReplace();
+    }
+
+    private void UpdateReplace()
+    {
+        ReplaceAll.IsEnabled = Replace.IsEnabled = Editing && FindBox.Text.Length > 0 && FindBox.Text != ReplaceBox.Text;
+    }
+
+    private void ReplaceClicked(object sender, RoutedEventArgs e) => ReplaceOne();
+
+    private void ReplaceOne()
+    {
+        if (!Editing || FindBox.Text.Length == 0) return;
+        if (Body.SelectedText != FindBox.Text) { FindLocal(false, false); return; }
+        if (Body.Text.Length - Body.SelectionLength + ReplaceBox.Text.Length > Core.Clip.MaxText)
+        { FindStatus.Text = "超出上限"; return; }
+        int end = Body.SelectionStart + ReplaceBox.Text.Length;
+        Body.SelectedText = ReplaceBox.Text;
+        Body.Select(end, 0);
+        Body.Focus();
+        FindLocal(false, false);
+    }
+
+    private void ReplaceAllClicked(object sender, RoutedEventArgs e)
+    {
+        if (!Editing) return;
+        ++findVersion;
+        var (result, count) = TextEdits.ReplaceAll(Body.Text, FindBox.Text, ReplaceBox.Text);
+        if (count <= 0) { FindStatus.Text = count == 0 ? "无匹配" : "超出上限"; return; }
+        int caret = Body.SelectionStart;
+        Body.BeginChange();
+        try
+        {
+            Body.SelectAll();
+            Body.SelectedText = result;
+            Body.Select(Math.Min(caret, result.Length), 0);
+        }
+        finally { Body.EndChange(); }
+        Body.Focus();
+        FindStatus.Text = $"已替换 {count:N0} 处";
     }
 }

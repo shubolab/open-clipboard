@@ -100,7 +100,13 @@ public partial class DetailPage : UserControl
             Picture.Source = row.Thumbnail;
             Body.Visibility = Visibility.Collapsed;
         }
-        FindButton.Visibility = !editing && Body.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        FindButton.Visibility = Body.Visibility;
+        if (editing)
+        {
+            FindHint.Text = "查找（区分大小写）";
+            FindBox.ToolTip = "查找及替换区分大小写";
+            FindButton.ToolTip = "查找与替换  Ctrl+H";
+        }
         if (resume && from!.FindBar.IsVisible)
         {
             FindBox.Text = from.FindBox.Text;
@@ -139,8 +145,8 @@ public partial class DetailPage : UserControl
     private void ShowHit((int Start, int Length) match)
     {
         if (match.Start < 0) return;
-        int page = sections.SectionAt(match.Start);
-        if (page != current || match.Start + match.Length > sections.Start(current) + Body.Text.Length)
+        int page = Editing ? 0 : sections.SectionAt(match.Start);
+        if (!Editing && (page != current || match.Start + match.Length > sections.Start(current) + Body.Text.Length))
             Display(page, match.Start + match.Length);
         if (!FindBar.IsVisible) { Matches.Visibility = Visibility.Visible; Body.Focus(); }
         var local = match.Start - sections.Start(current);
@@ -220,6 +226,7 @@ public partial class DetailPage : UserControl
 
     private void Changed(object sender, TextChangedEventArgs e)
     {
+        if (Editing && FindBar.IsVisible) { ++findVersion; FindStatus.Text = ""; }
         if (IsInitialized) UpdateLength();
     }
 

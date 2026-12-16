@@ -30,6 +30,21 @@
         </Grid>
       </DockPanel>
     </Border>
+    <Border x:Name="ReplaceBar" Visibility="Collapsed" CornerRadius="9" Background="{DynamicResource Card}"
+            BorderBrush="{DynamicResource Edge}" BorderThickness="1" Padding="9,3,3,3" Margin="0,-4,0,10">
+      <DockPanel>
+        <ui:Symbol Kind="Return" Width="17" Height="17" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
+        <Button x:Name="ReplaceAll" DockPanel.Dock="Right" Style="{StaticResource Flat}" Foreground="{DynamicResource Accent}"
+                Click="ReplaceAllClicked" Content="全部替换" Height="31" Padding="9,0" ToolTip="区分大小写，可按 Ctrl+Z 撤销"/>
+        <Button x:Name="Replace" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ReplaceClicked"
+                Content="替换" Height="31" Padding="9,0" ToolTip="替换当前匹配并查找下一处"/>
+        <Grid>
+          <TextBlock Text="替换为" Foreground="{DynamicResource Muted}" x:Name="ReplaceHint" VerticalAlignment="Center" IsHitTestVisible="False"/>
+          <TextBox x:Name="ReplaceBox" MaxLength="1024" VerticalContentAlignment="Center" Padding="0" Background="Transparent"
+                   BorderThickness="0" TextChanged="ReplacementChanged" AutomationProperties.Name="替换为"/>
+        </Grid>
+      </DockPanel>
+    </Border>
     <Border x:Name="Paging" Visibility="Collapsed" CornerRadius="9" Background="{DynamicResource Overlay}" Margin="0,0,0,10" Padding="4">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
         <Button Style="{StaticResource Icon}" Click="GoToStart" ToolTip="第一段" Focusable="False">
