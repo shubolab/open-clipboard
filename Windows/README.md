@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.43.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.43.0-preview/Open-Clipboard-0.43.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.43.0-preview/Open-Clipboard-0.43.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.43.0-preview)
+[下载 0.44.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.44.0-preview/Open-Clipboard-0.44.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.44.0-preview/Open-Clipboard-0.44.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.44.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -21,6 +21,8 @@
 5. 从开始菜单或托盘直接打开、没有可靠目标或关闭自动粘贴时，回车只复制。关闭自动粘贴后，从快捷键呼出的面板仍会交还焦点。目标窗口变化、输入控件不匹配、剪贴板更新或权限不足时会停止自动粘贴。确认当前剪贴板内容后可按 **Ctrl + V** 手动粘贴。
 
 点击右上角关闭按钮会将程序收进系统托盘。要完全退出，右键托盘图标选择「退出 Open Clipboard」，也可以点设置侧栏底部的「退出应用」（窄窗口在「关于」页底部）。要启动到托盘，可加 `--background`。
+
+MSI 安装版可以在[设置 → 通用](Docs/login-enabled.png)或托盘右键菜单中选择「登录 Windows 时启动」。默认关闭。开启后，在当前账户的启动文件夹中添加 `Open Clipboard (shubolab).lnk`，只启动到托盘，已暂停的记录保持暂停。Windows 仍可能延迟启动或禁用入口，可在任务管理器的「启动应用」核对。安装包升级会保留选择，完整卸载会移除该入口。示例空间和 ZIP 免安装版不会改动此设置。
 
 想用示例试用而不影响自己的历史时，退出运行中的应用，再用 `OpenClipboard.exe --demo` 打开「示例空间」。它默认暂停记录，历史和设置只放在内存里，完全退出后丢弃。复制和粘贴仍会写入系统剪贴板。
 
@@ -317,4 +319,5 @@ $check.ExitCode
 - `-Screenshots` 同时在 `Windows\.build\previews` 生成模拟数据界面图。修改应用图标后可运行 `Windows\Packaging\MakeIcon.ps1` 从矢量资源重新生成 ICO。
 - `-Web` 用本机 WebView2 运行时和临时回环站点检查网页加载、Cookie 隔离、页内跳转、取消、下载拦截、关闭后释放和 WPF 预览切换。无需登录浏览器或访问历史中的真实网址。 另起独立的本机 HTTPS 站点核对标题请求和解析，用一次性证书测试，不修改系统信任设置。可分别用测试程序的 `--titles`、`--title-tls` 和 `--web` 运行。
 - `-Package` 先运行测试，生成 `Windows\dist` 中的 MSI、ZIP 和 SHA-256。安装版和免安装版使用相同的应用二进制。当前实测环境为 Windows Server 2025 x64。
+- 单独运行 `Windows\Tests\SignInInstaller.ps1` 可验证登录启动的 MSI 功能。需先构建测试程序和 WiX 工具。脚本安装三个使用独立产品编号的测试版本，在本机临时目录检查快捷方式目标、移走源包后的切换、升级迁移和完整卸载。不会写入本机启动文件夹。
 - Windows 版本只在 `dev-windows` 开发，代码、测试和打包独立于 macOS。提交版本号和 `Packaging/Notes/<版本>.md` 后推送分支，使用干净提交重新打包并试装。用 PowerShell 7 运行 `Windows\Packaging\Release.ps1` 做只读检查，显式传入 `-Publish` 才会发布。脚本依赖 GitHub CLI，使用 `windows-<版本>-preview` 标签和 Pre-release 标记，不设为 Latest。
