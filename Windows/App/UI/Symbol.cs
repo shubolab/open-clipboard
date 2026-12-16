@@ -68,6 +68,8 @@ public sealed class Symbol : Control
         ["Sun"] = Icon("M17 12 A5 5 0 1 1 7 12 A5 5 0 1 1 17 12 M12 2 V4 M12 20 V22 M2 12 H4 M20 12 H22 M5 5 L6.5 6.5 M17.5 17.5 L19 19 M5 19 L6.5 17.5 M17.5 6.5 L19 5"),
         ["Help"] = Icon("M22 12 A10 10 0 1 0 2 12 A10 10 0 1 0 22 12 M9 9 A3 3 0 1 1 13 11.8 Q12 12 12 14 M12 17 V17.2"),
         ["Pause"] = Icon("M8 5 V19 M16 5 V19"),
+        ["Muted"] = Icon("M3 9 H7 L12 5 V19 L7 15 H3 Z M16 9 L22 15 M22 9 L16 15"),
+        ["Sound"] = Icon("M3 9 H7 L12 5 V19 L7 15 H3 Z M16 9 Q19 12 16 15 M19 6 Q25 12 19 18"),
         ["Play"] = Icon("M6 4 V20 L20 12 Z")
     };
 

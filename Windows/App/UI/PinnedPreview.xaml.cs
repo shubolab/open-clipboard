@@ -52,7 +52,7 @@ public partial class PinnedPreview : Window
         page.ConvertRequested += format => Copy(true, format);
         page.ExportRequested += () => panel.ExportItem(row, this);
         page.ShareRequested += () => panel.ShareItems(this, [row.Clip], () => !closed && page == Detail);
-        page.OpenRequested += (value, file) => panel.OpenTarget(row, value, file, this);
+        page.OpenRequested += (value, file, edge) => panel.OpenTarget(row, value, file, this, edge);
         return page;
     }
 

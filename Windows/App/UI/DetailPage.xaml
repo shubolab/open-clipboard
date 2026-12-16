@@ -72,6 +72,36 @@
         <TextBlock x:Name="ResourceName" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </Border>
+    <Border x:Name="WebTools" Visibility="Collapsed" Background="{DynamicResource Card}" CornerRadius="11"
+            BorderBrush="{DynamicResource Edge}" BorderThickness="1" Margin="0,0,0,10" Padding="12,9">
+      <StackPanel>
+        <DockPanel>
+          <ui:Symbol Kind="Link" Width="18" Height="18" Foreground="{DynamicResource Accent}" Margin="0,0,8,0"/>
+          <TextBlock x:Name="WebState" DockPanel.Dock="Right" Style="{StaticResource Small}" Margin="9,0,0,0"
+                     VerticalAlignment="Center" TextWrapping="NoWrap"/>
+          <TextBlock x:Name="WebHost" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+        <DockPanel Margin="0,8,0,0">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="OpenWeb" Content="浏览器打开" Click="OpenClicked" Style="{StaticResource Flat}" Height="31"
+                    Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}" Padding="9,0" ToolTip="在默认浏览器中打开  Ctrl+O"/>
+            <Button x:Name="BrowserMenu" Click="BrowserClicked" Style="{StaticResource Icon}" Width="25" Margin="2,0,0,0"
+                    Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}" ToolTip="选择浏览器">
+              <ui:Symbol Kind="Down" Width="13" Height="13"/>
+            </Button>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="WebToggle" Style="{StaticResource Flat}" Content="加载网页" Background="{DynamicResource Overlay}"
+                    Height="31" Padding="10,0" Click="WebClicked" ToolTip="用临时会话加载网页  F4"/>
+            <Button x:Name="WebSound" Style="{StaticResource Icon}" Visibility="Collapsed" Margin="5,0,0,0"
+                    Click="SoundClicked" ToolTip="取消网页静音">
+              <ui:Symbol x:Name="AudioIcon" Kind="Muted" Width="17" Height="17"/>
+            </Button>
+          </StackPanel>
+        </DockPanel>
+        <TextBlock x:Name="WebError" Visibility="Collapsed" Style="{StaticResource Small}" Margin="1,7,0,0"/>
+      </StackPanel>
+    </Border>
     </StackPanel>
     <Grid Grid.Row="2">
       <Grid.RowDefinitions><RowDefinition x:Name="PathRow"/><RowDefinition x:Name="FileRow" Height="0"/></Grid.RowDefinitions>
@@ -80,6 +110,10 @@
       <TextBox x:Name="Body" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap" IsInactiveSelectionHighlightEnabled="True"
                ScrollViewer.VerticalScrollBarVisibility="Auto" FontSize="15" Padding="14"
                AutomationProperties.Name="文本内容" TextChanged="Changed" SpellCheck.IsEnabled="False"/>
+      <Border x:Name="WebCard" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"
+              CornerRadius="10" Padding="5" Visibility="Collapsed">
+        <ContentControl x:Name="WebSurface" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+      </Border>
       <Border x:Name="RichCard" Visibility="Collapsed" BorderBrush="{DynamicResource Edge}" BorderThickness="1"
               Background="{DynamicResource Card}" CornerRadius="10" Padding="3">
         <RichTextBox x:Name="RichBody" VerticalScrollBarVisibility="Auto" Background="Transparent"

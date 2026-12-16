@@ -10,7 +10,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
+using OpenClipboard.UI;
 using OpenClipboard.Core;
 using OpenClipboard.Platform;
 
@@ -23,9 +25,10 @@ internal static partial class Program
         foreach (var bad in new[] { "file:///C:/foo", "https://a:b@example.org/", "ftp://example.org", "http://",
             @"https://other\host", "https://example.org/\u202e", "data:text/html,x", "https://a b/",
             "mailto:user@example.org", "openclipboard://demo/1", "https://example.org:0/", "http://a/\n" })
-            Check(WebAddress.Parse(bad) == null, "reject ambiguous or non-web address");
+            Check(WebAddress.Parse(bad) == null && (bad != bad.Trim() || TextOutput.Links(bad).Length == 0),
+                "reject ambiguous or non-web address");
         foreach (var manual in new[] { "http://example.org/", "https://127.0.0.1/", "https://[::1]/", "https://localhost/",
-            "https://printer/", "https://lab.local/", "https://qa.test/", "https://example.org:9443/", "https://office.internal/" })
+            "https://printer/", "https://lab.local/", "https://qa.test/", "https://example.org:9443/", "https://office.internal/", "https://127.0.0.1./" })
             Check(WebAddress.Parse(manual) is Uri uri && !WebAddress.Automatic(uri), "intranet or nonstandard URL requires manual preview");
         Check(WebAddress.Parse("https://www.example.org/山海?a=1&b=2#part") is Uri site && WebAddress.Automatic(site),
             "ordinary HTTPS qualifies for opt-in loading");
@@ -48,6 +51,11 @@ internal static partial class Program
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
+        });
+        Theme.Apply("Light");
         var root = Path.Combine(temp, "browser");
         using var site = new LocalPages();
         var surface = new Grid();
@@ -90,6 +98,9 @@ internal static partial class Program
             browser.Navigate(site.Page("same").AbsoluteUri);
             AwaitWeb(() => displayed != null, "same preview navigation");
             Check(site.Seen["/same"], "test fixture established HTTP cookie inside the preview");
+            var section = site.Page("same#lakeside");
+            browser.Navigate(section.AbsoluteUri);
+            AwaitWeb(() => displayed?.AbsoluteUri == section.AbsoluteUri, "track fragment navigation");
 
             // A second preview must not reuse the first view's cookies,
             // including while the first independent preview is still open.
@@ -120,6 +131,7 @@ internal static partial class Program
                 surface.Children.Remove(cancelled.View);
                 Check(!site.Seen.ContainsKey("/cancelled"), "cancel before navigation");
             }
+            CheckWebPanel(site, root);
             session.Dispose();
             surface.Children.Clear();
             AwaitWeb(() => exited, "release browser processes after last preview");
@@ -136,6 +148,60 @@ internal static partial class Program
             }
             app.Shutdown();
         }
+    }
+
+    private static void CheckWebPanel(LocalPages site, string root)
+    {
+        using var io = new SerialWorker();
+        string link = site.Page("display").AbsoluteUri;
+        using var store = History.Demo([Text(link)]);
+        Check(!store.Settings.LoadWebPages, "no automatic browsing by default");
+        store.Settings.LoadWebPages = true;
+        var panel = new MainWindow(store, io)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Top = -24000, Left = -24000,
+            ShowActivated = false, ShowInTaskbar = false, Width = 366, Height = 416
+        };
+        panel.Show();
+        try
+        {
+            AwaitWeb(() => panel.List.Items.Count == 1, "web history ready");
+            panel.Detail((Row)panel.List.Items[0], false);
+            Pump();
+            var detail = (DetailPage)panel.Page.Content;
+            detail.WebDataFolder = root;
+            Check(panel.LoadWebPages && detail.Session == null && detail.Body.IsVisible && detail.WebTools.IsVisible &&
+                !site.Seen.ContainsKey("/display"), "loopback needs manual consent even with automatic preview enabled");
+            KeyDown(panel, Key.F4);
+            AwaitWeb(() => detail.WebState.Text == "临时会话" || detail.WebError.IsVisible, "preview loaded on F4");
+            Check(detail.WebCard.IsVisible && detail.WebCard.ActualHeight > 64 && !detail.Body.IsVisible &&
+                detail.Session is { Muted: true } && detail.WebSound.IsVisible && !site.Seen["/display"],
+                "render narrow WebView2 in a fresh session: " + detail.WebError.Text);
+            detail.WebSound.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(detail.Session!.Muted == false && detail.AudioIcon.Kind == "Sound", "sound toggle");
+            var next = site.Page("display2");
+            detail.Session!.View.CoreWebView2.Navigate(next.AbsoluteUri);
+            AwaitWeb(() => site.Seen.ContainsKey("/display2") && detail.WebState.Text == "临时会话" &&
+                (detail.WebHost.ToolTip as TextBlock)?.Text == next.AbsoluteUri, "navigate within preview");
+            Check(!site.Seen["/display2"] && detail.CurrentTarget == link && detail.Body.Text == link,
+                "navigation never edits the saved URL");
+            KeyDown(panel, Key.F4);
+            Check(detail.Session == null && !detail.WebSound.IsVisible && detail.Body.IsVisible &&
+                detail.WebSurface.Content == null && detail.Body.Text == link, "return to original URL");
+            detail.WebToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            AwaitWeb(() => detail.WebState.Text == "临时会话", "load again on click");
+            Check(detail.Session!.Muted, "fresh previews do not inherit audio consent");
+            detail.Session.View.CoreWebView2.Navigate(site.Page("download").AbsoluteUri);
+            AwaitWeb(() => detail.WebError.IsVisible, "inline download refusal");
+            Check(detail.Session == null && detail.Body.IsVisible && detail.WebError.Text.Contains("下载") &&
+                detail.WebToggle.Content.ToString() == "重试", "preview failure preserves original and offers retry");
+            KeyDown(panel, Key.F4);
+            KeyDown(panel, Key.Escape);
+            Pump();
+            Check(panel.Page.Content == null && detail.Session == null && detail.WebSurface.Content == null,
+                "cancel in-progress preview on close");
+        }
+        finally { panel.Disconnect(); panel.Close(); }
     }
 
     // Loopback only. No external requests or browser profile are needed.

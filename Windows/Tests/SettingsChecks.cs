@@ -151,6 +151,17 @@ internal static partial class Program
         Check(page.HexMode.ActualWidth > 118 && page.HexMode.ActualWidth < page.Scroll.ActualWidth - 117 &&
             !string.IsNullOrWhiteSpace(page.HexNote.Text), "longest hex label fits in narrow settings");
         ChooseColors(HexRecognition.WithHash);
+        Check(!history.Settings.LoadWebPages && page.LoadWebPages.IsChecked == false, "web loading is opt-in");
+        page.LoadWebPages.BringIntoView();
+        Pump();
+        render("web-settings");
+        foreach (bool choice in new[] { true, false })
+        {
+            page.LoadWebPages.IsChecked = choice;
+            page.LoadWebPages.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitFor(() => history.Settings.LoadWebPages == choice && panel.LoadWebPages == choice, "apply preview policy " + choice);
+            Pump();
+        }
         page.Scroll.ScrollToTop();
         Theme.Apply("Light");
         panel.Width = 436;

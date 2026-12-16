@@ -147,7 +147,7 @@ public partial class MainWindow
             detail.Loaded += (_, _) => { if (Page.Content == detail) detail.ChooseTarget(open: true, cancel: ShowHistory); };
     }
 
-    internal async void OpenTarget(Row row, string value, bool file, Window? owner = null)
+    internal async void OpenTarget(Row row, string value, bool file, Window? owner = null, bool edge = false)
     {
         if (Busy || writing || choosingFile || exiting) return;
         pending?.Cancel();
@@ -156,7 +156,7 @@ public partial class MainWindow
         {
             if (!items.Any(c => c.Id == row.Clip.Id && c.Digest == row.Clip.Digest))
                 throw new InvalidOperationException("内容已变化，请重新选择。");
-            await Task.Run(() => Exports.Reveal(value, file));
+            await Task.Run(() => Exports.Reveal(value, file, edge));
         }
         catch (Win32Exception) { ReportExport(owner, file ? "无法定位文件。" : "未找到可用的浏览器。"); }
         catch (Exception error) { ReportExport(owner, FailureMessage(error)); }

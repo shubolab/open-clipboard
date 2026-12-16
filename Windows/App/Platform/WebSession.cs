@@ -135,6 +135,14 @@ internal sealed class WebSession : IDisposable
             latest = e.NavigationId;
             Later(() => Progress?.Invoke(address, true));
         };
+        page.SourceChanged += (_, e) =>
+        {
+            // Same-document transitions (fragments and history.pushState)
+            // don't necessarily raise NavigationCompleted.
+            if (!disposed && !reported && !e.IsNewDocument && WebAddress.Parse(page.Source) is Uri address &&
+                (!automatic || WebAddress.Automatic(address)))
+                Later(() => Progress?.Invoke(address, false));
+        };
         page.NavigationCompleted += (_, e) =>
         {
             if (disposed || reported || latest != e.NavigationId) return;

@@ -101,6 +101,7 @@ public partial class SettingsPage : UserControl
         Split.IsChecked = prefs.SplitFiles;
         Split.IsEnabled = prefs.Files;
         FileImages.IsChecked = prefs.FileImages;
+        LoadWebPages.IsChecked = prefs.LoadWebPages;
         FileImages.IsEnabled = prefs.Files && prefs.Images;
         FileImages.ToolTip = FileImages.IsEnabled ? "快照总计最多 64 MiB，空间用完后只保留文件路径" : "请同时开启记录图片和记录文件路径";
         Excel.IsChecked = !prefs.KeepLargeExcel;
@@ -153,6 +154,7 @@ public partial class SettingsPage : UserControl
         p.Files = Files.IsChecked == true;
         p.SplitFiles = Split.IsChecked == true;
         p.FileImages = FileImages.IsChecked == true;
+        p.LoadWebPages = LoadWebPages.IsChecked == true;
         p.KeepLargeExcel = Excel.IsChecked != true;
     });
 

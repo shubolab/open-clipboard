@@ -42,9 +42,7 @@ internal static class TextOutput
         foreach (var line in Lines(value))
         {
             if (urls.Count == 128 || line.Length == 0 || Encoding.UTF8.GetByteCount(line) > 8192 ||
-                line.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) ||
-                !Uri.TryCreate(line, UriKind.Absolute, out var url) || url.Host.Length == 0 ||
-                url.Scheme != Uri.UriSchemeHttps && url.Scheme != Uri.UriSchemeHttp) return [];
+                WebAddress.Parse(line) == null) return [];
             urls.Add(line);
         }
         return urls.ToArray();

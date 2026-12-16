@@ -295,7 +295,15 @@ public partial class MainWindow
         preferences = next;
         UpdateStatus();
         if (old.Theme != next.Theme) Theme.Apply(next.Theme);
-        if (await Update(() => history.Save(next, reviewed))) return true;
+        if (await Update(() => history.Save(next, reviewed)))
+        {
+            if (old.LoadWebPages && !next.LoadWebPages)
+            {
+                foreach (var window in previews.Values) window.Detail.StopAutomaticWeb();
+                (database?.PreviewContent.Content as DetailPage)?.StopAutomaticWeb();
+            }
+            return true;
+        }
         if (preferences != next) return false;
         preferences = old;
         RegisterShortcuts(old);

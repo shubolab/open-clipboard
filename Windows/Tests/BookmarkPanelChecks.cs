@@ -10,8 +10,41 @@ namespace OpenClipboard.Tests;
 
 internal static partial class Program
 {
+    private static void CheckSingleLink(SerialWorker io, bool screenshots)
+    {
+        const string target = "https://guide.example.org/album/2026?season=summer#lakeside";
+        using var store = History.Demo([LinkFixture("湖畔手记 · 初夏篇", $"<a href='{target}'>湖畔手记 · 初夏篇</a>")]);
+        var panel = new MainWindow(store, io)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Top = -24000, Left = -24000,
+            ShowActivated = false, ShowInTaskbar = false, Width = 436, Height = 620
+        };
+        panel.Show();
+        WaitFor(() => panel.List.Items.Count == 1, "single link history loaded");
+        panel.Detail((Row)panel.List.Items[0], false);
+        Pump();
+        var detail = (DetailPage)panel.Page.Content;
+        Check(!panel.LoadWebPages && detail.Body.IsVisible && detail.WebTools.IsVisible && detail.WebHost.Text == "guide.example.org" &&
+            !detail.WebCard.IsVisible && detail.Body.Text.Contains(target) && detail.Body.Text.Contains("湖畔手记") && detail.Session == null,
+            "single link presents actual host and unshortened URL before any network contact");
+        RenderExample(panel, "web-preview", screenshots);
+        Theme.Apply("Dark");
+        panel.Width = 366;
+        panel.Height = 416;
+        detail.OpenFind();
+        detail.FindBox.Text = "lakeside";
+        WaitFor(() => detail.Body.SelectedText == "lakeside", "offline search within the displayed URL");
+        RenderExample(panel, "web-small", screenshots);
+        Check(detail.WebHost.ActualWidth > 110 && detail.Body.ActualHeight > 48 && detail.BrowserMenu.ActualWidth > 20,
+            "offline link still searchable at minimum height");
+        Theme.Apply("Light");
+        panel.Disconnect();
+        panel.Close();
+    }
+
     private static void CheckBookmarkPanel(SerialWorker io, bool screenshots)
     {
+        CheckSingleLink(io, screenshots);
         string[] names = ["山水画册 · 初夏篇", "湖畔手记 · 远山与白鹭", "沿湖摄影路线", "日落时分的栈道", "旅行装备清单", "返程列车时刻"];
         string[] urls = ["album", "notes", "route", "pier", "pack", "train"];
         var entry = LinkFixture(string.Join("\r\n", names), string.Join("<br>", names.Select((name, index) =>
@@ -36,6 +69,7 @@ internal static partial class Program
         panel.Detail(row, false);
         Pump();
         var detail = (DetailPage)panel.Page.Content;
+        Check(!detail.WebTools.IsVisible && detail.Session == null, "URL groups remain offline");
         var links = detail.Overview!.Links;
         Check(links.Items.Count == 6 && links.SelectedIndex == 2 && detail.CurrentTarget!.EndsWith("/route") &&
             detail.Body.SelectedText == "路线" && detail.ResourceName.Text == "guide.example.org", "land on matching card with visible host");

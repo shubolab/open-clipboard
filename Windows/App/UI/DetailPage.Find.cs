@@ -57,6 +57,7 @@ public partial class DetailPage
         }
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var mods = Keyboard.Modifiers;
+        if (HandleWebKey(e, key, mods)) return true;
         if (!Editing && key == Key.K && mods == ModifierKeys.Alt && !FindBar.IsVisible)
         {
             if (!e.IsRepeat) ShareRequested?.Invoke();

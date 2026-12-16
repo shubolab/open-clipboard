@@ -59,6 +59,7 @@ public partial class GuidePage
         Row(paste, "多选相邻记录", "Shift + ↑  /  ↓");
         Row(paste, "预览或收起", "空格");
         Row(paste, "本机文件内容预览、刷新", "F4、F5");
+        Row(paste, "单条链接加载网页、显示网址", "F4");
         Row(paste, "查看或另存图片快照", "F6");
         Row(paste, "固定单条预览", "Ctrl + Shift + P");
         var edit = Group("编辑和整理");

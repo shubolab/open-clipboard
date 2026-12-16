@@ -32,7 +32,7 @@ public partial class DetailPage : UserControl
     internal event Action<OutputFormat>? ConvertRequested;
     internal event Action? ExportRequested;
     internal event Action? ShareRequested;
-    internal event Action<string, bool>? OpenRequested;
+    internal event Action<string, bool, bool>? OpenRequested;
     internal string? CurrentTarget => targets?.Values[current];
 
     internal void UpdateInfo(Row? row)
@@ -314,9 +314,9 @@ public partial class DetailPage : UserControl
         Chooser.Visibility = Visibility.Visible;
     }
 
-    internal void OpenTarget()
+    internal void OpenTarget(bool edge = false)
     {
-        if (targets != null) OpenRequested?.Invoke(targets.Values[current], targets.Files);
+        if (targets != null) OpenRequested?.Invoke(webAddress?.AbsoluteUri ?? targets.Values[current], targets.Files, edge);
     }
     internal void ExportItem() => ExportRequested?.Invoke();
     private void OpenClicked(object sender, RoutedEventArgs e) => OpenTarget();

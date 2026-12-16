@@ -39,6 +39,7 @@ internal sealed class Preferences
     [DataMember] public bool Images { get; set; } = true;
     [DataMember] public bool Files { get; set; } = true;
     [DataMember] public bool FileImages { get; set; }
+    [DataMember(EmitDefaultValue = false)] public bool LoadWebPages { get; set; }
     // Missing in old DataContract payloads => false, preserving old merged file lists.
     [DataMember] public bool SplitFiles { get; set; } = true;
     [DataMember] public bool KeepLargeExcel { get; set; }

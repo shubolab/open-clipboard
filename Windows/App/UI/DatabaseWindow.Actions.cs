@@ -296,10 +296,10 @@ public partial class DatabaseWindow
         detail.ExportRequested += () => { if (Selected == current) panel.ExportItem(current.Row, this); };
         detail.ShareRequested += () => panel.ShareItems(this, [current.Clip],
             () => Ready && Selected == current && PreviewContent.Content == detail);
-        detail.OpenRequested += async (address, file) =>
+        detail.OpenRequested += async (address, file, edge) =>
         {
             if (Selected != current || !Ready) return;
-            try { await Task.Run(() => Exports.Reveal(address, file)); }
+            try { await Task.Run(() => Exports.Reveal(address, file, edge)); }
             catch (Exception error) { Failure(error); }
         };
         PreviewContent.Content = detail;

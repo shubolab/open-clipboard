@@ -63,7 +63,19 @@ internal static class Exports
         finally { if (created) File.Delete(temporary); }
     }
 
-    public static void Reveal(string target, bool file)
+    internal static string? EdgePath()
+    {
+        foreach (var folder in new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles })
+        {
+            var root = Environment.GetFolderPath(folder);
+            if (string.IsNullOrEmpty(root)) continue;
+            var exe = Path.Combine(root, "Microsoft", "Edge", "Application", "msedge.exe");
+            if (File.Exists(exe)) return exe;
+        }
+        return null;
+    }
+
+    public static void Reveal(string target, bool file, bool edge = false)
     {
         if (file)
         {
@@ -74,9 +86,14 @@ internal static class Exports
                 "/select,\"" + target + "\"") { UseShellExecute = false });
             return;
         }
-        var links = TextOutput.Links(target);
-        if (links.Length != 1) throw new InvalidOperationException("无法打开此链接。");
-        using var browser = Process.Start(new ProcessStartInfo(new Uri(links[0]).AbsoluteUri) { UseShellExecute = true });
+        var uri = WebAddress.Parse(target) ?? throw new InvalidOperationException("无法打开此链接。");
+        if (edge)
+        {
+            string path = EdgePath() ?? throw new InvalidOperationException("找不到 Microsoft Edge。");
+            using var alternative = Process.Start(new ProcessStartInfo(path, "\"" + uri.AbsoluteUri + "\"") { UseShellExecute = false });
+            return;
+        }
+        using var browser = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
     }
 
     internal static bool ValidPath(string value)

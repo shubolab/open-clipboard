@@ -192,6 +192,14 @@
               <TextBlock x:Name="HexNote" Style="{StaticResource Small}" Margin="0,0,0,5"/>
             </StackPanel>
           </Border>
+          <TextBlock Style="{StaticResource Label}" Text="链接与网络"/>
+          <Border Style="{StaticResource Group}">
+            <StackPanel>
+              <CheckBox x:Name="LoadWebPages" Style="{StaticResource Switch}" Click="SwitchChanged" Content="预览时自动加载 HTTPS 网页"/>
+              <TextBlock Style="{StaticResource Small}" Margin="0,0,0,6"
+                         Text="开启后，预览单个网址会访问对应网站。关闭时按 F4 手动加载。链接组、IP 地址和自定义端口不会自动加载。"/>
+            </StackPanel>
+          </Border>
           <TextBlock Style="{StaticResource Label}" Text="剪贴板工具"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>

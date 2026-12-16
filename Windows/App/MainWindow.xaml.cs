@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer follow = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private readonly DispatcherTimer retryKeys = new() { Interval = TimeSpan.FromSeconds(30) };
     private Preferences preferences;
+    internal bool LoadWebPages => preferences.LoadWebPages;
     private Clip[] items;
     private string filter = Filter.All;
     private ClipGroup[] groups;
