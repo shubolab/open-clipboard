@@ -17,7 +17,12 @@ internal static partial class Program
             history.Pin(first);
             var batch = history.GetSelection([first, second, third]);
             Check(batch.Item.Text == "one\r\nnew line \r\n二 🌿\r\nhttps://example.test/path" &&
-                !batch.Item.HasFormatting, "join selected text in supplied order without rewriting whitespace");
+                batch.Item.HasFormatting, "join selected text in supplied order without rewriting whitespace");
+            var parts = StyledText.Read(batch);
+            Check(parts.Pieces.Count == 3 && parts.Pieces[1].Style.Italic && parts.Pieces[1].Text == "二 🌿",
+                "selection retains supported inline formats and no style leaks between records");
+            var simple = history.GetSelection([first, second, third], plain: true);
+            Check(simple.Item.Text == batch.Item.Text && !simple.Item.HasFormatting, "explicit plain batch keeps identical visible text");
             Check(history.GetSelection([second]).Item.HasFormatting, "single rich selection keeps formatting");
             var a = history.Add(new Entry(Clip.FromFiles([@"C:\one.txt", @"C:\二.txt"], "explorer"))).Id;
             var b = history.Add(new Entry(Clip.FromFiles([@"D:\three.txt"], "explorer"))).Id;

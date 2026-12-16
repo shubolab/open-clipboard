@@ -193,7 +193,7 @@ internal sealed partial class History : IDisposable
 
     // Callers supply display order, not click order. Prepare the entire batch
     // before opening the clipboard. No merged record is added to history.
-    public Entry GetSelection(long[] ids)
+    public Entry GetSelection(long[] ids, bool plain = false)
     {
         if (ids.Length == 1) return Get(ids[0]);
         if (ids.Length == 0 || ids.Distinct().Count() != ids.Length)
@@ -203,6 +203,20 @@ internal sealed partial class History : IDisposable
         {
             if (selected.Sum(c => (long)c.Text.Length) + 2L * (ids.Length - 1) > Clip.MaxText)
                 throw new InvalidOperationException("合并文字超过 524,288 个字符，请减少选中的条目。");
+            if (!plain && selected.Any(c => c.HasFormatting))
+            {
+                var content = new StyledText.Builder();
+                try
+                {
+                    for (int i = 0; i < selected.Length; ++i)
+                    {
+                        if (i > 0) content.Add("\r\n");
+                        content.Add(StyledText.Read(LoadAttachment(selected[i])));
+                    }
+                    return content.Build().Encode("Open Clipboard");
+                }
+                catch (InvalidDataException) { /* Formatting exceeds the budget. Always keep all of the text. */ }
+            }
             return new Entry(Clip.FromText(string.Join("\r\n", selected.Select(c => c.Text)), "Open Clipboard"));
         }
         if (selected.All(c => c.Kind == Kind.Files))
@@ -278,18 +292,29 @@ internal sealed partial class History : IDisposable
         });
     }
 
-    public Clip Edit(long id, string text)
+    public Clip Edit(long id, string text) => EditText(id, Find(items, id).Digest, StyledText.Plain(text));
+
+    // Compare the actual body, not its position. Pin, group, source and title
+    // changes made in another window while editing are deliberately kept.
+    internal Clip EditText(long id, string expected, StyledText draft)
     {
         Clip old = Find(items, id);
-        if (!old.Editable) throw new InvalidOperationException("这条记录无法编辑。");
-        var edited = Clip.FromText(text, "Open Clipboard").With(id, pinned: old.Pinned, title: old.Title, groups: old.Groups, hidden: old.Hidden);
+        if (!old.Editable || old.Digest != expected)
+            throw new InvalidOperationException("原记录已改变，请将草稿另存为新记录。");
+        var entry = draft.Encode(old.Source);
+        var edited = entry.Item.With(id, old.CopiedUtc, old.Pinned, sample: false,
+            title: old.Title, groups: old.Groups, hidden: old.Hidden);
+        if (edited.Digest == old.Digest) return old;
+        if (Settings.ItemMiB > 0 && edited.Cost > Settings.ItemMiB * 1024L * 1024L)
+            throw new InvalidDataException("编辑后的文本超过单条大小上限。");
         if (items.Any(c => c.Id != id && c.Digest == edited.Digest))
             throw new InvalidOperationException("历史中已有相同内容。");
         Change(list =>
         {
             Replace(list, old, edited);
-            if (old.HasFormatting) db.Execute("UPDATE history SET image=NULL WHERE id=?", id);
-            Trim(list, Settings.Limit, id);
+            if (OverBudget(list)) throw new InvalidOperationException("文本保存空间不足，请先释放部分记录。");
+            if (old.HasFormatting || edited.HasFormatting)
+                db.Execute("UPDATE history SET image=? WHERE id=?", entry.Attachment == null ? null! : Protect(entry.Attachment), id);
         });
         return edited;
     }

@@ -75,7 +75,7 @@ public partial class MainWindow
                     throw new InvalidOperationException("选区已改变，请重试。");
                 if (style is OutputFormat output)
                     SystemClipboard.WriteText(handle, store.ConvertSelection(ids, output, token), sequence, () => token.IsCancellationRequested);
-                else SystemClipboard.Write(handle, store.GetSelection(ids), sequence, asText, () => token.IsCancellationRequested);
+                else SystemClipboard.Write(handle, store.GetSelection(ids, asText), sequence, asText, () => token.IsCancellationRequested);
                 wrote = true;
                 store.Used(ids);
                 return true;

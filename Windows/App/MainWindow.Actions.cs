@@ -110,8 +110,9 @@ public partial class MainWindow
     {
         if (writing || loading || exiting) return;
         copyOnly |= standalone;
-        _ = WriteSelection(ids ?? SelectionFor(row), SystemClipboard.Sequence, copyOnly ? null : target,
-            copyOnly, row.Clip.HasFormatting && (asText ?? preferences.PlainText), format);
+        ids ??= SelectionFor(row);
+        _ = WriteSelection(ids, SystemClipboard.Sequence, copyOnly ? null : target,
+            copyOnly, (ids.Length > 1 || row.Clip.HasFormatting) && (asText ?? preferences.PlainText), format);
     }
 
     private async Task WriteSelection(long[] ids, uint sequence, Desktop.Destination? destination,
@@ -132,7 +133,7 @@ public partial class MainWindow
                 if (expected != null && !expected.SequenceEqual(history.Items)) throw new OperationCanceledException();
                 var written = format is OutputFormat output
                     ? SystemClipboard.WriteText(handle, history.ConvertSelection(ids, output, token), sequence, Cancelled)
-                    : SystemClipboard.Write(handle, history.GetSelection(ids), sequence, plain, Cancelled);
+                    : SystemClipboard.Write(handle, history.GetSelection(ids, plain), sequence, plain, Cancelled);
                 wrote = true;
                 history.Used(ids);
                 return (written, history.Items);
@@ -358,7 +359,18 @@ public partial class MainWindow
             var rows = OrderedSelection();
             var suffix = $" {rows.Length} 条";
             if (CanPaste) Add("粘贴至 " + TargetName + suffix, "Confirm", "Enter");
+            bool rich = rows.All(r => r.Clip.Editable) && rows.Any(r => r.Clip.HasFormatting);
+            if (CanPaste && rich)
+            {
+                if (preferences.PlainText) Add("合并粘贴格式", "Original", "Shift+Enter");
+                else Add("粘贴纯文本", "Plain", "Shift+Enter");
+            }
             Add("复制" + suffix, "Copy", "Ctrl+C");
+            if (rich)
+            {
+                if (preferences.PlainText) Add("合并复制格式", "CopyOriginal");
+                else Add("复制纯文本", "CopyPlain", "Ctrl+Shift+C");
+            }
             AddFormats(menu, row, Run);
             menu.Items.Add(new Separator());
             Add("添加到分组…", "Groups", "Ctrl+M");
