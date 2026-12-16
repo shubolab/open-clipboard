@@ -159,10 +159,54 @@ internal sealed class Row : INotifyPropertyChanged
 
 public sealed class CaptionBlock : TextBlock
 {
-    public CaptionBlock() => DataContextChanged += (_, e) =>
+    public CaptionBlock()
+    {
+        DataContextChanged += (_, e) => Render(e.NewValue as Row);
+        Loaded += (_, _) => LoadStyles(DataContext as Row);
+    }
+
+    private async void LoadStyles(Row? row)
+    {
+        if (row == null || !row.Clip.HasFormatting || row.Terms.Length != 0 || row.Clip.Kind != Kind.Text ||
+            row.Clip.Text.Length > 65536 || Application.Current.MainWindow is not MainWindow panel) return;
+        // Let layout recycle cells first. Never queue work for off-screen rows.
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+        if (!IsVisible || DataContext != row) return;
+        try
+        {
+            var value = await panel.ReadStyles(row.Clip);
+            if (DataContext != row || !IsVisible || !value.Styled) return;
+            var preview = new StyledText.Builder();
+            if (row.Clip.Title != "") preview.Add(row.Clip.Title + "  ·  ");
+            bool space = false, first = true;
+            int limit = Math.Min(250, value.Text.Length);
+            if (limit > 0 && char.IsHighSurrogate(value.Text[limit - 1])) limit--;
+            foreach (var (part, style) in value.Slice(0, limit).Pieces)
+            {
+                foreach (char c in part)
+                {
+                    if (char.IsWhiteSpace(c)) { space = !first; continue; }
+                    if (space) preview.Add(" ");
+                    space = first = false;
+                    preview.Add(c, style);
+                }
+            }
+            if (limit < value.Text.Length) preview.Add("…");
+            var snippet = preview.Build();
+            if (snippet.Text != row.Caption || snippet.Pieces.Count > 96) return;
+            Inlines.Clear();
+            bool dark = RichFlow.Dark;
+            foreach (var (part, style) in snippet.Pieces)
+                Inlines.Add(RichFlow.Create(part, style, dark, compact: true));
+        }
+        catch (Exception) { /* A stale attachment must leave the ordinary caption usable. */ }
+    }
+
+    private void Render(Row? row)
     {
         Inlines.Clear();
-        if (e.NewValue is not Row row) return;
+        if (row == null) return;
+        if (IsLoaded) LoadStyles(row);
         string text = row.Caption;
         while (text.Length > 0)
         {
@@ -180,5 +224,5 @@ public sealed class CaptionBlock : TextBlock
             Inlines.Add(run);
             text = text.Substring(next.Index + length);
         }
-    };
+    }
 }

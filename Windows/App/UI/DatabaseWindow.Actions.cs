@@ -240,6 +240,7 @@ public partial class DatabaseWindow
         if (Selected is not DatabaseRow current) return;
         InspectorTitle.Text = "记录 #" + current.Id;
         var detail = new DetailPage(current.Row, false);
+        detail.BindStyles(panel, current.Row);
         if (current.Clip.Kind == Kind.Image)
             detail.EditRequested += () => { if (Ready && Selected == current) panel.EditImage(current.Row, this); };
         else detail.Edit.Visibility = Visibility.Collapsed;

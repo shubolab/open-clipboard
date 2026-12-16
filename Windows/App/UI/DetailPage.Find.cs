@@ -20,6 +20,7 @@ public partial class DetailPage
 
     internal void OpenFind(bool replace = false)
     {
+        ViewStyles(false);
         if (!Body.IsVisible) return;
         string seed = HasManualSelection && Body.SelectionLength <= FindBox.MaxLength ? Body.SelectedText
             : firstFind && terms.Length == 1 ? terms[0] : FindBox.Text;
@@ -51,7 +52,7 @@ public partial class DetailPage
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var mods = Keyboard.Modifiers;
-        if (!Body.IsVisible) return false;
+        if (!Body.IsVisible && !FormattedView) return false;
         if (key == Key.F && mods == ModifierKeys.Control) OpenFind();
         else if (Editing && key == Key.H && mods == ModifierKeys.Control) OpenFind(true);
         else if (!FindBar.IsVisible) return false;

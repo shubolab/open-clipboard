@@ -28,6 +28,7 @@ public partial class PinnedPreview : Window
         Number.Text = "#" + row.Clip.Id;
         Title = "独立预览 " + Number.Text + " · Open Clipboard";
         Detail = new DetailPage(row, false, from);
+        Detail.BindStyles(panel, row);
         if (row.Clip.Kind == Kind.Image) Detail.EditRequested += () => panel.EditImage(this.row, this);
         else Detail.Edit.Visibility = Visibility.Collapsed;
         Detail.TakeRequested += (plain, _) => Copy(plain);

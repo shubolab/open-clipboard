@@ -5,8 +5,10 @@
   <Grid Margin="16,0,16,16">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel x:Name="Summary" Margin="2,0,2,14">
-      <TextBlock x:Name="When" DockPanel.Dock="Right" Style="{StaticResource Small}" Margin="10,0,0,0"/>
-      <TextBlock x:Name="Info" Foreground="{DynamicResource Secondary}" TextTrimming="CharacterEllipsis"/>
+      <Button x:Name="ViewChoice" DockPanel.Dock="Right" Content="显示格式" Click="SwitchStyle" Visibility="Collapsed"
+              Style="{StaticResource Flat}" Height="25" Padding="8,0" Margin="9,0,0,0" Foreground="{DynamicResource Accent}" FontSize="12"/>
+      <TextBlock x:Name="When" VerticalAlignment="Center" DockPanel.Dock="Right" Style="{StaticResource Small}" Margin="10,0,0,0"/>
+      <TextBlock x:Name="Info" VerticalAlignment="Center" Foreground="{DynamicResource Secondary}" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
     <StackPanel Grid.Row="1">
     <Border x:Name="FindBar" Visibility="Collapsed" CornerRadius="9" Background="{DynamicResource Card}"
@@ -74,6 +76,13 @@
       <TextBox x:Name="Body" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap" IsInactiveSelectionHighlightEnabled="True"
                ScrollViewer.VerticalScrollBarVisibility="Auto" FontSize="15" Padding="14"
                AutomationProperties.Name="文本内容" TextChanged="Changed" SpellCheck.IsEnabled="False"/>
+      <Border x:Name="RichCard" Visibility="Collapsed" BorderBrush="{DynamicResource Edge}" BorderThickness="1"
+              Background="{DynamicResource Card}" CornerRadius="10" Padding="3">
+        <RichTextBox x:Name="RichBody" VerticalScrollBarVisibility="Auto" Background="Transparent"
+                     IsReadOnly="True" BorderThickness="0" AllowDrop="False" FontSize="15" Padding="11"
+                     AutomationProperties.Name="带格式的预览" Foreground="{DynamicResource Ink}"
+                     IsInactiveSelectionHighlightEnabled="True" IsDocumentEnabled="False"/>
+      </Border>
       <TextBlock x:Name="Hint" Text="在这里输入内容…" Margin="15,15" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
       <Border x:Name="ImageContainer" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}"
               BorderThickness="1" CornerRadius="11" Visibility="Collapsed" Padding="10">

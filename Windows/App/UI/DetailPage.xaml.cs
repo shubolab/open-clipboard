@@ -16,7 +16,7 @@ public partial class DetailPage : UserControl
     private readonly TargetList? targets;
     private int current;
     private bool autoSelected;
-    internal bool HasManualSelection => !autoSelected && Body.SelectionLength > 0;
+    internal bool HasManualSelection => FormattedView ? !RichBody.Selection.IsEmpty : !autoSelected && Body.SelectionLength > 0;
     internal long? ItemId { get; }
     internal string? Digest { get; private set; }
     internal bool Paged => sections.Count > 1;
@@ -70,7 +70,10 @@ public partial class DetailPage : UserControl
         bool automatic = resume && from!.autoSelected;
         if (resume)
         {
-            int page = from!.current;
+            useStyle = from!.formatted == null || from.FormattedView;
+            if (from.FormattedView)
+                (resumeStart, resumeLength) = RichFlow.Selection(from.RichBody, from.formatted!.Text.Length);
+            int page = from.current;
             Display(page, sections.Start(page) + start + length);
             Matches.Visibility = from.Matches.Visibility;
         }
@@ -146,7 +149,9 @@ public partial class DetailPage : UserControl
     internal void Jump(bool previous)
     {
         if (FindBar.IsVisible) { FindLocal(previous, false); return; }
-        if (terms.Length == 0 || !Body.IsVisible) return;
+        if (terms.Length == 0) return;
+        ViewStyles(false);
+        if (!Body.IsVisible) return;
         int start = sections.Start(current) + (previous ? Body.SelectionStart - 1 : Body.SelectionStart + Body.SelectionLength);
         ShowHit(Results.Match(fullText, terms, start, previous));
     }

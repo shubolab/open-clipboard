@@ -55,6 +55,39 @@ internal sealed partial class StyledText
     internal bool SameAs(StyledText other) => Text == other.Text && Pieces.Count == other.Pieces.Count &&
         Pieces.Zip(other.Pieces, (a, b) => a.Text == b.Text && a.Style.Equals(b.Style)).All(same => same);
 
+    internal StyledText Slice(int start, int length)
+    {
+        if (start < 0 || length < 0 || length > Text.Length - start) throw new ArgumentOutOfRangeException();
+        var result = new Builder();
+        foreach (var (part, style) in Pieces)
+        {
+            if (length == 0) break;
+            if (start >= part.Length) { start -= part.Length; continue; }
+            int take = Math.Min(length, part.Length - start);
+            result.Add(part.Substring(start, take), style);
+            length -= take;
+            start = 0;
+        }
+        return result.Build();
+    }
+
+    internal StyledText WindowsLines()
+    {
+        var result = new Builder();
+        bool carriage = false;
+        foreach (var (part, style) in Pieces)
+        {
+            foreach (char c in part)
+            {
+                if (c == '\n' && carriage) { carriage = false; continue; }
+                carriage = c == '\r';
+                if (c is '\r' or '\n') result.Add("\r\n", style);
+                else result.Add(c, style);
+            }
+        }
+        return result.Build();
+    }
+
     // Keep the clipboard's Unicode text authoritative, including tabs, spaces,
     // emoji, CRLF and blank lines. A markup mismatch never supplies extra text.
     internal static StyledText Read(Entry entry)

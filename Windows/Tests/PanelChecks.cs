@@ -376,6 +376,7 @@ internal static partial class Program
         CheckGroupUi(panel, history, Render);
         CheckDatabaseUi(panel, history, screenshots);
         CheckPreviews(panel, history, screenshots);
+        CheckRichView(panel, history, Render);
         panel.Hide();
         panel.Disconnect();
         panel.Close();

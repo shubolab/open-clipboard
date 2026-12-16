@@ -42,7 +42,13 @@ internal static class Examples
         Add(Clip.FromText("把喜欢的文字、图片和链接收藏起来。", "微信"), 25);
         Add(Clip.FromText("dotnet build -c Release", "Code"), 38);
         Add(Clip.FromText("https://learn.microsoft.com/zh-cn/windows/", "Chrome"), 51);
-        Add(Clip.FromText("旅行清单\r\n相机、充电线、移动电源、耳机、速写本。", "OneNote"), 72);
+        var checklist = new StyledText.Builder();
+        checklist.Add("旅行清单", new LetterStyle { Ink = 0x5748CC, Bold = true, HalfPoints = 32 });
+        checklist.Add("\r\n相机、充电线、移动电源、耳机、");
+        checklist.Add("速写本", new LetterStyle { Ink = 0x0A7777, Underline = true });
+        checklist.Add("。");
+        var note = checklist.Build().Encode("OneNote");
+        Add(note.Item, 72, content: note.Attachment);
         return list;
     }
 }
