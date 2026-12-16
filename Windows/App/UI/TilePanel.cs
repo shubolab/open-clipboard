@@ -18,19 +18,36 @@ public sealed class TilePanel : VirtualizingPanel, IScrollInfo
     private int first;
     private ItemsControl Owner => ItemsControl.GetItemsOwner(this);
 
+    private int VisibleSelection()
+    {
+        bool Visible(int index)
+        {
+            double y = index / columns * RowHeight - offset;
+            return index >= 0 && y < viewport.Height && y + RowHeight > 0;
+        }
+        if (Owner is not ListBox list || list.SelectedItems.Count == 0 || viewport.Height <= 0) return -1;
+        if (list is HistoryListBox history && Visible(history.SelectionLead)) return history.SelectionLead;
+        if (Visible(list.SelectedIndex)) return list.SelectedIndex;
+        // Both ends of a large or disjoint selection may be offscreen.
+        // Inspect just the realized cells, never all 10,000 selected rows.
+        for (int i = 0; i < InternalChildren.Count; i++)
+            if (InternalChildren[i] is ListBoxItem { IsSelected: true } && Visible(first + i)) return first + i;
+        return -1;
+    }
+
     protected override Size MeasureOverride(Size available)
     {
         double width = double.IsInfinity(available.Width) ? 400 : Math.Max(0, available.Width);
         double height = double.IsInfinity(available.Height) ? 600 : Math.Max(0, available.Height);
         int count = Owner?.Items.Count ?? 0;
         int next = ColumnsFor(width);
-        if (columns != next)
+        if (columns != next || height < viewport.Height)
         {
-            var selected = (Owner as ListBox)?.SelectedIndex ?? -1;
-            int anchor = (int)(offset / RowHeight) * columns;
-            if (selected >= 0 && selected / columns * RowHeight >= offset &&
-                selected / columns * RowHeight < offset + viewport.Height) anchor = selected;
-            var y = anchor / columns * RowHeight - offset;
+            int selected = VisibleSelection();
+            int anchor = selected >= 0 ? selected : (int)(offset / RowHeight) * columns;
+            double y = anchor / columns * RowHeight - offset;
+            if (selected >= 0 && height < viewport.Height)
+                y = Math.Min(y, Math.Max(0, height - RowHeight));
             offset = anchor / next * RowHeight - y;
             columns = next;
         }
@@ -98,6 +115,10 @@ public sealed class TilePanel : VirtualizingPanel, IScrollInfo
         }
         InvalidateMeasure();
     }
+
+    // A new query can replace the list before the first measure of its
+    // larger extent. In that case WPF must wait for container generation.
+    internal bool CanReveal(int index) => viewport.Height > 0 && index / columns * RowHeight < extent.Height;
 
     protected override void BringIndexIntoView(int index)
     {

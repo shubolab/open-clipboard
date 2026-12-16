@@ -98,7 +98,7 @@ public partial class MainWindow
     private ViewState CurrentViewState(long[]? confirmed)
     {
         var ids = confirmed ?? (loading ? [] : OrderedSelection().Select(r => r.Clip.Id).ToArray());
-        return new ViewState(filter, Search.Text, ids, loading ? 0 : Scroller?.VerticalOffset ?? 0, revision, lead < anchor);
+        return new ViewState(filter, Search.Text, ids, loading ? 0 : Scroller?.VerticalOffset ?? 0, revision, List.SelectionLead < anchor);
     }
 
     private ViewState? ResumableView =>

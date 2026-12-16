@@ -43,6 +43,11 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--grid-resize"))
+        {
+            CheckGridResize(worker);
+            return;
+        }
         if (options.Contains("--calendar"))
         {
             CheckCalendar(worker);
@@ -516,6 +521,7 @@ internal static partial class Program
         CheckFloatingSidebar(worker, screenshots);
         CheckExtraGroups(Path.Combine(path, "groups"), worker, screenshots);
         CheckCalendar(worker);
+        CheckGridResize(worker);
         CheckSuspendedHistory(worker);
         CheckRecall(worker, screenshots);
         CheckSearchCaptions(worker, screenshots);

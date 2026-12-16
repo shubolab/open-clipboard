@@ -10,7 +10,7 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
-    private int anchor = -1, lead = -1;
+    private int anchor = -1;
     private bool adjustingRange, contiguous;
     private int selectedImages, selectedFiles, selectedDocuments;
     private long[]? doubleSelection;
@@ -36,11 +36,11 @@ public partial class MainWindow
         if (writing) pending?.Cancel();
         if (!adjustingRange)
         {
-            anchor = lead = List.SelectedIndex;
+            anchor = List.SelectionLead = List.SelectedIndex;
             contiguous = !Multiple || List.SelectedItems.Count == List.Items.Count;
-            if (contiguous && Multiple) { anchor = 0; lead = List.Items.Count - 1; }
+            if (contiguous && Multiple) { anchor = 0; List.SelectionLead = List.Items.Count - 1; }
             else if (e.AddedItems.Count > 0 && Multiple)
-                lead = List.Items.IndexOf(e.AddedItems[e.AddedItems.Count - 1]);
+                List.SelectionLead = List.Items.IndexOf(e.AddedItems[e.AddedItems.Count - 1]);
         }
         // Update the footer in O(changed rows), including batched range changes.
         foreach (Row row in e.RemovedItems)
@@ -110,19 +110,19 @@ public partial class MainWindow
                 return;
             }
             anchor = Array.IndexOf(rows, members[0]);
-            lead = Array.IndexOf(rows, members[members.Length - 1]);
-            contiguous = lead - anchor + 1 == members.Length;
-            if (reverse) (anchor, lead) = (lead, anchor);
+            List.SelectionLead = Array.IndexOf(rows, members[members.Length - 1]);
+            contiguous = List.SelectionLead - anchor + 1 == members.Length;
+            if (reverse) (anchor, List.SelectionLead) = (List.SelectionLead, anchor);
         }
         else List.SelectedIndex = Math.Max(0, Array.FindIndex(rows, r => r.Clip.Id == select));
-        if (List.SelectedItem != null) List.ScrollIntoView(List.SelectedItem);
+        if (List.SelectedItem != null) List.Reveal(List.SelectionLead);
     }
 
     internal void MoveSelection(int delta, bool extend)
     {
         if (List.Items.Count == 0) return;
         if (!List.IsKeyboardFocusWithin) List.Focus();
-        int current = lead >= 0 && lead < List.Items.Count ? lead : List.SelectedIndex;
+        int current = List.SelectionLead >= 0 && List.SelectionLead < List.Items.Count ? List.SelectionLead : List.SelectedIndex;
         int next = Math.Max(0, Math.Min(List.Items.Count - 1, current + delta));
         if (anchor < 0 || anchor >= List.Items.Count) anchor = Math.Max(0, current);
         adjustingRange = true;
@@ -147,7 +147,7 @@ public partial class MainWindow
                 else if (!List.SelectRows(Enumerable.Range(start, end - start + 1).Select(i => (Row)List.Items[i]).ToArray()))
                 {
                     List.UnselectAll();
-                    anchor = lead = -1;
+                    anchor = List.SelectionLead = -1;
                     Notice("选区已变化，请重新选择。");
                     return;
                 }
@@ -159,8 +159,8 @@ public partial class MainWindow
                 anchor = next;
             }
             contiguous = true;
-            lead = next;
-            List.ScrollIntoView(List.Items[next]);
+            List.SelectionLead = next;
+            List.Reveal(next);
         }
         finally { adjustingRange = false; }
     }

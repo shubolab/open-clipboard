@@ -96,7 +96,7 @@ public partial class MainWindow
         if (index < 0 || next < 0 || next >= List.Items.Count) return;
         List.UnselectAll();
         List.SelectedIndex = next;
-        List.ScrollIntoView(List.Items[next]);
+        List.Reveal(next);
         Detail((Row)List.Items[next], false);
     }
 

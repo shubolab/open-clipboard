@@ -559,7 +559,7 @@ public partial class MainWindow : Window
         // WPF collapses an extended selection on the first click of a double
         // click. Restore what was actually delivered, including after reordering.
         var group = confirmed ?? (select != null && Multiple ? OrderedSelection().Select(r => r.Clip.Id).ToArray() : null);
-        bool reversed = reverse ?? (Multiple && lead < anchor);
+        bool reversed = reverse ?? (Multiple && List.SelectionLead < anchor);
         string query = Search.Text.Trim();
         foreach (var tab in Tabs.Children.OfType<Button>().Concat(SideTabs.Children.OfType<Button>()))
         {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace OpenClipboard.UI;
 
@@ -32,6 +33,22 @@ public sealed class HistoryListBox : ListBox
     {
         get => (bool)GetValue(NarrowProperty);
         internal set => SetValue(NarrowProperty, value);
+    }
+
+    // WPF SelectedIndex usually points at the first selected row. During
+    // Shift navigation the other end can be many screens away from it.
+    internal int SelectionLead { get; set; } = -1;
+
+    internal void Reveal(int index)
+    {
+        if (index < 0 || index >= Items.Count) return;
+        // ListBox.ScrollIntoView can defer realizing an offscreen item. A
+        // queued move must not override a newer one in the same input burst.
+        if (Template?.FindName("VisibleRows", this) is ItemsPresenter presenter &&
+            VisualTreeHelper.GetChildrenCount(presenter) > 0 &&
+            VisualTreeHelper.GetChild(presenter, 0) is TilePanel grid && grid.CanReveal(index))
+            grid.BringIndexIntoViewPublic(index);
+        else ScrollIntoView(Items[index]);
     }
 
     internal bool SelectRows(IReadOnlyCollection<Row> rows)
