@@ -11,7 +11,8 @@ internal readonly struct ImportCounts(int added, int merged)
 {
     public int Added { get; } = added;
     public int Merged { get; } = merged;
-    public override string ToString() => $"新增 {Added:N0} 条，合并 {Merged:N0} 条";
+    public int Total => Added + Merged;
+    public override string ToString() => $"已导入 {Total:N0} 条 · 新增 {Added:N0} 条，合并 {Merged:N0} 条";
 }
 
 // Materialize a bounded, immutable set before confirmation. Never reopen the

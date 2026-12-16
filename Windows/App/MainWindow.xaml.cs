@@ -322,7 +322,7 @@ public partial class MainWindow : Window
 
     internal void Toggle(bool fromKeyboard)
     {
-        if (exiting || ActivateEditor() || choosingFile) return;
+        if (exiting || ActivateFileTransfer() || ActivateEditor() || choosingFile) return;
         if (RecallWindow)
         {
             if (!fromKeyboard && IsVisible && !HistorySuspended)
@@ -355,7 +355,7 @@ public partial class MainWindow : Window
     internal void Open(bool rememberTarget = false, bool fromTray = false, bool forcePointer = false, ClipLink? link = null,
         bool floating = false)
     {
-        if (exiting || ActivateEditor()) return;
+        if (exiting || ActivateFileTransfer() || ActivateEditor()) return;
         if (choosingFile)
         {
             if (TransferHost.Content != null) Activate();
@@ -468,6 +468,13 @@ public partial class MainWindow : Window
 
     internal async void Exit()
     {
+        if (exiting || requestingExit) return;
+        if (transfer != null)
+        {
+            requestingExit = true;
+            try { if (!await StopFileTransfer()) return; }
+            finally { requestingExit = false; }
+        }
         if (changingLogin)
         {
             quitAfterLogin = true;

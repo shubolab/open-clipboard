@@ -18,6 +18,7 @@ public partial class MainWindow
     {
         if (database != null) return database;
         var view = database = new DatabaseWindow(this, items, groups, key, history.IsDemo);
+        UpdateTransferStatus();
         view.IsVisibleChanged += (_, _) => ScheduleCalendar();
         view.Closed += (_, _) => { if (database == view) database = null; ScheduleCalendar(); };
         return view;
@@ -25,7 +26,7 @@ public partial class MainWindow
 
     internal void ShowDatabase(string key = Filter.All)
     {
-        if (exiting || choosingFile) return;
+        if (exiting || ActivateFileTransfer() || choosingFile) return;
         pending?.Cancel();
         CancelSelection();
         var view = GetDatabase(key);

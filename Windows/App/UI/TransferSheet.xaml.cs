@@ -32,6 +32,7 @@ public partial class TransferSheet : UserControl, ISheet
     private bool running, started;
     private string? result;
     internal Task<string?> Completion => completion.Task;
+    internal event Action<string>? StageChanged;
 
     internal TransferSheet(string title, string path, string icon,
         Func<CancellationToken, Task<TransferPlan>> prepare)
@@ -59,6 +60,7 @@ public partial class TransferSheet : UserControl, ISheet
                 Hint.Text = next.Hint;
                 Apply.Content = next.Command;
                 Apply.Visibility = Visibility.Visible;
+                StageChanged?.Invoke("等待确认");
             }
             catch (Exception error) { Failed(error); }
             finally { FinishStep(); }
@@ -94,10 +96,11 @@ public partial class TransferSheet : UserControl, ISheet
 
     internal void RequestCancel()
     {
-        if (completion.Task.IsCompleted) return;
+        if (completion.Task.IsCompleted || cancellation.IsCancellationRequested) return;
         cancellation.Cancel();
         Cancel.IsEnabled = false;
         Summary.Text = "正在取消…";
+        StageChanged?.Invoke("正在取消");
         if (!running) Complete();
     }
 
@@ -116,6 +119,7 @@ public partial class TransferSheet : UserControl, ISheet
     private void Failed(Exception error)
     {
         if (cancellation.IsCancellationRequested) return;
+        StageChanged?.Invoke("操作未完成");
         Summary.Text = "操作未完成";
         Summary.SetResourceReference(ForegroundProperty, "Danger");
         Detail.Text = error switch
@@ -126,6 +130,7 @@ public partial class TransferSheet : UserControl, ISheet
         };
         Hint.Text = "没有提交本次更改。";
         Apply.Visibility = Visibility.Collapsed;
+        plan = null;
         Cancel.Content = "关闭";
         Cancel.Focus();
     }
@@ -137,6 +142,7 @@ public partial class TransferSheet : UserControl, ISheet
         Apply.IsEnabled = false;
         Progress.Visibility = Visibility.Visible;
         Summary.Text = "正在处理…";
+        StageChanged?.Invoke("正在处理");
         Cancel.Focus();
         try { result = await plan.Commit(cancellation.Token); }
         catch (Exception error) { Failed(error); }

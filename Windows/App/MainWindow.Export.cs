@@ -19,6 +19,7 @@ public partial class MainWindow
     {
         if (exiting) return;
         if (owner is DatabaseWindow data) data.Notice(text);
+        else if (owner is InspectorWindow raw) raw.Status.Text = text;
         else if (owner is PinnedPreview preview) preview.Notice(text);
         else Notice(text);
     }

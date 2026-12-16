@@ -171,7 +171,7 @@ public partial class MainWindow
 
     internal async void ResetStore(SettingsPage settings)
     {
-        if (choosingFile || Page.Content != settings || writing || exiting) return;
+        if (exiting || ActivateFileTransfer() || choosingFile || Page.Content != settings || writing) return;
         choosingFile = true;
         try
         {

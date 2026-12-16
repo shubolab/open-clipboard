@@ -96,6 +96,14 @@
           <ui:Symbol Kind="Database" Width="22" Height="22" Foreground="{DynamicResource Accent}"/>
         </Border>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button x:Name="TransferProgress" Click="ReturnToTransfer" Visibility="Collapsed" MaxWidth="240"
+                  Height="32" Padding="12,0" ToolTip="返回正在处理文件的窗口" AutomationProperties.LiveSetting="Polite"
+                  Background="{DynamicResource AccentSoft}" Foreground="{DynamicResource Accent}">
+            <DockPanel>
+              <ui:Symbol Kind="Detach" DockPanel.Dock="Right" Width="15" Height="15" Margin="8,0,0,0"/>
+              <TextBlock x:Name="TransferStage" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            </DockPanel>
+          </Button>
           <Button x:Name="Import" Height="32" Click="ImportClicked" Padding="12,0" Margin="0,0,8,0" AutomationProperties.Name="导入">
             <StackPanel Orientation="Horizontal">
               <TextBlock Text="导入"/><ui:Symbol Kind="Down" Width="13" Height="13" Margin="7,0,0,0"/>

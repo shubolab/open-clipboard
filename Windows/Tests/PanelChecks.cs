@@ -43,6 +43,11 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--transfers"))
+        {
+            CheckCoordinatedTransfers(path, worker, screenshots);
+            return;
+        }
         if (options.Contains("--quick-list"))
         {
             CheckQuickList(worker, screenshots);
@@ -540,6 +545,7 @@ internal static partial class Program
         CheckLayoutMenu(worker);
         CheckDisplayFonts(worker, screenshots);
         CheckQuickList(worker, screenshots);
+        CheckCoordinatedTransfers(Path.Combine(path, "transfers"), worker, screenshots);
         CheckSuspendedHistory(worker);
         CheckRecall(worker, screenshots);
         CheckSearchCaptions(worker, screenshots);

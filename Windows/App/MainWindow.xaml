@@ -17,6 +17,7 @@
       <Grid.RowDefinitions>
         <RowDefinition Height="59"/>
         <RowDefinition/>
+        <RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
       <DockPanel Margin="17,0,12,0" Background="Transparent" MouseLeftButtonDown="DragTitle">
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
@@ -307,6 +308,15 @@
         </GridSplitter>
         <ContentControl x:Name="Page" Grid.Column="2" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
       </Grid>
+      <Button x:Name="TransferProgress" Grid.Row="2" Margin="16,3,16,12" Padding="12,0" Height="33"
+              Visibility="Collapsed" ToolTip="返回正在处理文件的窗口" Click="ReturnToTransfer"
+              Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}"
+              HorizontalContentAlignment="Stretch" AutomationProperties.LiveSetting="Polite">
+        <DockPanel>
+          <ui:Symbol Kind="Detach" DockPanel.Dock="Right" Width="15" Height="15" Margin="6,0,0,0"/>
+          <TextBlock x:Name="TransferStage" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12"/>
+        </DockPanel>
+      </Button>
       <Border x:Name="Toast" Grid.Row="1" Margin="16,0,16,54" HorizontalAlignment="Center" VerticalAlignment="Bottom"
               Background="{DynamicResource Ink}" CornerRadius="9" Padding="13,8" Visibility="Collapsed">
         <DockPanel>

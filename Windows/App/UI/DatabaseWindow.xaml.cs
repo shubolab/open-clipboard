@@ -67,8 +67,20 @@ public partial class DatabaseWindow : Window
 
     internal void ActivateTransfer()
     {
-        if (TransferHost.Content != null && IsVisible) Activate();
+        if (TransferHost.Content == null || !IsVisible) return;
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
     }
+
+    internal void DisplayTransfer(string? message)
+    {
+        Import.Visibility = Export.Visibility = message == null ? Visibility.Visible : Visibility.Collapsed;
+        TransferProgress.Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
+        TransferStage.Text = message ?? "";
+        System.Windows.Automation.AutomationProperties.SetName(TransferProgress, TransferStage.Text + "，返回操作窗口");
+    }
+
+    private void ReturnToTransfer(object sender, RoutedEventArgs e) => panel.ActivateFileTransfer();
 
     internal void Stop()
     {

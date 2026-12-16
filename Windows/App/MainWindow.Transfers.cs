@@ -51,27 +51,94 @@ public partial class MainWindow
         }
     }
 
-    private async Task<string?> Transfer(Window owner, FileDialog dialog, string icon,
-        Func<string, CancellationToken, Task<TransferPlan>> prepare)
+    private sealed class FileTransfer(Window owner, string title)
     {
-        if (choosingFile || writing || exiting) return null;
+        internal Window Owner { get; } = owner;
+        internal string Title { get; } = title;
+        internal string Stage { get; set; } = "选择文件";
+        internal TransferSheet? Sheet { get; set; }
+        internal TaskCompletionSource<bool> Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private FileTransfer? transfer;
+
+    // Keep this separate from search counts, ordinary notices, and deletion
+    // undo. Other windows receive no paths, source text or private metadata.
+    private void UpdateTransferStatus()
+    {
+        string? text = transfer == null ? null : transfer.Title + " · " + transfer.Stage;
+        TransferProgress.Visibility = text != null && transfer?.Owner != this ? Visibility.Visible : Visibility.Collapsed;
+        TransferStage.Text = TransferProgress.Visibility == Visibility.Visible ? text : "";
+        System.Windows.Automation.AutomationProperties.SetName(TransferProgress, TransferStage.Text + "，返回操作窗口");
+        database?.DisplayTransfer(transfer?.Owner == database ? null : text);
+    }
+
+    private void ReturnToTransfer(object sender, RoutedEventArgs e) => ActivateFileTransfer();
+
+    internal bool ActivateFileTransfer()
+    {
+        if (transfer?.Owner is not { } owner) return false;
+        if (owner.WindowState == WindowState.Minimized) owner.WindowState = WindowState.Normal;
+        if (owner.IsVisible) owner.Activate();
+        return true;
+    }
+
+    internal async Task<bool> StopFileTransfer()
+    {
+        var current = transfer;
+        if (current == null) return true;
+        // A system file dialog owns a nested message loop. Its parent must
+        // outlive that loop, including when exit is requested from the tray.
+        if (current.Sheet == null) { ActivateFileTransfer(); return false; }
+        current.Sheet.RequestCancel();
+        await current.Finished.Task;
+        return true;
+    }
+
+    private Task<string?> Transfer(Window owner, FileDialog dialog, string icon,
+        Func<string, CancellationToken, Task<TransferPlan>> prepare) => RunTransfer(owner, dialog.Title, () =>
+    {
+        dialog.RestoreDirectory = true;
+        dialog.ValidateNames = true;
+        if (dialog.ShowDialog(owner) != true) return null;
+        return new TransferSheet(dialog.Title, dialog.FileName, icon, token => prepare(dialog.FileName, token));
+    });
+
+    internal async Task<string?> RunTransfer(Window owner, string title, Func<TransferSheet?> choose)
+    {
+        if (exiting || requestingExit || ActivateFileTransfer()) return null;
+        if (choosingFile || writing) { ReportExport(owner, "请先完成当前操作。"); return null; }
         pending?.Cancel();
         CancelSelection();
         choosingFile = true;
+        var current = transfer = new FileTransfer(owner, title);
+        void Stage(string value)
+        {
+            if (current != transfer) return;
+            current.Stage = value;
+            UpdateTransferStatus();
+        }
         try
         {
-            dialog.RestoreDirectory = true;
-            dialog.ValidateNames = true;
-            if (dialog.ShowDialog(owner) != true || exiting) return null;
-            var sheet = new TransferSheet(dialog.Title, dialog.FileName, icon,
-                token => prepare(dialog.FileName, token));
+            UpdateTransferStatus();
+            var sheet = current.Sheet = choose();
+            if (sheet == null || exiting || !owner.IsVisible) return null;
+            sheet.StageChanged += Stage;
+            Stage("正在检查");
             if (owner is InspectorWindow viewer) return await Present(viewer.Workspace, viewer.TransferHost, sheet);
             return owner is DatabaseWindow data
                 ? await Present(data.Workspace, data.TransferHost, sheet)
                 : await Present(Workspace, TransferHost, sheet);
         }
-        catch (Exception error) { ShowFailure(error); return null; }
-        finally { choosingFile = false; }
+        catch (Exception error) { ReportExport(owner, FailureMessage(error)); return null; }
+        finally
+        {
+            if (current.Sheet != null) current.Sheet.StageChanged -= Stage;
+            transfer = null;
+            choosingFile = false;
+            UpdateTransferStatus();
+            current.Finished.TrySetResult(true);
+        }
     }
 
     internal async Task<string?> ImportText(Window owner, ClipGroup group)
@@ -81,19 +148,7 @@ public partial class MainWindow
             Title = "逐行导入文本", Filter = "UTF-8 文本 (*.txt)|*.txt|所有文件 (*.*)|*.*",
             CheckFileExists = true, Multiselect = false
         };
-        var result = await Transfer(owner, dialog, "Text", async (path, token) =>
-        {
-            int limit = preferences.ItemMiB;
-            var batch = await Task.Run(() => TextLines.Read(path, token, limit), token);
-            var known = new HashSet<string>(items.Select(c => c.Digest));
-            int existing = batch.Items.Count(c => known.Contains(c.Digest));
-            string destination = group.CanAdd ? "「" + group.Name + "」" : "全部历史";
-            return new TransferPlan($"导入 {batch.Items.Length:N0} 条到{destination}",
-                $"预计新增 {batch.Items.Length - existing:N0} 条，合并已有内容 {existing:N0} 条。\n已忽略空行和 {batch.DuplicateCount:N0} 个重复行。",
-                "按原文顺序导入。已有内容会更新时间并保留标题和原分组。" +
-                (group.Smart ? "智能分组只显示符合条件的记录。" : ""),
-                "确认导入", cancel => ApplyImport(() => history.ImportLines(batch, group.Key, cancel)));
-        });
+        var result = await Transfer(owner, dialog, "Text", (path, token) => PrepareTextImport(path, group, token));
         if (result != null && owner == this && !exiting && Page.Content == null)
         {
             Search.Clear();
@@ -101,6 +156,20 @@ public partial class MainWindow
             Notice(result);
         }
         return result;
+    }
+
+    internal async Task<TransferPlan> PrepareTextImport(string path, ClipGroup group, CancellationToken token)
+    {
+        int limit = preferences.ItemMiB;
+        var batch = await Task.Run(() => TextLines.Read(path, token, limit), token);
+        var known = new HashSet<string>(items.Select(c => c.Digest));
+        int existing = batch.Items.Count(c => known.Contains(c.Digest));
+        string destination = group.CanAdd ? "「" + group.Name + "」" : "全部历史";
+        return new TransferPlan($"导入 {batch.Items.Length:N0} 条到{destination}",
+            $"预计新增 {batch.Items.Length - existing:N0} 条，合并已有内容 {existing:N0} 条。\n已忽略空行和 {batch.DuplicateCount:N0} 个重复行。",
+            "按原文顺序导入。已有内容会更新时间并保留标题和原分组。" +
+            (group.Smart ? "智能分组只显示符合条件的记录。" : ""),
+            "确认导入", cancel => ApplyImport(() => history.ImportLines(batch, group.Key, cancel)));
     }
 
     private const string ArchiveFilter = "Open Clipboard 本机归档 (*.ocwin)|*.ocwin";
