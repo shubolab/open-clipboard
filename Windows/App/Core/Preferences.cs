@@ -47,6 +47,8 @@ internal sealed class Preferences
     [DataMember] public string ClearClipboardKey { get; set; } = "";
     [DataMember] public string ClearHistoryKey { get; set; } = "";
     [DataMember] public string InspectorKey { get; set; } = "";
+    // Absence inherits the Windows bindings. An empty value turns off one action.
+    [DataMember(EmitDefaultValue = false)] public Dictionary<string, string>? PanelBindings { get; set; }
     [DataMember] public NumberModifier Numbers { get; set; }
     [DataMember] public bool QuickFromView { get; set; }
     [DataMember] public string Exclusions { get; set; } = "1Password, KeePass, KeePassXC, Bitwarden, Enpass, LastPass";
@@ -55,6 +57,7 @@ internal sealed class Preferences
     {
         var copy = (Preferences)MemberwiseClone();
         copy.Rules = (Exclusion[])Rules.Clone();
+        if (PanelBindings != null) copy.PanelBindings = new Dictionary<string, string>(PanelBindings);
         if (Views != null) copy.Views = new Dictionary<string, ViewMode>(Views);
         return copy;
     }
@@ -79,6 +82,7 @@ internal sealed class Preferences
         if (Retention > 36500 || Retention < 0 && Retention is not (-1 or -2 or -6 or -12)) Retention = 0;
         if (!Enum.IsDefined(typeof(NumberModifier), Numbers)) Numbers = NumberModifier.Alt;
         HotKeys.Normalize(this);
+        PanelKeys.Normalize(this);
         Exclusions ??= "";
         Rules ??= [];
         Exclusion.CheckAll(Rules);

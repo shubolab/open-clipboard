@@ -101,20 +101,25 @@ internal static class HotKeys
         return ModifierName(mods) + " + " + suffix;
     }
 
-    public static bool TryParse(string? text, out ModifierKeys mods, out Key key)
+    public static bool TryParse(string? text, out ModifierKeys mods, out Key key) =>
+        Parse(text, Format, out mods, out key);
+
+    internal static bool Parse(string? text, Func<ModifierKeys, Key, string> format, out ModifierKeys mods, out Key key)
     {
         key = Key.None;
         mods = ModifierKeys.None;
         if (string.IsNullOrEmpty(text) || text!.Length > 40) return false;
         string[] parts = text.Split([" + "], StringSplitOptions.None);
-        if (parts.Length is < 3 or > 4) return false;
+        if (parts.Length > 4) return false;
         for (int i = 0; i < parts.Length - 1; ++i)
             mods |= parts[i] switch { "Alt" => ModifierKeys.Alt, "Ctrl" => ModifierKeys.Control,
                 "Shift" => ModifierKeys.Shift, _ => ModifierKeys.None };
         string value = parts[parts.Length - 1];
         if (value.Length == 1 && value[0] is >= '0' and <= '9') key = Key.D0 + (value[0] - '0');
+        else if (value == "[") key = Key.OemOpenBrackets;
+        else if (value == "]") key = Key.OemCloseBrackets;
         else if (!Enum.TryParse(value, out key)) return false;
-        return Format(mods, key) == text;
+        return format(mods, key) == text;
     }
 
     public static string? Conflict(Preferences p, GlobalAction action, string value)
@@ -122,6 +127,7 @@ internal static class HotKeys
         if (value == "" && action != GlobalAction.History) return null;
         if (!TryParse(value, out _, out _)) return "该组合受保护或不支持，请换一个组合。";
         if (Reserved(p, value)) return "此组合用于数字快选，请换键或修改快选修饰键。";
+        if (PanelKeys.Owner(p, value) is { } local) return "已用于候选面板的「" + PanelKeys.Label(local) + "」。";
         foreach (var other in Actions)
             if (other != action && Get(p, other) == value) return "已用于「" + Label(other) + "」，请换一个组合。";
         return null;

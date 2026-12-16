@@ -58,7 +58,7 @@ internal sealed class ShortcutBindings(Func<int, uint, uint, bool> acquire, Acti
         }
         if (!next.ContainsKey(GlobalAction.History))
             foreach (string fallback in HotKeys.Options)
-                if (Bind(GlobalAction.History, fallback)) break;
+                if (PanelKeys.Owner(desired, fallback) == null && Bind(GlobalAction.History, fallback)) break;
 
         foreach (var old in active.Values)
             if (!next.ContainsValue(old)) release(old.Id);

@@ -53,6 +53,7 @@ internal static partial class Program
             CheckExportDrop(Path.Combine(temp, "outgoing"));
             CheckExports(temp);
             CheckShortcuts(Path.Combine(temp, "keys"));
+            CheckPanelKeys(Path.Combine(temp, "panel-keys"));
             CheckDelivery();
             RunIsolated();
             CheckUi(Path.Combine(temp, "panel"), args.Contains("--screenshots"));
