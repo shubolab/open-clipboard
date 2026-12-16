@@ -26,6 +26,7 @@ public partial class MainWindow
     private bool restoring, linkedSearch;
     private WindowLayout layout;
     private bool standalone, switchingMode;
+    private int anchoredRequest;
     private string StartGroup => prior == null
         ? layout.InitialGroup(groups, preferences.Resume, revision > 0) : groups[0].Key;
     private ScrollViewer? Scroller => List.Template?.FindName("ListScroll", List) as ScrollViewer;
@@ -116,5 +117,40 @@ public partial class MainWindow
         if (viewer == null || !IsVisible || version != request || offset < 0) return;
         List.UpdateLayout();
         viewer.ScrollToVerticalOffset(Math.Min(viewer.ScrollableHeight, offset));
+    }
+
+    private void RefreshAfterCopy()
+    {
+        // A running search can still be showing the *previous* query. Only
+        // carry its rows across if they already belong to this pinned view.
+        bool current = !loading || anchoredRequest == request;
+        if (!Topmost || !current || List.Items.Count == 0)
+        {
+            Refresh(!current || !Multiple && List.SelectedIndex <= 0 ? null : SelectedId);
+            return;
+        }
+        var ids = OrderedSelection().Select(row => row.Clip.Id).ToArray();
+        Refresh(SelectedId, ids, holdViewport: true);
+    }
+
+    // WPF scrolls the list in pixels. Derive the pitch from the old extent
+    // instead of hard-coding either list's template height. A re-copied row
+    // is a new Clip instance and cannot pull the rest of the viewport with it.
+    private double OffsetAfterCopy(Row[] rows)
+    {
+        var view = Scroller;
+        if (view == null || view.VerticalOffset <= 0 || List.Items.Count == 0) return 0;
+        int columns = CurrentView == ViewMode.Grid ? GridColumns : 1;
+        double pitch = view.ExtentHeight / Math.Ceiling(List.Items.Count / (double)columns);
+        if (!(pitch > 0) || double.IsInfinity(pitch)) return view.VerticalOffset;
+        int first = (int)(view.VerticalOffset / pitch) * columns;
+        int end = Math.Min(List.Items.Count, (int)Math.Ceiling((view.VerticalOffset + view.ViewportHeight) / pitch) * columns);
+        for (int i = first; i < end; ++i)
+        {
+            var item = ((Row)List.Items[i]).Clip;
+            int index = Array.FindIndex(rows, row => row.Clip == item);
+            if (index >= 0) return Math.Max(0, view.VerticalOffset + (index / columns - i / columns) * pitch);
+        }
+        return view.VerticalOffset;
     }
 }

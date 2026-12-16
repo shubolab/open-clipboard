@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private readonly History history;
     private readonly SerialWorker worker;
     private readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly DispatcherTimer activityDelay = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private readonly DispatcherTimer undoTimer = new() { Interval = TimeSpan.FromSeconds(12) };
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMinutes(1) };
     private readonly DispatcherTimer retention = new() { Interval = TimeSpan.FromHours(1) };
@@ -93,6 +94,7 @@ public partial class MainWindow : Window
         Brand.Source = Examples.Art("Brand");
         Illustration.Source = Examples.Art("Welcome");
         BuildTabs();
+        activityDelay.Tick += (_, _) => { activityDelay.Stop(); UpdateActivity(show: true); };
         toastTimer.Tick += (_, _) => ClearNotice();
         undoTimer.Tick += (_, _) => ForgetUndo();
         sampleUndoTimer.Tick += (_, _) => ForgetSampleUndo();
@@ -104,6 +106,7 @@ public partial class MainWindow : Window
         {
             if (IsVisible) clock.Start();
             else { clock.Stop(); follow.Stop(); }
+            UpdateActivity();
         };
         // Keep the footer accurate as the user moves between applications.
         // Poll only while a pinned shortcut panel is visible in the background.
@@ -208,6 +211,7 @@ public partial class MainWindow : Window
         retryKeys.Stop();
         follow.Stop();
         toastTimer.Stop();
+        activityDelay.Stop();
         undoTimer.Stop();
         sampleUndoTimer.Stop();
     }
@@ -395,10 +399,28 @@ public partial class MainWindow : Window
 
     private static readonly DependencyProperty ShapeFill = System.Windows.Shapes.Shape.FillProperty;
 
-    internal async void Refresh(long? select = null, long[]? confirmed = null, double? resumeOffset = null, bool? reverse = null)
+    private void UpdateActivity(bool show = false)
+    {
+        if (!IsVisible || exiting || !Busy && !writing)
+        {
+            activityDelay.Stop();
+            Activity.Visibility = Visibility.Collapsed;
+        }
+        else if (show || Activity.Visibility == Visibility.Visible)
+        {
+            Activity.Text = reading > 0 ? "正在读取剪贴板…" : writing ? "正在加载条目…" :
+                Search.Text.Trim().Length > 0 ? "正在搜索…" : "正在加载历史…";
+            Activity.Visibility = Visibility.Visible;
+        }
+        else if (!activityDelay.IsEnabled) activityDelay.Start();
+    }
+
+    internal async void Refresh(long? select = null, long[]? confirmed = null, double? resumeOffset = null,
+        bool? reverse = null, bool holdViewport = false)
     {
         searchToken?.Cancel();
         int version = ++request;
+        if (holdViewport) anchoredRequest = version;
         today = DateTime.Today;
         var now = DateTime.Now;
         var entries = items;
@@ -425,6 +447,7 @@ public partial class MainWindow : Window
             (entries.Length > 50 || entries.Any(c => c.Text.Length > 32768)))
         {
             loading = true;
+            UpdateActivity();
             List.IsHitTestVisible = Empty.IsHitTestVisible = false;
             var cancellation = searchToken = new CancellationTokenSource();
             var token = cancellation.Token;
@@ -443,15 +466,21 @@ public partial class MainWindow : Window
         }
         else rows = Results.Find(entries, category, query, now, demo: history.IsDemo);
         loading = false;
+        UpdateActivity();
+        if (holdViewport) resumeOffset = OffsetAfterCopy(rows);
         List.IsHitTestVisible = Empty.IsHitTestVisible = true;
         ClearNumbers();
         List.ItemsSource = rows;
-        if (resumeOffset != null && confirmed is { Length: > 0 } &&
+        if (holdViewport && confirmed is { Length: 0 })
+        {
+            List.UnselectAll();
+        }
+        else if (resumeOffset != null && confirmed is { Length: > 0 } &&
             confirmed.Except(rows.Select(r => r.Clip.Id)).Any())
         {
             CancelSelection(keepDigit: true);
             List.UnselectAll();
-            Notice("上次选中的记录已变化，请重新选择。");
+            Notice(holdViewport ? "选中的记录已变化，请重新选择。" : "上次选中的记录已变化，请重新选择。");
         }
         else RestoreRows(rows, select, group, reversed);
         if (resumeOffset != null) RestoreOffset(resumeOffset.Value, version);

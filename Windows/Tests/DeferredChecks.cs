@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
+using System.Threading;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using OpenClipboard.Core;
 using OpenClipboard.Platform;
@@ -74,7 +76,58 @@ internal static partial class Program
         io.Run(() => true).Wait();
         Pump();
         Check(Clipboard.GetText() == "intervening external copy", "new clipboard revokes deferred digit");
+        CheckPinnedRefresh(panel, history, io);
         panel.Disconnect();
         panel.Close();
+    }
+
+    private static void CheckPinnedRefresh(MainWindow panel, History history, SerialWorker io)
+    {
+        panel.Search.Clear();
+        var prefs = history.Settings.Clone();
+        prefs.Paused = false;
+        var save = panel.SavePreferences(prefs);
+        WaitFor(() => save.IsCompleted && panel.List.IsHitTestVisible, "enable isolated capture");
+        panel.Topmost = true;
+        panel.SwitchView(ViewMode.Rich);
+        WaitFor(() => panel.List.IsHitTestVisible, "layout before a pinned refresh");
+        var first = (Row)panel.List.SelectedItem;
+        using var gate = new ManualResetEventSlim();
+        var pause = io.Run(() => gate.Wait(6000));
+        try
+        {
+            Clipboard.SetText("new while pinned at top");
+            WaitFor(() => panel.Activity.IsVisible && panel.Activity.Text.Contains("剪贴板"), "delayed clipboard feedback");
+            panel.SelectOrDefer(MainWindow.Pick.Preview);
+        }
+        finally { gate.Set(); }
+        WaitFor(() => panel.Page.Content is DetailPage && panel.List.IsHitTestVisible, "pinned preview after capture");
+        Check(pause.Result && !panel.Activity.IsVisible && ((DetailPage)panel.Page.Content).Body.Text == first.Clip.Text &&
+            panel.List.SelectedIndex == 1, "pinned first selection tracks its ID, not the inserted item");
+        panel.ShowHistory();
+        Pump();
+        panel.NumberVisibleRows();
+        Check(((Row)panel.List.Items[0]).Position == "1", "first numeric slot still points at the latest capture");
+        foreach (var view in new[] { ViewMode.Rich, ViewMode.Compact, ViewMode.Grid })
+        {
+            panel.SwitchView(view);
+            WaitFor(() => panel.List.IsHitTestVisible, "pin scroll " + view);
+            panel.MoveSelection(75, false);
+            panel.MoveSelection(1, true);
+            Pump();
+            var selection = panel.SelectionFor((Row)panel.List.SelectedItem);
+            panel.NumberVisibleRows();
+            var anchor = panel.List.Items.Cast<Row>().Single(r => r.Position == "1");
+            double Y(Row row) => ((ListBoxItem)panel.List.ItemContainerGenerator.ContainerFromItem(row))
+                .TranslatePoint(new Point(), panel.List).Y;
+            double position = Y(anchor);
+            int previous = panel.List.Items.Count;
+            Clipboard.SetText("new while browsing " + view);
+            WaitFor(() => panel.List.IsHitTestVisible && panel.List.Items.Count == previous + 1, "refresh into " + view);
+            Pump();
+            var same = panel.List.Items.Cast<Row>().Single(r => r.Clip.Id == anchor.Clip.Id);
+            Check(Math.Abs(Y(same) - position) < 1 && selection.SequenceEqual(panel.SelectionFor((Row)panel.List.SelectedItem)),
+                "pinned viewport and multi-selection survive new capture " + view);
+        }
     }
 }

@@ -123,6 +123,9 @@
                   <ui:Symbol Kind="Close" Width="15" Height="15"/>
                 </Button>
               </Grid>
+              <TextBlock x:Name="Activity" DockPanel.Dock="Right" Visibility="Collapsed" Margin="6,0,2,0"
+                         Foreground="{DynamicResource Accent}" VerticalAlignment="Center" FontSize="12"
+                         AutomationProperties.LiveSetting="Polite" IsHitTestVisible="False"/>
               <Grid>
                 <TextBlock x:Name="Placeholder" Text="搜索内容、来源或文件名" VerticalAlignment="Center"
                            FontSize="14" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>

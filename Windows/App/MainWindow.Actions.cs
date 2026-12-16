@@ -67,6 +67,7 @@ public partial class MainWindow
             return;
         }
         if (++reading == 1) captureIdle = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        UpdateActivity();
         if (!manual) ignoredSequence = sequence;
         CancelSelection();
         try
@@ -88,7 +89,7 @@ public partial class MainWindow
             if (ignoredSequence == sequence) ignoredSequence = null;
             ApplySnapshot(snapshot, groups);
             ++revision;
-            if (IsVisible) Refresh(!Multiple && List.SelectedIndex <= 0 ? null : SelectedId);
+            if (IsVisible) RefreshAfterCopy();
             if (manual) Notice($"已保存 {count} 条" + (skipped > 0 ? $"，跳过 {skipped} 条" : ""));
         }
         catch (Exception error)
@@ -103,6 +104,7 @@ public partial class MainWindow
                 captureIdle?.TrySetResult(true);
                 captureIdle = null;
             }
+            UpdateActivity();
             UpdatePreviewNavigation();
             ResumeSelection();
         }
@@ -130,6 +132,7 @@ public partial class MainWindow
         bool Cancelled() => token.IsCancellationRequested || interrupted?.Invoke() == true;
         bool wrote = false, pasted = false;
         writing = true;
+        UpdateActivity();
         try
         {
             var result = await worker.Run(() =>
@@ -200,6 +203,7 @@ public partial class MainWindow
         {
             handingOff = false;
             writing = false;
+            UpdateActivity();
             if (pending == cancellation) pending = null;
             cancellation.Dispose();
             if (wrote) RecordUse(pasted);
