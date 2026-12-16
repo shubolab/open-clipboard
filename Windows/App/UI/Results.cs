@@ -52,16 +52,21 @@ internal static class Results
     public static Row[] Find(IEnumerable<Clip> items, string key, string query, DateTime now) =>
         Find(items, ClipGroup.Defaults().Single(g => g.Key == key), query, now);
 
+    internal static string[] Terms(string query) =>
+        query.Split([' ', '\t', '\r', '\n', '\u3000'], StringSplitOptions.RemoveEmptyEntries).Distinct().ToArray();
+
+    internal static bool Matches(Clip c, string[] terms) =>
+        terms.All(term => Index(c.Source, term) >= 0 || Index(Row.DisplaySource(c.Source), term) >= 0 ||
+            Index(c.KindName, term) >= 0 || Index(c.Title, term) >= 0 || Index(c.Text, term) >= 0);
+
     public static Row[] Find(IEnumerable<Clip> items, ClipGroup group, string query, DateTime now, CancellationToken token = default)
     {
-        var terms = query.Split([' ', '\t', '\r', '\n', '\u3000'], StringSplitOptions.RemoveEmptyEntries).Distinct().ToArray();
+        var terms = Terms(query);
         var matches = items.Where(c =>
         {
             token.ThrowIfCancellationRequested();
             if (group.Key == Filter.All && terms.Length == 0 && c.Hidden) return false;
-            return group.Matches(c, now) && terms.All(term => Index(c.Source, term) >= 0 ||
-                Index(Row.DisplaySource(c.Source), term) >= 0 || Index(c.KindName, term) >= 0 ||
-                Index(c.Title, term) >= 0 || Index(c.Text, term) >= 0);
+            return group.Matches(c, now) && Matches(c, terms);
         });
         if (terms.Length == 0) matches = group.Arrange(matches);
         return matches.Select(c => new Row(c, terms, now)).ToArray();

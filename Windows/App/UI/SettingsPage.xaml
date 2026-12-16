@@ -102,6 +102,20 @@
             </DockPanel>
           </StackPanel>
         </Border>
+        <TextBlock Style="{StaticResource Label}" Text="数据管理"/>
+        <Border Style="{StaticResource Group}">
+          <StackPanel>
+            <DockPanel Margin="0,6,0,9">
+              <ui:Symbol Kind="Shield" Width="18" Height="18" Margin="0,0,7,0" Foreground="{DynamicResource Accent}"/>
+              <TextBlock FontWeight="SemiBold" Text="本机加密归档" VerticalAlignment="Center"/>
+            </DockPanel>
+            <TextBlock Style="{StaticResource Small}" Text="备份全部记录和分组，仅用于本机当前 Windows 账户。导入会与现有内容合并。" Margin="0,0,0,10"/>
+            <UniformGrid Columns="2" Margin="0,0,0,6">
+              <Button x:Name="Backup" Click="BackupClicked" Content="导出归档…" Margin="0,0,4,0"/>
+              <Button x:Name="Restore" Click="RestoreClicked" Content="导入归档…" Margin="4,0,0,0"/>
+            </UniformGrid>
+          </StackPanel>
+        </Border>
         <TextBlock Style="{StaticResource Label}" Text="关于 Open Clipboard"/>
         <Border Style="{StaticResource Group}">
           <StackPanel>

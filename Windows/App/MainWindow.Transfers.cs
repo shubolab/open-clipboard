@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -7,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using Microsoft.Win32;
 using OpenClipboard.Core;
+using OpenClipboard.Platform;
 using OpenClipboard.UI;
 
 namespace OpenClipboard;
@@ -75,7 +78,7 @@ public partial class MainWindow
         var result = await Transfer(owner, dialog, "Text", async (path, token) =>
         {
             var batch = await Task.Run(() => TextLines.Read(path, token), token);
-            var known = new System.Collections.Generic.HashSet<string>(items.Select(c => c.Digest));
+            var known = new HashSet<string>(items.Select(c => c.Digest));
             int existing = batch.Items.Count(c => known.Contains(c.Digest));
             string destination = group.CanAdd ? "「" + group.Name + "」" : "全部历史";
             return new TransferPlan($"导入 {batch.Items.Length:N0} 条到{destination}",
@@ -90,6 +93,74 @@ public partial class MainWindow
             ChangeFilter(group.Key, reset: true);
             Notice(result);
         }
+        return result;
+    }
+
+    private const string ArchiveFilter = "Open Clipboard 本机归档 (*.ocwin)|*.ocwin";
+
+    internal async Task<string?> ExportArchive(Window owner)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "导出本机归档", Filter = ArchiveFilter, DefaultExt = ".ocwin", AddExtension = true,
+            OverwritePrompt = true, FileName = "Open Clipboard " + DateTime.Now.ToString("yyyy-MM-dd HHmmss") + ".ocwin"
+        };
+        var result = await Transfer(owner, dialog, "Shield", (path, _) =>
+        {
+            if (!path.EndsWith(".ocwin", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("请将归档保存为 .ocwin 文件。");
+            bool replace = File.Exists(path);
+            var clips = items;
+            var plan = groups;
+            var count = clips.Length;
+            return Task.FromResult(new TransferPlan($"备份 {count:N0} 条记录和 {plan.Length} 个分组",
+                $"含 {clips.Count(c => c.Pinned):N0} 条置顶和 {clips.Count(c => c.Hidden):N0} 条首页隐藏记录。\n保留标题、分组顺序和原始格式。文件仅保存路径。",
+                "使用本机当前 Windows 账户加密。请妥善保存，重装系统或更换账户后可能无法恢复。",
+                "确认导出", async token =>
+                {
+                    // File I/O and encryption run outside the clipboard queue.
+                    // Load at most one original attachment from SQLite at a time.
+                    Entry Attachment(Core.Clip clip)
+                    {
+                        var entry = worker.Run(() => history.Get(clip.Id)).GetAwaiter().GetResult();
+                        if (entry.Item.Digest != clip.Digest)
+                            throw new InvalidOperationException("记录已改变，请重新导出。");
+                        return entry;
+                    }
+                    await Task.Run(() => Exports.WriteFile(path, replace, stream =>
+                        ArchiveFile.Write(stream, plan, clips, Attachment, token)), token);
+                    return $"已导出 {count:N0} 条记录";
+                }));
+        });
+        if (result != null && owner == this && !exiting) Notice(result);
+        return result;
+    }
+
+    internal async Task<string?> ImportArchive(Window owner)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "导入本机归档", Filter = ArchiveFilter, CheckFileExists = true, Multiselect = false
+        };
+        var result = await Transfer(owner, dialog, "Shield", async (path, token) =>
+        {
+            var archive = await Task.Run(() =>
+            {
+                using var file = File.OpenRead(path);
+                return ArchiveFile.Read(file, token);
+            }, token);
+            var known = new HashSet<string>(items.Select(c => c.Digest));
+            int merged = archive.Entries.Count(e => known.Contains(e.Item.Digest));
+            int total = archive.Entries.Length;
+            var cutoff = preferences.Cutoff(DateTime.UtcNow);
+            int expired = archive.Entries.Count(e => !e.Item.Protected && !known.Contains(e.Item.Digest) && e.Item.CopiedUtc < cutoff);
+            return new TransferPlan($"合并 {total:N0} 条记录和 {archive.Groups.Length} 个分组",
+                $"归档时间  {archive.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}\n预计新增 {total - merged:N0} 条，合并已有内容 {merged:N0} 条。",
+                "保留本地标题和设置。重复内容合并分组与置顶状态。" +
+                (expired == 0 ? "" : $"其中 {expired:N0} 条已超过保留时长，下次清理将被移除。"),
+                "确认合并", cancel => ApplyImport(() => history.ImportArchive(archive, cancel)));
+        });
+        if (result != null && owner == this && !exiting) Notice(result);
         return result;
     }
 }

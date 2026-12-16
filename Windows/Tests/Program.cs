@@ -31,6 +31,7 @@ internal static partial class Program
             CheckVisibility(Path.Combine(temp, "visibility"));
             CheckTextImports(Path.Combine(temp, "lines"));
             CheckArchive(Path.Combine(temp, "archives"));
+            CheckDatabaseSearch();
             CheckOutputs();
             CheckExports(temp);
             CheckDelivery();
