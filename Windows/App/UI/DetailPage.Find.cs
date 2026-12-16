@@ -56,7 +56,12 @@ public partial class DetailPage
         else if (Editing && key == Key.H && mods == ModifierKeys.Control) OpenFind(true);
         else if (!FindBar.IsVisible) return false;
         else if (key == Key.Escape) CloseFind();
-        else if (Editing && mods == ModifierKeys.Control && key is Key.S or Key.Enter) return false;
+        // Command shortcuts belong to the containing window. Keep ordinary
+        // editing keys (including Ctrl+C and arrow keys) in the search field.
+        else if (mods == ModifierKeys.Control && (key is Key.S or Key.W ||
+            (Editing ? key == Key.Enter : key is Key.O or Key.E))) return false;
+        else if (!Editing && mods == (ModifierKeys.Control | ModifierKeys.Shift) && key is Key.P or Key.C)
+            return false;
         else if (ReplaceBox.IsKeyboardFocusWithin && key == Key.Enter && mods == ModifierKeys.None)
         {
             if (!e.IsRepeat && Replace.IsEnabled) ReplaceOne();
