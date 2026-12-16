@@ -1,0 +1,104 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using OpenClipboard.Core;
+using OpenClipboard.UI;
+
+namespace OpenClipboard.Tests;
+
+internal static partial class Program
+{
+    private const string GroupLabels = "旅行 & 摄影\r\n湖畔 [路线] 🌱";
+    private const string GroupAnchors = "<meta charset=utf-8><div><a href=\"https://guide.example.org/album\">旅行 " +
+        "<b>&amp; 摄影</b></a><br><a id='sample' href='https://guide.example.org/route(2)?n=1&amp;b=3'>" +
+        "湖畔 <span>[路线]</span> 🌱</a></div>";
+    private static Entry LinkFixture(string plain = GroupLabels, string html = GroupAnchors) =>
+        Entry.FromText(plain, "chrome", TextFormats.Html(Encoding.UTF8.GetBytes(html)), null);
+
+    private static void CheckBookmarks(string folder)
+    {
+        var source = LinkFixture();
+        var group = source.Item;
+        const string route = "https://guide.example.org/route(2)?n=1&b=3";
+        Check(group.Kind == Kind.Link && group.HasFormatting && group.Bookmarks.Length == 2 &&
+            group.Bookmarks[1].Address == route && group.Bookmarks[0].Title == "旅行 & 摄影", "extract all nested links and entities");
+        Check(new TargetList(group, ["guide", "路线"]).Best == 1 &&
+            new TargetList(group, ["摄影", "route", "b=3"]).Best == 1, "follow most matching title and address terms");
+        Check(Results.Find([group], "Link", "旅行 route", DateTime.Now).Length == 1 &&
+            new SmartRule(RuleField.Contains, "album").Matches(group, DateTime.Today), "derived search and smart conditions");
+        string expected = "[旅行 \\& 摄影](https://guide.example.org/album)\r\n[湖畔 \\[路线\\] 🌱](https://guide.example.org/route%282%29?n=1&b=3)";
+        var single = LinkFixture("https://example.org/info", "<a href='https://example.org/info' title='山水相册'>https://example.org/info</a>");
+        Check(single.Item.Bookmarks.Single().Title == "山水相册" &&
+            Results.Find([single.Item], "All", "山水", DateTime.Now).Length == 1, "browser title supplements URL-only selection");
+        Check(TextOutput.Format([single.Item.With(title: "我的收藏"), group.With(title: "整组")], OutputFormat.Markdown) ==
+            "[我的收藏](https://example.org/info)\r\n" + expected, "manual title precedence on single, distinct names in a group");
+        string[] rejected =
+        [
+            "<a href='https://example.org/'>示例", "<a href='https://example.org/'>示例</a>正文",
+            "<a href='/path'>示例</a>", "<a href='file:///test'>示例</a>", "<a href='other:abc'>示例</a>",
+            "<a href='https://example.org/' href='https://other.example/'>示例</a>",
+            "<a href='https://example.org/'><a href='https://other.example/'>示例</a></a>",
+            "<a href='https://example.org/'>示例</a><a href='https://example.org/'></a>",
+            "<a href='https://name@example.org/'>示例</a>", "<a href='https://example.org/'><img src='pixel'/>示例</a>",
+            "<a href='https://example.org/'>示例</a><a href='https://example.org/'>未选中</a>",
+            "<a href='https://example.org/'>示例</a><script>unused</script>"
+        ];
+        foreach (string candidate in rejected)
+            Check(LinkFixture("示例", candidate).Item is { Kind: Kind.Text, HasFormatting: true, Bookmarks.Length: 0 },
+                "malformed or partial fragment remains ordinary text");
+        var visible = LinkFixture("https://example.org/real", "<a href='https://other.example/'>https://example.org/real</a>").Item;
+        Check(visible.Bookmarks.Length == 0 && new TargetList(visible, []).Path == visible.Text,
+            "never change a visible URL to a different destination");
+        var different = LinkFixture("示例", "<a href='https://example.org/'>其他</a>");
+        Check(different.Item.Bookmarks.Length == 0, "do not trust an unrelated selection");
+        var equal = LinkFixture("一 二", "<a href='https://example.org/'>一</a> <a href='https://example.org/'>二</a>");
+        Check(TextOutput.Format([equal.Item], OutputFormat.Markdown).StartsWith("[一]") &&
+            TextOutput.Format([equal.Item], OutputFormat.Markdown).Contains("[二]"), "preserve repeated destinations");
+        var full = string.Join(" ", Enumerable.Repeat("<a href='https://example.org/'>一</a>", 128));
+        string labels = string.Join(" ", Enumerable.Repeat("一", 128));
+        Check(LinkFixture(labels, full).Item.Bookmarks.Length == 128 && LinkFixture(labels + " 二", full +
+            " <a href='https://example.org/'>二</a>").Item.Bookmarks.Length == 0, "all-or-nothing group limit");
+        string large = new string('长', 11000);
+        Check(LinkFixture(large, "<a href='https://example.org/'>" + large + "</a>").Item.Bookmarks.Length == 0, "expanded 32 KiB budget");
+        var hidden = new Exclusion(ExclusionField.Text, Comparison.Contains, "guide.example.org");
+        var input = new CaptureInput("chrome", ["HTML Format"]) { Text = GroupLabels, Html = TextFormats.Unpack(source.Attachment!).Html };
+        var declined = input.Filter(new Preferences { Rules = [hidden] });
+        Check(declined.Entries.Length == 0 && declined.Match == hidden.Id, "matching an embedded URL prevents capture");
+        long id;
+        byte[] archive;
+        using (var history = new History(folder))
+        {
+            var unindexed = Clip.Deserialize(group.Serialize(), 0, group.CopiedUtc.Ticks, true);
+            Check(unindexed.Kind == Kind.Text && unindexed.LinkIndex == null, "pre-index row readable, raw kind preserved");
+            id = history.Add(new Entry(unindexed, source.Attachment)).Id;
+            history.Rename(id, "手动标题");
+            var another = Clip.Deserialize(single.Item.Serialize(), 0, single.Item.CopiedUtc.Ticks, false);
+            history.Add(new Entry(another, single.Attachment));
+            var batch = history.IndexBookmarks(1);
+            Check(batch == (1, 1, true) && history.IndexBookmarks() == (1, 1, false) &&
+                history.IndexBookmarks().Count == 0, "bounded backfill only once");
+            var stored = history.Get(id);
+            Check(stored.Item.Pinned && stored.Item.Kind == Kind.Link && stored.Item.CopiedUtc == group.CopiedUtc &&
+                stored.Item.Digest == group.Digest && stored.Item.Title == "手动标题" &&
+                stored.Attachment!.SequenceEqual(source.Attachment!), "indexing keeps native content, time, pin, title and identity");
+            Check(history.GetSelection([id], true).Item.Text == GroupLabels &&
+                history.ConvertSelection([id], OutputFormat.Markdown, default) == expected, "normal plain text and explicit Markdown");
+            using var stream = new MemoryStream();
+            history.WriteArchive(stream);
+            archive = stream.ToArray();
+        }
+        Check(!Encoding.ASCII.GetString(File.ReadAllBytes(Path.Combine(folder, "history.sqlite"))).Contains("guide.example.org"),
+            "URL index encrypted on disk");
+        Check(ArchiveFile.Read(new MemoryStream(archive)).Entries.Single(e => e.Item.Id == id).Item.Bookmarks.Length == 2,
+            "rebuild searchable titles from the original archived HTML");
+        using (var reopened = new History(folder))
+        {
+            Check(reopened.IndexBookmarks().Count == 0 && reopened.Get(id).Item.Bookmarks[1].Address == route,
+                "load encrypted index without reading rich payloads");
+            reopened.Edit(id, "纯文本");
+        }
+        using var clean = new History(folder);
+        Check(clean.Get(id).Item.Kind == Kind.Text && clean.Get(id).Item.Bookmarks.Length == 0, "edits cannot leave stale links");
+    }
+}

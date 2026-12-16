@@ -23,11 +23,16 @@ internal sealed class Clip
     public string Title { get; private set; } = "";
     public string[] Groups { get; private set; } = [];
     public string[] SuggestedFormats { get; private set; } = [];
-    internal bool Annotated => Title.Length != 0 || Groups.Length != 0 || SuggestedFormats.Length != 0;
+    // Null on pre-index rich rows only. A checked fragment with no bookmark
+    // needs no more attachment reads during subsequent launches.
+    internal Bookmark[]? LinkIndex { get; private set; }
+    internal Bookmark[] Bookmarks => LinkIndex ?? [];
+    internal bool Annotated => Title.Length != 0 || Groups.Length != 0 || SuggestedFormats.Length != 0 || LinkIndex != null;
     public bool Protected => Pinned || Groups.Length > 0;
     public string Text { get; private set; } = "";
     public string Digest { get; private set; } = "";
-    public Kind Kind { get; private set; }
+    private Kind bodyKind;
+    public Kind Kind { get => Bookmarks.Length == 0 ? bodyKind : Kind.Link; private set => bodyKind = value; }
     public int Width { get; private set; }
     public int Height { get; private set; }
     public byte[]? Thumbnail { get; private set; }
@@ -70,6 +75,7 @@ internal sealed class Clip
             using var sha = SHA256.Create();
             clip.Digest = "Rich1:" + clip.Digest + ":" + Convert.ToBase64String(sha.ComputeHash(formatting));
             clip.Cost += formatting.Length;
+            clip.LinkIndex = StyledText.ReadBookmarks(text, formatting);
         }
         return clip;
     }
@@ -122,7 +128,8 @@ internal sealed class Clip
     }
 
     public Clip With(long? id = null, DateTime? time = null, bool? pinned = null, bool? sample = null,
-        string? title = null, string[]? groups = null, bool? hidden = null, string[]? suggestedFormats = null)
+        string? title = null, string[]? groups = null, bool? hidden = null, string[]? suggestedFormats = null,
+        Bookmark[]? linkIndex = null)
     {
         var item = (Clip)MemberwiseClone();
         item.Id = id ?? Id;
@@ -132,6 +139,7 @@ internal sealed class Clip
         item.Title = title ?? Title;
         item.Groups = groups ?? Groups;
         item.SuggestedFormats = suggestedFormats ?? SuggestedFormats;
+        item.LinkIndex = linkIndex ?? LinkIndex;
         // Removing the last ordinary membership must never strand the clip.
         item.Hidden = item.Groups.Length > 0 && (hidden ?? Hidden);
         return item;
@@ -142,7 +150,8 @@ internal sealed class Clip
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream, Encoding.UTF8);
         writer.Write((byte)1);
-        writer.Write((byte)Kind);
+        // Retain the original body classification and digest for old builds.
+        writer.Write((byte)bodyKind);
         writer.Write(Sample);
         writer.Write(Source);
         writer.Write(Digest);

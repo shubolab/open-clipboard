@@ -171,6 +171,7 @@ internal sealed partial class StyledText
     internal sealed class Builder
     {
         private readonly StringBuilder text = new();
+        internal int Length => text.Length;
         private readonly List<(string, LetterStyle)> pieces = [];
         private LetterStyle previous;
         private int offset;

@@ -56,6 +56,7 @@ internal static partial class Program
             CheckDatabaseSearch();
             CheckStorage(Path.Combine(temp, "storage"));
             CheckOutputs();
+            CheckBookmarks(Path.Combine(temp, "bookmarks"));
             CheckClipLinks(Path.Combine(temp, "links"));
             CheckLinkChannel();
             CheckFormatPreview();

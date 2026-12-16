@@ -10,7 +10,7 @@ internal sealed partial class StyledText
 {
     // Read the copied fragment as tokens. No browser, stylesheet, URL, image,
     // XML resolver, document deserializer or event handler is involved.
-    private static StyledText ParseHtml(string fragment)
+    private static StyledText ParseHtml(string fragment, BookmarkProbe? bookmarks = null)
     {
         var output = new Builder();
         var open = new Stack<(string Tag, LetterStyle Style)>();
@@ -47,6 +47,17 @@ internal sealed partial class StyledText
             int from = closing ? 1 : 0, pos = from;
             while (pos < tag.Length && !char.IsWhiteSpace(tag[pos]) && tag[pos] != '/') pos++;
             string name = tag.Substring(from, pos - from).ToLowerInvariant();
+            if (bookmarks != null)
+            {
+                if (name == "a")
+                {
+                    if (closing) bookmarks.End(output.Length);
+                    else bookmarks.Start(output.Length, ReadAttributes(tag, pos));
+                }
+                else if (name is "script" or "style" or "template" or "noscript" or "head" or "iframe" or
+                    "object" or "svg" or "math" or "img" or "input" or "base" or "embed" or "area")
+                    throw new InvalidDataException();
+            }
             if (closing)
             {
                 if (open.Count != 0 && open.Peek().Tag == name) style = open.Pop().Style;
@@ -103,7 +114,7 @@ internal sealed partial class StyledText
         }
     }
 
-    private static void Attributes(string tag, int cursor, ref LetterStyle style)
+    private static IEnumerable<(string Key, string Value)> ReadAttributes(string tag, int cursor)
     {
         while (cursor < tag.Length)
         {
@@ -121,6 +132,14 @@ internal sealed partial class StyledText
             while (cursor < tag.Length && (quote == '\0' ? !char.IsWhiteSpace(tag[cursor]) : tag[cursor] != quote)) cursor++;
             string value = tag.Substring(from, cursor - from);
             if (quote != '\0') cursor++;
+            yield return (key, value);
+        }
+    }
+
+    private static void Attributes(string tag, int cursor, ref LetterStyle style)
+    {
+        foreach (var (key, value) in ReadAttributes(tag, cursor))
+        {
             if (key == "face") style.Face = LetterStyle.Family(value.Split(',')[0]);
             else if (key == "color" && Color(value.ToLowerInvariant()) is int rgb) style.Ink = rgb;
             else if (key == "style" && value.Length <= 16384) ApplyRules(WebUtility.HtmlDecode(value), ref style);

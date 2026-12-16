@@ -139,9 +139,10 @@ internal static class TextOutput
                     Append(new ClipLink(item.Id, demo).Address);
                     break;
                 case OutputFormat.Markdown:
-                    var links = Links(item.Text);
+                    var links = Bookmark.For(item);
                     if (!item.Editable || links.Length == 0) throw new InvalidOperationException("请选择有效的网页链接。");
-                    foreach (string url in links) Join(Markdown(links.Length == 1 ? item.Title : "", url));
+                    foreach (var link in links)
+                        Join(Markdown(links.Length == 1 && item.Title.Length > 0 ? item.Title : link.Title, link.Address));
                     break;
                 case OutputFormat.Paths:
                     if (item.Kind != Kind.Files) throw new InvalidOperationException("请选择文件记录。");

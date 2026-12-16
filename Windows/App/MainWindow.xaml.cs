@@ -171,6 +171,32 @@ public partial class MainWindow : Window
             SaveCurrent, () => ConfirmClear(true), () => ShowDatabase(), () => ShowInspector(),
             section => { Open(); if (!inEditor) Guide(section); }, Exit);
         UpdateStatus();
+        if (items.Any(c => c.HasFormatting && c.LinkIndex == null)) IndexPreviousBookmarks();
+    }
+
+    private async void IndexPreviousBookmarks()
+    {
+        try
+        {
+            while (!exiting)
+            {
+                var batch = await worker.Run(() =>
+                {
+                    var result = history.IndexBookmarks();
+                    return (result.More, result.Found, history.Items);
+                });
+                if (exiting) return;
+                if (batch.Found > 0)
+                {
+                    ApplySnapshot(batch.Items, groups);
+                    if (IsVisible) Refresh(SelectedId, resumeOffset: Scroller?.VerticalOffset);
+                }
+                else items = batch.Items;
+                if (!batch.More) return;
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            }
+        }
+        catch (Exception) { /* An unreadable old attachment must not interrupt clipboard capture. */ }
     }
 
     internal Desktop AttachClipboard()

@@ -109,6 +109,9 @@ internal sealed class Exclusion
         _ => false
     };
 
+    internal bool Matches(Bookmark link) => Enabled && Field == ExclusionField.Text &&
+        (Matches(link.Address) || link.Title.Length > 0 && Matches(link.Title));
+
     public static Exclusion[] Presets() =>
     [
         new(ExclusionField.Text, Comparison.Regex, @"\A\s*[0-9]{4,8}\s*\z", "4–8 位纯数字验证码"),
@@ -190,6 +193,19 @@ internal sealed class CaptureInput(string source, string[] formats)
                 }
                 else return Skip("没有支持的内容");
                 if (!Fits(entry)) return Skip("超出单条内容大小上限");
+                if (entry.Item.Bookmarks.Length > 0)
+                {
+                    foreach (var rule in settings.Rules)
+                    {
+                        if (!rule.Enabled || rule.Field != ExclusionField.Text) continue;
+                        foreach (var link in entry.Item.Bookmarks)
+                        {
+                            if (timer.ElapsedMilliseconds > 500) throw new TimeoutException();
+                            if (rule.Matches(link))
+                                return new CaptureResult("命中「" + rule.Label + "」", Formats, [], rule.Id, 1);
+                        }
+                    }
+                }
                 saved.Add(entry);
             }
         }

@@ -72,6 +72,19 @@ internal static partial class SystemClipboard
                         input.Rtf = OptionalTextFormat(Rtf);
                     }
                 }
+                if (input.Text == null && IsClipboardFormatAvailable(WebUrl))
+                {
+                    byte[]? bytes = ReadBytes(WebUrl, 2 * 8192 + 64);
+                    if (bytes != null)
+                    {
+                        string address = DragString(bytes, true);
+                        if (Bookmark.ValidAddress(address))
+                        {
+                            input.Text = address;
+                            input.Html = OptionalTextFormat(Html);
+                        }
+                    }
+                }
                 if (input.Text == null && (IsClipboardFormatAvailable(Png) || IsClipboardFormatAvailable(Dib)))
                 {
                     if (!preferences.Images) return new("未开启图片记录", input.Formats);

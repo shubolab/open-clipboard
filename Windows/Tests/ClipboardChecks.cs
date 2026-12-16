@@ -110,6 +110,19 @@ internal static partial class Program
         SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [8] = Pictures.AsDib(png) }, SystemClipboard.Sequence);
         Check(Read()?.Item.Width == 2, "native DIB");
         CheckRichClipboard(owner, Read, Write);
+        const string browserUrl = "https://example.org/two?q=spring";
+        uint web = SystemClipboard.RegisterClipboardFormat("UniformResourceLocatorW");
+        SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]>
+            { [web] = Encoding.Unicode.GetBytes(browserUrl + "\0") }, SystemClipboard.Sequence);
+        Check(Read()?.Item is { Kind: Kind.Link, Text: browserUrl }, "URL-only browser clipboard");
+        SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]>
+            { [web] = Encoding.Unicode.GetBytes("file:///folder\0") }, SystemClipboard.Sequence);
+        Check(Read() == null, "never convert non-web resources to browser links");
+        var browserLinks = LinkFixture();
+        Write(browserLinks);
+        var capturedLinks = Read()!;
+        Check(capturedLinks.Item.Bookmarks.Length == 2 && capturedLinks.Item.Kind == Kind.Link &&
+            capturedLinks.Attachment!.SequenceEqual(browserLinks.Attachment!), "copied bookmark group retains native bytes");
         CheckInspectorClipboard(owner);
 
         foreach (string flag in new[] { "ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "Clipboard Viewer Ignore" })

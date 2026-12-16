@@ -20,11 +20,15 @@ internal sealed class TargetList
     public TargetList(Clip clip, string[] terms)
     {
         Files = clip.Kind == Kind.Files;
-        Values = Files ? clip.Paths : clip.Kind == Kind.Link ? TextOutput.Links(clip.Text) : [];
-        Names = Values.Select(value => Files ? FileName(value) : new Uri(value).Host).ToArray();
+        var links = clip.Kind == Kind.Link ? Bookmark.For(clip) : [];
+        Values = Files ? clip.Paths : links.Select(link => link.Address).ToArray();
+        Names = Files ? Values.Select(FileName).ToArray() : links.Select(link =>
+            link.Title.Length == 0 ? new Uri(link.Address).Host : link.Title).ToArray();
+        if (links.Length > 0) captions = links.Select(link => link.Title).ToArray();
         if (Count > 1 && terms.Length > 0)
             Best = Enumerable.Range(0, Count)
-                .OrderByDescending(i => terms.Count(t => Results.Index(Values[i], t) >= 0))
+                .OrderByDescending(i => terms.Count(t => Results.Index(Values[i], t) >= 0 ||
+                    !Files && Results.Index(Names[i], t) >= 0))
                 .ThenByDescending(i => terms.Count(t => Results.Index(Names[i], t) >= 0)).First();
         if (Files && Count > 0) Folder = Parent(Path, Name);
     }
@@ -45,9 +49,10 @@ internal sealed class TargetList
         return parent.Length == 2 && parent[1] == ':' ? path.Substring(0, split) : parent;
     }
 
+    private readonly string[] captions = [];
     public string Caption(string[] terms)
     {
-        if (!Files) return Path;
+        if (!Files) return captions[Best] == "" ? Path : captions[Best] + "   ·   " + Path;
         if (Folder == "") return Name;
         return Name + "   ·   " + FileLabel.Trim(Folder, terms, 60, tail: true);
     }

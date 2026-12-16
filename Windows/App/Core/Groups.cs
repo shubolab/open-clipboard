@@ -62,7 +62,8 @@ internal sealed class SmartRule
                 return Compare.IndexOf(item.Text, Value, CompareOptions.IgnoreCase | CompareOptions.IgnoreWidth) >= 0;
             case RuleField.Contains:
             case RuleField.Excludes:
-                bool found = Index(item.Title, Value) >= 0 || Index(item.Text, Value) >= 0;
+                bool found = Index(item.Title, Value) >= 0 || Index(item.Text, Value) >= 0 ||
+                    item.Bookmarks.Any(link => Index(link.Title, Value) >= 0 || Index(link.Address, Value) >= 0);
                 return Field == RuleField.Contains ? found : !found;
             case RuleField.Source:
                 return Values().Any(v => string.Equals(v, item.Source, StringComparison.OrdinalIgnoreCase) ||
