@@ -28,6 +28,9 @@
             <Border Style="{StaticResource SeparatorLine}"/>
             <CheckBox x:Name="Sensitive" Style="{StaticResource Switch}" Content="区分大小写"/>
             <CheckBox x:Name="Enabled" Style="{StaticResource Switch}" Content="启用这条规则"/>
+            <CheckBox x:Name="Portable" Style="{StaticResource Switch}" Content="按 PasteNow 方式匹配"
+                      ToolTip="可在导出全部历史时选择一并导出。只影响这条规则。"/>
+            <TextBlock x:Name="PortableHint" Style="{StaticResource Small}" Margin="0,0,0,8" Visibility="Collapsed"/>
           </StackPanel>
         </Border>
         <Border Background="{DynamicResource AccentSoft}" CornerRadius="12" Padding="14,12">

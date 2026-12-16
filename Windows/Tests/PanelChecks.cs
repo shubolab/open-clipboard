@@ -43,6 +43,11 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--portable-ui"))
+        {
+            CheckPortableEditor(worker, screenshots);
+            return;
+        }
         if (options.Contains("--sources"))
         {
             CheckSourcePicker(worker, screenshots);
@@ -548,6 +553,7 @@ internal static partial class Program
         CheckTitlePanel(worker);
         CheckLiveMetadata(worker);
         CheckSourcePicker(worker, screenshots);
+        CheckPortableEditor(worker, screenshots);
         CheckTargetOpener(path, worker);
         CheckFileLabels(worker, screenshots);
         CheckFloatingSidebar(worker, screenshots);

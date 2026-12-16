@@ -17,7 +17,8 @@ public partial class ExclusionEditor : UserControl
     private Comparison operation;
     internal bool FromHistory { get; }
     internal bool Dirty => field != initial.Field || operation != initial.Comparison || Pattern.Text != initial.Pattern ||
-        TitleBox.Text.Trim() != initial.Name || Sensitive.IsChecked != initial.CaseSensitive || Enabled.IsChecked != initial.Enabled;
+        TitleBox.Text.Trim() != initial.Name || Sensitive.IsChecked != initial.CaseSensitive || Enabled.IsChecked != initial.Enabled ||
+        Portable.IsChecked != (initial.PasteNowKind != null);
 
     internal ExclusionEditor(MainWindow panel, Exclusion[] rules, Exclusion? value, bool fromHistory)
     {
@@ -32,6 +33,9 @@ public partial class ExclusionEditor : UserControl
         TitleBox.Text = initial.Name;
         Sensitive.IsChecked = initial.CaseSensitive;
         Enabled.IsChecked = initial.Enabled;
+        Portable.IsChecked = initial.PasteNowKind != null;
+        Portable.Checked += (_, _) => Render();
+        Portable.Unchecked += (_, _) => Render();
         Render();
         Loaded += (_, _) => { Pattern.Focus(); Pattern.SelectAll(); };
     }
@@ -61,7 +65,20 @@ public partial class ExclusionEditor : UserControl
         int size = Encoding.UTF8.GetByteCount(Pattern.Text);
         Bytes.Text = $"{size:N0} / 1,024 字节";
         Bytes.SetResourceReference(ForegroundProperty, size > Exclusion.PatternLimit ? "Danger" : "Muted");
-        Commit.IsEnabled = size is > 0 and <= Exclusion.PatternLimit;
+        bool portable = Portable.IsChecked == true;
+        string? type = PasteNowCondition.Kind(field, operation);
+        Portable.Visibility = portable || type != null ? Visibility.Visible : Visibility.Collapsed;
+        PortableHint.Visibility = portable ? Visibility.Visible : Visibility.Collapsed;
+        PortableHint.Text = type switch
+        {
+            null => "这个条件不支持 PasteNow。请修改匹配方式或关闭兼容模式。",
+            "pasteboardType" => "填写类型标识，如 public.image、public.html、public.file-url 或 com.adobe.pdf。",
+            "fileNamePattern" => "仅带点的后缀也可匹配，如 .key。也检查纯文本中的绝对路径。",
+            "filePathPrefix" => "按目录边界匹配，包括纯文本中的绝对路径。~ 表示当前用户目录。",
+            "filePathContains" => "同时检查纯文本中的绝对路径。比较时统一路径分隔符。",
+            _ => "只检查纯文本开头的 64 KiB（按 UTF-8 计算），不额外匹配书签标题和说明。"
+        };
+        Commit.IsEnabled = size is > 0 and <= Exclusion.PatternLimit && (!portable || type != null);
         Hint.Text = operation switch
         {
             Comparison.Glob => "* 匹配任意字符，? 匹配单个字符。",
@@ -75,6 +92,7 @@ public partial class ExclusionEditor : UserControl
                 _ => "匹配复制的原文，保留空格和换行。"
             }
         };
+        if (portable && type == "pasteboardType") Hint.Text = "使用支持的 Apple 类型标识。";
         Status.Text = "Ctrl + Enter 保存";
         Status.SetResourceReference(ForegroundProperty, "Muted");
     }
@@ -84,8 +102,11 @@ public partial class ExclusionEditor : UserControl
     internal async void Submit()
     {
         if (!IsEnabled || !Commit.IsEnabled) return;
+        string? kind = Portable.IsChecked == true ? PasteNowCondition.Kind(field, operation) : null;
+        string? preset = kind == initial.PasteNowKind && initial.Pattern == Pattern.Text &&
+            initial.CaseSensitive == Sensitive.IsChecked ? initial.PresetId : null;
         var next = new Exclusion(field, operation, Pattern.Text, TitleBox.Text,
-            Sensitive.IsChecked == true, Enabled.IsChecked == true, initial.Id);
+            Sensitive.IsChecked == true, Enabled.IsChecked == true, initial.Id, kind, preset);
         try
         {
             next.Validate();
