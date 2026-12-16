@@ -59,6 +59,12 @@ internal static partial class Program
                 OnTestDesktop(CheckPrivateDesktop);
                 return 0;
             }
+            if (args.Contains("--plist") && !args.Contains("--panel"))
+            {
+                CheckPropertyLists();
+                Console.WriteLine($"PASS property lists ({checks} assertions)");
+                return 0;
+            }
             if (args.Contains("--recover-text"))
             {
                 CheckTextRecovery();
@@ -171,6 +177,7 @@ internal static partial class Program
             CheckLinkChannel();
             CheckCommands();
             CheckFormatPreview();
+            CheckPropertyLists();
             CheckFilePreviews(Path.Combine(temp, "preview"));
             CheckVectorRendering(args.Contains("--screenshots"));
             CheckSnapshots(Path.Combine(temp, "snapshots"));

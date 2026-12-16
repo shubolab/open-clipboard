@@ -72,6 +72,13 @@
   <img id="alphaSource" width="192" height="72" alt="透明度测试图 0、128、255">
   <img id="secondSource" width="216" height="84" alt="顺序测试图 216 × 84">
   <p>依次复制两张图。回到富文本区，按列表顺序逐张粘贴，核对下方事件间隔和图片顺序。</p>
+  <p><label for="plistSource">属性列表 XML</label></p>
+  <textarea readonly id="plistSource" rows="3" spellcheck="false">&lt;plist version="1.0"&gt;&lt;dict&gt;
+&lt;key&gt;title&lt;/key&gt;&lt;string&gt;OC-WIN-621-65 星光 🌟&lt;/string&gt;
+&lt;key&gt;tags&lt;/key&gt;&lt;array&gt;&lt;string&gt;远山&lt;/string&gt;&lt;string&gt;湖畔&lt;/string&gt;&lt;/array&gt;
+&lt;key&gt;pinned&lt;/key&gt;&lt;true/&gt;&lt;key&gt;bytes&lt;/key&gt;&lt;data&gt;AQI=&lt;/data&gt;
+&lt;/dict&gt;&lt;/plist&gt;</textarea>
+  <button id="selectPlist">选中属性列表 XML</button>
 </section>
 <script>
   const $ = id => document.getElementById(id);
@@ -148,6 +155,7 @@
   $('selectLines').onclick = () => getSelection().selectAllChildren($('lines'));
   $('selectBookmarks').onclick = () => getSelection().selectAllChildren($('bookmarks'));
   $('selectHex').onclick = () => { $('hexSource').focus(); $('hexSource').select(); };
+  $('selectPlist').onclick = () => { $('plistSource').focus(); $('plistSource').select(); };
   // Exercise the browser's own Copy image and paste commands. Only
   // sample the fixed-size test image after the user actually pastes.
   const sample = document.createElement('canvas');

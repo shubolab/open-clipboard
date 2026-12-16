@@ -25,6 +25,7 @@
       <LogicalName>OpenClipboard.Notes.%(Filename).md</LogicalName>
     </EmbeddedResource>
     <Reference Include="System.Drawing"/>
+    <Reference Include="System.Numerics"/>
     <Reference Include="System.Windows.Forms"/>
     <Reference Include="System.Security"/>
     <Reference Include="System.Runtime.Serialization"/>

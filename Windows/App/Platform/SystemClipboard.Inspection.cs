@@ -97,6 +97,10 @@ internal static partial class SystemClipboard
         finally { CloseClipboard(); }
         token.ThrowIfCancellationRequested();
         var preview = FormatPreview.Create(format, bytes, size, token);
+        // Decoding an XML value must not hide a rule that matched the
+        // original text. Do not retain either excerpt when access fails.
+        if (preview.Structured && format.Text && preferences.Rules.Any(r => r.Enabled))
+            CheckRules(preferences, index, FormatPreview.Create(format, bytes, size, token, parseList: false));
         CheckRules(preferences, index, preview);
         token.ThrowIfCancellationRequested();
         return preview;
@@ -106,11 +110,21 @@ internal static partial class SystemClipboard
     {
         ulong size = GlobalSize(handle).ToUInt64();
         if (size == 0) throw new InvalidDataException("这个格式没有可读取的字节。");
-        int limit = (format.Image || format.Pdf) && size > (ulong)format.Limit ? FormatPreview.HexLimit : format.Limit;
+        int limit = (format.Image || format.Pdf || format.Plist) && size > (ulong)format.Limit ? FormatPreview.HexLimit : format.Limit;
         var prefix = new byte[(int)Math.Min((ulong)limit, size)];
         IntPtr pointer = GlobalLock(handle);
         if (pointer == IntPtr.Zero) throw new Win32Exception();
-        try { Marshal.Copy(pointer, prefix, 0, prefix.Length); }
+        try
+        {
+            Marshal.Copy(pointer, prefix, 0, prefix.Length);
+            // Inspect only a short signature on the clipboard. Copy more
+            // bytes solely for a bounded property list, parse after unlock.
+            if (format.DetectList && size > (ulong)prefix.Length && size <= PropertyList.Limit && PropertyList.Signature(prefix))
+            {
+                prefix = new byte[(int)size];
+                Marshal.Copy(pointer, prefix, 0, prefix.Length);
+            }
+        }
         finally { GlobalUnlock(handle); }
         return (size, prefix);
     }

@@ -22,6 +22,10 @@ internal sealed class ClipFormat(uint id, string name)
     public bool Image => Vector || RasterType != RasterKind.Unknown;
     public bool Pdf => Id is >= 0xc000 and <= 0xffff && PdfData.Format(Name) != null;
     public bool Files => Id == 15;
+    internal bool Plist { get; } = id is >= 0xc000 and <= 0xffff &&
+        Array.Exists(PropertyList.Names, n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
+    internal bool DetectList => !Files && !Image && !Pdf && !Url &&
+        (Id is 1 or 7 or 13 || Id is >= 0xc000 and <= 0xffff && (!Text || Name is "text/plain" or "UTF8_STRING"));
     public bool Url => Id is >= 0xc000 and <= 0xffff && Name is "UniformResourceLocator" or "UniformResourceLocatorW" or "text/uri-list";
     public bool Text => Id is 1 or 7 or 13 || Name is "HTML Format" or "Rich Text Format" or
         "UniformResourceLocator" or "UniformResourceLocatorW" or "text/plain" or "UTF8_STRING" or "text/html" or
@@ -32,9 +36,10 @@ internal sealed class ClipFormat(uint id, string name)
     public string Icon => Image ? "Image" : Files ? "Files" : Pdf ? "Pdf" : Url ? "Link" : Text ? "Text" : "Database";
     public string Category => Pdf ? "PDF" : Vector ? "SVG" : Image ? "图像" : Files ? "文件列表" : Id == 16 ? "区域设置" :
         Url ? "网址" : Name is "HTML Format" or "text/html" ? "HTML" : Name is "Rich Text Format" or "text/rtf" or "application/rtf" ? "RTF" :
-        Text ? "文本" : Memory ? "二进制" : "系统对象";
+        Text ? "文本" : Plist ? "属性列表" : Memory ? "二进制" : "系统对象";
     public string Label => Category + "  ·  " + Code;
-    public int Limit => Pdf ? PdfData.Limit : Vector ? SvgDocument.Limit + 64 : Image ? FormatPreview.ImageLimit : Files || Text ? FormatPreview.TextLimit : FormatPreview.HexLimit;
+    public int Limit => Pdf ? PdfData.Limit : Vector ? SvgDocument.Limit + 64 : Image ? FormatPreview.ImageLimit :
+        Plist ? PropertyList.Limit : Files || Text ? FormatPreview.TextLimit : FormatPreview.HexLimit;
 }
 
 internal sealed class FormatPreview
@@ -52,6 +57,7 @@ internal sealed class FormatPreview
     public byte[]? PdfBytes { get; private set; }
     public string? Note { get; }
     public bool HexOnly => Picture == null && Text == null && !Paged;
+    internal bool Structured { get; private set; }
 
     private FormatPreview(ClipFormat format, ulong size, byte[] bytes, string? text, BitmapSource? picture, string? note)
     {
@@ -64,7 +70,7 @@ internal sealed class FormatPreview
     }
 
     public static FormatPreview Create(ClipFormat format, byte[] data, ulong? allocation = null,
-        CancellationToken token = default)
+        CancellationToken token = default, bool parseList = true)
     {
         token.ThrowIfCancellationRequested();
         ulong size = allocation ?? (ulong)data.Length;
@@ -72,6 +78,17 @@ internal sealed class FormatPreview
         string[] files = [];
         BitmapSource? picture = null;
         if (size == 0 || data.Length == 0) throw new InvalidDataException("这个格式没有可读取的数据。");
+        if (parseList && (format.Plist || format.DetectList && PropertyList.Signature(data)))
+        {
+            bool binary = PropertyList.Binary(data);
+            bool large = size > PropertyList.Limit;
+            if (!large && size == (ulong)data.Length && PropertyList.Preview(data, token) is { } contents)
+                return new FormatPreview(format, size, data, contents, null, binary ? "属性列表  ·  二进制" : "属性列表  ·  XML")
+                    { Structured = true };
+            if (!format.Text || binary)
+                return new FormatPreview(format, size, data, null, null, large
+                    ? "属性列表超过 256 KiB，仅显示十六进制摘录" : "无法解析属性列表，仅显示十六进制摘录");
+        }
         if (format.Pdf)
         {
             if (size > PdfData.Limit) note = "PDF 超过 16 MiB，仅显示十六进制摘录";

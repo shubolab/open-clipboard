@@ -169,6 +169,7 @@ internal static partial class Program
         SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [custom] = new byte[8200] }, SystemClipboard.Sequence);
         var raw = Read(SystemClipboard.Inspect(prefs), "Open Clipboard Example");
         Check(raw.HexOnly && raw.Hex.Split('\n').Length == 256 && raw.Size >= 8200, "unknown format reads bounded prefix");
+        CheckNativePropertyList(owner);
         Check(SystemClipboard.Describe(SystemClipboard.NativeFormats(rich)).Select(f => f.Name).SequenceEqual(
             new[] { "HTML Format", "Rich Text Format", "CF_UNICODETEXT" }), "record formats match native clipboard");
         var saved = new StoredFormats(rich);

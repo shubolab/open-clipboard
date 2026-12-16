@@ -32,6 +32,8 @@ internal static partial class SystemClipboard
         {
             new(DropFiles, "CF_HDROP"), new(UnicodeText, "CF_UNICODETEXT"), new(Html, "HTML Format"),
             new(Rtf, "Rich Text Format"),
+            new(PlainMime, "text/plain"), new(Utf8String, "UTF8_STRING"), new(HtmlMime, "text/html"),
+            new(RtfMime, "text/rtf"), new(RtfApplication, "application/rtf"),
             new(1, "CF_TEXT"), new(WebUrl, "UniformResourceLocatorW"),
             new(RegisterClipboardFormat("UniformResourceLocator"), "UniformResourceLocator"),
             new(RegisterClipboardFormat("text/uri-list"), "text/uri-list")
@@ -39,6 +41,7 @@ internal static partial class SystemClipboard
         formats.AddRange(PdfFormats);
         formats.AddRange(ImageFormats);
         formats.AddRange(VectorFormats);
+        foreach (string name in PropertyList.Names) formats.Add(new ClipFormat(RegisterClipboardFormat(name), name));
         foreach (var format in formats)
         {
             try
@@ -60,7 +63,7 @@ internal static partial class SystemClipboard
                 // the original. Other representations can still be inspected.
             }
         }
-        if (snapshot.Formats.Length == 0) throw new InvalidDataException("请拖入文本、图片或文件。");
+        if (snapshot.Formats.Length == 0) throw new InvalidDataException("请拖入文本、图片、文件或属性列表。");
         return snapshot;
     }
 

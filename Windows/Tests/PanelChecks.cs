@@ -43,6 +43,21 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--plist"))
+        {
+            using var sandbox = History.Demo(Examples.Create(DateTime.Now));
+            var host = new MainWindow(sandbox, worker)
+            {
+                Left = -22000, Top = -22000, ShowActivated = false, ShowInTaskbar = false,
+                WindowStartupLocation = WindowStartupLocation.Manual
+            };
+            host.Show();
+            CheckInspectorWindow(host, sandbox, screenshots, path);
+            host.Hide();
+            host.Disconnect();
+            host.Close();
+            return;
+        }
         if (options.Contains("--thumbnails"))
         {
             CheckFileThumbnails(worker, screenshots);

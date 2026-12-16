@@ -151,7 +151,7 @@ public partial class InspectorWindow : Window
         }
         // Explorer publishes shell bookkeeping before CF_HDROP. Keep the
         // native order and numbers but start on a previewable representation.
-        int first = Array.FindIndex(formats, f => f.Files || f.Pdf || f.Text || f.Image);
+        int first = Array.FindIndex(formats, f => f.Files || f.Pdf || f.Text || f.Image || f.Plist);
         Formats.SelectedIndex = first >= 0 ? first : Math.Max(0, Array.FindIndex(formats, f => f.Memory));
         Formats.ScrollIntoView(Formats.SelectedItem);
         if (IsActive) Formats.Focus();
