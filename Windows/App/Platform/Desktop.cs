@@ -38,15 +38,9 @@ internal sealed class Desktop : IDisposable
 
     private IntPtr Message(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (PanelPlacement.ResizeComplete(message, ref resizing)) Resized?.Invoke();
         switch (message)
         {
-            case 0x0214: // WM_SIZING is sent only during interactive resizes.
-                resizing = true;
-                break;
-            case 0x0232 when resizing: // WM_EXITSIZEMOVE
-                resizing = false;
-                Resized?.Invoke();
-                break;
             case 0x0021: // WM_MOUSEACTIVATE, before the previous control loses focus.
                 Activating?.Invoke(Foreground);
                 break;

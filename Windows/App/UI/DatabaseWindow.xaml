@@ -225,6 +225,7 @@
           <DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="16,8,12,8">
               <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="DismissPreview" ToolTip="关闭预览  Esc"><ui:Symbol Kind="Close" Width="16"/></Button>
+              <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="DetachClicked" ToolTip="在独立窗口预览  Ctrl+Shift+P"><ui:Symbol Kind="Detach"/></Button>
               <TextBlock x:Name="InspectorTitle" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </DockPanel>
             <ContentControl x:Name="PreviewContent" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>

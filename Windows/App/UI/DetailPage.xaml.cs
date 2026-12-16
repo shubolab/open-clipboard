@@ -18,6 +18,7 @@ public partial class DetailPage : UserControl
     private bool autoSelected;
     internal bool HasManualSelection => !autoSelected && Body.SelectionLength > 0;
     internal long? ItemId { get; }
+    internal string? Digest { get; }
     internal bool Paged => sections.Count > 1;
     internal bool Editing { get; }
     internal bool Dirty => Editing && Body.Text != initial;
@@ -29,15 +30,21 @@ public partial class DetailPage : UserControl
     internal event Action<string, bool>? OpenRequested;
     internal string? CurrentTarget => targets?.Values[current];
 
-    internal DetailPage(Row? row, bool editing)
+    internal void UpdateInfo(Row? row)
     {
-        InitializeComponent();
-        ItemId = row?.Clip.Id;
-        Editing = editing;
         Summary.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
         Info.Text = row == null ? "" : row.Clip.Title == "" ? row.Meta : row.Clip.Title + "  ·  " + row.Meta;
         Info.ToolTip = Info.Text;
         When.Text = row?.Date ?? "";
+    }
+
+    internal DetailPage(Row? row, bool editing, DetailPage? from = null)
+    {
+        InitializeComponent();
+        ItemId = row?.Clip.Id;
+        Digest = row?.Clip.Digest;
+        Editing = editing;
+        UpdateInfo(row);
         Body.IsReadOnly = !editing;
         if (!editing && row?.Targets is { Count: > 0 }) targets = row.Targets;
         sections = targets == null ? new TextSections(row?.Clip.Text ?? "", !editing) : new TextSections(targets.Values);
@@ -54,7 +61,20 @@ public partial class DetailPage : UserControl
             PickerSymbol.Visibility = Visibility.Collapsed;
             PageChoice.IsHitTestVisible = false;
         }
-        Display(targets?.Best ?? 0);
+        // Copy only view coordinates. A pinned window must not hold onto the
+        // original inspector or its parent after it has been closed.
+        bool resume = !editing && from != null && from.ItemId == ItemId && from.Digest == Digest;
+        int start = resume ? from!.Body.SelectionStart : 0;
+        int length = resume ? from!.Body.SelectionLength : 0;
+        double offset = resume ? from!.Body.VerticalOffset : 0;
+        bool automatic = resume && from!.autoSelected;
+        if (resume)
+        {
+            int page = from!.current;
+            Display(page, sections.Start(page) + start + length);
+            Matches.Visibility = from.Matches.Visibility;
+        }
+        else Display(targets?.Best ?? 0);
         Body.SelectionChanged += (_, _) => autoSelected = false;
         initial = Body.Text;
         terms = !editing && row != null ? row.Terms : [];
@@ -85,6 +105,12 @@ public partial class DetailPage : UserControl
             if (Body.IsVisible) Body.Focus();
             else { Focusable = true; Focus(); }
             if (Editing) Body.CaretIndex = Body.Text.Length;
+            else if (resume)
+            {
+                Body.Select(start, length);
+                autoSelected = automatic;
+                Body.ScrollToVerticalOffset(offset);
+            }
             else Jump(false);
         };
     }

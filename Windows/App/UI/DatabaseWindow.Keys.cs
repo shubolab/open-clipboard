@@ -39,6 +39,8 @@ public partial class DatabaseWindow
         else if (ctrl && key == Key.Z && removed != null && confirming == null)
         { if (!e.IsRepeat) ActionClicked(sender, e); }
         else if (ctrl && key == Key.P && SelectedOrMany()) { if (!e.IsRepeat) SetMembership(Filter.Pinned); }
+        else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.P && Selected != null)
+        { if (!e.IsRepeat) DetachClicked(sender, e); }
         else if (ctrl && key == Key.M && SelectedOrMany()) { if (!e.IsRepeat) MembersClicked(sender, e); }
         else if (ctrl && key == Key.C && detail?.HasManualSelection != true) { if (!e.IsRepeat) Copy(false); }
         else if (ctrl && key == Key.S && Selected != null) { if (!e.IsRepeat) panel.ExportItem(Selected.Row, this); }

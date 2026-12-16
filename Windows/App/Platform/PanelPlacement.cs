@@ -32,6 +32,46 @@ internal static class PanelPlacement
 
     public static string Device(IntPtr panel) => Screen.FromHandle(panel).DeviceName;
 
+    internal static bool ResizeComplete(int message, ref bool resizing)
+    {
+        if (message == 0x0214) resizing = true; // WM_SIZING, only on interactive resizes.
+        if (message != 0x0232 || !resizing) return false; // WM_EXITSIZEMOVE
+        resizing = false;
+        return true;
+    }
+
+    internal static Rectangle Beside(Rectangle area, Size size, Rectangle owner, int index)
+    {
+        var rect = Calculate(area, size, Point.Empty, false);
+        int cascade = Math.Max(0, index) % 7 * 24;
+        int left = area.Left + Gap, right = area.Right - rect.Width - Gap;
+        bool placeRight = area.Right - owner.Right >= owner.Left - area.Left;
+        int x = placeRight ? Math.Min(right, owner.Right + Gap) - cascade
+            : Math.Max(left, owner.Left - Gap - rect.Width) + cascade;
+        rect.X = Math.Max(left, Math.Min(right, x));
+        int min = area.Top + Gap, max = area.Bottom - Gap - rect.Height;
+        int y = Math.Min(max, Math.Max(min, owner.Top));
+        rect.Y = Math.Max(min, Math.Min(max, max - y >= cascade ? y + cascade : y - cascade));
+        return rect;
+    }
+
+    private static double Scale(Rectangle area)
+    {
+        var monitor = MonitorFromPoint(new Point(area.Left, area.Top), 2);
+        return GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1;
+    }
+
+    public static void PlacePreview(IntPtr window, IntPtr origin, WindowLayout layout, int index)
+    {
+        if (origin == IntPtr.Zero || !GetWindowRect(origin, out var owner)) return;
+        var area = Screen.FromHandle(origin).WorkingArea;
+        var scale = Scale(area);
+        var (width, height) = layout.PreviewSize;
+        var size = new Size((int)Math.Round(width * scale), (int)Math.Round(height * scale));
+        var rect = Beside(area, size, Rectangle.FromLTRB(owner.Left, owner.Top, owner.Right, owner.Bottom), index);
+        SetWindowPos(window, IntPtr.Zero, rect.X, rect.Y, rect.Width, rect.Height, 0x14);
+    }
+
     public static void Apply(IntPtr panel, IntPtr target, WindowLayout layout, bool standalone, bool nearPointer, bool keepPosition)
     {
         var cursor = Cursor.Position;
@@ -39,8 +79,7 @@ internal static class PanelPlacement
         var area = screen.WorkingArea;
         if (keepPosition && GetWindowRect(panel, out var old) &&
             area.Contains(Rectangle.FromLTRB(old.Left, old.Top, old.Right, old.Bottom))) return;
-        var monitor = MonitorFromPoint(new Point(area.Left, area.Top), 2);
-        double scale = GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 ? dpi / 96.0 : 1;
+        double scale = Scale(area);
         var (width, height) = layout.Desired(screen.DeviceName, standalone, area.Height / scale);
         var requested = new Size((int)Math.Round(width * scale), (int)Math.Round(height * scale));
         var rect = Calculate(area, requested, cursor, nearPointer);

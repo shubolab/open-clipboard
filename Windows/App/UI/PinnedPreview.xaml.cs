@@ -1,0 +1,132 @@
+using System;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using OpenClipboard.Core;
+using OpenClipboard.Platform;
+
+namespace OpenClipboard.UI;
+
+public partial class PinnedPreview : Window
+{
+    private readonly MainWindow panel;
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(2.6) };
+    private CancellationTokenSource? copying;
+    private bool closed, resizing;
+    private Row row;
+    internal DetailPage Detail { get; }
+    internal event Action<double, double>? SizeSaved;
+
+    internal PinnedPreview(MainWindow panel, Row row, DetailPage? from)
+    {
+        this.panel = panel;
+        this.row = row;
+        InitializeComponent();
+        Number.Text = "#" + row.Clip.Id;
+        Title = "独立预览 " + Number.Text + " · Open Clipboard";
+        Detail = new DetailPage(row, false, from);
+        Detail.Edit.Visibility = Visibility.Collapsed;
+        Detail.TakeRequested += (plain, _) => Copy(plain);
+        Detail.ConvertRequested += format => Copy(true, format);
+        Detail.ExportRequested += () => panel.ExportItem(this.row, this);
+        Detail.OpenRequested += (value, file) => panel.OpenTarget(this.row, value, file, this);
+        Host.Content = Detail;
+        SetPin();
+        timer.Tick += (_, _) => { timer.Stop(); Toast.Visibility = Visibility.Collapsed; };
+        SourceInitialized += (_, _) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(Message);
+        Closed += (_, _) =>
+        {
+            closed = true;
+            timer.Stop();
+            copying?.Cancel();
+            Detail.Picture.Source = null;
+        };
+        if (row.Clip.Kind == Kind.Image) Loaded += LoadPicture;
+    }
+
+    private async void LoadPicture(object sender, RoutedEventArgs e)
+    {
+        Loaded -= LoadPicture;
+        try
+        {
+            var picture = await panel.LoadPicture(row.Clip);
+            if (!closed) Detail.ShowImage(picture);
+        }
+        catch (Exception error) { Notice(MainWindow.FailureMessage(error)); }
+    }
+
+    private IntPtr Message(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (PanelPlacement.ResizeComplete(message, ref resizing) && WindowState == WindowState.Normal && !closed)
+            SizeSaved?.Invoke(ActualWidth, ActualHeight);
+        return IntPtr.Zero;
+    }
+
+    internal void Refresh(Core.Clip? item)
+    {
+        if (closed) return;
+        if (item == null || item.Digest != row.Clip.Digest) { Close(); return; }
+        if (item == row.Clip) return;
+        row = new Row(item, row.Terms, DateTime.Now);
+        Detail.UpdateInfo(row);
+    }
+
+    internal void Notice(string message)
+    {
+        if (closed) return;
+        timer.Stop();
+        Feedback.Text = message;
+        Toast.Visibility = Visibility.Visible;
+        timer.Start();
+    }
+
+    private async void Copy(bool plain, OutputFormat? style = null)
+    {
+        if (closed || copying != null) return;
+        using var source = copying = new CancellationTokenSource();
+        try
+        {
+            await panel.CopyLibrary([row.Clip], plain, style, source.Token, original: !plain);
+            Notice(style is OutputFormat output ? "已复制 · " + TextOutput.Label(output)
+                : plain && row.Clip.HasFormatting ? "已复制纯文本" : "已复制");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { Notice(MainWindow.FailureMessage(error)); }
+        finally { copying = null; }
+    }
+
+    private void SetPin()
+    {
+        if (Topmost) Stay.SetResourceReference(BackgroundProperty, "AccentSoft"); else Stay.ClearValue(BackgroundProperty);
+        Stay.SetResourceReference(ForegroundProperty, Topmost ? "Accent" : "Secondary");
+        Stay.ToolTip = Topmost ? "取消窗口置顶" : "窗口置顶";
+    }
+
+    private void ToggleTop(object sender, RoutedEventArgs e) { Topmost = !Topmost; SetPin(); }
+    private void MinimizeClicked(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void CloseClicked(object sender, RoutedEventArgs e) => Close();
+
+    private void OnKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var mods = Keyboard.Modifiers;
+        bool ctrl = mods == ModifierKeys.Control;
+        bool shifted = mods == (ModifierKeys.Control | ModifierKeys.Shift);
+        bool shift = mods == ModifierKeys.Shift;
+        bool bare = mods == ModifierKeys.None;
+        if (key == Key.Escape || ctrl && key == Key.W) { if (!e.IsRepeat) Close(); }
+        else if (key == Key.C && (shifted || ctrl && !Detail.HasManualSelection) ||
+                 key == Key.Enter && (bare || shift) && Keyboard.FocusedElement is not Button)
+        { if (!e.IsRepeat) Copy(shifted || shift); }
+        else if (ctrl && key == Key.S) { if (!e.IsRepeat) Detail.ExportItem(); }
+        else if (ctrl && key == Key.O) { if (!e.IsRepeat) Detail.OpenTarget(); }
+        else if (key == Key.F3 && (bare || shift) || key == Key.G && (ctrl || shifted)) Detail.Jump(shift || shifted);
+        else if (bare && key is Key.Left or Key.Right && Detail.Paged) Detail.Flip(key == Key.Left ? -1 : 1);
+        else return;
+        e.Handled = true;
+    }
+}

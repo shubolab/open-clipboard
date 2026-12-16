@@ -186,7 +186,11 @@ public partial class DatabaseWindow
             if (Ready && selected.SequenceEqual(Chosen())) run();
             else Notice("选区已变化，请重新打开菜单。");
         }, key, danger);
-        if (selected.Length == 1) Add("预览记录", ShowPreview, "Space");
+        if (selected.Length == 1)
+        {
+            Add("预览记录", ShowPreview, "Space");
+            Add("在独立窗口预览", () => DetachClicked(this, new RoutedEventArgs()), "Ctrl+Shift+P");
+        }
         Add("复制", () => Copy(false), "Ctrl+C");
         Add(selected.All(r => r.Clip.Pinned) ? "取消置顶" : "置顶", () => SetMembership(Filter.Pinned), "Ctrl+P");
         Add("调整分组…", () => MembersClicked(Membership, new RoutedEventArgs()), "Ctrl+M");
@@ -218,6 +222,11 @@ public partial class DatabaseWindow
     }
     private void PreviewClicked(object sender, RoutedEventArgs e) => ShowPreview();
     private void DismissPreview(object sender, RoutedEventArgs e) => HidePreview();
+    private void DetachClicked(object sender, RoutedEventArgs e)
+    {
+        if (Ready && Selected != null)
+            panel.PinPreview(Selected.Row, this, PreviewContent.Content as DetailPage);
+    }
 
     private void HidePreview()
     {

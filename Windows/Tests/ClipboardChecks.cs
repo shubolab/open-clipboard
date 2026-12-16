@@ -314,10 +314,30 @@ internal static partial class Program
         io.Run(() => true).Wait();
         Pump();
         Check(Clipboard.GetText() == text && history.Items.Length == 5, "copied original, not a preview segment");
-        panel.ShowHistory();
         WaitFor(() => panel.List.IsHitTestVisible, "long record action finishes");
+        page.Body.Select(44, 8);
+        panel.Detach.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Pump();
+        var preview = panel.GetPreview(row);
+        Check(preview.IsVisible && preview.Topmost && panel.Page.Content == null &&
+            preview.Detail.Position.Text == "第 2 / 3 段" && preview.Detail.Body.SelectionStart == 44 &&
+            preview.Detail.Body.SelectionLength == 8 && preview.Detail.HasManualSelection, "detach keeps manual selection and page");
+        panel.PinPreview(row);
+        Pump();
+        Check(panel.GetPreview(row) == preview && preview.Detail.Position.Text == "第 2 / 3 段",
+            "opening the same entry again reuses its existing preview");
+        panel.Close();
+        Pump();
+        Check(!panel.IsVisible && preview.IsVisible, "independent preview outlives its browser");
+        sequence = SystemClipboard.Sequence;
+        preview.Detail.Take(false, copy: true);
+        WaitFor(() => SystemClipboard.Sequence != sequence && preview.Toast.IsVisible, "copy from detached page");
+        Check(Clipboard.GetText() == text && history.Items.Length == 5 && !panel.IsVisible,
+            "detached copy preserves complete contents without showing history");
+        panel.Open();
+        WaitFor(() => panel.List.IsHitTestVisible, "reopen before removing independent preview");
         panel.HandleAction("Delete", row);
-        WaitFor(() => panel.List.Items.Count == 4, "remove long preview fixture");
+        WaitFor(() => panel.List.Items.Count == 4 && !preview.IsVisible, "deletion closes orphaned previews");
     }
 
     private static void CheckSession(MainWindow panel, History history, SerialWorker io)

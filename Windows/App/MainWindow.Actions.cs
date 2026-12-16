@@ -41,17 +41,20 @@ public partial class MainWindow
     {
         items = currentItems;
         database?.Update(currentItems, currentGroups);
+        RefreshPreviews();
         if (groups == currentGroups) return;
         groups = currentGroups;
         filter = ActiveGroup.Key;
         BuildTabs();
     }
 
+    internal static string FailureMessage(Exception error) => error is IOException or InvalidOperationException or InvalidDataException
+        ? error.Message : "操作失败，请重试或检查本地存储。";
+
     private void ShowFailure(Exception error)
     {
         if (exiting || error is OperationCanceledException) return;
-        Notice(error is IOException or InvalidOperationException or InvalidDataException
-            ? error.Message : "操作失败，请重试或检查本地存储。");
+        Notice(FailureMessage(error));
     }
 
     private async void Capture(uint sequence, bool manual)
@@ -81,8 +84,7 @@ public partial class MainWindow
                 return;
             }
             if (ignoredSequence == sequence) ignoredSequence = null;
-            items = snapshot;
-            database?.Update(items, groups);
+            ApplySnapshot(snapshot, groups);
             ++revision;
             if (IsVisible) Refresh(!Multiple && List.SelectedIndex <= 0 ? null : SelectedId);
             if (manual) Notice($"已保存 {count} 条" + (skipped > 0 ? $"，跳过 {skipped} 条" : ""));
@@ -135,8 +137,7 @@ public partial class MainWindow
                 return (written, history.Items);
             });
             if (exiting) return;
-            items = result.Items;
-            database?.Update(items, groups);
+            ApplySnapshot(result.Items, groups);
             if (token.IsCancellationRequested) return;
             if (!copyOnly && (destination != null || !Topmost))
             {
@@ -262,6 +263,7 @@ public partial class MainWindow
             case "CopyPlain": Confirm(row, true, true); break;
             case "CopyOriginal": Confirm(row, true, false); break;
             case "Preview": Detail(row, false); break;
+            case "Detach": PinPreview(row); break;
             case "Open": ChooseTarget(row); break;
             case "Save": ExportItem(row); break;
             case "Title": Rename(row); break;
@@ -382,6 +384,7 @@ public partial class MainWindow
             AddFormats(menu, row, Run);
             menu.Items.Add(new Separator());
             Add("查看详情", "Preview", "Space");
+            Add("在独立窗口预览", "Detach", "Ctrl+Shift+P");
             if (row.Targets is { Count: > 0 } targets)
                 Add((targets.Files ? "定位文件" : "浏览器打开") + (targets.Count > 1 ? "…" : ""), "Open", "Ctrl+O");
             Add(row.Clip.Kind == Kind.Image ? "保存图片…" : "保存文本…", "Save", "Ctrl+S");
@@ -486,6 +489,7 @@ public partial class MainWindow
                 if (key == Key.F3 && (mods == ModifierKeys.None || shift) || key == Key.G && (ctrl || ctrlShift))
                     detail.Jump(shift || ctrlShift);
                 else if (ctrl && key == Key.E) detail.EditItem();
+                else if (ctrlShift && key == Key.P) { if (!e.IsRepeat) DetachDetail(); }
                 else if (ctrl && key == Key.O) { if (!e.IsRepeat) detail.OpenTarget(); }
                 else if (ctrl && key == Key.S) { if (!e.IsRepeat) detail.ExportItem(); }
                 else if (mods != ModifierKeys.None) return;
@@ -573,6 +577,7 @@ public partial class MainWindow
         {
             if (!e.IsRepeat) SelectOrDefer(ctrlShift ? Pick.CopyPlain : Pick.Copy);
         }
+        else if (ctrlShift && key == Key.P && Selected != null && !Multiple) { if (!e.IsRepeat) HandleAction("Detach", Selected); }
         else if (ctrl && key == Key.P && Selected != null && !e.IsRepeat) HandleAction("Pin", Selected);
         else if (ctrl && key == Key.T && Selected != null) HandleAction("Title", Selected);
         else if (ctrl && key == Key.E && Selected != null) HandleAction("Edit", Selected);

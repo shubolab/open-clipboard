@@ -22,11 +22,27 @@ internal sealed class WindowLayout
     [DataMember] private Size[] sizes = [];
     [DataMember] public string LastGroup { get; private set; } = "";
     [DataMember] public bool HideSidebar { get; private set; }
+    [DataMember] private double previewWidth;
+    [DataMember] private double previewHeight;
 
     public WindowLayout With(string? group = null, bool? hideSidebar = null) => new()
     {
-        LastGroup = group ?? LastGroup, HideSidebar = hideSidebar ?? HideSidebar, sizes = sizes ?? []
+        LastGroup = group ?? LastGroup, HideSidebar = hideSidebar ?? HideSidebar, sizes = sizes ?? [],
+        previewWidth = previewWidth, previewHeight = previewHeight
     };
+
+    public (double Width, double Height) PreviewSize =>
+        previewWidth is >= 366 and <= 16384 && previewHeight is >= 350 and <= 16384
+            ? (previewWidth, previewHeight) : (490, 496);
+
+    public WindowLayout WithPreview(double width, double height)
+    {
+        if (width is not (>= 366 and <= 16384) || height is not (>= 350 and <= 16384) ||
+            (width, height) == PreviewSize) return this;
+        var next = With();
+        (next.previewWidth, next.previewHeight) = (width, height);
+        return next;
+    }
 
     public WindowLayout Resized(string device, bool standalone, double width, double height)
     {

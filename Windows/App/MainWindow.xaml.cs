@@ -145,8 +145,7 @@ public partial class MainWindow : Window
             {
                 var snapshot = await worker.Run(() => history.Prune(DateTime.UtcNow) ? history.Items : null);
                 if (exiting || snapshot == null) return;
-                items = snapshot;
-                database?.Update(items, groups);
+                ApplySnapshot(snapshot, groups);
                 if (IsVisible) Refresh(SelectedId);
             }
             catch (Exception error) { ShowFailure(error); }
@@ -192,6 +191,7 @@ public partial class MainWindow : Window
     internal void Disconnect()
     {
         exiting = true;
+        foreach (var preview in previews.Values.ToArray()) preview.Close();
         database?.Stop();
         pending?.Cancel();
         searchToken?.Cancel();

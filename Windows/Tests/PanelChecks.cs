@@ -333,6 +333,7 @@ internal static partial class Program
         panel.Search.Clear();
         CheckGroupUi(panel, history, Render);
         CheckDatabaseUi(panel, history, screenshots);
+        CheckPreviews(panel, history, screenshots);
         panel.Hide();
         panel.Disconnect();
         panel.Close();

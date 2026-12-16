@@ -17,6 +17,7 @@ public sealed class Symbol : Control
         ["Maximize"] = Icon("M5 4 H19 Q20 4 20 5 V19 Q20 20 19 20 H5 Q4 20 4 19 V5 Q4 4 5 4 Z"),
         ["Restore"] = Icon("M8 8 V4 Q8 3 9 3 H20 Q21 3 21 4 V15 Q21 16 20 16 H16 M4 8 H15 Q16 8 16 9 V20 Q16 21 15 21 H4 Q3 21 3 20 V9 Q3 8 4 8 Z"),
         ["Expand"] = Icon("M3 10 V5 Q3 3 5 3 H10 M14 3 H19 Q21 3 21 5 V10 M21 14 V19 Q21 21 19 21 H14 M10 21 H5 Q3 21 3 19 V14"),
+        ["Detach"] = Icon("M10 4 H5 Q3 4 3 6 V19 Q3 21 5 21 H18 Q20 21 20 19 V14 M14 3 H21 V10 M21 3 L10 14"),
         ["Collapse"] = Icon("M9 3 V9 H3 M15 3 V9 H21 M21 15 H15 V21 M3 15 H9 V21"),
         ["Sidebar"] = Icon("M5 4 H19 Q22 4 22 7 V17 Q22 20 19 20 H5 Q2 20 2 17 V7 Q2 4 5 4 Z M9 4 V20"),
         ["Clock"] = Icon("M22 12 A10 10 0 1 0 2 12 A10 10 0 1 0 22 12 M12 6 V12 L16 14"),

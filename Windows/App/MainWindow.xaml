@@ -27,6 +27,9 @@
             <Button x:Name="NextRecord" Style="{StaticResource Icon}" Click="NextRecordClicked" Focusable="False" ToolTip="下一条  ↓">
               <ui:Symbol Kind="Down"/>
             </Button>
+            <Button x:Name="Detach" Style="{StaticResource Icon}" Click="DetachClicked" Focusable="False" ToolTip="在独立窗口预览  Ctrl+Shift+P">
+              <ui:Symbol Kind="Detach"/>
+            </Button>
           </StackPanel>
           <Button x:Name="NewButton" Style="{StaticResource Icon}" Click="NewClicked" ToolTip="新建文本或分组">
             <ui:Symbol Kind="Add" Width="20" Height="20"/>

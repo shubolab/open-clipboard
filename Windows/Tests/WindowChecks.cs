@@ -4,6 +4,9 @@ using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using OpenClipboard.Core;
 using OpenClipboard.Platform;
 using OpenClipboard.UI;
@@ -12,6 +15,44 @@ namespace OpenClipboard.Tests;
 
 internal static partial class Program
 {
+    private static void CheckPreviews(MainWindow panel, History history, bool screenshots)
+    {
+        PinnedPreview Offscreen(Row row)
+        {
+            var view = panel.GetPreview(row);
+            view.Left = view.Top = -24000;
+            view.ShowActivated = view.ShowInTaskbar = false;
+            view.Show();
+            Pump();
+            return view;
+        }
+
+        var imageRow = panel.List.Items.Cast<Row>().Single(r => r.Clip.Kind == Kind.Image);
+        var colorRow = panel.List.Items.Cast<Row>().Single(r => r.Clip.Kind == Kind.Color);
+        var image = Offscreen(imageRow);
+        var color = Offscreen(colorRow);
+        WaitFor(() => image.Detail.Picture.Source is BitmapSource { PixelWidth: 1280 }, "detached preview renders the original image");
+        Check(image.IsVisible && color.IsVisible && color.Detail.HexCode.Text == "#7164E8" && image.Detail.Edit.Visibility == Visibility.Collapsed,
+            "separate interactive windows for pictures and color samples");
+        if (screenshots)
+        {
+            var bitmap = new RenderTargetBitmap((int)image.Surface.ActualWidth, (int)image.Surface.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(image.Surface);
+            File.WriteAllBytes(".build/previews/detached.png", Pictures.AsPng(bitmap));
+        }
+        color.Stay.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!color.Topmost && image.Topmost, "toggle always-on-top on just one preview");
+        KeyDown(image, Key.Escape);
+        Check(!image.IsVisible && image.Detail.Picture.Source == null && color.IsVisible, "closing a preview releases its image only");
+        var clip = colorRow.Clip;
+        var change = panel.ModifyLibrary(store => { store.Rename(clip.Id, "品牌紫"); return true; });
+        WaitFor(() => change.IsCompleted && change.Result && color.Detail.Info.Text.StartsWith("品牌紫"), "sync metadata in detached preview");
+        change = panel.ModifyLibrary(store => { store.Edit(clip.Id, "#BBDDFF"); return true; });
+        WaitFor(() => change.IsCompleted && change.Result && !color.IsVisible, "changing content invalidates stale preview");
+        change = panel.ModifyLibrary(store => { store.Edit(clip.Id, clip.Text); store.Rename(clip.Id, clip.Title); return true; });
+        WaitFor(() => change.IsCompleted && change.Result && history.Get(clip.Id).Item.Digest == clip.Digest, "restore preview fixture");
+    }
+
     private static void CheckSidebar(MainWindow panel, History history, SerialWorker worker, Action<string> render)
     {
         void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -82,7 +123,19 @@ internal static partial class Program
             layout.Resized(first, true, 684, 380) == layout &&
             layout.Resized(other, false, 18000, 700) == layout, "do not save invalid or minimized sizes");
         var sized = layout.Resized(first, true, 720, 679).Resized(first, false, 426, 603)
-            .Resized(other, true, 968.5, 739).Resized(first, true, 769, 542).With("Image", true);
+            .WithPreview(459, 402).Resized(other, true, 968.5, 739).Resized(first, true, 769, 542).With("Image", true);
+        Check(layout.PreviewSize == (490, 496) && layout.WithPreview(10, 10) == layout, "independent preview limits");
+        var area = new System.Drawing.Rectangle(-2000, -200, 2000, 1000);
+        var size = new System.Drawing.Size(490, 496);
+        var parent = new System.Drawing.Rectangle(-1930, -170, 806, 830);
+        var right = PanelPlacement.Beside(area, size, parent, 0);
+        var cascade = PanelPlacement.Beside(area, size, parent, 1);
+        Check(right.Left > parent.Right && cascade.Top > right.Top && area.Contains(cascade),
+            "offset independent windows on a negative screen");
+        parent.X = -825;
+        Check(PanelPlacement.Beside(area, size, parent, 0).Right < parent.Left, "preview uses free space on left");
+        Check(area.Contains(PanelPlacement.Beside(area, new System.Drawing.Size(3500, 2200), parent, 3)),
+            "fit preview entirely within display work area");
         Check(layout.Desired(first, true, 1000).Width == 806 && !layout.HideSidebar, "immutable layout snapshots");
         using (var history = new History(path))
         {
@@ -95,6 +148,7 @@ internal static partial class Program
         using (var history = new History(path))
         {
             var restored = history.Layout;
+            Check(restored.PreviewSize == (459, 402), "keep preview size when browser dimensions change");
             Check(restored.Desired(first, true, 980) == (769, 542) && restored.Desired(first, false, 980) == (426, 603) &&
                 restored.Desired(other, true, 980) == (968.5, 739) && restored.HideSidebar, "separate monitor and panel sizes");
             string Start(ResumeMode mode, bool copied) => restored.InitialGroup(history.Groups, mode, copied);
