@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.4.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.4.0-preview/Open-Clipboard-0.4.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.4.0-preview/Open-Clipboard-0.4.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.4.0-preview)
+[下载 0.5.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.5.0-preview/Open-Clipboard-0.5.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.5.0-preview/Open-Clipboard-0.5.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.5.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -22,10 +22,18 @@
 
 想用示例试用而不影响自己的历史时，退出运行中的应用，再用 `OpenClipboard.exe --demo` 打开「示例空间」。它默认暂停记录，历史和设置只放在内存里，完全退出后丢弃。复制和粘贴仍会写入系统剪贴板。
 
+## [独立窗口与浮窗](Docs/standalone.png)
+
+- 开始菜单和托盘菜单里的「打开独立窗口」会打开宽窗口。左侧显示分组及条目数，可以切换、拖动分组排序、拖入记录、右键管理分组。数量按整个分组统计，搜索时保持不变。
+- 独立窗口中回车或双击会复制并保持窗口打开。需要回贴到其他应用时，在目标输入框中使用 **Ctrl + Alt + V**。托盘图标左键打开紧凑浮窗。
+- 两种窗口分别按显示器记住手动调整后的尺寸。缩窄独立窗口会自动切换到横向标签，拉宽后恢复。双击标题栏可最大化和还原。
+- 重新启动后，历史和跟随当前视图的快贴会按「再次呼出时」和后台新增记录决定是否恢复上次的分组。已删除的分组会回退到当前首组。搜索词和选区只在本次运行期间保留。
+
 ## 常用操作
 
 | 操作 | 按键 |
 | --- | --- |
+| 独立窗口和浮窗互换、显示或隐藏分组侧栏 | Ctrl + Shift + Space、Ctrl + B |
 | 聚焦搜索、切换类别 | Ctrl + F、Ctrl + Tab 或 Ctrl + Shift + Tab |
 | 查找分组、移到首组或末组 | Ctrl + J、Ctrl + ← / → |
 | 新建普通分组、为选区调整分组 | Ctrl + Shift + N、Ctrl + M |
