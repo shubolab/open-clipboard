@@ -16,6 +16,7 @@ internal static partial class SystemClipboard
 {
     private const uint UnicodeText = 13, DropFiles = 15, Dib = 8;
     private static readonly uint Png = RegisterClipboardFormat("PNG");
+    internal static readonly uint PngMime = RegisterClipboardFormat("image/png");
     private static readonly uint Html = RegisterClipboardFormat("HTML Format");
     private static readonly uint Rtf = RegisterClipboardFormat("Rich Text Format");
     private static readonly ClipFormat[] PdfFormats = Array.ConvertAll(PdfData.Names,
@@ -235,7 +236,17 @@ internal static partial class SystemClipboard
         else if (entry.Image != null)
         {
             formats[Png] = entry.Image;
-            if (includeDib) formats[Dib] = Pictures.AsDib(entry.Image);
+            if (includeDib)
+            {
+                if (PngMime != 0) formats[PngMime] = entry.Image;
+                var picture = Pictures.Decode(entry.Image);
+                bool alpha = Pictures.HasAlpha(picture);
+                if (alpha) formats[17] = Pictures.AsDibV5(picture);
+                // For very large alpha pictures let Windows synthesize the
+                // legacy bitmap instead of allocating two full raw copies.
+                if (!alpha || (long)picture.PixelWidth * picture.PixelHeight <= 8388608)
+                    formats[Dib] = Pictures.AsDib(picture);
+            }
         }
         // Plain text only strips text styles. File lists always remain
         // CF_HDROP unless the user explicitly requests OutputFormat.Paths.

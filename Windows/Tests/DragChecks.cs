@@ -26,7 +26,7 @@ internal static partial class Program
         bool current = true;
         int reads = 0;
         DragData Payload(Clip[] selected, bool plain = false) => DragData.Prepare(history, selected, plain, () => current,
-            (clip, dib) => { ++reads; return DragData.ReadAttachment(history, clip, dib); });
+            (clip, part) => { ++reads; return DragData.ReadAttachment(history, clip, part); });
         FORMATETC Request(string name, int index, TYMED medium = TYMED.TYMED_HGLOBAL) => new()
         {
             cfFormat = unchecked((short)SystemClipboard.RegisterClipboardFormat(name)), dwAspect = DVASPECT.DVASPECT_CONTENT,
@@ -51,7 +51,7 @@ internal static partial class Program
         using var plain = Payload([second, first], true);
         var simple = SystemClipboard.ImportDrop(plain, "test", new Preferences());
         Check(simple.Text == "标题\r\nOC-634" && simple.Html == null && simple.Rtf == null, "explicitly plain drag in supplied order");
-        byte[] NoImageRead(Clip _, bool __) => throw new Exception("early database read");
+        byte[] NoImageRead(Clip _, DragPart __) => throw new Exception("early database read");
         using var immediate = DragData.FromSnapshot([first, second], true, () => true, NoImageRead);
         Check(SystemClipboard.ImportDrop(immediate, "test", new Preferences()).Text == "OC-634\r\n标题",
             "plain snapshot drags before worker read");
@@ -97,6 +97,19 @@ internal static partial class Program
         finally { ReleaseStgMedium(ref content); }
         Check(SystemClipboard.ImportDrop(image, "test", new Preferences()).Bitmap!.Take(png.Length).SequenceEqual(png),
             "image target can request direct PNG");
+        var draggedMime = Request("image/png", -1);
+        var draggedV5 = new FORMATETC { cfFormat = 17, lindex = -1, tymed = TYMED.TYMED_HGLOBAL, dwAspect = DVASPECT.DVASPECT_CONTENT };
+        Check(image.QueryGetData(ref draggedMime) == 0 && image.QueryGetData(ref draggedV5) == 0, "MIME and DIBV5 drag formats");
+        var transparent = AlphaSample();
+        var layer = history.Add(new Entry(Clip.FromImage(transparent, "editor"), transparent));
+        using var alpha = Payload([layer]);
+        alpha.GetData(ref draggedV5, out var alphaBytes);
+        try
+        {
+            var packed = ReadGlobal(alphaBytes.unionmember, 124 + 24);
+            Check(AlphaMatches(Pictures.Decode(Pictures.DibToPng(packed))), "OLE alpha channel and row order");
+        }
+        finally { ReleaseStgMedium(ref alphaBytes); }
         var oversized = Request("FileContents", 2);
         Check(image.QueryGetData(ref oversized) != 0, "invalid image index");
         var badMedium = Request("FileGroupDescriptorW", -1, TYMED.TYMED_ISTORAGE);
@@ -142,7 +155,7 @@ internal static partial class Program
         mixed.GetData(ref which, out var original);
         try { Check(ReadGlobal(original.unionmember, pdf.Length).SequenceEqual(pdf), "drag original PDF after image"); }
         finally { ReleaseStgMedium(ref original); }
-        Fails<InvalidOperationException>(() => DragData.ReadAttachment(history, document, true), "PDF cannot masquerade as DIB");
+        Fails<InvalidOperationException>(() => DragData.ReadAttachment(history, document, DragPart.Dib), "PDF cannot masquerade as DIB");
         history.Delete(document.Id);
         Fails<COMException>(() => native.GetData(ref adobe, out _), "removed PDF invalidates single representation");
         history.Delete(photo.Id);

@@ -23,6 +23,8 @@
   #receive{background:#f4f5fc;text-align:right}
   #receive.hover{background:#e7e1ff}
   img{max-height:100px}
+  #alphaSource{display:block;background:repeating-conic-gradient(#edeef6 0 25%,#fff 0 50%) 0/14px 14px;
+    border:1px solid #d8daeb;border-radius:9px}
 </style>
 <h1>Open Clipboard · 本地粘贴测试</h1>
 <p>点下方按钮选中括号内的文字。呼出历史并确认，检查内容、格式和事件数。页面不会访问网络或自动读取剪贴板。</p>
@@ -61,6 +63,8 @@
   <p><label for="hexSource">不带 # 的混合大小写色值</label></p>
   <input id="hexSource" value="06cEBa" readonly autocomplete="off" spellcheck="false">
   <button id="selectHex">选中六位色值</button>
+  <p>右键复制测试图片。粘贴到富文本区后核对三处透明度。</p>
+  <img id="alphaSource" width="192" height="72" alt="透明度测试图 0、128、255">
 </section>
 <script>
   const $ = id => document.getElementById(id);
@@ -122,6 +126,32 @@
   $('selectLines').onclick = () => getSelection().selectAllChildren($('lines'));
   $('selectBookmarks').onclick = () => getSelection().selectAllChildren($('bookmarks'));
   $('selectHex').onclick = () => { $('hexSource').focus(); $('hexSource').select(); };
+  // Exercise the browser's own Copy image and paste commands. Only
+  // sample the fixed-size test image after the user actually pastes.
+  const sample = document.createElement('canvas');
+  sample.width = 192;
+  sample.height = 72;
+  const draw = sample.getContext('2d');
+  draw.fillStyle = 'rgba(49, 113, 242, 0.5)';
+  draw.fillRect(64, 0, 64, 72);
+  draw.fillStyle = 'rgb(105, 67, 221)';
+  draw.fillRect(128, 0, 64, 72);
+  $('alphaSource').src = sample.toDataURL('image/png');
+  function reportImage(image) {
+    const size = image.naturalWidth + ' × ' + image.naturalHeight;
+    if (size !== '192 × 72') return size;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 192;
+      canvas.height = 72;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const row = ctx.getImageData(0, 36, 192, 1).data;
+      const values = [32, 96, 160].map(x => row[x * 4 + 3]);
+      return size + ' · 透明通道 ' + values.join(' / ') +
+        (values.join() === '0,128,255' ? ' · 透明度一致' : ' · 透明度变化');
+    } catch { return size + ' · 无法检查透明度'; }
+  }
   // Only expose explicit demo-space navigation. No script navigates,
   // and actual clipboard content never becomes an arbitrary href.
   $('single').addEventListener('input', () => {
@@ -156,7 +186,7 @@
         $('trace').textContent = '格式 ' + formats + ' · 焦点 ' + document.activeElement.id +
           ' · 剪贴板 ' + raw.split('\n').length + ' 行 · 输入框 ' + value.split(/\r\n|\r|\n/).length + ' 行' +
           (images.length ? ' · 图片 ' + images.length + ' 张 · ' +
-            images.map(image => image.naturalWidth + ' × ' + image.naturalHeight).join(', ') :
+            images.map(reportImage).join(', ') :
             ' · ' + (exact ? '逐字一致' : '请复核目标格式')) +
           ' · 加粗 ' + styles.some(style => Number(style.fontWeight) >= 600) +
           ' · 斜体 ' + styles.some(style => style.fontStyle === 'italic' || style.fontStyle === 'oblique') +

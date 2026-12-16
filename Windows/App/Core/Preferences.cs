@@ -110,6 +110,7 @@ internal sealed class Preferences
         Exclusions ??= "";
         Rules ??= [];
         Exclusion.CheckAll(Rules);
+        for (int i = 0; i < Rules.Length; ++i) Rules[i] = RuleSuggestion.UpgradeImages(Rules[i]);
         if (ItemMiB is < 0 or > 16) ItemMiB = 16;
     }
 }

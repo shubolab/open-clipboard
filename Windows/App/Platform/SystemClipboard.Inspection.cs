@@ -120,7 +120,8 @@ internal static partial class SystemClipboard
         {
             UnicodeText => "CF_UNICODETEXT",
             DropFiles => "CF_HDROP",
-            Dib => "CF_DIB",
+            Dib => "CF_DIB", 17 => "CF_DIBV5",
+            _ when id == PngMime => "image/png",
             _ when id == Html => "HTML Format",
             _ when id == Rtf => "Rich Text Format",
             _ when id == Png => "PNG",

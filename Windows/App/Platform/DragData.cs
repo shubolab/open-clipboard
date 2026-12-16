@@ -10,6 +10,8 @@ using OpenClipboard.Core;
 
 namespace OpenClipboard.Platform;
 
+internal enum DragPart { Original, Dib, DibV5 }
+
 // OLE transfer object. Only advertise formats that can be provided completely.
 // The FileGroupDescriptorW/FileContents pair exposes in-memory PNG and PDF files to the
 // Windows shell without depositing plaintext temporary files on the machine.
@@ -34,7 +36,7 @@ internal sealed class DragData : IDataObject, IDisposable
          selected.All(c => c.Binary));
 
     internal static DragData Prepare(History history, Clip[] selected, bool plain, Func<bool> valid,
-        Func<Clip, bool, byte[]> readAttachment)
+        Func<Clip, DragPart, byte[]> readAttachment)
     {
         var items = history.Items.ToDictionary(c => c.Id);
         if (selected.Any(c => !items.TryGetValue(c.Id, out var item) || c.Digest != item.Digest))
@@ -46,7 +48,7 @@ internal sealed class DragData : IDataObject, IDisposable
     // Enter OLE immediately for formats known from immutable row metadata.
     // Only the original rich formats have to be discovered on the worker.
     internal static DragData FromSnapshot(Clip[] selected, bool plain, Func<bool> valid,
-        Func<Clip, bool, byte[]> readAttachment, Func<Entry>? rich = null)
+        Func<Clip, DragPart, byte[]> readAttachment, Func<Entry>? rich = null)
     {
         if (!Supports(selected)) throw new InvalidOperationException("请选择多条文字、多组文件或图片与 PDF。");
         if (selected.Select(c => c.Id).Distinct().Count() != selected.Length)
@@ -77,17 +79,20 @@ internal sealed class DragData : IDataObject, IDisposable
             for (int i = 0; i < selected.Length; i++)
             {
                 var file = selected[i];
-                result.parts.Add((Contents, i), () => readAttachment(file, false));
+                result.parts.Add((Contents, i), () => readAttachment(file, DragPart.Original));
             }
             if (selected.Length == 1 && selected[0].Kind == Kind.Pdf)
             {
                 foreach (uint format in SystemClipboard.PdfOutputFormats(selected[0], true))
-                    result.parts.Add((format, -1), () => readAttachment(selected[0], false));
+                    result.parts.Add((format, -1), () => readAttachment(selected[0], DragPart.Original));
             }
             else if (selected.Length == 1)
             {
-                result.parts.Add((Png, -1), () => readAttachment(selected[0], false));
-                result.parts.Add((8, -1), () => readAttachment(selected[0], true));
+                result.parts.Add((Png, -1), () => readAttachment(selected[0], DragPart.Original));
+                if (SystemClipboard.PngMime != 0)
+                    result.parts.Add((SystemClipboard.PngMime, -1), () => readAttachment(selected[0], DragPart.Original));
+                result.parts.Add((17, -1), () => readAttachment(selected[0], DragPart.DibV5));
+                result.parts.Add((8, -1), () => readAttachment(selected[0], DragPart.Dib));
             }
         }
         // Only offer COPY even if the source and target are on the same drive.
@@ -95,14 +100,19 @@ internal sealed class DragData : IDataObject, IDisposable
         return result;
     }
 
-    internal static byte[] ReadAttachment(History history, Clip expected, bool dib)
+    internal static byte[] ReadAttachment(History history, Clip expected, DragPart part)
     {
         var entry = history.Get(expected.Id);
         var bytes = entry.Image ?? entry.Pdf;
         if (bytes == null || entry.Item.Digest != expected.Digest || bytes.Length != expected.Cost ||
-            entry.Item.Kind != expected.Kind || dib && entry.Image == null)
+            entry.Item.Kind != expected.Kind || part != DragPart.Original && entry.Image == null)
             throw new InvalidOperationException("待拖出的内容已更改。");
-        return dib ? Pictures.AsDib(bytes) : bytes;
+        return part switch
+        {
+            DragPart.Dib => Pictures.AsDib(bytes),
+            DragPart.DibV5 => Pictures.AsDibV5(Pictures.Decode(bytes)),
+            _ => bytes
+        };
     }
 
     private static byte[] FileDescriptors(Clip[] files)

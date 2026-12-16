@@ -33,7 +33,7 @@ internal static partial class Program
             foreach (var item in new[] { rich, file, image, pdf })
             {
                 using var provider = DragData.Prepare(history, [item], false, () => true,
-                    (clip, dib) => DragData.ReadAttachment(history, clip, dib));
+                    (clip, part) => DragData.ReadAttachment(history, clip, part));
                 Marshal.ThrowExceptionForHR(OleSetClipboard(provider));
                 try
                 {

@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.31.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.31.0-preview/Open-Clipboard-0.31.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.31.0-preview/Open-Clipboard-0.31.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.31.0-preview)
+[下载 0.32.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.32.0-preview/Open-Clipboard-0.32.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.32.0-preview/Open-Clipboard-0.32.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.32.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -149,6 +149,11 @@
 - [浅色](Docs/rich-preview.png)和[深色](Docs/rich-dark.png)预览支持选取部分带格式的文字复制。搜索时优先显示命中位置，普通文本详情可切换格式视图。分页长文、链接和色值仍使用专用详情。
 - 仅离线提取能与正文对应的常见 HTML 和 RTF 文字样式。编辑保存会重新生成 Unicode 文本和支持的样式，优先 HTML，空间允许时同时生成 RTF。原网页的布局、可点击链接、外部字体以及图片和 RTFD 附件不会随编辑保留。最多 4,096 段样式，样式总量上限 2 MiB。
 
+## 图片记录和粘贴
+
+- 复制或拖入单张图片时支持 PNG、JPEG、BMP、GIF、TIFF 及兼容的 DIB / DIBV5。读取动画和多页图片的第一帧，JPEG 和 TIFF 会按相机方向调整。历史保存 PNG，其他格式的原始编码和动画不会随之保留。复制文件仍按文件路径处理。
+- 复制图片会提供 PNG 和 `image/png`，带透明通道的图片还提供带透明度的 `CF_DIBV5`。只支持传统位图的应用可能会丢失透明度。原有「图片格式」快捷排除规则会覆盖新增类型。修改过名称或匹配条件的规则保留原样。
+
 ## [多图保存](Docs/image-export.png)与[选图](Docs/image-choice.png)
 
 - 在历史面板或数据库选中多条图片记录，按 **Ctrl + S** 选择保存位置。核对缩略图、数量和总大小，点击「保存图片」。在所选目录中新建「剪贴板图片」，已存在时从「剪贴板图片 (2)」开始尝试新名称。
@@ -168,7 +173,7 @@
 - 固定窗口后，把浏览器里选中的文字、链接、图片或资源管理器的文件拖到历史区，也可以直接拖到「置顶」或普通分组。清空搜索后，组内的指示线标出插入位置。智能分组按规则匹配，不能直接指定成员。
 - 暂停监控时可以手动拖入，不会恢复监控。来源排除、私密标记、内容规则、图片与文件的采集设置、大小限制仍然生效。如果来源应用不提供可读数据，或设置排除项后不能确认来源，提示后停止导入。
 - 从列表、网格向外拖出时，不会改写系统剪贴板。文字按显示顺序以换行连接，格式遵循默认纯文本选项。多组文件按顺序展开，只请求复制。不同类型混选或超出上限时，仍可在面板内拖动整理。
-- 图片和原生 PDF 可一起按列表顺序拖出，按需提供 PNG 或 PDF 文件，不创建临时副本。单张图片另提供 PNG 和 DIB，单份 PDF 另提供原生数据。接收应用需支持相应的 [Windows Shell 拖放格式](https://learn.microsoft.com/en-us/windows/win32/shell/clipboard)。按 **Esc** 取消拖动。
+- 图片和原生 PDF 可一起按列表顺序拖出，按需提供 PNG 或 PDF 文件，不创建临时副本。单张图片另提供 PNG、image/png、DIBV5 和 DIB，单份 PDF 另提供原生数据。接收应用需支持相应的 [Windows Shell 拖放格式](https://learn.microsoft.com/en-us/windows/win32/shell/clipboard)。按 **Esc** 取消拖动。
 
 ## 分组和整理
 
@@ -190,7 +195,7 @@
 - 也可以将文本、文件或图片拖到左侧，或在历史记录上右键选择「检查数据格式」。左上角菜单可切换来源。拖放时先保存常见 Windows 格式的有限副本，关闭窗口后释放。查看文件列表默认只读路径。HTML 和 RTF 按源码显示。
 - 选择 `CF_HDROP` 后，按 **Enter** 查看地址。把光标放在某行，按 **F4** 或点「快速查看」，读取[本机文件](Docs/inspector-local.png)。左右键在可预览的文件间切换，**PgUp / PgDn** 翻 PDF 页，**Ctrl + C** 复制当前图片、[文本](Docs/inspector-local-text.png)或文字选区。再按 **F4** 返回。只对完整路径列表提供操作，适用文件详情相同的大小和位置限制。切回原始格式不会自动重读文件。
 - 明确的[网址格式](Docs/inspector-url.png)（`UniformResourceLocatorW`、`UniformResourceLocator` 和 `text/uri-list`）含单个 HTTP 或 HTTPS 网址时，核对域名后点「在浏览器中打开」。普通文本、网址列表、包含账号信息或截断的地址不提供该操作。
-- 按 **Ctrl + H** 在[预览和原始字节](Docs/inspector-dark.png)之间切换。**Ctrl + C** 复制当前选中文字或预览，包括缩小的图片。复制原图请使用历史面板。文本最多显示前 48,000 字节，十六进制最多 4,096 字节。PNG、JPEG 和兼容的 DIB 预览限 32 MiB、1,600 万像素，最长边缩到 1,600 像素。Windows 可能要求来源应用先提供完整格式数据。
+- 按 **Ctrl + H** 在[预览和原始字节](Docs/inspector-dark.png)之间切换。**Ctrl + C** 复制当前选中文字或预览，包括缩小的图片。复制原图请使用历史面板。文本最多显示前 48,000 字节，十六进制最多 4,096 字节。PNG、JPEG、BMP、GIF、TIFF 和兼容的 DIB 预览限 32 MiB、1,600 万像素，最长边缩到 1,600 像素。Windows 可能要求来源应用先提供完整格式数据。
 - 选中 `Portable Document Format`、`application/pdf` 等 [PDF 格式](Docs/inspector-pdf.png)，按 **Enter** 后用 **← / →**、**PgUp / PgDn** 或[预览下的按钮](Docs/inspector-pdf-small.png)翻页。**Ctrl + C** 复制当前页图片。切换到字节视图再切回来保留页码。最多读取 16 MiB，预览图最长边 1,600 像素。系统渲染器在单独的短时进程中工作，一次只渲染一页。加密、损坏或超出限制时可查看字节摘录。
 - 查看单条[历史记录](Docs/inspector.png)时可按 **Ctrl + S** 将已保存的 Windows 格式导出为 `type` 和 `data` 的 JSON 数组。Base64 数据按取用时的格式生成，可能包含文件路径、富文本元数据等敏感信息。这个文件未加密，仅供检查。要迁移历史请使用 PasteNow 导出。
 
@@ -215,7 +220,7 @@
 
 **JSON 是明文**，含正文、图片、PDF、文件路径和来源等信息，请仅导入可信文件。排除规则和累计统计不会随历史自动迁移。需要本机无损备份时请使用 .ocwin。
 
-- 支持文本、网址、颜色文本、含正文副本的 HTML / RTF、PNG、JPEG 转 PNG 及原生 PDF（`com.adobe.pdf`）。跨平台文件引用按文本保留，不访问原路径，不迁移文件快照。Windows 标题最多 120 个字符，分组名最多 40 个字符，过长会缩短。
+- 支持文本、网址、颜色文本、含正文副本的 HTML / RTF、PNG、JPEG / TIFF / BMP / GIF 首帧转 PNG 及原生 PDF（`com.adobe.pdf`）。跨平台文件引用按文本保留，不访问原路径，不迁移文件快照。Windows 标题最多 120 个字符，分组名最多 40 个字符，过长会缩短。
 - 支持日期、来源及「正文包含」智能条件。来源按显示名映射，跨平台后请复核应用名。无法等价表达的组合、文件扩展名和 Apple 类型标识等会整组跳过。Windows 的「文字包含」也匹配标题，JSON 需要只匹配正文时请选择「正文包含」。
 - 单文件最多 32 MiB、10,000 行、512 个分组，每行原始表示合计不超过 16 MiB。仍受 Windows 当前容量与单项大小限制。图片累计解码限制为 1.6 亿像素。遇到不支持的内容会在确认页计数，损坏或超限时整批取消。
 
@@ -244,7 +249,7 @@
 - 原始格式可能包含来源网址或链接，和正文一样以加密形式保存在本机。每条附加格式最多 2 MiB，优先保留 HTML。无法读取或过大的格式会跳过，有可用文本时仍保留正文。
 - 新数据库默认保留 30 天、2,000 条普通历史和 128 MiB 内容。升级保留原条数和时长，0.24.0 之前建的库继续按类型限制容量。设置可选按天、周、自然月、年或自定义天数。天按 24 小时计算，月末取目标月的最后一天。启动及运行期间每小时检查到期内容，缩短保留时间会先提示本次清理数量。清空历史或按时间清理会删除普通记录、隐藏未置顶的已分组记录，置顶内容保留。
 - 在「设置 → 数据管理」的[容量面板](Docs/capacity.png)可分别查看已用与受保护的内容大小。[自定义上限](Docs/capacity-small.png)可设为 1 到 10,000 条和 0 到 152 MiB。0 MiB 表示只按各类型的硬上限清理。调小上限如需删除记录，应用会[先显示影响](Docs/capacity-confirm.png)，按 Esc 可取消。确认期间历史发生变化时，本次调整会取消。
-- 置顶和普通分组中的记录不占普通条数，仍占容量。文本、附加格式和路径合计上限 24 MiB，剪贴板图片合计 128 MiB，文件快照另计 64 MiB。单条文本最多 524,288 个 UTF-16 单元，图片最多 12 MiB、2400 万像素，一组最多 512 条文件路径。容量按内容计算，数据库文件还包括加密和索引等开销。
+- 置顶和普通分组中的记录不占普通条数，仍占容量。文本、附加格式和路径合计上限 24 MiB，图片与原生 PDF 合计 128 MiB，文件快照另计 64 MiB。单条文本最多 524,288 个 UTF-16 单元，图片最多 12 MiB、2400 万像素，一组最多 512 条文件路径。容量按内容计算，数据库文件还包括加密和索引等开销。
 - 清理时会先扣除置顶和普通分组已占用的容量。单条就放不下的普通记录不占条数和空间，剩余记录按时间从新到旧保留。新内容无法放入时不改动已有历史。调小容量时不能低于受保护内容的实际用量。
 - MSI 按当前用户安装到 `%LOCALAPPDATA%\Programs\Open Clipboard`。升级前保存编辑内容并从托盘退出，运行新版 MSI 即可。卸载会移除程序和开始菜单入口，保留历史和偏好。如需彻底清理，在退出并卸载后删除上面的数据目录。ZIP 和 MSI 使用同一份历史。
 

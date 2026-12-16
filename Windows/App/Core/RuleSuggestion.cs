@@ -15,8 +15,17 @@ internal sealed class RuleSuggestion(string id, string label, Exclusion rule, bo
     internal bool Editable { get; } = editable;
     internal bool Preselect { get; } = preselect;
 
-    internal static Exclusion Images() => new(ExclusionField.Format, Comparison.Regex,
-        @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|CF_TIFF|JFIF|JPEG|GIF|TIFF|image/(?:png|jpe?g|bmp|gif|tiff))\z", "图片格式");
+    private const string PreviousImageRule = @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|JFIF|JPEG|image/(?:png|jpeg|bmp))\z";
+    private const string ImageRule = @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|CF_TIFF|JFIF|JPEG|GIF|TIFF|image/(?:png|jpe?g|bmp|gif|tiff))\z";
+    internal static Exclusion Images() => new(ExclusionField.Format, Comparison.Regex, ImageRule, "图片格式");
+
+    // Keep the previous "all bitmap formats" preset effective when the
+    // reader gains new formats. Never broaden hand-edited expressions.
+    internal static Exclusion UpgradeImages(Exclusion rule) =>
+        rule is { Field: ExclusionField.Format, Comparison: Comparison.Regex, Name: "图片格式",
+            CaseSensitive: false, Pattern: PreviousImageRule }
+            ? new Exclusion(rule.Field, rule.Comparison, ImageRule, rule.Name, enabled: rule.Enabled, id: rule.Id)
+            : rule;
 
     private static bool Fits(string text) => !string.IsNullOrWhiteSpace(text) &&
         Encoding.UTF8.GetByteCount(text) <= Exclusion.PatternLimit;

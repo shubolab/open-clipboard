@@ -37,8 +37,42 @@ internal static partial class Program
         return output.ToArray();
     }
 
+    private static byte[] AlphaSample() => Pictures.AsPng(BitmapSource.Create(3, 2, 96, 96, PixelFormats.Bgra32, null,
+        new byte[] { 0,0,0,0, 255,0,0,128, 0,0,255,255, 0,255,0,255, 0,0,0,0, 255,255,255,64 }, 12));
+
+    private static bool AlphaMatches(BitmapSource image)
+    {
+        if (image.PixelWidth != 3 || image.PixelHeight != 2) return false;
+        var pixels = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        var bytes = new byte[24];
+        pixels.CopyPixels(bytes, 12, 0);
+        return bytes[3] == 0 && bytes[7] == 128 && bytes[11] == 255 && bytes[15] == 255 &&
+            bytes[19] == 0 && bytes[23] == 64 && bytes[4] == 255 && bytes[10] == 255 && bytes[13] == 255;
+    }
+
     private static void CheckRasters()
     {
+        const string legacy = @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|JFIF|JPEG|image/(?:png|jpeg|bmp))\z";
+        var old = new Exclusion(ExclusionField.Format, Comparison.Regex, legacy, "图片格式", enabled: false);
+        var manual = new Exclusion(ExclusionField.Format, Comparison.Regex, legacy, "我的格式");
+        var settings = new Preferences { Rules = [old, manual] };
+        settings.Validate();
+        Check(!settings.Rules[0].Enabled && settings.Rules[0].Id == old.Id &&
+            settings.Rules[0].Toggle().Matches(new CaptureInput("app", ["image/tiff"]), []) &&
+            settings.Rules[1] == manual, "only upgrade unchanged built-in bitmap exclusion, preserving id and enabled state");
+        var alpha = AlphaSample();
+        var picture = Pictures.Decode(alpha);
+        Check(Pictures.HasAlpha(picture) && AlphaMatches(picture), "test alpha PNG");
+        var v5 = Pictures.AsDibV5(picture);
+        Check(BitConverter.ToInt32(v5, 0) == 124 && BitConverter.ToInt32(v5, 8) == -2 &&
+            BitConverter.ToUInt32(v5, 52) == 0xff000000, "top-down V5 masks");
+        Check(AlphaMatches(Pictures.Decode(Pictures.DibToPng(v5))), "V5 retains alpha, color and row order");
+        Fails<InvalidDataException>(() => Pictures.DibToPng(v5.Take(v5.Length - 1).ToArray()), "incomplete last row");
+        var previewV5 = FormatPreview.Create(new(17, "CF_DIBV5"), v5);
+        Check(previewV5.Picture != null && AlphaMatches(previewV5.Picture), "V5 inspection alpha");
+        var entryAlpha = new Entry(Clip.FromImage(alpha, "paint"), alpha);
+        var original = new StoredFormats(entryAlpha);
+        Check(original.Formats.Length == 1 && original.Formats[0].Name == "PNG", "saved original omits synthetic aliases");
         var png = Pixels();
         Check(Raster.ToPng([.. png, 0, 0, 0, 0], RasterKind.Png).SequenceEqual(png), "trim HGLOBAL tail after IEND");
         Check(Raster.ToPng([.. png, 123, 0], RasterKind.Png).Length == png.Length + 2, "do not guess arbitrary trailers");
@@ -91,6 +125,22 @@ internal static partial class Program
 
     private static void CheckRasterClipboard(IntPtr owner)
     {
+        var alpha = AlphaSample();
+        var entry = new Entry(Clip.FromImage(alpha, "paint"), alpha);
+        SystemClipboard.Write(owner, entry, SystemClipboard.Sequence);
+        var active = SystemClipboard.Inspect(new());
+        foreach (var name in new[] { "CF_DIBV5", "PNG", "image/png" })
+        {
+            var format = active.Formats.Single(f => f.Name == name);
+            var preview = SystemClipboard.InspectFormat(new(), active, format);
+            Check(preview.Picture != null && AlphaMatches(preview.Picture), "alpha via " + name);
+        }
+        Check(active.Formats.Any(f => f.Name == "CF_DIB") && System.Windows.Clipboard.GetImage()?.PixelWidth == 3,
+            "legacy bitmap consumer");
+        SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [17] = Pictures.AsDibV5(Pictures.Decode(alpha)) },
+            SystemClipboard.Sequence);
+        var reread = SystemClipboard.Read(SystemClipboard.Sequence, new(), IntPtr.Zero).Entries.Single();
+        Check(AlphaMatches(Pictures.Decode(reread.Image!)), "V5-only source retains alpha in history");
         foreach (var (name, kind) in Raster.Registered.Concat(new[] { ("CF_TIFF", RasterKind.Tiff) }))
         {
             uint id = name == "CF_TIFF" ? 6 : SystemClipboard.RegisterClipboardFormat(name);
