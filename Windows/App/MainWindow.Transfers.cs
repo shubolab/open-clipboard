@@ -100,6 +100,16 @@ public partial class MainWindow
 
     private const string ArchiveFilter = "Open Clipboard 本机归档 (*.ocwin)|*.ocwin";
 
+    // Called by background export jobs. Keep disk I/O off the clipboard
+    // queue and fetch at most one original attachment at a time.
+    private Entry ExportAttachment(Core.Clip clip)
+    {
+        var entry = worker.Run(() => history.Get(clip.Id)).GetAwaiter().GetResult();
+        if (entry.Item.Digest != clip.Digest)
+            throw new InvalidOperationException("记录已改变，请重新导出。");
+        return entry;
+    }
+
     internal async Task<string?> ExportArchive(Window owner)
     {
         var dialog = new SaveFileDialog
@@ -120,17 +130,8 @@ public partial class MainWindow
                 "使用本机当前 Windows 账户加密。请妥善保存，重装系统或更换账户后可能无法恢复。",
                 "确认导出", async token =>
                 {
-                    // File I/O and encryption run outside the clipboard queue.
-                    // Load at most one original attachment from SQLite at a time.
-                    Entry Attachment(Core.Clip clip)
-                    {
-                        var entry = worker.Run(() => history.Get(clip.Id)).GetAwaiter().GetResult();
-                        if (entry.Item.Digest != clip.Digest)
-                            throw new InvalidOperationException("记录已改变，请重新导出。");
-                        return entry;
-                    }
                     await Task.Run(() => Exports.WriteFile(path, replace, stream =>
-                        ArchiveFile.Write(stream, plan, clips, Attachment, token)), token);
+                        ArchiveFile.Write(stream, plan, clips, ExportAttachment, token)), token);
                     return $"已导出 {count:N0} 条记录";
                 }));
         });

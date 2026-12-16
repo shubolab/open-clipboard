@@ -258,6 +258,7 @@ public partial class DatabaseWindow : Window
         var menu = Menu(Import);
         Option(menu, "逐行导入文本…", Lines, "Ctrl+I");
         Option(menu, "导入本机归档…", async () => { if (await panel.ImportArchive(this) is string result) Notice(result); });
+        Option(menu, "从 PasteNow 导入…", async () => { if (await panel.ImportPortable(this) is string result) Notice(result); }, "JSON");
         menu.IsOpen = true;
     }
 
@@ -267,8 +268,16 @@ public partial class DatabaseWindow : Window
         if (await panel.ImportText(this, destination) is string result) Notice(result);
     }
 
-    private async void ExportClicked(object sender, RoutedEventArgs e)
+    private void ExportClicked(object sender, RoutedEventArgs e)
     {
-        if (await panel.ExportArchive(this) is string result) Notice(result);
+        var menu = Menu(Export);
+        Option(menu, "导出本机加密归档…", async () => { if (await panel.ExportArchive(this) is string result) Notice(result); });
+        menu.Items.Add(new Separator());
+        Option(menu, "导出全部为 PasteNow 格式…", async () =>
+            { if (await panel.ExportPortable(this) is string result) Notice(result); }, "JSON");
+        if (groups.FirstOrDefault(g => g.Key == scope && g.CanAdd) is ClipGroup group)
+            Option(menu, $"仅导出「{group.Name}」…", async () =>
+                { if (await panel.ExportPortable(this, group) is string result) Notice(result); }, "JSON");
+        menu.IsOpen = true;
     }
 }

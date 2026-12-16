@@ -99,6 +99,7 @@ public partial class MainWindow
         Command(menu, "新建普通分组", () => EditGroup(null, false), "Ctrl+Shift+N");
         Command(menu, "新建智能分组", () => EditGroup(null, true));
         Command(menu, "逐行导入文本…", async () => await ImportText(this, ActiveGroup), "Ctrl+I");
+        Command(menu, "从 PasteNow 导入…", async () => await ImportPortable(this));
         menu.Items.Add(new Separator());
         Command(menu, "查找分组…", () => PickGroup(), "Ctrl+J");
         Command(menu, "数据库视图", () => ShowDatabase(ActiveGroup.Key), "Ctrl+D");
@@ -143,6 +144,7 @@ public partial class MainWindow
                 });
             Command(menu, "在此新建文本", () => { ChangeFilter(group.Key); Detail(null, true); });
             Command(menu, "逐行导入到此分组…", async () => await ImportText(this, group));
+            Command(menu, "导出分组为 PasteNow 格式…", async () => await ExportPortable(this, group));
         }
         int index = Array.IndexOf(groups, group);
         if (index > 0) Command(menu, anchor.Parent == SideTabs ? "向上移动" : "向左移动", () => MoveGroup(group.Key, index - 1));

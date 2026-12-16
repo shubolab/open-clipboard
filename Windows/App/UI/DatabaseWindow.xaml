@@ -101,7 +101,11 @@
               <TextBlock Text="导入"/><ui:Symbol Kind="Down" Width="13" Height="13" Margin="7,0,0,0"/>
             </StackPanel>
           </Button>
-          <Button x:Name="Export" Content="导出归档…" Click="ExportClicked" Height="32" Padding="12,0"/>
+          <Button x:Name="Export" Click="ExportClicked" Height="32" Padding="12,0" AutomationProperties.Name="导出">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="导出"/><ui:Symbol Kind="Down" Width="13" Height="13" Margin="7,0,0,0"/>
+            </StackPanel>
+          </Button>
           <Border Width="1" Height="18" Background="{DynamicResource Edge}" Margin="14,0,10,0"/>
           <Button Style="{StaticResource Icon}" Click="MinimizeClicked" ToolTip="最小化"><ui:Symbol Kind="Minimize" Width="15"/></Button>
           <Button Style="{StaticResource Icon}" Click="MaximizeClicked" ToolTip="最大化或还原"><ui:Symbol Kind="Maximize" Width="15"/></Button>
