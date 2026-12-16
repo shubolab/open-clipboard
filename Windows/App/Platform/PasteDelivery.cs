@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 
 namespace OpenClipboard.Platform;
 
+internal enum PasteOutcome { Unknown, Sent, Manual, Cancelled, Stale, FocusChanged, Timeout, SendFailed }
 internal enum PasteFocus { None, Panel, Destination, Other }
 
 internal interface IPasteEvents
@@ -20,41 +21,46 @@ internal static class PasteDelivery
 {
     // Request the handoff once, while we still own foreground activation.
     // A foreground gap during Hide is common. A third window is never a gap.
-    internal static async Task<bool> Complete(IPasteEvents events, bool automatic, CancellationToken token)
+    internal static async Task<PasteOutcome> Complete(IPasteEvents events, bool automatic, CancellationToken token)
     {
         bool requested = false, reached = false;
         try
         {
             for (int attempt = 0; attempt <= 30; attempt++)
             {
-                if (token.IsCancellationRequested || !events.IsCurrent) return false;
+                if (token.IsCancellationRequested) return PasteOutcome.Cancelled;
+                if (!events.IsCurrent) return PasteOutcome.Stale;
                 switch (events.Focus)
                 {
                     case PasteFocus.Other:
-                        return false;
+                        return PasteOutcome.FocusChanged;
                     case PasteFocus.Panel:
-                        if (reached) return false;
+                        if (reached) return PasteOutcome.FocusChanged;
                         if (!requested)
                         {
                             requested = true;
-                            if (events.Focus != PasteFocus.Panel) return false;
+                            if (events.Focus != PasteFocus.Panel) return PasteOutcome.FocusChanged;
                             events.Activate();
                         }
                         break;
                     case PasteFocus.Destination:
-                        if (!automatic) return true;
+                        if (!automatic) return PasteOutcome.Manual;
                         // Give the destination a message turn to restore the active
                         // control. Recheck after testing key and control state.
                         if (reached && events.Ready)
-                            return !token.IsCancellationRequested && events.IsCurrent &&
-                                events.Focus == PasteFocus.Destination && events.Send();
+                        {
+                            if (token.IsCancellationRequested) return PasteOutcome.Cancelled;
+                            if (!events.IsCurrent) return PasteOutcome.Stale;
+                            if (events.Focus != PasteFocus.Destination) return PasteOutcome.FocusChanged;
+                            return events.Send() ? PasteOutcome.Sent : PasteOutcome.SendFailed;
+                        }
                         reached = true;
                         break;
                 }
                 if (attempt < 30) await events.Wait(token);
             }
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        return false;
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return PasteOutcome.Cancelled; }
+        return PasteOutcome.Timeout;
     }
 }

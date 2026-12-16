@@ -78,6 +78,7 @@ public partial class MainWindow
                 return (accepted.Length == 0 ? null : history.Items, accepted.Length, capture.Reason, capture.Skipped);
             });
             if (exiting) return;
+            diagnostics.Capture(true);
             if (Page.Content is PrivacyPage privacy) InspectHits(privacy);
             if (snapshot == null)
             {
@@ -92,6 +93,7 @@ public partial class MainWindow
         }
         catch (Exception error)
         {
+            diagnostics.Capture(false);
             if (manual || IsVisible) ShowFailure(error);
         }
         finally
@@ -168,8 +170,10 @@ public partial class MainWindow
                     Dismiss(ids);
                     pending = cancellation;
                 }
-                bool delivered = delivery != null && await delivery;
-                pasted = automatic && delivered;
+                var outcome = delivery == null ? PasteOutcome.Unknown : await delivery;
+                if (delivery != null) diagnostics.Delivery(outcome);
+                bool delivered = outcome is PasteOutcome.Manual or PasteOutcome.Sent;
+                pasted = automatic && outcome == PasteOutcome.Sent;
                 if (exiting || token.IsCancellationRequested) return;
                 if (Topmost || direct)
                 {

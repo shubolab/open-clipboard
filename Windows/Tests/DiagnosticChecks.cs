@@ -1,0 +1,54 @@
+using System.IO;
+using System.Linq;
+using System.Text;
+using OpenClipboard.Platform;
+
+namespace OpenClipboard.Tests;
+
+internal static partial class Program
+{
+    private static void CheckDiagnostics(string path)
+    {
+        var log = new DiagnosticLog();
+        void Ready() => log.Settings(true, false, true, true, true);
+        Ready();
+        Ready();
+        var empty = log.Take();
+        Check(empty.Rows.Count == 8 && empty.Events.Count == 0 && empty.Text.Contains("系统通知") &&
+            empty.Text.Contains("已注册") && empty.Text.Contains("尚未尝试"), "diagnostic baseline is not a user event");
+        log.Settings(true, true, true, false, false);
+        log.Capture(true);
+        log.Capture(true);
+        log.Delivery(PasteOutcome.FocusChanged);
+        log.Delivery(PasteOutcome.FocusChanged);
+        var displayed = log.Take();
+        Check(displayed.Events.Count == 5 && displayed.Events[0].Contains("焦点已改变") &&
+            displayed.Text.Contains("备用组合") && displayed.Text.Contains("手动粘贴"),
+            "suppress duplicate status and order most recent first");
+        string text = displayed.Text;
+        Check(!text.Contains("\\") && !text.Contains("Ctrl") && !text.Contains("Alt") && !text.Contains("http") &&
+            displayed.Rows.All(row => !row.Value.Contains("\n") && !row.Value.Contains("\t")),
+            "only fixed categories and numeric data");
+        log.Delivery(PasteOutcome.Sent);
+        string report = Path.Combine(path, "本机诊断.txt");
+        displayed.Export(report, false);
+        Check(File.ReadAllBytes(report).SequenceEqual(Encoding.UTF8.GetBytes(text)) && !text.Contains("按键已发送"),
+            "saved report is exactly the snapshot, excluding changes during export");
+        Fails<IOException>(() => displayed.Export(report, false), "honor destination collision");
+        log.ClearThrough(displayed);
+        var later = log.Take();
+        Check(later.Events.Count == 1 && later.Events[0].Contains("按键已发送") && later.Text.Contains("备用组合"),
+            "clear preserves current status and events not visible in snapshot");
+        later.Export(report, true);
+        Check(File.ReadAllText(report) == later.Text, "explicit replace");
+        for (int i = 0; i < 110; ++i) log.Capture(i % 2 != 0);
+        var recent = log.Take();
+        Check(recent.Events.Count == 100 && recent.Events.All(item => item.Contains("收录检查")), "last 100 changes only");
+        log.ClearThrough(later);
+        Check(log.Take().Events.Count == 100, "old snapshot cannot delete more recent changes");
+        log.ClearThrough(recent);
+        log.Capture(true);
+        Check(log.Take().Events.Count == 0 && new DiagnosticLog().Take().Events.Count == 0,
+            "clearing retains deduplication and does not persist a log");
+    }
+}

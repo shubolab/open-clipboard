@@ -127,7 +127,7 @@ internal sealed class Desktop : IDisposable
         internal bool StillFocused => Foreground == Handle && Available &&
             (control == IntPtr.Zero || FocusedControl(thread) == control);
 
-        public Task<bool> Deliver(IntPtr panel, uint sequence, bool automatic, CancellationToken token, bool direct = false) =>
+        public Task<PasteOutcome> Deliver(IntPtr panel, uint sequence, bool automatic, CancellationToken token, bool direct = false) =>
             PasteDelivery.Complete(new Events(this, panel, sequence, direct), automatic, token);
 
         private sealed class Events(Destination target, IntPtr panel, uint sequence, bool direct) : IPasteEvents

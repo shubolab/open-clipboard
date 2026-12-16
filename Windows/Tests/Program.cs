@@ -55,6 +55,7 @@ internal static partial class Program
             CheckShortcuts(Path.Combine(temp, "keys"));
             CheckPanelKeys(Path.Combine(temp, "panel-keys"));
             CheckDelivery();
+            CheckDiagnostics(temp);
             RunIsolated();
             CheckUi(Path.Combine(temp, "panel"), args.Contains("--screenshots"));
             Console.WriteLine($"PASS ({checks} assertions)");

@@ -40,7 +40,17 @@ internal static partial class Program
         const PasteFocus none = PasteFocus.None, panel = PasteFocus.Panel;
         const PasteFocus dest = PasteFocus.Destination, other = PasteFocus.Other;
         static bool Run(PasteProbe events, bool auto = true, CancellationToken token = default) =>
+            Result(events, auto, token) is PasteOutcome.Manual or PasteOutcome.Sent;
+        static PasteOutcome Result(PasteProbe events, bool auto = true, CancellationToken token = default) =>
             PasteDelivery.Complete(events, auto, token).GetAwaiter().GetResult();
+        Check(Result(new PasteProbe(dest)) == PasteOutcome.Sent && Result(new PasteProbe(dest), false) == PasteOutcome.Manual,
+            "categorize only sent and manual completion as success");
+        Check(Result(new PasteProbe(other)) == PasteOutcome.FocusChanged &&
+            Result(new PasteProbe(dest) { IsCurrent = false }) == PasteOutcome.Stale, "distinguish stale data and changed focus");
+        Check(Result(new PasteProbe(dest) { Accept = false }) == PasteOutcome.SendFailed &&
+            Result(new PasteProbe(dest) { Held = 1000 }) == PasteOutcome.Timeout &&
+            Result(new PasteProbe(dest), token: new CancellationToken(true)) == PasteOutcome.Cancelled,
+            "separate input failure, timeouts and cancellation");
         var gap = new PasteProbe(none, panel, panel, none, dest);
         Check(Run(gap) && gap.Activations == 1 && gap.Sends == 1 && gap.Waits == 5,
             "one handoff across foreground gaps with one message turn for focus");

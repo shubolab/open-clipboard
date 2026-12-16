@@ -365,8 +365,12 @@ public partial class MainWindow : Window
         Application.Current.Shutdown();
     }
 
+    private readonly DiagnosticLog diagnostics = new();
+
     private void UpdateStatus()
     {
+        if (desktop != null)
+            diagnostics.Settings(true, preferences.Paused, Shortcut.Length > 0, Shortcut == preferences.HotKey, preferences.AutoPaste);
         UpdateGroupKeys();
         Footer.Visibility = preferences.HideFooter ? Visibility.Collapsed : Visibility.Visible;
         RecordDot.SetResourceReference(ShapeFill, preferences.Paused ? "Amber" : "Success");
