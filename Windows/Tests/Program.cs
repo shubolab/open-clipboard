@@ -49,6 +49,7 @@ internal static partial class Program
             CheckWindowLayout(Path.Combine(temp, "layout"));
             CheckImages(Path.Combine(temp, "images"));
             CheckVisibility(Path.Combine(temp, "visibility"));
+            CheckCapacity(Path.Combine(temp, "capacity"));
             CheckTextImports(Path.Combine(temp, "lines"));
             CheckArchive(Path.Combine(temp, "archives"));
             CheckPasteNow(Path.Combine(temp, "pastenow"));

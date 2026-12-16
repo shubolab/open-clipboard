@@ -80,8 +80,10 @@ internal sealed partial class History : IDisposable
         }
     }
 
-    public void Save(Preferences settings)
+    public void Save(Preferences settings, Clip[]? expected = null)
     {
+        if (expected != null && !items.SequenceEqual(expected))
+            throw new InvalidOperationException("确认期间历史已变化。未清理，请核对后重试。");
         var next = settings.Clone();
         next.Validate();
         using var stream = new MemoryStream();
@@ -92,7 +94,8 @@ internal sealed partial class History : IDisposable
             db.Execute("INSERT OR REPLACE INTO preferences (id, data) VALUES (1, ?)", Protect(stream.ToArray()));
             if (usage != Usage) SaveCounts(usage);
             if (next.Retention != Settings.Retention) ClearBefore(list, next.Cutoff(DateTime.UtcNow));
-            Trim(list, next.Limit);
+            if (next.Limit < Settings.Limit || next.HistoryBytes < Settings.HistoryBytes)
+                Trim(list, next);
         });
         Settings = next;
         Usage = usage;
@@ -146,7 +149,7 @@ internal sealed partial class History : IDisposable
             if (accepted.Count == 0) return;
             if (accepted.Count(c => !c.Protected) > Settings.Limit)
                 throw new InvalidOperationException("本批文件超过普通历史上限，请分批复制或调高上限。");
-            Trim(list, Settings.Limit, accepted[0].Id);
+            Trim(list, Settings, accepted[0].Id);
             if (accepted.Any(c => !list.Contains(c)))
                 throw new InvalidOperationException("历史空间不足，未保存本批内容。");
             if (drop != null && group?.CanAdd == true && (drop.AtRow || group.Order.Length > 0))
@@ -319,7 +322,7 @@ internal sealed partial class History : IDisposable
         {
             var clip = Find(list, id);
             Replace(list, clip, clip.With(pinned: !clip.Pinned, sample: false));
-            Trim(list, Settings.Limit, id);
+            Trim(list, Settings, id);
         });
     }
 
@@ -434,33 +437,15 @@ internal sealed partial class History : IDisposable
     private static Clip Find(List<Clip> list, long id) =>
         list.Find(c => c.Id == id) ?? throw new InvalidOperationException("这条记录已移除。");
 
-    private static bool OverBudget(List<Clip> list) =>
-        list.Where(c => c.Kind == Kind.Image).Sum(c => (long)c.Cost) > ImageBudget ||
-        list.Where(c => c.Kind != Kind.Image).Sum(c => (long)c.Cost) > TextBudget ||
-        list.Sum(c => (long)c.SnapshotBytes) > SnapshotBudget;
+    private bool OverBudget(List<Clip> list) => new Capacity(list).Excess(Settings);
 
-    private void Trim(List<Clip> list, int limit, long keep = 0)
+    private void Trim(List<Clip> list, Preferences settings, long keep = 0)
     {
-        foreach (var group in list.GroupBy(c => c.Kind == Kind.Image))
-        {
-            long excess = group.Sum(c => (long)c.Cost) - (group.Key ? ImageBudget : TextBudget);
-            if (excess <= 0) continue;
-            foreach (var item in group.Where(c => !c.Protected && c.Id != keep).OrderBy(c => c.CopiedUtc))
-            {
-                list.Remove(item);
-                DeleteRow(item.Id);
-                excess -= item.Cost;
-                if (excess <= 0) break;
-            }
-            if (excess > 0) throw new InvalidOperationException("置顶或已分组的内容已占满空间，请先释放部分记录。");
-        }
-        int remove = list.Count(c => !c.Protected) - limit;
-        if (remove <= 0) return;
-        foreach (var clip in list.Where(c => !c.Protected && c.Id != keep).OrderBy(c => c.CopiedUtc).Take(remove).ToList())
-        {
-            list.Remove(clip);
-            DeleteRow(clip.Id);
-        }
+        var remove = new Capacity(list).Evictions(list, settings, keep);
+        if (remove.Length == 0) return;
+        var evicted = new HashSet<long>(remove.Select(c => c.Id));
+        foreach (long id in evicted) DeleteRow(id);
+        list.RemoveAll(c => evicted.Contains(c.Id));
     }
 
     private void Change(Action<List<Clip>> body)

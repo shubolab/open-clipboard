@@ -36,6 +36,10 @@ internal sealed class Preferences
     [DataMember] public Exclusion[] Rules { get; set; } = [];
     [DataMember] public string Theme { get; set; } = "System";
     [DataMember] public int Limit { get; set; } = 300;
+    // Older payloads deserialize the missing field to zero. Never tighten the
+    // aggregate budget of a user's existing history as a side effect of upgrade.
+    [DataMember] public int HistoryMiB { get; set; } = 128;
+    internal long HistoryBytes => (HistoryMiB == 0 ? Capacity.MaxMiB : HistoryMiB) * (long)Capacity.MiB;
     // Positive values count exact days. Negative values count calendar months.
     // Missing fields in older preferences deserialize to zero (no age limit).
     [DataMember] public int Retention { get; set; }
@@ -84,7 +88,8 @@ internal sealed class Preferences
     {
         if (!Enum.IsDefined(typeof(ResumeMode), Resume)) Resume = ResumeMode.UnlessCopied;
         if (Theme is not ("Light" or "Dark")) Theme = "System";
-        if (Limit is not (100 or 300 or 500 or 1000 or 2000 or 5000 or 10000)) Limit = 300;
+        if (Limit is < 1 or > 10000) Limit = 300;
+        if (HistoryMiB is < 0 or > Capacity.MaxMiB) HistoryMiB = 0;
         if (Retention > 36500 || Retention < 0 && Retention is not (-1 or -2 or -6 or -12)) Retention = 0;
         if (!Enum.IsDefined(typeof(NumberModifier), Numbers)) Numbers = NumberModifier.Alt;
         if (!Enum.IsDefined(typeof(TextModifier), FormatKey)) FormatKey = TextModifier.Shift;
