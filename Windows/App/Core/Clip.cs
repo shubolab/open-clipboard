@@ -30,7 +30,11 @@ internal sealed class Clip
     // needs no more attachment reads during subsequent launches.
     internal Bookmark[]? LinkIndex { get; private set; }
     internal Bookmark[] Bookmarks => LinkIndex ?? [];
-    internal bool NeedsBookmarkIndex => HasFormatting && (LinkIndex == null ||
+    internal bool? LinkConflict { get; private set; }
+    private bool LinkFallback => bodyKind == Kind.Link && Bookmarks.Length == 0 &&
+        Digest.StartsWith("Rich1:", StringComparison.Ordinal);
+    internal bool BlockedLink => LinkFallback && LinkConflict != false;
+    internal bool NeedsBookmarkIndex => HasFormatting && (LinkIndex == null || LinkFallback && LinkConflict == null ||
         LinkIndex.Length > 1 && LinkIndex.Any(b => !b.Indexed));
     internal bool Annotated => Title.Length != 0 || Groups.Length != 0 || SuggestedFormats.Length != 0 || LinkIndex != null;
     public bool Protected => Pinned || Groups.Length > 0;
@@ -39,7 +43,8 @@ internal sealed class Clip
     private Kind bodyKind;
     private Kind? displayKind;
     internal Kind ArchiveKind => Bookmarks.Length == 0 ? bodyKind : Kind.Link;
-    public Kind Kind { get => Bookmarks.Length == 0 ? displayKind ?? bodyKind : Kind.Link; private set => bodyKind = value; }
+    public Kind Kind { get => Bookmarks.Length != 0 ? Kind.Link : BlockedLink ? Kind.Text : displayKind ?? bodyKind;
+        private set => bodyKind = value; }
     public int Width { get; private set; }
     public int Height { get; private set; }
     public byte[]? Thumbnail { get; private set; }
@@ -103,9 +108,22 @@ internal sealed class Clip
             using var sha = SHA256.Create();
             clip.Digest = "Rich1:" + clip.Digest + ":" + Convert.ToBase64String(sha.ComputeHash(formatting));
             clip.Cost += formatting.Length;
-            clip.LinkIndex = StyledText.ReadBookmarks(text, formatting);
+            clip.SetBookmarks(formatting);
         }
         return clip;
+    }
+
+    private void SetBookmarks(byte[] formatting)
+    {
+        LinkIndex = StyledText.ReadBookmarks(Text, formatting, out bool conflict);
+        LinkConflict = LinkFallback ? conflict : null;
+    }
+
+    internal Clip IndexBookmarks(byte[] formatting)
+    {
+        var item = (Clip)MemberwiseClone();
+        item.SetBookmarks(formatting);
+        return item;
     }
 
     public static Clip FromFiles(string[] paths, string source)
@@ -188,7 +206,7 @@ internal sealed class Clip
 
     public Clip With(long? id = null, DateTime? time = null, bool? pinned = null, bool? sample = null,
         string? title = null, string[]? groups = null, bool? hidden = null, string[]? suggestedFormats = null,
-        Bookmark[]? linkIndex = null)
+        Bookmark[]? linkIndex = null, bool? linkConflict = null)
     {
         var item = (Clip)MemberwiseClone();
         item.Id = id ?? Id;
@@ -199,6 +217,7 @@ internal sealed class Clip
         item.Groups = groups ?? Groups;
         item.SuggestedFormats = suggestedFormats ?? SuggestedFormats;
         item.LinkIndex = linkIndex ?? LinkIndex;
+        item.LinkConflict = linkConflict ?? LinkConflict;
         // Removing the last ordinary membership must never strand the clip.
         item.Hidden = item.Groups.Length > 0 && (hidden ?? Hidden);
         return item;

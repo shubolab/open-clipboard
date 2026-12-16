@@ -237,7 +237,7 @@ internal sealed partial class History : IDisposable
     internal Clip PlainSource(Clip item)
     {
         if (!item.NeedsBookmarkIndex) return item;
-        return item.With(linkIndex: StyledText.ReadBookmarks(item.Text, LoadAttachment(item).Attachment!));
+        return item.IndexBookmarks(LoadAttachment(item).Attachment!);
     }
 
     // Callers supply display order, not click order. Prepare the entire batch
@@ -459,7 +459,8 @@ internal sealed partial class History : IDisposable
         db.Execute("UPDATE history SET copied=?, pinned=?, info=? WHERE id=?",
             next.CopiedUtc.Ticks, next.Pinned ? 1 : 0, Protect(next.Serialize()), old.Id);
         if (old.Title != next.Title || old.Hidden != next.Hidden || !old.Groups.SequenceEqual(next.Groups) ||
-            old.LinkIndex != next.LinkIndex || !old.SuggestedFormats.SequenceEqual(next.SuggestedFormats)) WriteAnnotation(next);
+            old.LinkIndex != next.LinkIndex || old.LinkConflict != next.LinkConflict ||
+            !old.SuggestedFormats.SequenceEqual(next.SuggestedFormats)) WriteAnnotation(next);
         list[at ?? list.IndexOf(old)] = next;
         return next;
     }

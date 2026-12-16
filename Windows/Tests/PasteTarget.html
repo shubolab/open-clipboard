@@ -58,7 +58,7 @@
   <button id="selectSample">选中带格式的示例</button>
   <p id="lines">OC-WIN-ML 中文 🌱<br>Second line</p>
   <button id="selectLines">选中两行示例</button>
-  <p id="bookmarks"><a href="#album">OC-WIN-621-山水相册</a><br><a href="#notes">湖畔 <b>手记</b> 🌿</a></p>
+  <p id="bookmarks"><a href="#album">OC-WIN-621-山水相册</a><br><a href="#notes" title="沿湖步行 40 分钟">湖畔 <b>手记</b> 🌿</a></p>
   <button id="selectBookmarks">选中整组链接</button>
   <p><label for="hexSource">不带 # 的混合大小写色值</label></p>
   <input id="hexSource" value="06cEBa" readonly autocomplete="off" spellcheck="false">
@@ -170,6 +170,8 @@
       // the pasted data in the trace.
       const raw = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
       const expected = id === 'single' ? raw.replace(/\n/g, '') : raw;
+      const bookmarkLines = Array.from($('bookmarks').querySelectorAll('a')).flatMap(a =>
+        [a.textContent, a.title, a.href].filter(Boolean)).join('\n');
       requestAnimationFrame(async () => {
         const images = id === 'rich' ? Array.from($('rich').querySelectorAll('img')) : [];
         await Promise.all(images.map(image => image.decode().catch(() => {})));
@@ -188,6 +190,7 @@
           (images.length ? ' · 图片 ' + images.length + ' 张 · ' +
             images.map(reportImage).join(', ') :
             ' · ' + (exact ? '逐字一致' : '请复核目标格式')) +
+          (raw === bookmarkLines ? ' · 书签标题、说明及地址全部一致' : '') +
           ' · 加粗 ' + styles.some(style => Number(style.fontWeight) >= 600) +
           ' · 斜体 ' + styles.some(style => style.fontStyle === 'italic' || style.fontStyle === 'oblique') +
           ' · 下划线 ' + styles.some(style => style.textDecorationLine.includes('underline')) +

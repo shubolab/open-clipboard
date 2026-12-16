@@ -97,7 +97,7 @@ public partial class DetailPage : UserControl
             Body.MaxHeight = 64;
             Body.FontSize = 13;
             Body.Padding = new Thickness(11, 8, 11, 8);
-            FindHint.Text = targets.Files ? "在路径中查找" : "在标题和网址中查找";
+            FindHint.Text = targets.Files ? "在路径中查找" : "在标题、说明和网址中查找";
             FindButton.ToolTip = FindHint.Text + "  Ctrl+F";
         }
         int start = resume ? from!.Body.SelectionStart : 0;
@@ -232,7 +232,7 @@ public partial class DetailPage : UserControl
         Paging.Margin = Address.Margin = new Thickness(0, 0, 0, small ? 4 : 10);
         Address.Padding = small ? new Thickness(8, 3, 8, 3) : new Thickness(12);
         Address.Visibility = tiny ? Visibility.Collapsed : Visibility.Visible;
-        Body.MaxHeight = Overview != null ? (small ? 58 : 84) : small ? 36 : 64;
+        Body.MaxHeight = Overview != null ? (small ? 76 : 84) : small ? 36 : 64;
         Body.ToolTip = small ? CurrentTarget : null;
         FileHost.Margin = new Thickness(0, small ? 4 : 9, 0, 0);
     }
@@ -287,7 +287,7 @@ public partial class DetailPage : UserControl
             ResourceName.ToolTip = FileLabel.Tip(sections.Slice(current, 0));
             Overview?.Highlight(current);
             Local?.Target(targets.Values[current], current);
-            if (Local != null && ActualHeight < 376) Body.ToolTip = CurrentTarget;
+            if (FileHost.Content != null && ActualHeight < 376) Body.ToolTip = CurrentTarget;
         }
         Body.Text = sections.Slice(current, through);
         Body.Select(0, 0);

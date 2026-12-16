@@ -35,7 +35,7 @@ public partial class TargetPicker : UserControl
         matches = Enumerable.Range(0, targets.Count).ToArray();
         InitializeComponent();
         Caption.Text = targets.Files ? "选择文件" : "选择链接";
-        Hint.Text = targets.Files ? "筛选文件名或目录" : "筛选标题或网址";
+        Hint.Text = targets.Files ? "筛选文件名或目录" : "筛选标题、说明或网址";
         Choose.Content = open ? targets.Files ? "定位文件" : "打开链接" : "查看";
         Choose.ToolTip = Choose.Content + "  Enter";
         List = new TargetPane(targets, _ => { }, true);

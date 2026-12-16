@@ -46,7 +46,7 @@ internal sealed class Bookmark(string address, string title, string? description
         return values;
     }
 
-    internal static Bookmark[] For(Clip clip) => clip.Bookmarks.Length != 0 ? clip.Bookmarks :
+    internal static Bookmark[] For(Clip clip) => clip.BlockedLink ? [] : clip.Bookmarks.Length != 0 ? clip.Bookmarks :
         TextOutput.Links(clip.Text).Select(address => new Bookmark(address, "")).ToArray();
 }
 
@@ -55,20 +55,35 @@ internal sealed partial class StyledText
     // Never inspect the CF_HTML document around the copied fragment. A
     // bookmark group must account for the entire plain-text selection, in
     // order, without unrelated prose, unsafe URLs or missing anchors.
-    internal static Bookmark[] ReadBookmarks(string plain, byte[] data)
+    internal static Bookmark[] ReadBookmarks(string plain, byte[] data, out bool conflict)
     {
-        if (plain.Length > 32768 || data.Length < 6 || data.Length > TextFormats.Limit + 5) return [];
+        conflict = false;
+        if (data.Length < 6 || data.Length > TextFormats.Limit + 5) return [];
         try
         {
             int bytes = BitConverter.ToInt32(data, 1);
-            if (bytes <= 0 || bytes > 128 * 1024) return [];
+            if (bytes <= 0) return [];
+            // A compatibility string can be just the first URL of a larger
+            // selection. Do not open or fetch it if we cannot verify the group.
+            conflict = true;
+            if (bytes > 128 * 1024 || plain.Length > 32768) return [];
             var (html, _) = TextFormats.Unpack(data);
             if (TextFormats.Fragment(html) is not byte[] raw) return [];
             string fragment = new UTF8Encoding(false, true).GetString(raw);
-            if (fragment.IndexOf("<a", StringComparison.OrdinalIgnoreCase) == -1) return [];
+            int anchors = 0;
+            for (int pos = 0; (pos = fragment.IndexOf("<a", pos, StringComparison.OrdinalIgnoreCase)) >= 0;)
+            {
+                pos += 2;
+                if (pos < fragment.Length && (char.IsWhiteSpace(fragment[pos]) || fragment[pos] is '>' or '/') && ++anchors > 1)
+                    break;
+            }
+            conflict = anchors > 1;
+            if (anchors == 0) return [];
             var probe = new BookmarkProbe();
             string text = ParseHtml(fragment, probe).Text;
-            return probe.Finish(plain, text);
+            var links = probe.Finish(plain, text);
+            if (links.Length > 1) conflict = false;
+            return conflict ? [] : links;
         }
         catch (Exception e) when (e is ArgumentException or InvalidDataException) { return []; }
     }

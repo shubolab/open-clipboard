@@ -43,6 +43,12 @@ internal static partial class Program
                 Console.WriteLine($"PASS large history ({checks} assertions)");
                 return 0;
             }
+            if (args.Contains("--bookmarks"))
+            {
+                CheckBookmarks(Path.Combine(temp, "bookmarks"));
+                Console.WriteLine($"PASS bookmark output and migration ({checks} assertions)");
+                return 0;
+            }
             if (args.Contains("--share"))
             {
                 CheckShare(Path.Combine(temp, "share"));

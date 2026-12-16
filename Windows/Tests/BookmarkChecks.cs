@@ -79,6 +79,24 @@ internal static partial class Program
         foreach (string candidate in rejected)
             Check(LinkFixture("示例", candidate).Item is { Kind: Kind.Text, HasFormatting: true, Bookmarks.Length: 0 },
                 "malformed or partial fragment remains ordinary text");
+        const string firstUrl = "https://guide.example.org/album";
+        var partial = LinkFixture(firstUrl, GroupAnchors);
+        Check(partial.Item.BlockedLink && partial.Item.Kind == Kind.Text && partial.Item.HasFormatting &&
+            !partial.Item.NeedsBookmarkIndex && partial.Item.Text == firstUrl && Bookmark.For(partial.Item).Length == 0 &&
+            new Row(partial.Item, [], DateTime.Now).Targets == null && TitleRequest.For(partial.Item) == null,
+            "one compatibility URL cannot stand in for a group, even for automatic title lookup");
+        Check(TextOutput.Plain(partial.Item) == firstUrl, "fallback URL is still available as original text");
+        Fails<InvalidOperationException>(() => TextOutput.Format([group, partial.Item], OutputFormat.Markdown),
+            "a malformed link group cancels the entire Markdown operation");
+        var malformed = LinkFixture(firstUrl, "<a href='" + firstUrl + "'>相册</a><A href='file:///x'>文件</A>");
+        Check(malformed.Item.BlockedLink && malformed.Item.Bookmarks.Length == 0, "unsafe second target cannot collapse the group");
+        var oversized = LinkFixture(firstUrl, "<a href='" + firstUrl + "'>相册</a>" + new string(' ', 131072) +
+            "<a href='https://example.org/next'>下一项</a>");
+        Check(oversized.Item.BlockedLink && !oversized.Item.NeedsBookmarkIndex, "do not act on an oversized unverified HTML fallback");
+        var ordinary = LinkFixture(firstUrl, "<abbr>URL</abbr><b>" + firstUrl + "</b>");
+        Check(!ordinary.Item.BlockedLink && ordinary.Item.Kind == Kind.Link &&
+            !ordinary.Item.NeedsBookmarkIndex && Bookmark.For(ordinary.Item).Single().Address == firstUrl,
+            "a single emphasized URL with no anchors still works");
         var visible = LinkFixture("https://example.org/real", "<a href='https://other.example/'>https://example.org/real</a>").Item;
         Check(visible.Bookmarks.Length == 0 && new TargetList(visible, []).Path == visible.Text,
             "never change a visible URL to a different destination");
@@ -129,6 +147,12 @@ internal static partial class Program
                 "upgrade only old projections then retain complete group order");
             Check(history.Get(old.Id).Attachment!.SequenceEqual(described.Attachment!) &&
                 history.Get(old.Id).Item.Digest == annotated.Digest, "preserve native bytes and identity through migration");
+            history.Add(partial);
+            history.Add(ordinary);
+            var uncheckedFallback = Clip.Deserialize(ordinary.Item.Serialize(), 0, ordinary.Item.CopiedUtc.Ticks, false).With(linkIndex: []);
+            Check(uncheckedFallback.NeedsBookmarkIndex && uncheckedFallback.BlockedLink &&
+                !uncheckedFallback.IndexBookmarks(ordinary.Attachment!).BlockedLink,
+                "an older URL-only rich row is checked before it can open");
             using var stream = new MemoryStream();
             history.WriteArchive(stream);
             archive = stream.ToArray();
@@ -137,12 +161,17 @@ internal static partial class Program
             "URL index encrypted on disk");
         Check(ArchiveFile.Read(new MemoryStream(archive)).Entries.Single(e => e.Item.Id == id).Item.Bookmarks.Length == 2,
             "rebuild searchable titles from the original archived HTML");
+        Check(ArchiveFile.Read(new MemoryStream(archive)).Entries.Single(e => e.Item.Digest == partial.Item.Digest).Item.BlockedLink,
+            "recompute the compatibility URL decision on archive restore");
         using (var reopened = new History(folder))
         {
             Check(reopened.IndexBookmarks().Count == 0 && reopened.Get(id).Item.Bookmarks[1].Address == route,
                 "load encrypted index without reading rich payloads");
             Check(reopened.Items.Single(c => c.Digest == annotated.Digest).Bookmarks[1].Description.Contains("芦苇"),
                 "encrypted description index survives restart");
+            Check(reopened.Items.Single(c => c.Digest == partial.Item.Digest).BlockedLink &&
+                reopened.Items.Single(c => c.Digest == ordinary.Item.Digest).Kind == Kind.Link,
+                "encrypted index distinguishes a verified single from an incomplete group without repeated reads");
             reopened.Edit(id, "纯文本");
         }
         using var clean = new History(folder);

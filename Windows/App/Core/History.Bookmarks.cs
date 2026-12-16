@@ -21,9 +21,9 @@ internal sealed partial class History
             if (changes.Count >= limit || bytes >= 2 * Capacity.MiB) { more = true; break; }
             var data = LoadAttachment(item).Attachment!;
             bytes += data.Length;
-            var links = StyledText.ReadBookmarks(item.Text, data);
-            if (links.Length > 0 || item.Bookmarks.Length > 0) ++found;
-            changes.Add((i, item.With(linkIndex: links)));
+            var next = item.IndexBookmarks(data);
+            if (next.Bookmarks.Length > 0 || item.Bookmarks.Length > 0 || next.Kind != item.Kind) ++found;
+            changes.Add((i, next));
         }
         if (changes.Count > 0)
         {

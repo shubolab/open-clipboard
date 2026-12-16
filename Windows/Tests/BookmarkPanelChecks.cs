@@ -48,7 +48,7 @@ internal static partial class Program
         string[] names = ["山水画册 · 初夏篇", "湖畔手记 · 远山与白鹭", "沿湖摄影路线", "日落时分的栈道", "旅行装备清单", "返程列车时刻"];
         string[] urls = ["album", "notes", "route", "pier", "pack", "train"];
         var entry = LinkFixture(string.Join("\r\n", names), string.Join("<br>", names.Select((name, index) =>
-            $"<a href='https://guide.example.org/{urls[index]}'>{name}</a>")));
+            $"<a href='https://guide.example.org/{urls[index]}' title='{(index == 2 ? "从芦苇荡出发，沿湖步行约四十分钟" : "")}'>{name}</a>")));
         using var store = History.Demo([entry]);
         var item = store.Items.Single();
         Check(TextOutput.Format([item], OutputFormat.WebAddresses) ==
@@ -73,12 +73,17 @@ internal static partial class Program
         var links = detail.Overview!.Links;
         Check(links.Items.Count == 6 && links.SelectedIndex == 2 && detail.CurrentTarget!.EndsWith("/route") &&
             detail.Body.SelectedText == "路线" && detail.ResourceName.Text == "guide.example.org", "land on matching card with visible host");
+        Check(detail.Body.Text.Contains("芦苇荡") && detail.Body.Text.EndsWith("/route"),
+            "group description and complete URL are visible beside the selected title");
         RenderExample(panel, "bookmark-group", screenshots);
         CheckTargetRows(detail.Overview, "bookmark addresses");
         detail.ChooseTarget(open: true);
         Pump();
         var picker = detail.Picker!;
         Check(picker.Index == 2 && picker.Choose.Content.ToString() == "打开链接", "open chooser starts on best title");
+        picker.Query.Text = "芦苇 route";
+        Check(picker.Index == 2 && picker.List.Links.Items.Count == 1 &&
+            ((TargetRow)picker.List.Links.Items[0]).Name.Contains("芦苇"), "description hits are visible in the chooser");
         picker.Query.Text = "白鹭 notes";
         Check(picker.Index == 1 && picker.List.Links.Items.Count == 1, "combine title and URL filters");
         KeyDown(panel, Key.Escape);
@@ -93,6 +98,15 @@ internal static partial class Program
         Theme.Apply("Dark");
         panel.Width = 366;
         panel.Height = 416;
+        detail.FindBox.Text = "芦苇";
+        WaitFor(() => links.SelectedIndex == 2 && detail.Body.SelectedText == "芦苇", "find a description at minimum size");
+        Pump();
+        Check(detail.Body.GetLastVisibleLineIndex() >= 2 && (string)detail.Body.ToolTip == detail.CurrentTarget &&
+            detail.CurrentTarget!.EndsWith("/route"), "three lines and current address tooltip at minimum size");
+        RenderExample(panel, "bookmark-description", screenshots);
+        detail.FindBox.Text = "清单";
+        WaitFor(() => links.SelectedIndex == 4 && detail.Body.SelectedText == "清单", "restore active title after description");
+        Check((string)detail.Body.ToolTip == detail.CurrentTarget, "small group tooltip tracks switched target");
         RenderExample(panel, "bookmark-small", screenshots);
         Check(links.ActualHeight > 52 && detail.Body.IsVisible, "minimum window still displays selectable group");
         bool VisibleSelection()
