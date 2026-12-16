@@ -100,17 +100,57 @@ internal static class PanelPlacement
         SetWindowPos(window, IntPtr.Zero, rect.X, rect.Y, rect.Width, rect.Height, 0x14);
     }
 
-    public static void Apply(IntPtr panel, IntPtr target, WindowLayout layout, bool standalone, bool nearPointer, bool keepPosition)
+    internal static WindowLayout Remember(IntPtr hwnd, WindowLayout layout, bool standalone)
+    {
+        if (!GetWindowRect(hwnd, out var rect)) return layout;
+        var screen = Screen.FromHandle(hwnd);
+        var area = screen.WorkingArea;
+        double scale = Scale(area);
+        return layout.Moved(screen.DeviceName, standalone, (rect.Left - area.Left) / scale, (rect.Top - area.Top) / scale);
+    }
+
+    internal static Rectangle Place(Rectangle bounds, Rectangle area, Size size, Point cursor, PanelAnchor mode,
+        (double X, double Y)? saved, double scale, Point? trayPoint = null)
+    {
+        var rect = Calculate(area, size, cursor, mode == PanelAnchor.Pointer);
+        int x = rect.X, y = rect.Y;
+        if (mode == PanelAnchor.Previous && saved is { } previous)
+        {
+            x = area.Left + (int)Math.Round(previous.X * scale);
+            y = area.Top + (int)Math.Round(previous.Y * scale);
+        }
+        else if (mode == PanelAnchor.Taskbar)
+        {
+            // A click inside the overflow flyout is a better anchor than
+            // the corner. For hotkeys the normal fallback is the tray edge.
+            if (trayPoint is Point position && area.Contains(position)) return Calculate(area, size, position, true);
+            bool vertical = area.Width < bounds.Width && area.Height == bounds.Height;
+            bool left = vertical && area.Left > bounds.Left;
+            bool top = !vertical && area.Top > bounds.Top;
+            x = left ? area.Left + Gap : area.Right - rect.Width - Gap;
+            y = top ? area.Top + Gap : area.Bottom - rect.Height - Gap;
+            if (trayPoint is Point icon && bounds.Contains(icon))
+            {
+                if (vertical) y = icon.Y;
+                else x = icon.X;
+            }
+        }
+        rect.X = Math.Max(area.Left + Gap, Math.Min(x, area.Right - Gap - rect.Width));
+        rect.Y = Math.Max(area.Top + Gap, Math.Min(y, area.Bottom - Gap - rect.Height));
+        return rect;
+    }
+
+    public static void Apply(IntPtr panel, IntPtr target, WindowLayout layout, bool standalone, PanelAnchor mode,
+        Point? trayPoint = null)
     {
         var cursor = Cursor.Position;
-        var screen = target != IntPtr.Zero && !nearPointer ? Screen.FromHandle(target) : Screen.FromPoint(cursor);
+        var screen = mode == PanelAnchor.Taskbar && trayPoint != null ? Screen.FromPoint(trayPoint.Value) :
+            target != IntPtr.Zero && mode != PanelAnchor.Pointer ? Screen.FromHandle(target) : Screen.FromPoint(cursor);
         var area = screen.WorkingArea;
-        if (keepPosition && GetWindowRect(panel, out var old) &&
-            area.Contains(Rectangle.FromLTRB(old.Left, old.Top, old.Right, old.Bottom))) return;
         double scale = Scale(area);
         var (width, height) = layout.Desired(screen.DeviceName, standalone, area.Height / scale);
         var requested = new Size((int)Math.Round(width * scale), (int)Math.Round(height * scale));
-        var rect = Calculate(area, requested, cursor, nearPointer);
+        var rect = Place(screen.Bounds, area, requested, cursor, mode, layout.Position(screen.DeviceName, standalone), scale, trayPoint);
         SetWindowPos(panel, IntPtr.Zero, rect.X, rect.Y, rect.Width, rect.Height, 0x14);
     }
 

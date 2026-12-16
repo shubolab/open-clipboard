@@ -138,11 +138,42 @@ internal static partial class Program
             layout.Resized(other, false, 18000, 700) == layout, "do not save invalid or minimized sizes");
         Check(layout.InspectorBounds == null && layout.WithInspector(first, double.NaN, 40, 850, 492) == layout &&
             layout.WithInspector(first, 10, 10, 400, 300) == layout, "reject invalid inspector placement");
+        Check(layout.Moved(first, true, double.NaN, 0) == layout && layout.Moved(first, false, -99999, 30) == layout &&
+            layout.Moved("", false, 40, 30) == layout, "ignore invalid display origins");
         var sized = layout.WithInspector(other, -3, 42, 907, 513).Resized(first, true, 720, 679).Resized(first, false, 426, 603)
+            .Moved(first, true, 74, 96).Moved(first, false, 26, 20).Moved(other, true, 301, 18)
             .WithPreview(459, 402).Resized(other, true, 968.5, 739).Resized(first, true, 769, 542).With("Image", true);
         Check(layout.PreviewSize == (490, 496) && layout.WithPreview(10, 10) == layout, "independent preview limits");
         var area = new System.Drawing.Rectangle(-2000, -200, 2000, 1000);
         var size = new System.Drawing.Size(490, 496);
+        var bounds = new System.Drawing.Rectangle(-2000, -200, 2000, 1040);
+        var cursor = new System.Drawing.Point(-45, 752);
+        System.Drawing.Rectangle Place(PanelAnchor mode, (double X, double Y)? pos = null, System.Drawing.Point? icon = null) =>
+            PanelPlacement.Place(bounds, area, size, cursor, mode, pos, 1.5, icon);
+        Check(Place(PanelAnchor.Previous) == Place(PanelAnchor.Center, (100, 90)) &&
+            Place(PanelAnchor.Center).Location == new System.Drawing.Point(-1245, 52), "center before user moves");
+        Check(Place(PanelAnchor.Previous, sized.Position(first, true)).Location == new System.Drawing.Point(-1889, -56),
+            "use display-relative device-independent coordinates at 150 percent");
+        var clipped = Place(PanelAnchor.Previous, (10000, -12));
+        Check(clipped.Right == area.Right - 12 && clipped.Top == area.Top + 12, "clamp old positions after display changes");
+        var mouse = PanelPlacement.Calculate(area, size, cursor, true);
+        Check(Place(PanelAnchor.Pointer, (100, 90)) == mouse && Place(PanelAnchor.Taskbar, null, cursor) == mouse,
+            "pointer and tray overflow avoid the work area edges");
+        var corner = Place(PanelAnchor.Taskbar);
+        Check(corner.Bottom == area.Bottom - 12 && corner.Right == area.Right - 12 &&
+            Place(PanelAnchor.Taskbar, null, new System.Drawing.Point(-1400, 816)).X == -1400,
+            "taskbar hotkey uses corner and tray clicks use the icon");
+        var left = PanelPlacement.Place(new(-2040, -200, 2040, 1000), area, size, cursor, PanelAnchor.Taskbar, null, 1, new(-2020, 35));
+        var top = PanelPlacement.Place(new(-2000, -240, 2000, 1040), area, size, cursor, PanelAnchor.Taskbar, null, 1);
+        Check(left.Left == area.Left + 12 && left.Y == 35 && top.Top == area.Top + 12, "left and top taskbars");
+        PanelAnchor LegacyAnchor(string json)
+        {
+            var serializer = new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(Preferences));
+            using var input = new MemoryStream(Encoding.UTF8.GetBytes(json));
+            return ((Preferences)serializer.ReadObject(input)).Anchor;
+        }
+        Check(LegacyAnchor("{\"NearPointer\":true}") == PanelAnchor.Pointer &&
+            LegacyAnchor("{\"NearPointer\":false}") == PanelAnchor.Previous, "upgrade both legacy placement choices");
         var parent = new System.Drawing.Rectangle(-1930, -170, 806, 830);
         var right = PanelPlacement.Beside(area, size, parent, 0);
         var cascade = PanelPlacement.Beside(area, size, parent, 1);
@@ -155,6 +186,10 @@ internal static partial class Program
         Check(layout.Desired(first, true, 1000).Width == 806 && !layout.HideSidebar, "immutable layout snapshots");
         using (var history = new History(path))
         {
+            Check(history.Settings.Anchor == PanelAnchor.Taskbar, "new profiles use the taskbar");
+            var prefs = history.Settings.Clone();
+            prefs.Anchor = PanelAnchor.Center;
+            history.Save(prefs);
             history.SaveLayout(sized);
             history.Add(new Entry(Clip.FromText("preserve this note", "local")));
             history.MoveGroup("Text", 0);
@@ -164,6 +199,9 @@ internal static partial class Program
         using (var history = new History(path))
         {
             var restored = history.Layout;
+            Check(history.Settings.Anchor == PanelAnchor.Center && restored.Position(first, true) == (74, 96) &&
+                restored.Position(first, false) == (26, 20) && restored.Position(other, true) == (301, 18) &&
+                restored.Position(other, false) == null, "independent encrypted origins survive resize, reorder and restart");
             Check(restored.InspectorDevice == other && restored.InspectorBounds == (-3, 42, 907, 513),
                 "inspector remembers position relative to display work area");
             Check(restored.PreviewSize == (459, 402), "keep preview size when browser dimensions change");

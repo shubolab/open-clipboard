@@ -83,7 +83,15 @@ public partial class SettingsPage : UserControl
               (prefs.FormatKey == TextModifier.Control ? "Ctrl + C 仍按默认格式复制。"
                 : $"Ctrl + {format.Name} + C 只复制{format.Alternate}。") +
               (format.Shared ? $"数字快选也会直接使用{format.Alternate}。" : "");
-        NearPointer.IsChecked = prefs.NearPointer;
+        AnchorLabel.Text = AnchorChoices[(int)prefs.Anchor];
+        AutomationProperties.SetItemStatus(AnchorButton, AnchorLabel.Text);
+        AnchorNote.Text = prefs.Anchor switch
+        {
+            PanelAnchor.Taskbar => "快捷键在当前屏幕的任务栏角落打开。点击托盘图标时靠近图标。",
+            PanelAnchor.Pointer => "快捷键在鼠标旁打开，靠近屏幕边缘时自动避让。",
+            PanelAnchor.Center => "快捷键在当前应用所在屏幕的工作区居中打开。",
+            _ => "记住每个屏幕上手动拖动的位置。首次居中打开。"
+        };
         Vim.IsChecked = prefs.Vim;
         ShowFooter.IsChecked = !prefs.HideFooter;
         FloatInTaskbar.IsChecked = prefs.FloatInTaskbar;
@@ -127,7 +135,6 @@ public partial class SettingsPage : UserControl
         p.AutoPaste = Paste.IsChecked == true;
         p.KeepOrder = Promote.IsChecked != true;
         p.PlainText = Plain.IsChecked == true;
-        p.NearPointer = NearPointer.IsChecked == true;
         p.Vim = Vim.IsChecked == true;
         p.HideFooter = ShowFooter.IsChecked != true;
         p.FloatInTaskbar = FloatInTaskbar.IsChecked == true;
@@ -151,6 +158,10 @@ public partial class SettingsPage : UserControl
     }
 
     private void ChooseShortcut(object sender, RoutedEventArgs e) => panel.Shortcuts();
+
+    private static readonly string[] AnchorChoices = ["上次位置", "鼠标旁", "任务栏旁", "屏幕中央"];
+    private void ChooseAnchor(object sender, RoutedEventArgs e) =>
+        Choose(AnchorButton, AnchorChoices, choice => Change(p => p.Anchor = (PanelAnchor)Array.IndexOf(AnchorChoices, choice)));
 
     private static readonly string[] ResumeChoices = ["有新复制时重置", "始终恢复上次位置", "始终回到全部"];
     private void ChooseResume(object sender, RoutedEventArgs e) =>

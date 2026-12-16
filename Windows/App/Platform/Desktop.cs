@@ -21,7 +21,8 @@ internal sealed class Desktop : IDisposable
     public event Action? ThemeChanged;
     public event Action<IntPtr>? Activating;
     public event Action? Resized;
-    private bool resizing;
+    public event Action? Moved;
+    private bool resizing, moving;
 
     public Desktop(IntPtr window)
     {
@@ -38,7 +39,10 @@ internal sealed class Desktop : IDisposable
 
     private IntPtr Message(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (message == 0x0216) moving = true; // WM_MOVING during user placement only
         if (PanelPlacement.ResizeComplete(message, ref resizing)) Resized?.Invoke();
+        else if (message == 0x0232 && moving) Moved?.Invoke();
+        if (message == 0x0232) moving = false;
         switch (message)
         {
             case 0x0021: // WM_MOUSEACTIVATE, before the previous control loses focus.

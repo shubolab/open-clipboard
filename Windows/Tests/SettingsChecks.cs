@@ -16,6 +16,12 @@ internal static partial class Program
         var page = (SettingsPage)panel.Page.Content;
         page.SelectSection(SettingsSection.General);
         render("settings");
+        page.AnchorButton.BringIntoView();
+        Pump();
+        Check(page.AnchorButton.IsVisible && page.AnchorLabel.Text.Length > 0 && page.AnchorNote.Text.Length > 0 &&
+            System.Windows.Automation.AutomationProperties.GetItemStatus(page.AnchorButton) == page.AnchorLabel.Text,
+            "placement control shows and announces its active mode");
+        page.Scroll.ScrollToTop();
         Check(page.FormatNote.Text.Contains("Shift + Enter") && page.FormatNote.Text.Contains("纯文本"),
             "default paste guidance includes the effective format");
         void Choose(Button button, string expected)

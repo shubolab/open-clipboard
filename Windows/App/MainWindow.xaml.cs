@@ -205,6 +205,7 @@ public partial class MainWindow : Window
         handle = new WindowInteropHelper(this).EnsureHandle();
         desktop = new Desktop(handle);
         desktop.Resized += SaveWindowSize;
+        desktop.Moved += SaveWindowOrigin;
         desktop.Changed += sequence => Capture(sequence, false);
         desktop.Activating += previous =>
         {
@@ -283,7 +284,8 @@ public partial class MainWindow : Window
         Open(fromKeyboard, !fromKeyboard);
     }
 
-    internal void Open(bool rememberTarget = false, bool fromTray = false, bool forcePointer = false, ClipLink? link = null)
+    internal void Open(bool rememberTarget = false, bool fromTray = false, bool forcePointer = false, ClipLink? link = null,
+        bool floating = false)
     {
         if (exiting || ActivateEditor()) return;
         if (choosingFile)
@@ -293,8 +295,16 @@ public partial class MainWindow : Window
             else database?.ActivateTransfer();
             return;
         }
+        // Moving an active popup must not replace its original destination
+        // with our own HWND, reset a selection, or select all search text.
+        if (forcePointer && IsVisible && transient && handle != IntPtr.Zero && (IsActive || Desktop.Foreground == handle))
+        {
+            if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+            PanelPlacement.Apply(handle, IntPtr.Zero, layout, false, PanelAnchor.Pointer);
+            return;
+        }
         pending?.Cancel();
-        transient = rememberTarget || fromTray;
+        transient = rememberTarget || fromTray || floating;
         var previous = Desktop.Foreground;
         followTarget = rememberTarget;
         if (!rememberTarget || !Topmost || previous != handle)
@@ -308,11 +318,12 @@ public partial class MainWindow : Window
             if (WindowState == WindowState.Minimized || changing || forcePointer) WindowState = WindowState.Normal;
             if ((resuming || changing || forcePointer) && handle != IntPtr.Zero)
             {
-                bool nearPointer = forcePointer || transient && preferences.NearPointer;
+                var mode = forcePointer ? PanelAnchor.Pointer : standalone ? PanelAnchor.Previous :
+                    fromTray && preferences.Anchor != PanelAnchor.Previous ? PanelAnchor.Taskbar : preferences.Anchor;
                 ShowInTaskbar = standalone || preferences.FloatInTaskbar;
                 if (WindowState == WindowState.Normal)
-                    PanelPlacement.Apply(handle, target?.Handle ?? IntPtr.Zero, layout, standalone, nearPointer,
-                        IsLoaded && !changing && !nearPointer);
+                    PanelPlacement.Apply(handle, target?.Handle ?? IntPtr.Zero, layout, standalone, mode,
+                        fromTray ? tray?.LastClick : null);
             }
             if (resuming) Show();
             UpdateFrame();

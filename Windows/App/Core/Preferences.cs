@@ -20,7 +20,15 @@ internal sealed class Preferences
     // Older versions always promoted reused records. A missing field is
     // false when deserialized, so only new profiles keep their original time.
     [DataMember] public bool KeepOrder { get; set; } = true;
-    [DataMember] public bool NearPointer { get; set; }
+    // A nullable choice distinguishes existing installations with the
+    // near-pointer toggle from an explicit new placement preference.
+    [DataMember] private bool NearPointer { get; set; }
+    [DataMember(EmitDefaultValue = false)] private PanelAnchor? placement;
+    public PanelAnchor Anchor
+    {
+        get => placement ?? (NearPointer ? PanelAnchor.Pointer : PanelAnchor.Previous);
+        set { placement = value; NearPointer = value == PanelAnchor.Pointer; }
+    }
     [DataMember] public bool FloatInTaskbar { get; set; }
     [DataMember] public Dictionary<string, ViewMode>? Views { get; set; }
     [DataMember] public bool Vim { get; set; }
@@ -87,6 +95,7 @@ internal sealed class Preferences
     public void Validate()
     {
         if (!Enum.IsDefined(typeof(ResumeMode), Resume)) Resume = ResumeMode.UnlessCopied;
+        if (!Enum.IsDefined(typeof(PanelAnchor), Anchor)) Anchor = PanelAnchor.Previous;
         if (Theme is not ("Light" or "Dark")) Theme = "System";
         if (Limit is < 1 or > 10000) Limit = 300;
         if (HistoryMiB is < 0 or > Capacity.MaxMiB) HistoryMiB = 0;

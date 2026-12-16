@@ -70,7 +70,7 @@ internal sealed partial class History : IDisposable
             ReadAnnotations();
             PrepareFileImages();
             // No silent time-based deletion on upgrades, including pre-settings builds.
-            if (firstRun) Save(new Preferences { Limit = 2000, Retention = 30, WelcomePending = true });
+            if (firstRun) Save(new Preferences { Limit = 2000, Retention = 30, WelcomePending = true, Anchor = PanelAnchor.Taskbar });
             else if (!demo) Prune(DateTime.UtcNow);
         }
         catch

@@ -15,6 +15,7 @@ internal sealed class Tray : IDisposable
     private readonly ToolStripMenuItem pause = new("暂停记录");
     private readonly ToolStripMenuItem clear = new("清空当前剪贴板…");
     private readonly ToolStripMenuItem inspect = new("剪贴板查看器");
+    internal Point? LastClick { get; private set; }
 
     public Tray(Dispatcher dispatcher, Action open, Action standalone, Action toggle, Action settings, Action record,
         Action saveCurrent, Action clearCurrent, Action database, Action inspector, Action<GuideSection> guide, Action exit)
@@ -40,6 +41,7 @@ internal sealed class Tray : IDisposable
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("退出 Open Clipboard", null, (_, _) => dispatcher.BeginInvoke(exit));
         tray = new NotifyIcon { Icon = icon, Text = "Open Clipboard", ContextMenuStrip = menu, Visible = true };
+        tray.MouseDown += (_, _) => LastClick = Cursor.Position;
         tray.MouseClick += (_, e) =>
         {
             if (e.Button == MouseButtons.Left) dispatcher.BeginInvoke(toggle);

@@ -59,7 +59,7 @@ public partial class MainWindow
     private void SwitchWindowMode()
     {
         // An explicit mode change is not a request to paste into the last app.
-        if (!writing && !choosingFile) Open(fromTray: standalone);
+        if (!writing && !choosingFile) Open(floating: standalone);
     }
 
     private void ToggleSidebar()

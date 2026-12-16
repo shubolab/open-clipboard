@@ -461,7 +461,7 @@ internal static partial class Program
         Pump();
         SendMessage(hwnd, 0x0232, IntPtr.Zero, IntPtr.Zero);
         io.Run(() => true).Wait();
-        Check(history.Layout == current, "a move alone does not override saved sizes");
+        Check(history.Layout == current, "an unmatched end of move does not override saved sizes");
         SendMessage(hwnd, 0x0214, IntPtr.Zero, IntPtr.Zero);
         SendMessage(hwnd, 0x0232, IntPtr.Zero, IntPtr.Zero);
         io.Run(() => true).Wait();
@@ -469,6 +469,15 @@ internal static partial class Program
         var saved = history.Layout.Desired(screen, true, 900);
         Check(saved == (panel.ActualWidth, panel.ActualHeight) && saved != current.Desired(screen, true, 900) &&
             history.Layout.Desired(screen, false, 900) == oldSize, "interactive resizing affects one mode only");
+        var origin = history.Layout.Position(screen, true);
+        panel.Left += 15;
+        Pump();
+        SendMessage(hwnd, 0x0216, IntPtr.Zero, IntPtr.Zero);
+        SendMessage(hwnd, 0x0232, IntPtr.Zero, IntPtr.Zero);
+        io.Run(() => true).Wait();
+        Pump();
+        Check(origin != null && history.Layout.Position(screen, true) != origin &&
+            history.Layout.Desired(screen, true, 900) == saved, "manual move updates origin independently of dimensions");
         var before = SystemClipboard.Sequence;
         KeyDown(panel, System.Windows.Input.Key.Enter);
         WaitFor(() => SystemClipboard.Sequence != before, "standalone Enter writes to the clipboard");

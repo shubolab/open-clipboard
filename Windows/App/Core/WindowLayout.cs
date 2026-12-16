@@ -5,6 +5,8 @@ using System.Security.Cryptography;
 
 namespace OpenClipboard.Core;
 
+internal enum PanelAnchor { Previous, Pointer, Taskbar, Center }
+
 // Encrypted independently from settings. Moving or resizing a window must
 // never trigger history retention or persist a partially edited preference.
 [DataContract]
@@ -20,6 +22,32 @@ internal sealed class WindowLayout
     }
 
     [DataMember] private Size[] sizes = [];
+    [DataContract]
+    private sealed class Origin(string device, bool standalone, double x, double y)
+    {
+        [DataMember] public string Device { get; private set; } = device;
+        [DataMember] public bool Standalone { get; private set; } = standalone;
+        [DataMember] public double X { get; private set; } = x;
+        [DataMember] public double Y { get; private set; } = y;
+        internal bool Valid => !string.IsNullOrEmpty(Device) && X is >= -16384 and <= 65536 && Y is >= -16384 and <= 65536;
+    }
+
+    [DataMember(EmitDefaultValue = false)] private Origin[]? origins;
+    public (double X, double Y)? Position(string device, bool standalone)
+    {
+        var point = origins?.FirstOrDefault(p => p is { Valid: true } && p.Device == device && p.Standalone == standalone);
+        return point == null ? null : (point.X, point.Y);
+    }
+
+    public WindowLayout Moved(string device, bool standalone, double x, double y)
+    {
+        var point = new Origin(device, standalone, x, y);
+        if (!point.Valid || Position(device, standalone) == (x, y)) return this;
+        var next = With();
+        next.origins = [point, .. (origins ?? []).Where(p => p is { Valid: true } &&
+            (p.Device != device || p.Standalone != standalone)).Take(23)];
+        return next;
+    }
     [DataMember] public string LastGroup { get; private set; } = "";
     [DataMember] public bool HideSidebar { get; private set; }
     [DataMember] private double previewWidth;
@@ -41,7 +69,7 @@ internal sealed class WindowLayout
 
     public WindowLayout With(string? group = null, bool? hideSidebar = null) => new()
     {
-        LastGroup = group ?? LastGroup, HideSidebar = hideSidebar ?? HideSidebar, sizes = sizes ?? [],
+        LastGroup = group ?? LastGroup, HideSidebar = hideSidebar ?? HideSidebar, sizes = sizes ?? [], origins = origins,
         previewWidth = previewWidth, previewHeight = previewHeight, InspectorDevice = InspectorDevice,
         inspectLeft = inspectLeft, inspectTop = inspectTop, inspectWidth = inspectWidth, inspectHeight = inspectHeight
     };

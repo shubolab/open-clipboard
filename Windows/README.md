@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.25.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.25.0-preview/Open-Clipboard-0.25.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.25.0-preview/Open-Clipboard-0.25.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.25.0-preview)
+[下载 0.26.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.26.0-preview/Open-Clipboard-0.26.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.26.0-preview/Open-Clipboard-0.26.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.26.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -34,7 +34,9 @@
 
 - 开始菜单和托盘菜单里的「打开独立窗口」会打开宽窗口。左侧显示分组及条目数，可以切换、拖动分组排序、拖入记录、右键管理分组。数量按整个分组统计，搜索时保持不变。
 - 独立窗口中回车或双击会复制并保持窗口打开。需要回贴到其他应用时，在目标输入框中使用 **Ctrl + Alt + V**。托盘图标左键打开紧凑浮窗。
-- 两种窗口分别按显示器记住手动调整后的尺寸。缩窄独立窗口会自动切换到横向标签，拉宽后恢复。双击标题栏可最大化和还原。
+- 两种窗口分别按显示器记住手动调整后的尺寸和位置，工作区或缩放变化后会限制在屏幕内。缩窄独立窗口会自动切换到横向标签，拉宽后恢复。双击标题栏可最大化和还原。
+- 在「设置 → 通用 → 浮窗打开位置」选择「任务栏旁」「上次位置」「鼠标旁」或「屏幕中央」。全新安装默认靠近任务栏，快捷键在当前应用所在屏幕靠任务栏的角落打开。托盘点击会靠近图标，选择「上次位置」时优先沿用拖动位置。升级后沿用原来的「鼠标旁」开关，原来关着则默认「上次位置」。
+- 在「快捷键与快贴」录制鼠标位置快捷键。浮窗已在前台时，按这个组合键只移动窗口，保留搜索词、选区和原粘贴目标。
 - 重新启动后，历史和跟随当前视图的快贴会按「再次呼出时」和后台新增记录决定是否恢复上次的分组。已删除的分组会回退到当前首组。搜索词和选区只在本次运行期间保留。
 
 ## 常用操作

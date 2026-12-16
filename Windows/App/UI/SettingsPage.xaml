@@ -60,7 +60,17 @@
                 <TextBlock Text="再次呼出时" VerticalAlignment="Center"/>
               </DockPanel>
               <Border Style="{StaticResource SeparatorLine}"/>
-              <CheckBox x:Name="NearPointer" Style="{StaticResource Switch}" Click="SwitchChanged" Content="在鼠标旁呼出浮窗"/>
+              <DockPanel Margin="0,5">
+                <Button x:Name="AnchorButton" DockPanel.Dock="Right" Style="{StaticResource Flat}" Background="{DynamicResource Overlay}"
+                        Click="ChooseAnchor" Padding="10,0" AutomationProperties.Name="浮窗打开位置">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="AnchorLabel"/>
+                    <ui:Symbol Kind="Down" Width="14" Height="14" Margin="6,0,0,0"/>
+                  </StackPanel>
+                </Button>
+                <TextBlock Text="浮窗打开位置" VerticalAlignment="Center"/>
+              </DockPanel>
+              <TextBlock x:Name="AnchorNote" Style="{StaticResource Small}" Margin="0,0,0,5"/>
               <CheckBox x:Name="Vim" Style="{StaticResource Switch}" Click="SwitchChanged"
                         Content="使用 Vim 导航键" ToolTip="在结果区按 J、K 上下移动，H、L 切换分组。按 / 搜索。"/>
               <CheckBox x:Name="ShowFooter" Style="{StaticResource Switch}" Click="SwitchChanged"

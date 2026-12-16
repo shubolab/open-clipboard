@@ -42,7 +42,14 @@ public partial class MainWindow
     private void SaveWindowSize()
     {
         if (!IsVisible || switchingMode || WindowState != System.Windows.WindowState.Normal) return;
-        RememberLayout(layout.Resized(PanelPlacement.Device(handle), standalone, ActualWidth, ActualHeight));
+        var sized = layout.Resized(PanelPlacement.Device(handle), standalone, ActualWidth, ActualHeight);
+        RememberLayout(PanelPlacement.Remember(handle, sized, standalone));
+    }
+
+    private void SaveWindowOrigin()
+    {
+        if (!IsVisible || switchingMode || WindowState != System.Windows.WindowState.Normal) return;
+        RememberLayout(PanelPlacement.Remember(handle, layout, standalone));
     }
 
     // A link is a navigation request only. Never trigger a paste, inherit a
