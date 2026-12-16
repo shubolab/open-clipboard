@@ -1,0 +1,62 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using OpenClipboard.Core;
+
+namespace OpenClipboard.Platform;
+
+internal static partial class SystemClipboard
+{
+    private static FORMATETC Request(uint id) => new()
+    {
+        cfFormat = unchecked((short)id), dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1,
+        tymed = TYMED.TYMED_HGLOBAL, ptd = IntPtr.Zero
+    };
+
+    private static bool Offers(IDataObject source, uint id)
+    {
+        var request = Request(id);
+        return id != 0 && source.QueryGetData(ref request) == 0;
+    }
+
+    // Do not use WPF's object-converting GetData. Never ask a drag source
+    // for serialized objects, virtual files, streams or filesystem metadata.
+    internal static DroppedFormats InspectDrop(IDataObject source)
+    {
+        if (Offers(source, Private) || Offers(source, Ignore) || Offers(source, HistoryFlag))
+            throw new InvalidOperationException("来源应用带有隐私限制，无法查看。");
+        var snapshot = new DroppedFormats();
+        var formats = new ClipFormat[]
+        {
+            new(DropFiles, "CF_HDROP"), new(UnicodeText, "CF_UNICODETEXT"), new(Html, "HTML Format"),
+            new(Rtf, "Rich Text Format"), new(Png, "PNG"), new(Dib, "CF_DIB"), new(17, "CF_DIBV5"),
+            new(1, "CF_TEXT")
+        };
+        foreach (var format in formats)
+        {
+            try
+            {
+                if (!Offers(source, format.Id)) continue;
+                var request = Request(format.Id);
+                source.GetData(ref request, out var medium);
+                try
+                {
+                    if (medium.tymed != TYMED.TYMED_HGLOBAL || medium.unionmember == IntPtr.Zero) continue;
+                    var part = ReadPrefix(medium.unionmember, format);
+                    if (snapshot.Cost + part.Bytes.Length <= 36L * 1024 * 1024) snapshot.Add(format, part);
+                }
+                finally { ReleaseStgMedium(ref medium); }
+            }
+            catch (Exception error) when (error is COMException or InvalidDataException or System.ComponentModel.Win32Exception)
+            {
+                // Some sources advertise a synthesized format but provide only
+                // the original. Other representations can still be inspected.
+            }
+        }
+        if (snapshot.Formats.Length == 0) throw new InvalidDataException("请拖入文本、图片或文件。");
+        return snapshot;
+    }
+
+    [DllImport("ole32.dll")] private static extern void ReleaseStgMedium(ref STGMEDIUM medium);
+}

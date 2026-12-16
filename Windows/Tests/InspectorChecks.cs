@@ -70,5 +70,24 @@ internal static partial class Program
         Check(raw.HexOnly && raw.Hex.Split('\n').Length == 256 && raw.Size >= 8200, "unknown format reads bounded prefix");
         Check(SystemClipboard.Describe(SystemClipboard.NativeFormats(rich)).Select(f => f.Name).SequenceEqual(
             new[] { "HTML Format", "Rich Text Format", "CF_UNICODETEXT" }), "record formats match native clipboard");
+        var saved = new StoredFormats(rich);
+        var before = SystemClipboard.Sequence;
+        Check(saved.Read(saved.Formats[0]).Text?.StartsWith("Version:") == true, "stored original HTML header");
+        using var output = new MemoryStream();
+        saved.Export(output);
+        var json = Encoding.UTF8.GetString(output.ToArray()).Replace("\\/", "/");
+        Check(json.StartsWith("[{\"type\":\"HTML Format\",\"data\":\"") && json.Contains(Convert.ToBase64String(html)) &&
+              json.Contains(Convert.ToBase64String(Encoding.Unicode.GetBytes("样例\0"))), "raw export includes native terminator and CF_HTML");
+        Fails<OperationCanceledException>(() => saved.Export(Stream.Null, new CancellationToken(true)), "cancel raw export");
+        var drop = new System.Windows.DataObject();
+        drop.SetText("拖入的段落 🟢");
+        var dropped = SystemClipboard.InspectDrop((System.Runtime.InteropServices.ComTypes.IDataObject)drop);
+        drop.SetText("后来的内容");
+        Check(dropped.Read(dropped.Formats.First(f => f.Id == 13)).Text == "拖入的段落 🟢", "drag owns only bounded native bytes");
+        var paths = new System.Windows.DataObject();
+        paths.SetFileDropList(new System.Collections.Specialized.StringCollection { @"C:\local.txt", @"D:\示例.png" });
+        var fileDrop = SystemClipboard.InspectDrop((System.Runtime.InteropServices.ComTypes.IDataObject)paths);
+        Check(fileDrop.Read(fileDrop.Formats.First(f => f.Id == 15)).Text == "C:\\local.txt\r\nD:\\示例.png", "drag reads paths without resolving");
+        Check(before == SystemClipboard.Sequence, "inspecting dragged and stored data leaves clipboard unchanged");
     }
 }
