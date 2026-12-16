@@ -106,6 +106,7 @@ public partial class MainWindow
     private void Confirm(Row row, bool copyOnly = false, bool? asText = null, OutputFormat? format = null, long[]? ids = null)
     {
         if (writing || loading || exiting) return;
+        copyOnly |= standalone;
         _ = WriteSelection(ids ?? SelectionFor(row), SystemClipboard.Sequence, copyOnly ? null : target,
             copyOnly, row.Clip.HasFormatting && (asText ?? preferences.PlainText), format);
     }

@@ -51,6 +51,7 @@ internal sealed partial class History : IDisposable
                 " pinned INTEGER NOT NULL, info BLOB NOT NULL, image BLOB)");
             db.Execute("CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY, data BLOB NOT NULL)");
             PrepareGroups();
+            PrepareLayout();
             PrepareUsage(demo ? null : path);
             using (var query = db.Prepare("SELECT data FROM preferences WHERE id=1"))
             {

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Windows.Controls;
 using OpenClipboard.Core;
+using OpenClipboard.Platform;
 using OpenClipboard.UI;
 
 namespace OpenClipboard;
@@ -23,7 +24,25 @@ public partial class MainWindow
     private ViewState? prior;
     private long revision;
     private bool restoring;
+    private WindowLayout layout;
+    private bool standalone, switchingMode;
+    private string StartGroup => prior == null
+        ? layout.InitialGroup(groups, preferences.Resume, revision > 0) : groups[0].Key;
     private ScrollViewer? Scroller => List.Template?.FindName("ListScroll", List) as ScrollViewer;
+
+    private async void RememberLayout(WindowLayout next)
+    {
+        if (exiting || next == layout) return;
+        layout = next;
+        try { await worker.Run(() => { history.SaveLayout(next); return true; }); }
+        catch (Exception error) { ShowFailure(error); }
+    }
+
+    private void SaveWindowSize()
+    {
+        if (!IsVisible || switchingMode || WindowState != System.Windows.WindowState.Normal) return;
+        RememberLayout(layout.Resized(PanelPlacement.Device(handle), standalone, ActualWidth, ActualHeight));
+    }
 
     private void RememberView(long[]? confirmed)
     {
@@ -38,10 +57,11 @@ public partial class MainWindow
     private void Reopen()
     {
         var saved = ResumableView;
+        var initial = StartGroup;
         prior = null;
         if (saved == null)
         {
-            ResetView();
+            ResetView(initial);
             return;
         }
         restoring = true;

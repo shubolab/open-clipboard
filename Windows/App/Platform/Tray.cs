@@ -14,7 +14,7 @@ internal sealed class Tray : IDisposable
     private readonly ToolStripMenuItem pause = new("暂停记录");
     private readonly ToolStripMenuItem clear = new("清空当前剪贴板…");
 
-    public Tray(Dispatcher dispatcher, Action open, Action toggle, Action settings, Action record,
+    public Tray(Dispatcher dispatcher, Action open, Action standalone, Action toggle, Action settings, Action record,
         Action saveCurrent, Action clearCurrent, Action database, Action exit)
     {
         icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -22,6 +22,7 @@ internal sealed class Tray : IDisposable
         pause.Click += (_, _) => dispatcher.BeginInvoke(record);
         menu.ShowImageMargin = false;
         menu.Items.Add(show);
+        menu.Items.Add("打开独立窗口", null, (_, _) => dispatcher.BeginInvoke(standalone));
         menu.Items.Add("数据库视图", null, (_, _) => dispatcher.BeginInvoke(database));
         menu.Items.Add("保存当前剪贴板", null, (_, _) => dispatcher.BeginInvoke(saveCurrent));
         clear.Click += (_, _) => dispatcher.BeginInvoke(clearCurrent);

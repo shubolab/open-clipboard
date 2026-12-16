@@ -61,7 +61,8 @@ public partial class MainWindow : Window
         preferences = history.Settings.Clone();
         items = history.Items;
         groups = history.Groups;
-        filter = groups[0].Key;
+        layout = history.Layout;
+        filter = StartGroup;
         InitializeComponent();
         if (history.IsDemo)
         {
@@ -123,7 +124,7 @@ public partial class MainWindow : Window
             if (Page.Content is ShortcutPage keys) keys.StopRecording();
             List.Tag = null;
             if (Topmost && followTarget && IsVisible && !exiting) follow.Start();
-            if (handingOff) return;
+            if (handingOff || switchingMode) return;
             pending?.Cancel();
             if (transient && !Topmost && !menuOpen && !choosingFile && Page.Content == null && !exiting && IsVisible)
                 Dismiss();
@@ -160,7 +161,7 @@ public partial class MainWindow : Window
         {
             if (preferences.Theme == "System") Theme.Apply(preferences.Theme);
         };
-        tray = new Tray(Dispatcher, () => Open(fromTray: true), () => Toggle(false),
+        tray = new Tray(Dispatcher, () => Open(fromTray: true), () => Open(), () => Toggle(false),
             () => { Open(); if (!inEditor) Settings(); }, TogglePause,
             SaveCurrent, () => ConfirmClear(true), () => ShowDatabase(), Exit);
         UpdateStatus();
@@ -171,6 +172,7 @@ public partial class MainWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         handle = new WindowInteropHelper(this).EnsureHandle();
         desktop = new Desktop(handle);
+        desktop.Resized += SaveWindowSize;
         desktop.Changed += sequence => Capture(sequence, false);
         desktop.Activating += previous =>
         {
@@ -253,24 +255,29 @@ public partial class MainWindow : Window
         if (!rememberTarget || !Topmost || previous != handle)
             target = rememberTarget ? Desktop.Destination.Capture(previous, handle) : null;
         bool resuming = !IsVisible;
-        if (resuming || forcePointer)
+        bool changing = standalone == transient;
+        switchingMode = true;
+        try
         {
-            if (handle != IntPtr.Zero)
+            standalone = !transient;
+            if (WindowState == WindowState.Minimized || changing || forcePointer) WindowState = WindowState.Normal;
+            if ((resuming || changing || forcePointer) && handle != IntPtr.Zero)
             {
                 bool nearPointer = forcePointer || transient && preferences.NearPointer;
-                if (resuming) ShowInTaskbar = !transient || preferences.FloatInTaskbar;
-                PanelPlacement.Apply(handle, target?.Handle ?? IntPtr.Zero, Width, Height, nearPointer, IsLoaded && !nearPointer);
+                ShowInTaskbar = standalone || preferences.FloatInTaskbar;
+                if (WindowState == WindowState.Normal)
+                    PanelPlacement.Apply(handle, target?.Handle ?? IntPtr.Zero, layout, standalone, nearPointer,
+                        IsLoaded && !changing && !nearPointer);
             }
-            Show();
+            if (resuming) Show();
         }
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        finally { switchingMode = false; }
         Activate();
         if (handle != IntPtr.Zero) Desktop.SetForegroundWindow(handle);
         if (Page.Content == null)
         {
             CancelSelection();
             if (resuming) Reopen();
-            else Refresh(SelectedId);
             FocusBrowser(selectSearch: true);
         }
         if (retryKeys.IsEnabled) RegisterShortcuts(preferences);
@@ -347,6 +354,7 @@ public partial class MainWindow : Window
         var now = DateTime.Now;
         var entries = items;
         var category = ActiveGroup;
+        if (IsVisible && layout.LastGroup != category.Key) RememberLayout(layout.With(group: category.Key));
         ApplyLayout();
         // WPF collapses an extended selection on the first click of a double
         // click. Restore what was actually delivered, including after reordering.

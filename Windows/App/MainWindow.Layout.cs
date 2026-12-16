@@ -88,11 +88,11 @@ public partial class MainWindow
         menu.IsOpen = true;
     }
 
-    private void ResetView()
+    private void ResetView(string? start = null)
     {
         CancelSelection();
         pending?.Cancel();
-        filter = groups[0].Key;
+        filter = start ?? groups[0].Key;
         if (Search.Text.Length > 0) Search.Clear();
         else Refresh();
         FocusBrowser();

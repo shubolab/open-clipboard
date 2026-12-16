@@ -20,6 +20,8 @@ internal sealed class Desktop : IDisposable
     public event Action<uint>? Changed;
     public event Action? ThemeChanged;
     public event Action<IntPtr>? Activating;
+    public event Action? Resized;
+    private bool resizing;
 
     public Desktop(IntPtr window)
     {
@@ -38,6 +40,13 @@ internal sealed class Desktop : IDisposable
     {
         switch (message)
         {
+            case 0x0214: // WM_SIZING is sent only during interactive resizes.
+                resizing = true;
+                break;
+            case 0x0232 when resizing: // WM_EXITSIZEMOVE
+                resizing = false;
+                Resized?.Invoke();
+                break;
             case 0x0021: // WM_MOUSEACTIVATE, before the previous control loses focus.
                 Activating?.Invoke(Foreground);
                 break;

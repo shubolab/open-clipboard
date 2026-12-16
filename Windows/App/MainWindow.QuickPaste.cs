@@ -20,7 +20,7 @@ public partial class MainWindow
         if (!preferences.QuickFromView) return (Filter.All, "");
         if (IsVisible) return (ActiveGroup.Key, Search.Text);
         var view = ResumableView;
-        return (view?.Section ?? groups[0].Key, view?.Search ?? "");
+        return (view?.Section ?? StartGroup, view?.Search ?? "");
     }
 
     // Never open a panel just to paste. The read snapshot waits behind the

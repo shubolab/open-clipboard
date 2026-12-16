@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using OpenClipboard.Core;
 
 namespace OpenClipboard.Platform;
 
@@ -29,7 +30,9 @@ internal static class PanelPlacement
         return new Rectangle(x, y, width, height);
     }
 
-    public static void Apply(IntPtr panel, IntPtr target, double width, double height, bool nearPointer, bool keepPosition)
+    public static string Device(IntPtr panel) => Screen.FromHandle(panel).DeviceName;
+
+    public static void Apply(IntPtr panel, IntPtr target, WindowLayout layout, bool standalone, bool nearPointer, bool keepPosition)
     {
         var cursor = Cursor.Position;
         var screen = target != IntPtr.Zero && !nearPointer ? Screen.FromHandle(target) : Screen.FromPoint(cursor);
@@ -38,6 +41,7 @@ internal static class PanelPlacement
             area.Contains(Rectangle.FromLTRB(old.Left, old.Top, old.Right, old.Bottom))) return;
         var monitor = MonitorFromPoint(new Point(area.Left, area.Top), 2);
         double scale = GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 ? dpi / 96.0 : 1;
+        var (width, height) = layout.Desired(screen.DeviceName, standalone, area.Height / scale);
         var requested = new Size((int)Math.Round(width * scale), (int)Math.Round(height * scale));
         var rect = Calculate(area, requested, cursor, nearPointer);
         SetWindowPos(panel, IntPtr.Zero, rect.X, rect.Y, rect.Width, rect.Height, 0x14);
