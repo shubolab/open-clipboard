@@ -62,8 +62,8 @@ internal static partial class Program
     {
         var owner = CreateWindowEx(0, "STATIC", "Owner", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
         Check(owner != IntPtr.Zero, "test owner");
-        Preferences prefs = new();
-        Entry? Read() => SystemClipboard.Read(SystemClipboard.Sequence, prefs, IntPtr.Zero);
+        Preferences prefs = new() { SplitFiles = false };
+        Entry? Read() => SystemClipboard.Read(SystemClipboard.Sequence, prefs, IntPtr.Zero).Entries.SingleOrDefault();
         void Write(Entry item, bool text = false)
         {
             var sequence = SystemClipboard.Write(owner, item, SystemClipboard.Sequence, text);
@@ -74,7 +74,7 @@ internal static partial class Program
         Write(item);
         Check(Read()?.Item.Text == item.Item.Text, "native Unicode");
         Check(Clipboard.GetText() == item.Item.Text, "WPF accepts Win32 text");
-        Check(SystemClipboard.Read(SystemClipboard.Sequence, prefs, owner) == null, "ignore own changes");
+        Check(SystemClipboard.Read(SystemClipboard.Sequence, prefs, owner).Entries.Length == 0, "ignore own changes");
         prefs.Paused = true;
         Check(Read() == null, "paused");
         prefs.Paused = false;
@@ -122,6 +122,17 @@ internal static partial class Program
         list.AddRange(paths);
         Clipboard.SetFileDropList(list);
         Check(Read()?.Item.Paths.SequenceEqual(paths) == true, "capture WPF file drop");
+        uint beforeProbe = SystemClipboard.Sequence;
+        var split = SystemClipboard.Read(beforeProbe, new(), IntPtr.Zero);
+        Check(split.Entries.Select(e => e.Item.Text).SequenceEqual(paths) && split.Formats.Contains("CF_HDROP") &&
+            beforeProbe == SystemClipboard.Sequence, "native split file list, read-only inspection");
+        var onlyTxt = new Preferences { Rules = [new(ExclusionField.FileName, Comparison.EndsWith, ".png")] };
+        var filtered = SystemClipboard.Read(beforeProbe, onlyTxt, IntPtr.Zero);
+        Check(filtered.Entries.Single().Item.Text == paths[0] && filtered.Skipped == 1 &&
+            Clipboard.GetFileDropList().Cast<string>().SequenceEqual(paths), "filter a single file without changing original clipboard");
+        var formatRule = new Exclusion(ExclusionField.Format, Comparison.Exact, "CF_HDROP");
+        var excluded = SystemClipboard.Read(beforeProbe, new Preferences { Rules = [formatRule] }, IntPtr.Zero);
+        Check(excluded.Entries.Length == 0 && excluded.Match == formatRule.Id, "match native format by name");
         Clipboard.SetImage(Pictures.Decode(png));
         Check(Read()?.Item.Width == 2, "capture WPF image");
         using (var source = new HwndSource(new HwndSourceParameters("Clipboard integration") { WindowStyle = 0 }))

@@ -25,64 +25,91 @@ internal static class SystemClipboard
     public static uint Sequence => GetClipboardSequenceNumber();
     public static bool OwnedBy(IntPtr handle) => handle != IntPtr.Zero && GetClipboardOwner() == handle;
 
-    public static Entry? Read(uint sequence, Preferences preferences, IntPtr ownWindow)
+    public static CaptureResult Read(uint sequence, Preferences preferences, IntPtr ownWindow)
     {
-        if (preferences.Paused) return null;
-        byte[]? bitmap = null, html = null, rtf = null;
-        string? plain = null;
-        bool packed = false;
-        string process;
+        if (preferences.Paused) return new("记录已暂停", []);
+        CaptureInput input;
         Open(IntPtr.Zero);
         try
         {
-            if (Sequence != sequence || IsClipboardFormatAvailable(Private) || IsClipboardFormatAvailable(Ignore))
-                return null;
+            if (Sequence != sequence) return new("剪贴板已更新", []);
+            if (IsClipboardFormatAvailable(Private) || IsClipboardFormatAvailable(Ignore))
+                return new("来源应用要求跳过", []);
             if (IsClipboardFormatAvailable(HistoryFlag))
             {
                 var flag = ReadBytes(HistoryFlag, 64);
-                if (flag == null || flag.Length < 4 || BitConverter.ToUInt32(flag, 0) == 0) return null;
+                if (flag == null || flag.Length < 4 || BitConverter.ToUInt32(flag, 0) == 0)
+                    return new("不允许加入剪贴板历史", []);
             }
             IntPtr owner = GetClipboardOwner();
-            if (ownWindow != IntPtr.Zero && owner == ownWindow) return null;
-            process = ProcessName(owner);
-            if (preferences.IsExcluded(process)) return null;
+            if (ownWindow != IntPtr.Zero && owner == ownWindow) return new("由本应用写入", []);
+            string process = ProcessName(owner);
+            if (preferences.IsExcluded(process))
+                return new(process == "" ? "无法确认来源应用" : "已排除来源应用", []);
+            input = new CaptureInput(process, FormatNames());
             if (IsClipboardFormatAvailable(DropFiles))
             {
-                if (!preferences.Files) return null;
-                return new Entry(Clip.FromFiles(ReadFiles(), process));
+                if (!preferences.Files) return new("未开启文件记录", input.Formats);
+                input.Paths = ReadFiles();
             }
-            if (IsClipboardFormatAvailable(UnicodeText))
+            else
             {
-                byte[]? bytes = ReadBytes(UnicodeText, (Clip.MaxText + 16) * 2);
-                if (bytes == null) return null;
-                string text = Encoding.Unicode.GetString(bytes);
-                int end = text.IndexOf('\0');
-                if (end >= 0) text = text.Substring(0, end);
-                if (!string.IsNullOrWhiteSpace(text))
+                if (IsClipboardFormatAvailable(UnicodeText))
                 {
-                    plain = text;
-                    html = OptionalTextFormat(Html);
-                    rtf = OptionalTextFormat(Rtf);
+                    byte[]? bytes = ReadBytes(UnicodeText, (Clip.MaxText + 16) * 2);
+                    if (bytes == null) return new("无法读取文本", input.Formats);
+                    string text = Encoding.Unicode.GetString(bytes);
+                    int end = text.IndexOf('\0');
+                    if (end >= 0) text = text.Substring(0, end);
+                    if (!string.IsNullOrWhiteSpace(text))
+                    {
+                        input.Text = text;
+                        input.Html = OptionalTextFormat(Html);
+                        input.Rtf = OptionalTextFormat(Rtf);
+                    }
                 }
-            }
-            if (plain == null && preferences.Images)
-            {
-                if (IsClipboardFormatAvailable(Png))
-                    bitmap = ReadBytes(Png, Clip.MaxImage);
-                if (bitmap == null && IsClipboardFormatAvailable(Dib))
+                if (input.Text == null && (IsClipboardFormatAvailable(Png) || IsClipboardFormatAvailable(Dib)))
                 {
-                    bitmap = ReadBytes(Dib, 96 * 1024 * 1024);
-                    packed = true;
+                    if (!preferences.Images) return new("未开启图片记录", input.Formats);
+                    if (IsClipboardFormatAvailable(Png)) input.Bitmap = ReadBytes(Png, Clip.MaxImage);
+                    if (input.Bitmap == null && IsClipboardFormatAvailable(Dib))
+                    {
+                        input.Bitmap = ReadBytes(Dib, 96 * 1024 * 1024);
+                        input.PackedDib = true;
+                    }
                 }
             }
         }
         finally { CloseClipboard(); }
 
-        // Release the system clipboard before hashing or converting images.
-        if (plain != null) return Entry.FromText(plain, process, html, rtf);
-        if (bitmap == null) return null;
-        var png = packed ? Pictures.DibToPng(bitmap) : bitmap;
-        return new Entry(Clip.FromImage(png, process), png);
+        // User-supplied patterns and image decoders must never hold the system clipboard lock.
+        return input.Filter(preferences);
+    }
+
+    private static string[] FormatNames()
+    {
+        var result = new List<string>();
+        uint id = 0;
+        while ((id = EnumClipboardFormats(id)) != 0)
+        {
+            if (result.Count >= 512) throw new InvalidDataException("剪贴板格式过多，已跳过记录。");
+            string? name = id switch
+            {
+                1 => "CF_TEXT", 2 => "CF_BITMAP", 3 => "CF_METAFILEPICT", 7 => "CF_OEMTEXT",
+                Dib => "CF_DIB", 9 => "CF_PALETTE", UnicodeText => "CF_UNICODETEXT",
+                14 => "CF_ENHMETAFILE", DropFiles => "CF_HDROP", 16 => "CF_LOCALE", 17 => "CF_DIBV5",
+                _ => null
+            };
+            if (name == null && id >= 0xC000)
+            {
+                var buffer = new StringBuilder(256);
+                if (GetClipboardFormatName(id, buffer, buffer.Capacity) == 0)
+                    throw new InvalidDataException("无法识别剪贴板格式，已跳过记录。");
+                name = buffer.ToString();
+            }
+            result.Add(name ?? "CF_" + id);
+        }
+        return result.ToArray();
     }
 
     private static byte[]? OptionalTextFormat(uint format)
@@ -237,6 +264,8 @@ internal static class SystemClipboard
         throw new IOException("剪贴板暂时被占用，请重试。");
     }
 
+    [DllImport("user32")] private static extern uint EnumClipboardFormats(uint current);
+    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int GetClipboardFormatName(uint format, StringBuilder name, int size);
     [DllImport("user32")] private static extern IntPtr GetClipboardOwner();
     [DllImport("user32")] private static extern bool IsClipboardFormatAvailable(uint format);
     [DllImport("user32")] private static extern uint GetClipboardSequenceNumber();

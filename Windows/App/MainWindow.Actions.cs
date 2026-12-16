@@ -62,23 +62,21 @@ public partial class MainWindow
             if (manual) Notice("已暂停记录，请先继续记录。");
             return;
         }
-        var options = preferences.Clone();
         if (++reading == 1) captureIdle = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!manual) ignoredSequence = sequence;
         CancelSelection();
         try
         {
-            var snapshot = await worker.Run(() =>
+            var (snapshot, count, reason, skipped) = await worker.Run(() =>
             {
-                var entry = SystemClipboard.Read(sequence, options, handle);
-                if (entry == null || history.Settings.Paused) return null;
-                history.Add(entry);
-                return history.Items;
+                var capture = SystemClipboard.Read(sequence, history.Settings, handle);
+                var accepted = history.Accept(capture, countHit: !manual);
+                return (accepted.Length == 0 ? null : history.Items, accepted.Length, capture.Reason, capture.Skipped);
             });
             if (exiting) return;
             if (snapshot == null)
             {
-                if (manual) Notice("当前内容不可记录、已保存或被隐私规则排除。");
+                if (manual) Notice(reason == "" ? "未记录当前内容。" : reason);
                 return;
             }
             if (ignoredSequence == sequence) ignoredSequence = null;
@@ -86,7 +84,7 @@ public partial class MainWindow
             database?.Update(items, groups);
             ++revision;
             if (IsVisible) Refresh(!Multiple && List.SelectedIndex <= 0 ? null : SelectedId);
-            if (manual) Notice("已保存到历史记录");
+            if (manual) Notice($"已保存 {count} 条" + (skipped > 0 ? $"，跳过 {skipped} 条" : ""));
         }
         catch (Exception error)
         {

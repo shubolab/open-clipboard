@@ -82,38 +82,71 @@ internal sealed partial class History : IDisposable
         next.Validate();
         using var stream = new MemoryStream();
         new DataContractJsonSerializer(typeof(Preferences)).WriteObject(stream, next);
+        var usage = Usage.Retain(next.Rules);
         Change(list =>
         {
             db.Execute("INSERT OR REPLACE INTO preferences (id, data) VALUES (1, ?)", Protect(stream.ToArray()));
+            if (usage != Usage) SaveCounts(usage);
             if (next.Retention != Settings.Retention) ClearBefore(list, next.Cutoff(DateTime.UtcNow));
             Trim(list, next.Limit);
         });
         Settings = next;
+        Usage = usage;
     }
 
-    public Clip Add(Entry entry, string? groupKey = null)
+    public Clip Add(Entry entry, string? groupKey = null) => AddEntries([entry], groupKey, null)[0];
+
+    // One clipboard event is one transaction, including per-rule counters.
+    // Rejected content has no attachment or payload to write to the database.
+    public Clip[] Accept(CaptureResult input, string? groupKey = null, bool countHit = true)
     {
-        Clip added = entry.Item;
-        var nextUsage = Usage;
+        if (Settings.Paused) return [];
+        string? hit = countHit && input.Match != null && Settings.Rules.Any(r => r.Id == input.Match && r.Enabled)
+            ? input.Match : null;
+        if (input.Entries.Length == 0 && hit == null) return [];
+        return AddEntries(input.Entries, groupKey, hit);
+    }
+
+    private Clip[] AddEntries(Entry[] entries, string? groupKey, string? hit)
+    {
+        var group = groupKey == null ? null : RequireGroup(groupKey);
+        var accepted = new List<Clip>();
+        var nextUsage = hit == null ? Usage : Usage.Hit(hit);
+        if (entries.Length > 0)
+        {
+            if (entries.Length > 512) throw new InvalidDataException("一次最多接收 512 条记录。");
+            if (entries.Length > 1 && entries.Any(e => e.Item.Kind != Kind.Files))
+                throw new InvalidDataException("不支持的多项内容。");
+        }
         Change(list =>
         {
-            int previous = list.Count;
-            added = Upsert(list, entry);
-            if (list.Count > previous && !entry.Item.Sample) SaveCounts(nextUsage = Usage.With(added: 1));
-            if (groupKey != null)
+            var now = DateTime.UtcNow;
+            long added = 0;
+            foreach (var entry in entries)
             {
-                var group = RequireGroup(groupKey);
-                if (group.CanAdd)
+                int previous = list.Count;
+                var item = Upsert(list, entries.Length == 1 ? entry :
+                    new Entry(entry.Item.With(time: now.AddTicks(-accepted.Count)), entry.Attachment));
+                if (list.Count > previous && !item.Sample) ++added;
+                if (group?.CanAdd == true)
                 {
-                    var next = Membership(added, group, true);
-                    Replace(list, added, next);
-                    added = next;
+                    var next = Membership(item, group, true);
+                    Replace(list, item, next);
+                    item = next;
                 }
+                accepted.Add(item);
             }
-            Trim(list, Settings.Limit, added.Id);
+            if (added != 0) nextUsage = nextUsage.With(added: added);
+            if (nextUsage != Usage) SaveCounts(nextUsage);
+            if (accepted.Count == 0) return;
+            if (accepted.Count(c => !c.Protected) > Settings.Limit)
+                throw new InvalidOperationException("本批文件超过普通历史上限，请分批复制或调高上限。");
+            Trim(list, Settings.Limit, accepted[0].Id);
+            if (accepted.Any(c => !list.Contains(c)))
+                throw new InvalidOperationException("历史空间不足，未保存本批内容。");
         });
         Usage = nextUsage;
-        return added;
+        return accepted.ToArray();
     }
 
     public int AddSamples(IEnumerable<Entry> examples)

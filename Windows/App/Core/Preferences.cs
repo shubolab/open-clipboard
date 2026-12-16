@@ -22,6 +22,11 @@ internal sealed class Preferences
     [DataMember] public ResumeMode Resume { get; set; }
     [DataMember] public bool Images { get; set; } = true;
     [DataMember] public bool Files { get; set; } = true;
+    // Missing in old DataContract payloads => false, preserving old merged file lists.
+    [DataMember] public bool SplitFiles { get; set; } = true;
+    [DataMember] public bool KeepLargeExcel { get; set; }
+    [DataMember] public int ItemMiB { get; set; } = 16;
+    [DataMember] public Exclusion[] Rules { get; set; } = [];
     [DataMember] public string Theme { get; set; } = "System";
     [DataMember] public int Limit { get; set; } = 300;
     // Positive values count exact days. Negative values count calendar months.
@@ -45,6 +50,7 @@ internal sealed class Preferences
     public Preferences Clone()
     {
         var copy = (Preferences)MemberwiseClone();
+        copy.Rules = (Exclusion[])Rules.Clone();
         if (Views != null) copy.Views = new Dictionary<string, ViewMode>(Views);
         return copy;
     }
@@ -71,5 +77,8 @@ internal sealed class Preferences
         if (!Enum.IsDefined(typeof(NumberModifier), Numbers)) Numbers = NumberModifier.Alt;
         HotKeys.Normalize(this);
         Exclusions ??= "";
+        Rules ??= [];
+        Exclusion.CheckAll(Rules);
+        if (ItemMiB is < 0 or > 16) ItemMiB = 16;
     }
 }

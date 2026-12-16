@@ -1,7 +1,24 @@
+using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.Serialization;
 
 namespace OpenClipboard.Core;
+
+[DataContract]
+internal sealed class RuleHit
+{
+    [DataMember] public string Id { get; private set; }
+    [DataMember] public long Count { get; private set; }
+    [DataMember] public long LastUtc { get; private set; }
+
+    public RuleHit(string id, long count, DateTime utc)
+    {
+        Id = id;
+        Count = count;
+        LastUtc = utc.Ticks;
+    }
+}
 
 [DataContract]
 internal sealed class Usage
@@ -10,8 +27,29 @@ internal sealed class Usage
     [DataMember] public long Copies { get; private set; }
     [DataMember] public long Pastes { get; private set; }
 
+    [DataMember(EmitDefaultValue = false)] private RuleHit[]? hits;
+    public RuleHit[] Hits => hits ?? [];
+
     public Usage With(long added = 0, long copies = 0, long pastes = 0) =>
-        new() { Added = Added + added, Copies = Copies + copies, Pastes = Pastes + pastes };
+        new() { Added = Added + added, Copies = Copies + copies, Pastes = Pastes + pastes, hits = hits };
+
+    public Usage Hit(string id)
+    {
+        long count = Hits.FirstOrDefault(h => h.Id == id)?.Count ?? 0;
+        var next = With();
+        next.hits = [.. Hits.Where(h => h.Id != id), new RuleHit(id, count + 1, DateTime.UtcNow)];
+        return next;
+    }
+
+    public Usage Retain(Exclusion[] rules)
+    {
+        if (Hits.Length == 0) return this;
+        var retained = Hits.Where(h => rules.Any(r => r.Id == h.Id)).ToArray();
+        if (retained.Length == Hits.Length) return this;
+        var next = With();
+        next.hits = retained;
+        return next;
+    }
 }
 
 internal sealed partial class History

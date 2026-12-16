@@ -25,6 +25,7 @@ internal static partial class Program
                 return 0;
             }
             CheckHistory(temp);
+            CheckCapture(Path.Combine(temp, "capture"));
             CheckRichHistory(Path.Combine(temp, "formatted"));
             CheckBatch(Path.Combine(temp, "batch"));
             CheckGroups(Path.Combine(temp, "groups"));
