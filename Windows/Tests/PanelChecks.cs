@@ -455,6 +455,7 @@ internal static partial class Program
         CheckCapacityPanel(worker, screenshots);
         CheckBookmarkPanel(worker, screenshots);
         CheckTitlePanel(worker);
+        CheckTargetOpener(path, worker);
         CheckFileLabels(worker, screenshots);
         CheckBulkGroups(worker, screenshots);
         CheckMany(history, worker);

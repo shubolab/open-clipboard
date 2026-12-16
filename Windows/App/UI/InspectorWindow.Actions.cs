@@ -17,6 +17,7 @@ public partial class InspectorWindow
 
     private void ResetActions()
     {
+        panel.Targets.Cancel(this);
         copying?.Cancel();
         if (QuickFile is FilePane file)
         {
@@ -128,7 +129,8 @@ public partial class InspectorWindow
         var source = preview;
         openingUrl = true;
         Visit.IsEnabled = false;
-        try { await Task.Run(() => Exports.Reveal(address, false)); }
+        try { await panel.Targets.Open(this, address, false, false,
+            () => !closed && preview == source && !stale && !showBytes); }
         catch (Exception)
         {
             if (!closed && preview == source && !showBytes) Status.Text = "无法在默认浏览器中打开，可以复制网址后再试。";

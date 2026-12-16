@@ -98,6 +98,7 @@ public partial class DetailPage
             session.Progress += (address, busy) =>
             {
                 if (web != session) return;
+                if (webAddress?.AbsoluteUri != address.AbsoluteUri) ++targetVersion;
                 webAddress = address;
                 ShowOrigin(address);
                 webTimeout?.Stop();
@@ -134,6 +135,7 @@ public partial class DetailPage
         webTimeout = null;
         var closing = web;
         web = null;
+        ++targetVersion;
         webAddress = null;
         closing?.Dispose();
         WebSurface.Content = null;

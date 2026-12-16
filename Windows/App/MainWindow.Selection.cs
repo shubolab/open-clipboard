@@ -30,6 +30,7 @@ public partial class MainWindow
 
     private void SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        Targets.Cancel(this);
         CancelShare(this);
         if (confirmingDelete != null) ClearNotice();
         if (writing) pending?.Cancel();

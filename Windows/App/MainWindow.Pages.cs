@@ -58,6 +58,7 @@ public partial class MainWindow
 
     private void ShowPage(UserControl? content, string heading)
     {
+        Targets.Cancel(this);
         CancelShare(this);
         pending?.Cancel();
         CancelSelection();
@@ -160,7 +161,7 @@ public partial class MainWindow
                 }
                 Confirm(row, asText: PasteKeys.ForPointer(Keyboard.Modifiers));
             };
-            detail.OpenRequested += (address, file, edge) => OpenTarget(row, address, file, edge: edge);
+            detail.OpenRequested += (address, file, edge) => _ = OpenTarget(row, address, file, edge: edge, detail: detail);
             detail.ConvertRequested += style => TakeFormat(row, true, style);
             detail.ExportRequested += () => ExportItem(detail.WebRow ?? row);
             detail.ShareRequested += () => ShareItems(this, [(detail.WebRow ?? row).Clip], () => Page.Content == detail);

@@ -122,6 +122,7 @@ public partial class DatabaseWindow : Window
     private async void Query(bool preserve)
     {
         if (closed) return;
+        panel.Targets.Cancel(this);
         panel.CancelShare(this);
         pending?.Cancel();
         copying?.Cancel();
@@ -200,6 +201,7 @@ public partial class DatabaseWindow : Window
 
     private void SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        panel.Targets.Cancel(this);
         panel.CancelShare(this);
         confirming = null;
         copying?.Cancel();

@@ -57,8 +57,11 @@ public partial class MainWindow : Window
     private DateTime today = DateTime.Today;
     private DateTime lastHide = DateTime.MinValue;
 
-    internal MainWindow(History history, SerialWorker worker)
+    internal TargetOpener Targets { get; }
+
+    internal MainWindow(History history, SerialWorker worker, TargetOpener? targets = null)
     {
+        Targets = targets ?? new TargetOpener();
         this.history = history;
         this.worker = worker;
         preferences = history.Settings.Clone();
@@ -93,7 +96,7 @@ public partial class MainWindow : Window
             CancelSelection();
         };
         Search.PreviewMouseLeftButtonDown += (_, _) => { CancelSelection(); pending?.Cancel(); };
-        TextCompositionManager.AddPreviewTextInputStartHandler(Search, (_, _) => { CancelSelection(); pending?.Cancel(); });
+        TextCompositionManager.AddPreviewTextInputStartHandler(Search, (_, _) => { Targets.Cancel(this); CancelSelection(); pending?.Cancel(); });
         Brand.Source = Examples.Art("Brand");
         Illustration.Source = Examples.Art("Welcome");
         BuildTabs();
@@ -356,6 +359,7 @@ public partial class MainWindow : Window
 
     private void Dismiss(long[]? confirmed = null)
     {
+        Targets.Cancel(this);
         CancelShare(this);
         if (TransferHost.Content is ISheet sheet) { sheet.RequestCancel(); return; }
         if (inspector?.TransferHost.Content is ISheet raw) { raw.RequestCancel(); return; }
@@ -462,6 +466,7 @@ public partial class MainWindow : Window
     internal async void Refresh(long? select = null, long[]? confirmed = null, double? resumeOffset = null,
         bool? reverse = null, bool holdViewport = false)
     {
+        Targets.Cancel(this);
         searchToken?.Cancel();
         int version = ++request;
         if (holdViewport) anchoredRequest = version;

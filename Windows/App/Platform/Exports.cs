@@ -75,25 +75,30 @@ internal static class Exports
         return null;
     }
 
-    public static void Reveal(string target, bool file, bool edge = false)
+    public static void Reveal(string target, bool file, bool edge = false) => Launch(Prepare(target, file, edge));
+
+    internal static void Launch(ProcessStartInfo info)
+    {
+        using var process = Process.Start(info);
+    }
+
+    internal static ProcessStartInfo Prepare(string target, bool file, bool edge)
     {
         if (file)
         {
             if (!ValidPath(target) || !File.Exists(target) && !Directory.Exists(target))
                 throw new InvalidOperationException("无法定位文件，可能已被移动或删除。");
-            using var explorer = Process.Start(new ProcessStartInfo(
+            return new ProcessStartInfo(
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
-                "/select,\"" + target + "\"") { UseShellExecute = false });
-            return;
+                "/select,\"" + target + "\"") { UseShellExecute = false };
         }
         var uri = WebAddress.Parse(target) ?? throw new InvalidOperationException("无法打开此链接。");
         if (edge)
         {
             string path = EdgePath() ?? throw new InvalidOperationException("找不到 Microsoft Edge。");
-            using var alternative = Process.Start(new ProcessStartInfo(path, "\"" + uri.AbsoluteUri + "\"") { UseShellExecute = false });
-            return;
+            return new ProcessStartInfo(path, "\"" + uri.AbsoluteUri + "\"") { UseShellExecute = false };
         }
-        using var browser = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        return new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true };
     }
 
     internal static bool ValidPath(string value)

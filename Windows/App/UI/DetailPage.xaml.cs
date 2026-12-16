@@ -13,7 +13,14 @@ public partial class DetailPage : UserControl
     private readonly string fullText;
     private readonly TextSections sections;
     private readonly TargetList? targets;
-    private int current;
+    private int current, targetVersion;
+
+    // Returning to the same page after a different target must not revive an older request.
+    internal Func<bool> TargetScope()
+    {
+        int version = targetVersion;
+        return () => IsVisible && IsLoaded && version == targetVersion && Picker == null;
+    }
     private bool autoSelected;
     internal FilePane? Local => FileHost.Content as FilePane;
     internal TargetPane? Overview => FileHost.Content as TargetPane;
@@ -154,7 +161,7 @@ public partial class DetailPage : UserControl
         // the count back without an ellipsis squeezed between two buttons.
         Length.SizeChanged += (_, _) => Length.Visibility = Length.ActualWidth < 48 ? Visibility.Hidden : Visibility.Visible;
         Matches.IsVisibleChanged += (_, _) => FitActions();
-        Unloaded += (_, _) => ++findVersion;
+        Unloaded += (_, _) => { ++findVersion; ++targetVersion; };
         Loaded += (_, _) =>
         {
             if (Body.IsVisible) Body.Focus();
@@ -269,6 +276,7 @@ public partial class DetailPage : UserControl
 
     private void Display(int page, int through = 0)
     {
+        ++targetVersion;
         current = Math.Max(0, Math.Min(page, sections.Count - 1));
         FirstPage.IsEnabled = PrevPage.IsEnabled = current > 0;
         LastPage.IsEnabled = NextPage.IsEnabled = current + 1 < sections.Count;
@@ -300,6 +308,7 @@ public partial class DetailPage : UserControl
         if (targets == null || Picker != null) return;
         if (targets.Count == 1) { if (open) OpenTarget(); return; }
         ++findVersion;
+        ++targetVersion;
         Preview.Visibility = Visibility.Hidden;
         Chooser.Content = new TargetPicker(targets, current, open, index =>
         {

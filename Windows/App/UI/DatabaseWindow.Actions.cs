@@ -276,6 +276,7 @@ public partial class DatabaseWindow
 
     private void HidePreview()
     {
+        panel.Targets.Cancel(this);
         Inspector.Visibility = Visibility.Collapsed;
         PreviewContent.Content = null;
     }
@@ -312,7 +313,8 @@ public partial class DatabaseWindow
         detail.OpenRequested += async (address, file, edge) =>
         {
             if (!Current() || !Ready) return;
-            try { await Task.Run(() => Exports.Reveal(address, file, edge)); }
+            var sameTarget = detail.TargetScope();
+            try { await panel.Targets.Open(this, address, file, edge, () => Ready && Current() && sameTarget()); }
             catch (Exception error) { Failure(error); }
         };
         PreviewContent.Content = detail;

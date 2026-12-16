@@ -141,13 +141,14 @@ public partial class MainWindow
     private void ChooseTarget(Row row)
     {
         if (row.Targets is not { Count: > 0 } targets || Busy || writing) return;
-        if (targets.Count == 1) { OpenTarget(row, targets.Values[0], targets.Files); return; }
+        if (targets.Count == 1) { _ = OpenTarget(row, targets.Values[0], targets.Files); return; }
         Detail(row, false);
         if (Page.Content is DetailPage detail)
             detail.Loaded += (_, _) => { if (Page.Content == detail) detail.ChooseTarget(open: true, cancel: ShowHistory); };
     }
 
-    internal async void OpenTarget(Row row, string value, bool file, Window? owner = null, bool edge = false)
+    internal async Task OpenTarget(Row row, string value, bool file, Window? owner = null, bool edge = false,
+        DetailPage? detail = null)
     {
         if (Busy || writing || choosingFile || exiting) return;
         pending?.Cancel();
@@ -156,7 +157,10 @@ public partial class MainWindow
         {
             if (!items.Any(c => c.Id == row.Clip.Id && c.Digest == row.Clip.Digest))
                 throw new InvalidOperationException("内容已变化，请重新选择。");
-            await Task.Run(() => Exports.Reveal(value, file, edge));
+            var sameView = detail?.TargetScope() ?? MenuValid(row);
+            bool Current() => !exiting && !writing && !choosingFile && sameView() &&
+                items.Any(c => c.Id == row.Clip.Id && c.Digest == row.Clip.Digest);
+            await Targets.Open(owner ?? this, value, file, edge, Current);
         }
         catch (Win32Exception) { ReportExport(owner, file ? "无法定位文件。" : "未找到可用的浏览器。"); }
         catch (Exception error) { ReportExport(owner, FailureMessage(error)); }
