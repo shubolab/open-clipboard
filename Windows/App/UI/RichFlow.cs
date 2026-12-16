@@ -13,7 +13,7 @@ namespace OpenClipboard.UI;
 // over the safe text model, never a deserialization target for clipboard data.
 internal static class RichFlow
 {
-    internal static Run Create(string text, LetterStyle style, bool dark, bool compact = false)
+    internal static Run Create(string text, LetterStyle style, bool dark, bool compact = false, bool preview = false)
     {
         var run = new Run(text);
         if (style.Bold) run.FontWeight = FontWeights.Bold;
@@ -21,7 +21,7 @@ internal static class RichFlow
         if (style.Strike || style.Underline) run.TextDecorations = Decorations(style.Underline, style.Strike);
         if (style.Face != TypefaceKind.Default) run.FontFamily = new FontFamily(LetterStyle.Font(style.Face));
         if (!compact && style.HalfPoints != 0) run.FontSize = style.HalfPoints / 1.5;
-        if (style.Ink != null || style.Paper != null)
+        if (!preview && (style.Ink != null || style.Paper != null))
         {
             // Contrast adaptation is only for display. Keep the source colour
             // on the frozen brush so a round trip never saves theme colours.
@@ -38,11 +38,12 @@ internal static class RichFlow
     private static readonly DependencyProperty OriginalColor = DependencyProperty.RegisterAttached("OriginalColor",
         typeof(int), typeof(RichFlow), new PropertyMetadata(-2));
 
-    internal static SolidColorBrush BrushFor(int rgb, int? background = null, bool automatic = false)
+    internal static SolidColorBrush BrushFor(int rgb, int? background = null, bool automatic = false,
+        int? display = null, bool transparent = false)
     {
         static Color From(int color) => Color.FromRgb((byte)(color >> 16), (byte)(color >> 8), (byte)color);
         static double Light(Color c) => (.2126 * c.R + .7152 * c.G + .0722 * c.B) / 255;
-        var value = From(rgb);
+        var value = transparent ? Colors.Transparent : From(display ?? rgb);
         if (background is int behind)
         {
             double light = Light(From(behind));
@@ -61,9 +62,10 @@ internal static class RichFlow
 
     private static int? ColorOf(Brush? brush, Brush? fallback)
     {
-        if (brush is not SolidColorBrush solid || solid.Color.A == 0 || brush == fallback) return null;
+        if (brush is not SolidColorBrush solid || brush == fallback) return null;
         int original = (int)solid.GetValue(OriginalColor);
         if (original != -2) return original == -1 ? null : original;
+        if (solid.Color.A == 0) return null;
         return solid.Color.R << 16 | solid.Color.G << 8 | solid.Color.B;
     }
 
@@ -84,9 +86,13 @@ internal static class RichFlow
         {
             Setters = { new Setter(Block.MarginProperty, new Thickness(0)) }
         };
-        bool dark = Dark;
-        foreach (var (part, style) in text.Pieces)
-            paragraph.Inlines.Add(Create(part, style, dark));
+        if (box.IsReadOnly) PreviewColors.Bind(box, paragraph.Inlines, text);
+        else
+        {
+            bool dark = Dark;
+            foreach (var (part, style) in text.Pieces)
+                paragraph.Inlines.Add(Create(part, style, dark));
+        }
         box.Document = document;
         box.CaretPosition = document.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
     }

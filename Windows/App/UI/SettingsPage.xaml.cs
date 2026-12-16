@@ -41,6 +41,11 @@ public partial class SettingsPage : UserControl
             Themes.Children.Add(button);
         }
         ManageApps.Click += (_, _) => panel.ManageExcludedApps();
+        var sample = new StyledText.Builder();
+        sample.Add(" 备忘 ", new LetterStyle { Bold = true, Ink = 0x294EAD, Paper = 0xEBEFFA });
+        sample.Add("  ");
+        sample.Add(" 重点 ", new LetterStyle { Ink = 0x7B480E, Paper = 0xFFE092 });
+        PreviewColors.Bind(RichSample, RichSample.Inlines, sample.Build());
         Render();
         Loaded += (_, _) => panel.InspectStorage(this);
     }
@@ -59,6 +64,7 @@ public partial class SettingsPage : UserControl
     private void Render()
     {
         foreach (Button button in Themes.Children) Highlight(button, (string)button.Tag == prefs.Theme);
+        AdaptRich.IsChecked = !prefs.OriginalRichColors;
         for (int i = 0; i < FormatChoices.Children.Count; ++i)
             Highlight((Button)FormatChoices.Children[i], (int)prefs.FormatKey == i);
         KeyLabel.Text = panel.ActiveKey == "" ? "选择快捷键" : panel.ActiveKey;
@@ -166,6 +172,7 @@ public partial class SettingsPage : UserControl
         p.KeepOrder = Promote.IsChecked != true;
         p.PlainText = Plain.IsChecked == true;
         p.Vim = Vim.IsChecked == true;
+        p.OriginalRichColors = AdaptRich.IsChecked != true;
         p.HideFooter = ShowFooter.IsChecked != true;
         p.FloatInTaskbar = FloatInTaskbar.IsChecked == true;
         p.Images = Images.IsChecked == true;

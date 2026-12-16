@@ -32,6 +32,13 @@
                 <UniformGrid x:Name="Themes" DockPanel.Dock="Right" Columns="3" HorizontalAlignment="Right"/>
                 <TextBlock Text="外观" VerticalAlignment="Center"/>
               </DockPanel>
+              <CheckBox x:Name="AdaptRich" Style="{StaticResource Switch}" Click="SwitchChanged"
+                        Content="深色模式下调整富文本配色" ToolTip="自动提高文字对比度，减弱亮色底纹。仅用于预览。"/>
+              <WrapPanel Margin="0,0,0,6">
+                <TextBlock x:Name="RichSample" FontSize="13" Margin="0,0,10,0" VerticalAlignment="Center"
+                           AutomationProperties.Name="富文本配色示例"/>
+                <TextBlock Style="{StaticResource Small}" Text="复制时保留原色" VerticalAlignment="Center"/>
+              </WrapPanel>
               <Border Style="{StaticResource SeparatorLine}"/>
               <DockPanel Margin="0,4">
                 <Button x:Name="Shortcut" AutomationProperties.Name="快捷键与快贴" DockPanel.Dock="Right" Style="{StaticResource Flat}" Background="{DynamicResource Overlay}"

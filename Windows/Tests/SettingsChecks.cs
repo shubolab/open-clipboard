@@ -18,6 +18,19 @@ internal static partial class Program
         var page = (SettingsPage)panel.Page.Content;
         page.SelectSection(SettingsSection.General);
         render("settings");
+        Check(page.AdaptRich.IsChecked == true && !history.Settings.OriginalRichColors, "adaptive previews by default");
+        Theme.Apply("Dark");
+        render("settings-rich-dark");
+        foreach (bool enabled in new[] { false, true })
+        {
+            page.AdaptRich.IsChecked = enabled;
+            page.AdaptRich.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitFor(() => history.Settings.OriginalRichColors == !enabled && page.AdaptRich.IsChecked == enabled,
+                "persist preview colors " + enabled);
+            Pump();
+            if (!enabled) render("settings-rich-source");
+        }
+        Theme.Apply("Light");
         page.AnchorButton.BringIntoView();
         Pump();
         Check(page.AnchorButton.IsVisible && page.AnchorLabel.Text.Length > 0 && page.AnchorNote.Text.Length > 0 &&

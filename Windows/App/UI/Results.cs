@@ -199,6 +199,10 @@ internal sealed class Row : INotifyPropertyChanged
 
 public sealed partial class CaptionBlock : TextBlock
 {
+    public static readonly DependencyProperty PaperProperty = DependencyProperty.Register(nameof(Paper),
+        typeof(Brush), typeof(CaptionBlock));
+    public Brush? Paper { get => (Brush?)GetValue(PaperProperty); internal set => SetValue(PaperProperty, value); }
+
     public CaptionBlock()
     {
         DataContextChanged += (_, e) => Render(e.NewValue as Row);
@@ -243,15 +247,14 @@ public sealed partial class CaptionBlock : TextBlock
             var snippet = preview.Build();
             if (snippet.Text != row.Caption || snippet.Pieces.Count > 96) return;
             Inlines.Clear();
-            bool dark = RichFlow.Dark;
-            foreach (var (part, style) in snippet.Pieces)
-                Inlines.Add(RichFlow.Create(part, style, dark, compact: true));
+            PreviewColors.Bind(this, Inlines, snippet);
         }
         catch (Exception) { /* A stale attachment must leave the ordinary caption usable. */ }
     }
 
     private void Render(Row? row)
     {
+        PreviewColors.Clear(this);
         Inlines.Clear();
         if (HistoryCard && ToolTip is TextBlock) ClearValue(ToolTipProperty);
         if (row == null || RenderFile(row)) return;

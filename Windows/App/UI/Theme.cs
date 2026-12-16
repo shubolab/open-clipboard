@@ -39,6 +39,7 @@ internal static class Theme
         var wash = new LinearGradientBrush(((SolidColorBrush)resources["Header"]).Color, ((SolidColorBrush)resources["Surface"]).Color, 90);
         wash.Freeze();
         resources["Wash"] = wash;
+        PreviewColors.Configure();
     }
 
     private static bool IsDark()

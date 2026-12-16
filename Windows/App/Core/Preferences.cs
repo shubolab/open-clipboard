@@ -52,6 +52,7 @@ internal sealed class Preferences
     [DataMember] public int ItemMiB { get; set; } = 16;
     [DataMember] public Exclusion[] Rules { get; set; } = [];
     [DataMember] public string Theme { get; set; } = "System";
+    [DataMember(EmitDefaultValue = false)] public bool OriginalRichColors { get; set; }
     [DataMember] public int Limit { get; set; } = 300;
     // Older payloads deserialize the missing field to zero. Never tighten the
     // aggregate budget of a user's existing history as a side effect of upgrade.

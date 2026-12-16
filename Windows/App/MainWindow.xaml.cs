@@ -443,6 +443,7 @@ public partial class MainWindow : Window
 
     private void UpdateStatus()
     {
+        PreviewColors.Configure(!preferences.OriginalRichColors);
         if (desktop != null)
         {
             desktop.Configure(preferences);

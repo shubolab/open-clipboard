@@ -1,0 +1,145 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
+using OpenClipboard.Core;
+
+namespace OpenClipboard.UI;
+
+// The same sRGB luminance and paper rules as the macOS preview. Round
+// toward the contrast endpoint so the final 8-bit brush still reaches 4.5.
+internal static class PreviewColors
+{
+    private static readonly double[] Linear = BuildTable();
+    private static double[] BuildTable()
+    {
+        double[] table = new double[256];
+        for (int i = 0; i < table.Length; i++)
+        {
+            double s = i / 255.0;
+            table[i] = s <= .04045 ? s / 12.92 : Math.Pow((s + .055) / 1.055, 2.4);
+        }
+        return table;
+    }
+
+    private static double Light(int rgb) =>
+        .2126 * Linear[rgb >> 16 & 255] + .7152 * Linear[rgb >> 8 & 255] + .0722 * Linear[rgb & 255];
+
+    internal static int Readable(int ink, int paper)
+    {
+        double from = Light(ink), background = Light(paper);
+        if (Math.Max(from, background) + .05 >= 4.5 * (Math.Min(from, background) + .05)) return ink;
+        bool white = 1.05 / (background + .05) >= (background + .05) / .05;
+        double end = white ? 1 : 0;
+        double needed = white ? 4.5 * (background + .05) - .05 : (background + .05) / 4.5 - .05;
+        double amount = (needed - from) / (end - from);
+        int Adjust(int channel)
+        {
+            double start = Linear[channel & 255];
+            double value = start + (end - start) * amount;
+            int index = Array.BinarySearch(Linear, value);
+            return index >= 0 ? index : Math.Min(255, Math.Max(0, ~index - (white ? 0 : 1)));
+        }
+        return Adjust(ink >> 16) << 16 | Adjust(ink >> 8) << 8 | Adjust(ink);
+    }
+
+    internal static int? DarkPaper(int? paper, int canvas)
+    {
+        if (paper is not int rgb || Light(rgb) <= .35) return paper;
+        int r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
+        if (Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)) < 64) return null;
+        int Tint(int source, int shift) => (int)Math.Round(.62 * (canvas >> shift & 255) + .38 * source);
+        return Tint(r, 16) << 16 | Tint(g, 8) << 8 | Tint(b, 0);
+    }
+
+    internal static int? UniformPaper(StyledText source)
+    {
+        int? paper = null;
+        bool mono = true;
+        foreach (var (part, style) in source.Pieces)
+        {
+            if (string.IsNullOrWhiteSpace(part)) continue;
+            if (style.Paper == null || paper != null && paper != style.Paper) return null;
+            paper = style.Paper;
+            mono &= style.Face == TypefaceKind.Mono;
+        }
+        return paper is int rgb && (Light(rgb) <= .35 || mono) ? paper : null;
+    }
+
+    // One dynamic resource per visible preview. No global event subscriptions,
+    // no reconstruction of a document while it has a selection or a scroll offset.
+    private const string ModeKey = "RichPreviewMode";
+    private enum Mode { Light, Dark, OriginalDark }
+    private static bool adapt = true;
+    private static readonly DependencyProperty ModeProperty = DependencyProperty.RegisterAttached(
+        "Mode", typeof(Mode), typeof(PreviewColors), new PropertyMetadata(Mode.Light, Changed));
+    private static readonly DependencyProperty ContentProperty = DependencyProperty.RegisterAttached(
+        "Content", typeof(Preview), typeof(PreviewColors));
+
+    internal static void Configure(bool? enabled = null)
+    {
+        adapt = enabled ?? adapt;
+        if (Application.Current == null) return;
+        var resources = Application.Current.Resources;
+        Mode mode = !RichFlow.Dark ? Mode.Light : adapt ? Mode.Dark : Mode.OriginalDark;
+        if (!mode.Equals(resources[ModeKey])) resources[ModeKey] = mode;
+    }
+
+    private sealed class Preview(StyledText value, Run[] runs, int? uniform)
+    {
+        internal void Paint(FrameworkElement element, Mode mode)
+        {
+            bool adjust = mode == Mode.Dark;
+            int? canvas = adjust && uniform is int color && Light(color) > .35 ? null : uniform;
+            if (element is CaptionBlock caption)
+                caption.Paper = canvas is int fill ? RichFlow.BrushFor(fill) : null;
+            int ink = mode == Mode.Light ? 0x202236 : 0xF3F4FD;
+            // Also allow for the slightly lighter selected-row background.
+            int surface = element is CaptionBlock ? 0x34314D : 0x232530;
+            for (int i = 0; i < runs.Length; i++)
+            {
+                var run = runs[i];
+                var (_, style) = value.Pieces[i];
+                if (uniform == null && style.Ink == null && style.Paper == null) continue;
+                int? paper = canvas != null ? null : adjust ? DarkPaper(style.Paper, 0x232530) : style.Paper;
+                int behind = canvas ?? paper ?? surface;
+                int foreground = style.Ink ?? (canvas == null ? ink : Light(behind) > .179 ? 0 : 0xFFFFFF);
+                if (adjust || canvas != null || style.Ink == null && paper != null)
+                    foreground = Readable(foreground, behind);
+                run.Foreground = RichFlow.BrushFor(style.Ink ?? ink, automatic: style.Ink == null, display: foreground);
+                run.Background = style.Paper is int source
+                    ? RichFlow.BrushFor(source, display: paper, transparent: paper == null)
+                    : null;
+            }
+        }
+    }
+
+    private static void Changed(DependencyObject obj, DependencyPropertyChangedEventArgs args) =>
+        (obj.GetValue(ContentProperty) as Preview)?.Paint((FrameworkElement)obj, (Mode)args.NewValue);
+
+    internal static void Bind(FrameworkElement element, InlineCollection inlines, StyledText value)
+    {
+        Clear(element);
+        var runs = new Run[value.Pieces.Count];
+        for (int i = 0; i < runs.Length; i++)
+        {
+            var (part, style) = value.Pieces[i];
+            runs[i] = RichFlow.Create(part, style, dark: false, compact: element is TextBlock, preview: true);
+            inlines.Add(runs[i]);
+        }
+        var preview = new Preview(value, runs, element is CaptionBlock { HistoryCard: true } ? UniformPaper(value) : null);
+        element.SetResourceReference(ModeProperty, ModeKey);
+        var initial = (Mode)element.GetValue(ModeProperty);
+        element.SetValue(ContentProperty, preview);
+        preview.Paint(element, initial);
+    }
+
+    internal static void Clear(FrameworkElement element)
+    {
+        if (element.GetValue(ContentProperty) == null) return;
+        element.ClearValue(ContentProperty);
+        element.ClearValue(ModeProperty);
+        if (element is CaptionBlock caption) caption.Paper = null;
+    }
+}
