@@ -162,6 +162,19 @@ internal static partial class Program
             WaitFor(() => history.Settings.LoadWebPages == choice && panel.LoadWebPages == choice, "apply preview policy " + choice);
             Pump();
         }
+        Check(page.FetchLinkTitles.IsChecked == false && !history.Settings.FetchLinkTitles, "independent title consent");
+        panel.Height = 520;
+        Pump();
+        page.WebPreferences.BringIntoView();
+        Pump();
+        render("title-settings");
+        foreach (bool choice in new[] { true, false })
+        {
+            page.FetchLinkTitles.IsChecked = choice;
+            page.FetchLinkTitles.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitFor(() => history.Settings.FetchLinkTitles == choice && !history.Settings.LoadWebPages, "update title consent " + choice);
+            Pump();
+        }
         page.Scroll.ScrollToTop();
         Theme.Apply("Light");
         panel.Width = 436;

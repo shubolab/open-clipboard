@@ -192,6 +192,30 @@ internal sealed partial class History
         SaveGroup(new ClipGroup(group.Name, key: key, order: ids));
     }
 
+    // Called on the same serial worker as capture, manual edits and deletion.
+    // An earlier network response must never win over a newer user decision.
+    internal bool ApplyLinkTitle(Clip expected, string value, System.Threading.CancellationToken token)
+    {
+        if (token.IsCancellationRequested || !Settings.FetchLinkTitles || Settings.Paused) return false;
+        var current = items.Find(c => c.Id == expected.Id);
+        if (current == null || current.CopiedUtc != expected.CopiedUtc || current.Digest != expected.Digest ||
+            current.Title != expected.Title || TitleRequest.For(current) == null) return false;
+        var title = TitleResponse.Clean(value);
+        if (title == null || title == current.Text.Trim() ||
+            Settings.Rules.Any(rule => rule.Matches(new Bookmark(current.Text.Trim(), title)))) return false;
+        if (token.IsCancellationRequested) return false;
+        Rename(current.Id, title);
+        return true;
+    }
+
+    internal void Rename(Clip expected, string title)
+    {
+        var current = Find(items, expected.Id);
+        if (current.Digest != expected.Digest || current.Title != expected.Title)
+            throw new InvalidOperationException("记录或标题已变化，请重新打开后修改。");
+        Rename(expected.Id, title);
+    }
+
     public void Rename(long id, string title)
     {
         title = title.Trim();

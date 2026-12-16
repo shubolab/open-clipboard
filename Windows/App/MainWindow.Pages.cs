@@ -199,6 +199,7 @@ public partial class MainWindow
 
     internal void Rename(Row row)
     {
+        CancelTitle(row.Clip.Id);
         var page = new TitlePage(row);
         double? offset = Scroller?.VerticalOffset;
         page.Save += async title =>
@@ -207,7 +208,7 @@ public partial class MainWindow
             if (!page.Dirty) { ShowHistory(); return; }
             page.IsEnabled = false;
             var id = row.Clip.Id;
-            var ok = await Update(() => history.Rename(id, title), id, offset: offset);
+            var ok = await Update(() => history.Rename(row.Clip, title), id, offset: offset);
             page.IsEnabled = true;
             if (!ok || Page.Content != page) return;
             ShowHistory();

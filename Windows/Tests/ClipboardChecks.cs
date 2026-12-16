@@ -265,6 +265,7 @@ internal static partial class Program
             CheckDeferredCommands(io);
             CheckNativeFileModes(io);
             CheckReusePreference(io);
+            CheckNativeTitleCapture(io);
         }
         finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
     }

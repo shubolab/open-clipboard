@@ -54,17 +54,18 @@ internal static partial class Program
                 LocalTitleTls().GetAwaiter().GetResult();
                 return 0;
             }
-            CheckTitleRequests();
-            if (args.Contains("--titles"))
-            {
-                Console.WriteLine($"PASS offline link titles ({checks} assertions)");
-                return 0;
-            }
             CheckWebAddresses();
             if (args.Contains("--web"))
             {
                 CheckWebRuntime(temp);
                 Console.WriteLine($"PASS WebView2 loopback ({checks} assertions)");
+                return 0;
+            }
+            CheckTitleRequests();
+            CheckTitleStorage(Path.Combine(temp, "titles"));
+            if (args.Contains("--titles"))
+            {
+                Console.WriteLine($"PASS offline link titles ({checks} assertions)");
                 return 0;
             }
             if (!args.Contains("--raster"))

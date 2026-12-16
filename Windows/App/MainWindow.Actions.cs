@@ -40,6 +40,10 @@ public partial class MainWindow
     private void ApplySnapshot(Clip[] currentItems, ClipGroup[] currentGroups)
     {
         items = currentItems;
+        if (lookups.Count > 0) CheckTitles(currentItems);
+        if (Page.Content is DetailPage { Editing: false, ItemId: long id } detail &&
+            Array.Find(currentItems, c => c.Id == id) is { Kind: Kind.Link } link && link.Digest == detail.Digest)
+            detail.UpdateInfo(new Row(link, [], DateTime.Now));
         if (Page.Content is SettingsPage settings) settings.ShowUsage(CurrentUsage);
         database?.Update(currentItems, currentGroups);
         inspector?.CheckHistory(currentItems);
@@ -72,11 +76,14 @@ public partial class MainWindow
         CancelSelection();
         try
         {
-            var (snapshot, count, reason, skipped) = await worker.Run(() =>
+            bool online = !manual && preferences.FetchLinkTitles;
+            var (snapshot, count, reason, skipped, link) = await worker.Run(() =>
             {
                 var capture = SystemClipboard.Read(sequence, history.Settings, handle, captureFiles: true);
                 var accepted = history.Accept(capture, countHit: !manual);
-                return (accepted.Length == 0 ? null : history.Items, accepted.Length, capture.Reason, capture.Skipped);
+                var candidate = online && history.Settings.FetchLinkTitles && accepted.Length == 1 && accepted[0].Kind == Kind.Link
+                    ? accepted[0] : null;
+                return (accepted.Length == 0 ? null : history.Items, accepted.Length, capture.Reason, capture.Skipped, candidate);
             });
             if (exiting) return;
             diagnostics.Capture(true);
@@ -87,6 +94,7 @@ public partial class MainWindow
                 return;
             }
             if (ignoredSequence == sequence) ignoredSequence = null;
+            if (link != null) LookupTitle(link);
             ApplySnapshot(snapshot, groups);
             ++revision;
             if (IsVisible) RefreshAfterCopy();
@@ -292,6 +300,7 @@ public partial class MainWindow
             Notice("快捷键已被占用，请选择其他组合。");
             return false;
         }
+        if (next.Paused || !next.FetchLinkTitles) CancelTitles();
         preferences = next;
         UpdateStatus();
         if (old.Theme != next.Theme) Theme.Apply(next.Theme);

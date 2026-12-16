@@ -193,11 +193,15 @@
             </StackPanel>
           </Border>
           <TextBlock Style="{StaticResource Label}" Text="链接与网络"/>
-          <Border Style="{StaticResource Group}">
+          <Border Style="{StaticResource Group}" x:Name="WebPreferences">
             <StackPanel>
               <CheckBox x:Name="LoadWebPages" Style="{StaticResource Switch}" Click="SwitchChanged" Content="预览时自动加载 HTTPS 网页"/>
               <TextBlock Style="{StaticResource Small}" Margin="0,0,0,6"
                          Text="开启后，预览单个网址会访问对应网站。关闭时按 F4 手动加载。链接组、IP 地址和自定义端口不会自动加载。"/>
+              <Border Style="{StaticResource SeparatorLine}"/>
+              <CheckBox x:Name="FetchLinkTitles" Style="{StaticResource Switch}" Click="SwitchChanged" Content="在线补全链接标题"/>
+              <TextBlock Style="{StaticResource Small}" Margin="0,0,0,6"
+                         Text="仅对新复制且缺少标题的单个 HTTPS 网址发送请求。网站会收到路径。跳过查询参数、片段和内网地址。"/>
             </StackPanel>
           </Border>
           <TextBlock Style="{StaticResource Label}" Text="剪贴板工具"/>

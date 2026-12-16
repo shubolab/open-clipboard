@@ -226,6 +226,7 @@ public partial class MainWindow : Window
     internal void Disconnect()
     {
         exiting = true;
+        CancelTitles();
         foreach (var preview in previews.Values.ToArray()) preview.Close();
         database?.Stop();
         inspector?.Stop();

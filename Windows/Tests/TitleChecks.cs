@@ -74,6 +74,52 @@ internal static partial class Program
         CheckTitleResponses();
     }
 
+    private static void CheckTitleStorage(string folder)
+    {
+        const string url = "https://gallery.example.org/pen";
+        const string title = "OC-WIN-Title-Private 湖畔";
+        using (var store = new History(folder))
+        {
+            var original = store.Add(Text(url));
+            Check(!store.Settings.FetchLinkTitles && !store.ApplyLinkTitle(original, title, default), "title lookup disabled on first launch");
+            var prefs = store.Settings.Clone();
+            prefs.FetchLinkTitles = true;
+            store.Save(prefs);
+            Check(!store.ApplyLinkTitle(original, title, new CancellationToken(true)), "queued lookup can be cancelled");
+            prefs.Paused = true;
+            store.Save(prefs);
+            Check(!store.ApplyLinkTitle(original, title, default), "pause before completion");
+            prefs.Paused = false;
+            prefs.Rules = [new Exclusion(ExclusionField.Text, Comparison.Contains, "湖畔")];
+            store.Save(prefs);
+            Check(!store.ApplyLinkTitle(original, title, default), "remote metadata honors local text exclusions");
+            prefs.Rules = [];
+            store.Save(prefs);
+            store.Rename(original.Id, "我的标题");
+            Check(!store.ApplyLinkTitle(original, title, default) && store.Items.Single().Title == "我的标题", "manual title wins");
+            Fails<InvalidOperationException>(() => store.Rename(original, "过时的标题"), "reject concurrent manual rename");
+            store.Rename(original.Id, "");
+            var updated = store.Add(new Entry(original.With(time: original.CopiedUtc.AddSeconds(1))));
+            Check(updated.Id == original.Id && !store.ApplyLinkTitle(original, title, default), "stale capture time rejected");
+            store.Pin(updated.Id);
+            Check(store.ApplyLinkTitle(updated, "  " + title + "  ", default), "metadata applied to matching capture");
+            var result = store.Items.Single();
+            Check(result.Title == title && result.Text == url && result.Pinned && result.Digest == updated.Digest &&
+                result.CopiedUtc == updated.CopiedUtc && result.Cost == updated.Cost, "only title changes");
+            Check(store.ConvertSelection([original.Id], OutputFormat.WebTitles, default) == title + "\r\n" + url &&
+                store.ConvertSelection([original.Id], OutputFormat.Markdown, default).Contains("湖畔"), "title available in output formats");
+            var removed = store.Add(Text("https://example.com/deleted"));
+            store.Delete(removed.Id);
+            Check(!store.ApplyLinkTitle(removed, title, default) && store.Items.Length == 1, "pending result cannot resurrect deleted link");
+        }
+        using (var reopened = new History(folder))
+            Check(reopened.Settings.FetchLinkTitles && !reopened.Settings.LoadWebPages && reopened.Items.Single().Title == title,
+                "encrypted lookup preference independent of preview loading");
+        var bytes = File.ReadAllBytes(Path.Combine(folder, "history.sqlite"));
+        Check(!Encoding.ASCII.GetString(bytes).Contains("OC-WIN-Title-Private") &&
+            !Encoding.Unicode.GetString(bytes).Contains("OC-WIN-Title-Private"), "no plaintext title in database");
+    }
+
     private sealed class SmallReads(byte[] contents) : MemoryStream(contents)
     {
         public override Task<int> ReadAsync(byte[] data, int index, int amount, CancellationToken token) =>
