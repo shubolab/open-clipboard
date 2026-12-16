@@ -177,6 +177,18 @@ internal static partial class Program
             Check(detail.WebCard.IsVisible && detail.WebCard.ActualHeight > 64 && !detail.Body.IsVisible &&
                 detail.Session is { Muted: true } && detail.WebSound.IsVisible && !site.Seen["/display"],
                 "render narrow WebView2 in a fresh session: " + detail.WebError.Text);
+            foreach (var key in new[] { Key.C, Key.Enter, Key.Up, Key.Delete, Key.Space })
+            {
+                // Model WebView2's forwarded events while WPF still considers
+                // the tool button focused. Returning true skips the window's
+                // history actions; Handled must stay false for the page.
+                var forwarded = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(panel), 0, key)
+                {
+                    RoutedEvent = Keyboard.PreviewKeyDownEvent, Source = detail.Session!.View
+                };
+                Check(!detail.Session.View.IsKeyboardFocusWithin && detail.HandleFindKey(forwarded) && !forwarded.Handled,
+                    "native child owns forwarded " + key);
+            }
             detail.WebSound.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(detail.Session!.Muted == false && detail.AudioIcon.Kind == "Sound", "sound toggle");
             var next = site.Page("display2");
@@ -185,7 +197,8 @@ internal static partial class Program
                 (detail.WebHost.ToolTip as TextBlock)?.Text == next.AbsoluteUri, "navigate within preview");
             Check(!site.Seen["/display2"] && detail.CurrentTarget == link && detail.Body.Text == link,
                 "navigation never edits the saved URL");
-            KeyDown(panel, Key.F4);
+            KeyDown(detail.Session.View, Key.F4);
+            Pump();
             Check(detail.Session == null && !detail.WebSound.IsVisible && detail.Body.IsVisible &&
                 detail.WebSurface.Content == null && detail.Body.Text == link, "return to original URL");
             detail.WebToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

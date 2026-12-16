@@ -160,17 +160,33 @@ public partial class DetailPage
         if (initialAddress == null) return false;
         if (key == Key.F4 && mods == ModifierKeys.None && !FindBar.IsVisible)
         {
-            if (!e.IsRepeat) ToggleWeb();
             e.Handled = true;
+            if (!e.IsRepeat)
+            {
+                if (web != null && FromBrowser(e))
+                {
+                    // Leave the native AcceleratorKeyPressed callback before
+                    // disposing its controller. A switch to another row wins.
+                    var session = web;
+                    Dispatcher.BeginInvoke(new Action(() => { if (web == session && IsVisible) ToggleWeb(); }));
+                }
+                else ToggleWeb();
+            }
             return true;
         }
         if (web == null) return false;
         if (key == Key.O && mods == ModifierKeys.Control) return false;
         if (key == Key.Escape && mods == ModifierKeys.None) return false;
-        // The page owns its input. Enter in a web form must never confirm a
-        // paste; Ctrl+C and arrow keys belong to the page selection.
-        return web.View.IsKeyboardFocusWithin;
+        // Skip history actions without setting Handled. The WebView2 control
+        // will forward unhandled accelerators back to the focused HTML field.
+        return FromBrowser(e);
     }
+
+    // Native child HWND focus does not reliably set IsKeyboardFocusWithin
+    // on the WPF host. The WebView2 adapter raises PreviewKeyDown itself.
+    private bool FromBrowser(KeyEventArgs e) => web != null &&
+        (ReferenceEquals(e.OriginalSource, web.View) || ReferenceEquals(e.Source, web.View) ||
+         web.View.IsKeyboardFocusWithin);
 
     private void BrowserClicked(object sender, RoutedEventArgs e)
     {
