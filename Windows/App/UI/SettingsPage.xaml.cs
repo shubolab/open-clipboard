@@ -16,7 +16,6 @@ public partial class SettingsPage : UserControl
     private readonly MainWindow panel;
 
     private bool entered;
-    internal bool Dirty => Exclude.Text != prefs.Exclusions;
 
     internal SettingsPage(MainWindow panel, Preferences current, Func<Preferences, Task<bool>> save)
     {
@@ -35,7 +34,7 @@ public partial class SettingsPage : UserControl
             button.Click += (_, _) => Change(p => p.Theme = name);
             Themes.Children.Add(button);
         }
-        Exclude.Text = prefs.Exclusions;
+        ManageApps.Click += (_, _) => panel.ManageExcludedApps();
         Render();
         Loaded += (_, _) => panel.InspectStorage(this);
     }
@@ -78,7 +77,9 @@ public partial class SettingsPage : UserControl
         Excel.IsChecked = !prefs.KeepLargeExcel;
         ItemLimitLabel.Text = prefs.ItemMiB == 0 ? "按格式限制" : prefs.ItemMiB + " MiB";
         RuleCount.Text = prefs.Rules.Length == 0 ? "添加与测试" : $"已启用 {prefs.Rules.Count(r => r.Enabled)} 条";
-        ApplyIgnore.IsEnabled = Dirty;
+        int count = ProcessNames.Read(prefs.Exclusions).Length;
+        AppCount.Text = count > 0 ? $"已排除 {count:N0} 个" : "添加应用";
+        AppHint.Text = count > 0 ? "可批量增删排除项。无法确认来源时也会跳过。" : "选择应用，或输入要排除的进程名。";
     }
 
     internal void Sync(Preferences current)
@@ -184,8 +185,6 @@ public partial class SettingsPage : UserControl
         Change(p => p.Retention = age);
     }
 
-    private void IgnoreClicked(object sender, RoutedEventArgs e) => Change(p => p.Exclusions = Exclude.Text);
-    private void ExclusionsChanged(object sender, TextChangedEventArgs e) => ApplyIgnore.IsEnabled = Dirty;
     private void SamplesClicked(object sender, RoutedEventArgs e) => panel.AddSamples();
     private void RemoveClicked(object sender, RoutedEventArgs e) => panel.RemoveSamples();
     private void SaveBoardClicked(object sender, RoutedEventArgs e) => panel.SaveCurrent();

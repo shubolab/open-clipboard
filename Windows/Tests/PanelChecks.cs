@@ -91,6 +91,7 @@ internal static partial class Program
         panel.ShowHistory();
         Render("history");
         Check(panel.List.Items.Count == 8, "sample count");
+        CheckExcludedAppsUi(panel, history, Render);
         CheckSidebar(panel, history, worker, Render);
         CheckTransfer(panel, Render);
         CheckInspectorWindow(panel, history, screenshots);

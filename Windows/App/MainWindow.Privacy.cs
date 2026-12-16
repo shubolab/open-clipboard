@@ -13,6 +13,24 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
+    internal Clip[] SourcesForPrivacy => items;
+    internal void AppNotice(string message) => Notice(message);
+
+    internal void ManageExcludedApps()
+    {
+        if (choosingFile || exiting || !MayDiscard()) return;
+        ShowPage(new ExcludedAppsPage(this, preferences.Exclusions), "排除应用");
+    }
+
+    internal async Task<bool> SaveExcludedApps(ExcludedAppsPage page, string expected, string text)
+    {
+        if (exiting || choosingFile || Page.Content != page) return false;
+        if (expected != preferences.Exclusions) { Notice("列表已变化，请重新打开后再修改。"); return false; }
+        var next = preferences.Clone();
+        next.Exclusions = text;
+        return await SavePreferences(next) && !exiting && Page.Content == page;
+    }
+
     internal string[]? PickApplications()
     {
         if (choosingFile || exiting || writing) return null;

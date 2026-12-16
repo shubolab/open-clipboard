@@ -20,13 +20,19 @@ public partial class MainWindow
         TitlePage { Dirty: true } => Ask("放弃尚未保存的标题吗？"),
         ExclusionEditor { Dirty: true } => Ask("放弃尚未保存的排除规则吗？"),
         GroupEditor { Dirty: true } => Ask("放弃尚未保存的分组改动吗？"),
-        SettingsPage { Dirty: true } => Ask("放弃尚未应用的排除列表吗？"),
+        ExcludedAppsPage { Dirty: true } => Ask("放弃尚未添加的进程名吗？"),
         _ => true
     };
 
     private void Back()
     {
         if (Page.Content is GuidePage { FromSettings: true }) { Settings(); return; }
+        if (Page.Content is ExcludedAppsPage apps)
+        {
+            if (!apps.IsEnabled || !MayDiscard()) return;
+            if (!apps.CloseOverlay()) Settings();
+            return;
+        }
         if (Page.Content is ExclusionEditor rule)
         {
             if (!MayDiscard()) return;

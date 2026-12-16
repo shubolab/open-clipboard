@@ -31,7 +31,7 @@ internal static partial class Program
             }
             CheckHistory(temp);
             CheckIntroduction(Path.Combine(temp, "introduction"));
-            CheckProcessNames();
+            CheckProcessNames(Path.Combine(temp, "app-preferences"));
             CheckSampleBatch(Path.Combine(temp, "samples"));
             CheckCapture(Path.Combine(temp, "capture"));
             CheckRichHistory(Path.Combine(temp, "formatted"));
@@ -123,7 +123,7 @@ internal static partial class Program
             notes.SelectMany(n => n.Changes).All(s => !s.Contains("](")), "explicit Windows-only release link and offline text");
     }
 
-    private static void CheckProcessNames()
+    private static void CheckProcessNames(string path)
     {
         var legacy = "KeePassXC.exe，weixin; code\r\nnotepad";
         var preferences = new Preferences { Exclusions = legacy };
@@ -141,6 +141,10 @@ internal static partial class Program
         Fails<InvalidDataException>(() => ProcessNames.Add("", ["good", @"C:\tools\bad.exe"]), "no paths");
         Fails<InvalidDataException>(() => ProcessNames.Add("", ["A*.exe"]), "no wildcard programs");
         Fails<InvalidDataException>(() => ProcessNames.Add("", Enumerable.Range(0, 1025).Select(i => "app" + i).ToArray()), "bounded exclusion list");
+        using (var store = new History(path)) store.Save(clone);
+        using var reloaded = new History(path);
+        Check(reloaded.Settings.Exclusions == updated && reloaded.Settings.IsExcluded("My Tool") &&
+            reloaded.Settings.IsExcluded("KeePassXC"), "persist and re-index process exclusions after restart");
     }
 
     private static void Fails<T>(Action action, string name) where T : Exception

@@ -112,14 +112,16 @@
             <TextBlock x:Name="AgeNote" Style="{StaticResource Small}" Margin="0,0,0,6"/>
             <Border Style="{StaticResource SeparatorLine}"/>
             <DockPanel Margin="0,7,0,6">
-              <Button x:Name="ApplyIgnore" DockPanel.Dock="Right" Content="应用" Height="27" Style="{StaticResource Flat}"
-                      Foreground="{DynamicResource Accent}" Click="IgnoreClicked"/>
+              <Button x:Name="ManageApps" DockPanel.Dock="Right" Style="{StaticResource Flat}" Height="31"
+                      Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}" Padding="11,0">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock x:Name="AppCount"/>
+                  <ui:Symbol Kind="Right" Width="13" Height="13" Margin="5,0,0,0"/>
+                </StackPanel>
+              </Button>
               <TextBlock Text="不记录这些应用" VerticalAlignment="Center"/>
             </DockPanel>
-            <TextBox x:Name="Exclude" TextWrapping="Wrap" Padding="9,7" FontSize="12" MaxHeight="108" MaxLength="1024"
-                     VerticalScrollBarVisibility="Auto" AutomationProperties.Name="排除的进程名" TextChanged="ExclusionsChanged"/>
-            <TextBlock Text="用逗号分隔进程名，例如 KeePass、1Password。设置排除项后，无法确认来源的内容也会跳过。"
-                       Style="{StaticResource Small}" Margin="0,7,0,6"/>
+            <TextBlock x:Name="AppHint" Style="{StaticResource Small}" Margin="0,0,0,6"/>
             <Border Style="{StaticResource SeparatorLine}"/>
             <DockPanel Margin="0,5,0,3">
               <Button x:Name="ClearCurrent" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ClearBoardClicked"
