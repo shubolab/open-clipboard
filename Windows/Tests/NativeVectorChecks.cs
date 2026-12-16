@@ -20,6 +20,8 @@ internal static partial class Program
         var entry = VectorImage.Capture([.. VectorLake, 0, 0], "ink", "SVG");
         var clip = entry.Item;
         var png = entry.Image!;
+        Check(ClipGroup.Defaults().Single(g => g.Key == "Image").Matches(clip, DateTime.Today) &&
+            !new SmartRule(RuleField.Kind, "文件").Matches(clip, DateTime.Today), "SVG matches image rules independently of its caption");
         Check(clip.Vector && clip.Kind == Kind.Image && clip.KindName == "SVG 图片" && clip.Text == "SVG" &&
             clip.VectorSize == VectorLake.Length && clip.Width == 1600 && clip.Height == 933, "vector record and PNG dimensions");
         Check(clip.Cost == png.Length && clip.HistoryBytes == entry.Attachment!.Length &&

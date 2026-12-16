@@ -138,7 +138,13 @@ internal sealed class SmartRule
                     "文本" => item.Kind is Kind.Text or Kind.Color,
                     "富文本" => item.HasFormatting,
                     "文件" => item.Kind is Kind.Files or Kind.Pdf,
-                    _ => item.KindName == Value
+                    // Values are persisted tokens. Localized display names
+                    // and more specific labels such as SVG must not decide
+                    // whether a clip belongs to a smart group.
+                    "图片" => item.Kind == Kind.Image,
+                    "链接" => item.Kind == Kind.Link,
+                    "颜色" => item.Kind == Kind.Color,
+                    _ => false
                 };
             case RuleField.Extension:
                 if (item.Kind == Kind.Pdf)
