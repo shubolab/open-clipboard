@@ -1,0 +1,51 @@
+# Open Clipboard for Windows
+
+[简体中文](README.md) · Windows preview for x64
+
+[Download the 0.67.0 installer](https://github.com/shubolab/open-clipboard/releases/download/windows-0.67.0-preview/Open-Clipboard-0.67.0-Windows-x64.msi) · [ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.67.0-preview/Open-Clipboard-0.67.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.67.0-preview)
+
+<p align="center">
+  <img src="Docs/history-en.png" width="330" alt="Searchable clipboard history with a pinned note, links, an image and a color">
+  <img src="Docs/keys-en.png" width="300" alt="Keyboard shortcuts for searching, previewing and pasting clips">
+</p>
+
+## Start here
+
+Install the MSI on Windows 10 version 1809 or later with .NET Framework 4.8. You can also extract the ZIP and run `OpenClipboard.exe` with all the accompanying files. The app and installer are unsigned. To upgrade, save any open edits and quit from the system tray before running the new MSI.
+
+1. Launch **Open Clipboard** from Start. Copy a sentence or image. The app starts with new copies and leaves the existing clipboard alone.
+2. Place the cursor where you want the content. Press **Ctrl+Alt+V** and type a few words from the clip, a file name or a source app.
+3. Check the destination in the footer. Press **Enter** or double-click to paste. **Ctrl+C** copies without pasting. By default **Shift+Enter** removes text formatting for one paste.
+4. Press **Space** for a [side-by-side preview](Docs/quick-en.png). Press **Esc** to return. **F1** shows your current shortcuts.
+
+When you open history directly from Start or the tray, Enter copies. If the target changes, a security boundary blocks input or the clipboard changes, automatic paste can stop. Check the clipboard before pasting manually.
+
+**Language** follows the Windows display language. Chinese uses Simplified Chinese and other languages use English. Choose **Settings → General → Language** and quit and reopen the app to override it. This only changes the interface. Your clips, titles, group names and saved rule values stay intact.
+
+To explore without adding to local history, quit the app and run `OpenClipboard.exe --demo --lang=en` or `--demo --lang=zh`. Recording starts paused. Samples and settings disappear on exit. Copy and paste still use the Windows clipboard.
+
+## Useful shortcuts
+
+| Action | Default shortcut |
+| --- | --- |
+| Show the group sidebar or the preview list | Ctrl+B |
+| Switch between floating panel and main window | Ctrl+Shift+Space |
+| Switch between rich list, compact list and grid | Ctrl+1, Ctrl+2, Ctrl+3 |
+| Find a group or add selected clips to groups | Ctrl+J, Ctrl+M |
+| Pin or unpin a clip | Ctrl+P |
+| Select adjacent clips in the list | Shift+↑ or Shift+↓ |
+| Create text, edit text or annotate an image | Ctrl+N, Ctrl+E |
+| Open the clip menu or the extended menu | Shift+F10, Ctrl+Shift+F10 |
+| Open a supported file or locate it in Explorer | Ctrl+O, Ctrl+Shift+O |
+| Open the [database](Docs/database-en.png) or clipboard inspector | Ctrl+D, Ctrl+Shift+I |
+| Open [settings](Docs/settings-en.png) | Ctrl+, |
+
+## Privacy and migration
+
+- Pause recording from the tray. In **Settings → Privacy**, exclude apps and add rules for new clips. You can test a rule against the clipboard. Exclusions leave existing history intact.
+- History lives in `%LOCALAPPDATA%\OpenClipboard\Windows\history.sqlite`. Windows DPAPI protects content, sources, settings, titles and group data under the current user account. IDs, timestamps, sizes and some flags remain visible. Software running as you can potentially read the data.
+- In **Settings → Data**, review limits and storage. Use a local `.ocwin` archive for a backup on the same Windows profile and computer. Moving to another account or reinstalling Windows may make it unreadable.
+- Use **Ctrl+D** to import or export PasteNow JSON for transfer between Windows and macOS. **JSON is plain text** and can contain text, images, paths, app names and selected rules. Keep it private. Check the preview for skipped data. The macOS `.ocarchive` format is separate.
+- Web previews and title lookups can contact the sites in your history. Automatic loading and title lookup start off. The help pages and Windows release history work offline.
+
+The [Chinese guide](README.md) includes the format limits, build steps and test procedures.

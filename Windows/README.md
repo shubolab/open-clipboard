@@ -1,8 +1,10 @@
 # Open Clipboard · Windows 探索版
 
+[English quick start](README.en.md)
+
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.66.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.66.0-preview/Open-Clipboard-0.66.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.66.0-preview/Open-Clipboard-0.66.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.66.0-preview)
+[下载 0.67.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.67.0-preview/Open-Clipboard-0.67.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.67.0-preview/Open-Clipboard-0.67.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.67.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -11,6 +13,8 @@
 </p>
 
 ## 第一次使用
+
+默认跟随 Windows 显示语言，中文系统使用简体中文，其他语言使用[英文](Docs/history-en.png)。在「设置 → 通用 → 界面语言」选择「跟随系统」「简体中文」或「English」，从托盘退出再启动后生效。切换语言会保留原文、分组名和已保存的筛选条件。应用来源和内容类型支持用中英文搜索。
 
 全新安装后，第一次从开始菜单打开应用会显示[快速开始](Docs/welcome.png)。按 **Enter** 进入历史，**Esc** 收起。后台启动、快捷键和从旧版升级时不会自动显示。窗口很小时可以[滚动阅读](Docs/welcome-compact.png)。
 
@@ -25,6 +29,8 @@
 MSI 安装版可以在[设置 → 通用](Docs/login-enabled.png)或托盘右键菜单中选择「登录 Windows 时启动」。默认关闭。开启后，在当前账户的启动文件夹中添加 `Open Clipboard (shubolab).lnk`，只启动到托盘，已暂停的记录保持暂停。Windows 仍可能延迟启动或禁用入口，可在任务管理器的「启动应用」核对。安装包升级会保留选择，完整卸载会移除该入口。示例空间和 ZIP 免安装版不会改动此设置。
 
 想用示例试用而不影响自己的历史时，退出运行中的应用，再用 `OpenClipboard.exe --demo` 打开「示例空间」。它默认暂停记录，历史和设置只放在内存里，完全退出后丢弃。复制和粘贴仍会写入系统剪贴板。
+
+示例空间可分别用 `OpenClipboard.exe --demo --lang=zh` 和 `OpenClipboard.exe --demo --lang=en` 体验中英文，不更改日常语言设置。
 
 ## 意外退出后重新打开
 
@@ -370,6 +376,9 @@ $check.ExitCode
 - MSI 按当前用户安装到 `%LOCALAPPDATA%\Programs\Open Clipboard`。升级前保存编辑内容并从托盘退出，运行新版 MSI 即可。卸载会移除程序和开始菜单入口，保留历史和偏好。如需彻底清理，在退出并卸载后删除上面的数据目录。ZIP 和 MSI 使用同一份历史。
 
 ## 开发与验证
+
+- `--languages` 核对两种语言的文案参数、历史搜索、分组条件与持久化。`--panel --english --screenshots` 生成英文示例并检查可见文字和读屏名称。两组测试都包含在打包流程中。
+- 新版本的 `Packaging/Notes/<版本>.md` 先写中文，再用 `## English` 分隔英文说明。每种语言用 `- ` 列出改动，应用内按界面语言离线读取。0.66.0 及以前的英文摘要存放在 `Packaging/Notes/English.md`。
 
 在 Windows x64 上安装 .NET 10 SDK，使用 PowerShell 在仓库根目录运行。脚本也支持将 SDK 解压到 `Windows\.build\dotnet`。首次构建需要从 NuGet 获取 .NET Framework 参考程序集、Microsoft.Web.WebView2 和 Windows 10 1809 的 Microsoft.Windows.SDK.Contracts，打包时在本目录内安装 WiX 4.0.6。
 
