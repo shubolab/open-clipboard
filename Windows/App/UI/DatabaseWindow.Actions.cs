@@ -296,11 +296,9 @@ public partial class DatabaseWindow
     {
         if (Selected is not DatabaseRow current) return;
         InspectorTitle.Text = "记录 #" + current.Id;
-        // A title, pin or unrelated clipboard update rebuilds the table rows.
-        // Reuse the live browser for the same record and content so a form is
-        // not reset and automatic browsing does not send another request.
-        if (PreviewContent.Content is DetailPage { SingleLink: true } existing &&
-            existing.ItemId == current.Id && existing.Digest == current.Clip.Digest)
+        // Rebuilding table rows must preserve text selections, page and file
+        // positions, decoded pictures and active web forms for unchanged data.
+        if (PreviewContent.Content is DetailPage existing && existing.Represents(current.Clip))
         {
             existing.UpdateInfo(current.Row);
             return;
@@ -310,7 +308,7 @@ public partial class DatabaseWindow
             actual.Id == current.Id && actual.Clip.Digest == current.Clip.Digest;
         detail.BindContent(panel, current.Row);
         if (current.Clip.Kind == Kind.Image)
-            detail.EditRequested += () => { if (Ready && Current()) panel.EditImage(current.Row, this); };
+            detail.EditRequested += () => { if (Ready && Current()) panel.EditImage(Selected!.Row, this); };
         else if (current.Clip.Editable)
             detail.EditRequested += () => { if (Ready && Current()) panel.EditText(Selected!.Row, this); };
         else detail.Edit.Visibility = Visibility.Collapsed;

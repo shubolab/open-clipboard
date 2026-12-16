@@ -43,6 +43,11 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--metadata"))
+        {
+            CheckLiveMetadata(worker);
+            return;
+        }
         if (options.Contains("--transfers"))
         {
             CheckCoordinatedTransfers(path, worker, screenshots);
@@ -536,6 +541,7 @@ internal static partial class Program
         CheckCapacityPanel(worker, screenshots);
         CheckBookmarkPanel(worker, screenshots);
         CheckTitlePanel(worker);
+        CheckLiveMetadata(worker);
         CheckTargetOpener(path, worker);
         CheckFileLabels(worker, screenshots);
         CheckFloatingSidebar(worker, screenshots);

@@ -188,10 +188,10 @@ public partial class MainWindow
             };
             detail.OpenRequested += (address, file, edge) => _ = OpenTarget(row, address, file, edge: edge, detail: detail);
             detail.ConvertRequested += style => { if (Page.Content == detail) TakeFormat(row, true, style); };
-            detail.ExportRequested += () => ExportItem(detail.WebRow ?? row);
-            detail.ShareRequested += () => ShareItems(this, [(detail.WebRow ?? row).Clip], () => Page.Content == detail);
+            detail.ExportRequested += () => ExportItem(detail.DisplayedRow ?? row);
+            detail.ShareRequested += () => ShareItems(this, [(detail.DisplayedRow ?? row).Clip], () => Page.Content == detail);
         }
-        detail.EditRequested += () => Detail(detail.WebRow ?? row, true);
+        detail.EditRequested += () => Detail(detail.DisplayedRow ?? row, true);
         detail.TakeRequested += (plain, copy) =>
         {
             if (row != null && Page.Content == detail) Confirm(row, copy, plain);

@@ -14,10 +14,9 @@ public partial class DetailPage
 {
     private Uri? initialAddress, webAddress;
     private WebSession? web;
-    internal Row? WebRow { get; private set; }
+    internal Row? WebRow => DisplayedRow?.Clip.Kind == Kind.Link ? DisplayedRow : null;
     private MainWindow? webPanel;
     private Core.Clip? naming;
-    internal bool SingleLink => initialAddress != null;
     private DispatcherTimer? webTimeout;
     private bool webRequested, automatic;
     internal WebSession? Session => web;

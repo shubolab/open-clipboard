@@ -49,9 +49,10 @@ public partial class MainWindow
     {
         items = currentItems;
         if (lookups.Count > 0) CheckTitles(currentItems);
-        if (Page.Content is DetailPage { Editing: false, ItemId: long id } detail &&
-            Array.Find(currentItems, c => c.Id == id) is { Kind: Kind.Link } link && link.Digest == detail.Digest)
-            detail.UpdateInfo(new Row(link, [], DateTime.Now));
+        if (Page.Content is DetailPage { Editing: false, DisplayedRow: { } displayed } detail &&
+            Array.Find(currentItems, c => c.Id == displayed.Clip.Id) is { } current &&
+            current != displayed.Clip && detail.Represents(current))
+            detail.UpdateInfo(new Row(current, displayed.Terms, localNow()));
         if (Page.Content is SettingsPage settings) settings.ShowUsage(CurrentUsage);
         database?.Update(currentItems, currentGroups);
         inspector?.CheckHistory(currentItems);

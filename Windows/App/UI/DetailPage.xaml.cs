@@ -30,7 +30,10 @@ public partial class DetailPage : UserControl
     internal bool HasManualSelection => Local is { Document.IsKeyboardFocusWithin: true } pane
         ? pane.Document.SelectionLength > 0 : !autoSelected && (FormattedView ? !RichBody.Selection.IsEmpty : Body.SelectionLength > 0);
     internal long? ItemId { get; }
+    internal Row? DisplayedRow { get; private set; }
     internal string? Digest { get; private set; }
+    internal bool Represents(Clip item) => !Editing && ItemId == item.Id && Digest == item.Digest &&
+        DisplayedRow?.Clip.Kind == item.Kind;
     internal bool Paged => sections.Count > 1;
     internal bool Editing { get; }
     internal bool Dirty => Editing && Body.Text != initial;
@@ -49,7 +52,7 @@ public partial class DetailPage : UserControl
 
     internal void UpdateInfo(Row? row)
     {
-        WebRow = row?.Clip.Kind == Kind.Link ? row : null;
+        DisplayedRow = row;
         Summary.Visibility = row == null || (Local != null && ActualHeight < 376) || (initialAddress != null && ActualHeight < 345) ? Visibility.Collapsed : Visibility.Visible;
         Info.Text = row == null ? "" : row.Clip.Title == "" ? row.Meta : row.Clip.Title + "  ·  " + row.Meta;
         Info.ToolTip = Info.Text;
@@ -104,6 +107,7 @@ public partial class DetailPage : UserControl
         OpenRequested = null;
         TakeRequested = null;
         ConvertRequested = null;
+        DisplayedRow = null;
         Digest = null;
         Highlights.Release();
         RichBody.CommandBindings.Clear();
