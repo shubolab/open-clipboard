@@ -146,7 +146,7 @@
             </DockPanel>
             <Border Grid.Row="2" BorderBrush="{DynamicResource Line}" BorderThickness="0,1">
               <Grid Margin="4">
-                <TextBox x:Name="Body" FontFamily="Consolas, Microsoft YaHei UI" FontSize="14" IsReadOnly="True" IsUndoEnabled="False"
+                <TextBox x:Name="Body" FontFamily="{StaticResource Monospace}" FontSize="14" IsReadOnly="True" IsUndoEnabled="False"
                          Background="Transparent" BorderThickness="0" Padding="12,11" TextWrapping="Wrap" AcceptsReturn="True" ContextMenu="{x:Null}"
                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="格式内容" Visibility="Collapsed"/>
                 <ContentControl x:Name="QuickHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>

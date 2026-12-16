@@ -136,7 +136,7 @@ public partial class TextEditorWindow
             range.ApplyPropertyValue(Inline.TextDecorationsProperty, RichFlow.Decorations(style.Underline, style.Strike));
         if (style.HalfPoints > 0) range.ApplyPropertyValue(TextElement.FontSizeProperty, style.HalfPoints / 1.5);
         if (style.Face != TypefaceKind.Default)
-            range.ApplyPropertyValue(TextElement.FontFamilyProperty, new FontFamily(LetterStyle.Font(style.Face)));
+            range.ApplyPropertyValue(TextElement.FontFamilyProperty, new FontFamily(LetterStyle.DisplayFont(style.Face)));
         if (style.Ink is int ink)
             range.ApplyPropertyValue(TextElement.ForegroundProperty, RichFlow.BrushFor(ink, style.Paper ?? (RichFlow.Dark ? 0x232530 : 0xFFFFFF)));
         if (style.Paper is int paper) range.ApplyPropertyValue(TextElement.BackgroundProperty, RichFlow.BrushFor(paper));

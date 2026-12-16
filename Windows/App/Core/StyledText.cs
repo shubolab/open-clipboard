@@ -29,6 +29,11 @@ internal struct LetterStyle : IEquatable<LetterStyle>
         TypefaceKind.YaHei => "Microsoft YaHei", _ => "Segoe UI"
     };
 
+    // Keep Windows display fallbacks out of the transferable HTML/RTF.
+    // Framework 4.8 misses newer Unicode symbols in its default fallback map.
+    internal static string DisplayFont(TypefaceKind face) => Font(face) + ", Microsoft YaHei UI, Segoe UI Emoji";
+    internal static TypefaceKind DisplayFace(string source) => Family(source.Split(',')[0]);
+
     internal static TypefaceKind Family(string font) => font.Trim(' ', '\t', '\r', '\n', '\'', '"').ToLowerInvariant() switch
     {
         "georgia" or "serif" => TypefaceKind.Serif,

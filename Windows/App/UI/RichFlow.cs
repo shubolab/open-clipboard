@@ -19,7 +19,7 @@ internal static class RichFlow
         if (style.Bold) run.FontWeight = FontWeights.Bold;
         if (style.Italic) run.FontStyle = FontStyles.Italic;
         if (style.Strike || style.Underline) run.TextDecorations = Decorations(style.Underline, style.Strike);
-        if (style.Face != TypefaceKind.Default) run.FontFamily = new FontFamily(LetterStyle.Font(style.Face));
+        if (style.Face != TypefaceKind.Default) run.FontFamily = new FontFamily(LetterStyle.DisplayFont(style.Face));
         if (!compact && style.HalfPoints != 0) run.FontSize = style.HalfPoints / 1.5;
         if (!preview && (style.Ink != null || style.Paper != null))
         {
@@ -107,7 +107,7 @@ internal static class RichFlow
             Underline = decorations?.Any(d => d.Location == TextDecorationLocation.Underline) == true,
             Strike = decorations?.Any(d => d.Location == TextDecorationLocation.Strikethrough) == true,
             Ink = ColorOf(run.Foreground, box.Foreground), Paper = ColorOf(run.Background, box.Background),
-            Face = run.FontFamily == box.FontFamily ? default : LetterStyle.Family(run.FontFamily.Source),
+            Face = run.FontFamily == box.FontFamily ? default : LetterStyle.DisplayFace(run.FontFamily.Source),
             HalfPoints = Math.Abs(run.FontSize - box.FontSize) < 0.01 && run.ReadLocalValue(TextElement.FontSizeProperty) == DependencyProperty.UnsetValue
                 ? 0 : LetterStyle.ClampSize((int)Math.Round(1.5 * run.FontSize))
         };

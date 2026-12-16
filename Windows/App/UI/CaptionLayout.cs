@@ -49,7 +49,7 @@ internal static class CaptionLayout
                 if (style.Bold) shaped.SetFontWeight(FontWeights.Bold, start, part.Length);
                 if (style.Italic) shaped.SetFontStyle(FontStyles.Italic, start, part.Length);
                 if (style.Face != TypefaceKind.Default)
-                    shaped.SetFontFamily(LetterStyle.Font(style.Face), start, part.Length);
+                    shaped.SetFontFamily(LetterStyle.DisplayFont(style.Face), start, part.Length);
                 start += part.Length;
             }
             if (label.TextWrapping != TextWrapping.NoWrap)

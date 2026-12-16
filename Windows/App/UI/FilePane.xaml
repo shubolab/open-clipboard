@@ -13,7 +13,7 @@
                RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="本机图片预览"/>
         <TextBox x:Name="Document" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
                  IsUndoEnabled="False" AllowDrop="False" Visibility="Collapsed" FontSize="14"
-                 FontFamily="Consolas, Microsoft YaHei UI" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                 FontFamily="{StaticResource Monospace}" ScrollViewer.VerticalScrollBarVisibility="Auto"
                  AutomationProperties.Name="本机文件内容" Padding="10" BorderThickness="0" Background="Transparent"/>
         <StackPanel x:Name="Message" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8,0">
           <Border x:Name="Badge" Width="76" Height="88" CornerRadius="10,20,10,10"

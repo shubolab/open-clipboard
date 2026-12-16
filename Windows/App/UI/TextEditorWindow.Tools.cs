@@ -48,7 +48,7 @@ public partial class TextEditorWindow
         Mark(Strike, Marked(TextDecorationLocation.Strikethrough));
         PointSize.Content = Points.ToString("0.#") + " pt";
         var font = Current(TextElement.FontFamilyProperty, Editor.FontFamily);
-        FontName.Text = Families.First(f => f.Kind == LetterStyle.Family(font.Source)).Name;
+        FontName.Text = Families.First(f => f.Kind == LetterStyle.DisplayFace(font.Source)).Name;
         Family.ToolTip = "字体  ·  " + FontName.Text;
         Swatch.Background = Current(TextElement.ForegroundProperty, Editor.Foreground);
         Marker.Background = Current(TextElement.BackgroundProperty, (Brush)FindResource("Highlight"));
@@ -93,7 +93,7 @@ public partial class TextEditorWindow
         var menu = Menu(Family);
         foreach (var (kind, label) in Families)
         {
-            var font = kind == TypefaceKind.Default ? Editor.FontFamily : new FontFamily(LetterStyle.Font(kind));
+            var font = kind == TypefaceKind.Default ? Editor.FontFamily : new FontFamily(LetterStyle.DisplayFont(kind));
             Option(menu, label, () => Apply(TextElement.FontFamilyProperty, font), FontName.Text == label ? "✓" : "");
         }
         menu.IsOpen = true;

@@ -142,7 +142,7 @@ internal sealed class MarkupPage
                     double font = Math.Min(300, Math.Max(8, width * 5.5));
                     var ink = color.R * .3 + color.G * .59 + color.B * .11 > 155 ? Brushes.Black : Brushes.White;
                     var text = new FormattedText(label.Trim(), CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                        new Typeface(new FontFamily("Segoe UI, Microsoft YaHei UI"), FontStyles.Normal, FontWeights.SemiBold,
+                        new Typeface(new FontFamily(LetterStyle.DisplayFont(TypefaceKind.Default)), FontStyles.Normal, FontWeights.SemiBold,
                             FontStretches.Normal), font, ink, 1);
                     double padding = font * .28;
                     text.MaxTextWidth = Math.Max(1, Width - padding * 2);
