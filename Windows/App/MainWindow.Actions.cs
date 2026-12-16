@@ -508,6 +508,7 @@ public partial class MainWindow
         bool shift = mods == ModifierKeys.Shift;
         bool ctrlShift = mods == (ModifierKeys.Control | ModifierKeys.Shift);
         if (Page.Content is DetailPage page && page.HandleFindKey(e)) return;
+        if (Page.Content is SettingsPage settings && settings.HandleKey(key, mods)) { e.Handled = true; return; }
         if (key == Key.F1 && mods == ModifierKeys.None && Page.Content is null or SettingsPage or GuidePage)
         {
             if (!e.IsRepeat) Guide(GuideSection.Keys);

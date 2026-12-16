@@ -264,10 +264,8 @@ internal static partial class Program
         panel.Width = 436;
         panel.Height = 736;
         Theme.Apply("Light");
-        panel.Settings();
-        Render("settings");
-        Check(panel.Page.Content is SettingsPage, "settings");
-        var settings = (SettingsPage)panel.Page.Content;
+        var settings = CheckSections(panel, Render);
+        Check(panel.Page.Content == settings, "settings");
         WaitFor(() => settings.Locate.IsEnabled && settings.Added.Text == "0", "storage size and per-device usage");
         settings.Shortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(panel.Page.Content is ShortcutPage, "open keyboard preferences");
@@ -300,6 +298,8 @@ internal static partial class Program
         Check(panel.Page.Content is SettingsPage && ((SettingsPage)panel.Page.Content).KeyHelp.Text.Contains("Ctrl + 数字"),
             "settings reflect new shortcut");
         settings = (SettingsPage)panel.Page.Content;
+        Pump();
+        settings.SelectSection(SettingsSection.Privacy);
         Pump();
         settings.Exclusions.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var privacy = (PrivacyPage)panel.Page.Content;
@@ -340,10 +340,13 @@ internal static partial class Program
         panel.Height = 736;
         KeyDown(panel, Key.Escape);
         settings = (SettingsPage)panel.Page.Content;
+        Check(settings.Privacy.Visibility == Visibility.Visible, "return to privacy after editing a rule");
         Check(settings.RuleCount.Text == "已启用 2 条", "rule summary in settings");
         Pump();
+        settings.SelectSection(SettingsSection.Data);
+        Pump();
         settings.Scroll.ScrollToEnd();
-        Render("storage");
+        Pump();
         settings.ResetData.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         WaitFor(() => panel.TransferHost.Content is TransferSheet { Apply.IsVisible: true }, "reset asks before clearing");
         KeyDown(panel, Key.Escape);

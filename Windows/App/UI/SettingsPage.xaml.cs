@@ -17,13 +17,16 @@ public partial class SettingsPage : UserControl
 
     private bool entered;
 
-    internal SettingsPage(MainWindow panel, Preferences current, Func<Preferences, Task<bool>> save)
+    internal SettingsPage(MainWindow panel, Preferences current, Func<Preferences, Task<bool>> save,
+        SettingsPosition position, bool demo)
     {
         this.panel = panel;
         this.save = save;
+        this.position = position;
 
         prefs = current.Clone();
         InitializeComponent();
+        InitializeNavigation(demo);
         Welcome.Click += (_, _) => panel.Guide(GuideSection.Welcome);
         Keys.Click += (_, _) => panel.Guide(GuideSection.Keys);
         Updates.Click += (_, _) => panel.Guide(GuideSection.Changes);

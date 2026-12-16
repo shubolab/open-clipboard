@@ -66,10 +66,12 @@ internal static partial class Program
         Check(panel.Page.Content == null && panel.IsVisible, "manual help returns to history");
         panel.Settings();
         var settings = panel.Page.Content as SettingsPage ?? throw new Exception("Settings did not open");
+        settings.SelectSection(SettingsSection.About);
+        Pump();
         settings.Updates.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(panel.Page.Content is GuidePage { Section: GuideSection.Changes, FromSettings: true }, "settings to release notes");
         KeyDown(panel, Key.Escape);
-        Check(panel.Page.Content is SettingsPage, "back to settings from notes");
+        Check(panel.Page.Content is SettingsPage { About.Visibility: Visibility.Visible }, "back to about from notes");
         panel.Guide(GuideSection.Welcome, true);
         KeyDown(panel, Key.Escape);
         Check(!panel.IsVisible && panel.Page.Content == null, "Esc from first launch dismisses window entirely");

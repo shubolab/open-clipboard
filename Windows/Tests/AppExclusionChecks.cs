@@ -20,6 +20,8 @@ internal static partial class Program
         void Click(Button target) => target.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         panel.Settings();
         var settings = (SettingsPage)panel.Page.Content;
+        settings.SelectSection(SettingsSection.Privacy);
+        Pump();
         Check(settings.AppCount.Text.Contains($"{count} 个"), "show count in privacy preferences");
         Click(settings.ManageApps);
         var apps = (ExcludedAppsPage)panel.Page.Content;

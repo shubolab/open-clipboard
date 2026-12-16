@@ -239,6 +239,8 @@ internal static partial class Program
         var settings = (UI.SettingsPage)panel.Page.Content;
         UI.TransferSheet Ask(bool board)
         {
+            settings.SelectSection(board ? UI.SettingsSection.Privacy : UI.SettingsSection.Data);
+            Pump();
             (board ? settings.ClearCurrent : settings.Clear).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             WaitFor(() => panel.TransferHost.Content is UI.TransferSheet { Apply.IsVisible: true }, "clear confirmation");
             return (UI.TransferSheet)panel.TransferHost.Content;

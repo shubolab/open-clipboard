@@ -9,6 +9,7 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
+    private readonly SettingsPosition lastSettings = new();
     internal string ActiveKey => Shortcut;
     internal string ActiveBinding(GlobalAction action) => desktop?.Bindings[action] ?? HotKeys.Get(preferences, action);
     internal bool Ask(string text) => MessageBox.Show(this, text, "Open Clipboard",
@@ -55,6 +56,7 @@ public partial class MainWindow
         pending?.Cancel();
         CancelSelection();
         ClearNotice();
+        if (Page.Content is SettingsPage settings) settings.Remember();
         bool browsing = content == null;
         Browser.Visibility = Brand.Visibility = SettingsButton.Visibility = NewButton.Visibility =
             browsing ? Visibility.Visible : Visibility.Collapsed;
@@ -62,7 +64,7 @@ public partial class MainWindow
         PreviewNavigation.Visibility = content is DetailPage { Editing: false } ? Visibility.Visible : Visibility.Collapsed;
         Heading.Text = heading;
         Page.Content = content;
-        Page.MaxWidth = content is DetailPage ? double.PositiveInfinity : 620;
+        Page.MaxWidth = content is DetailPage or SettingsPage ? double.PositiveInfinity : 620;
         UpdateFrame();
         UpdatePreviewNavigation();
     }
@@ -128,7 +130,7 @@ public partial class MainWindow
     {
         if (choosingFile) return;
         if (Page.Content != null && !MayDiscard()) return;
-        ShowPage(new SettingsPage(this, preferences, SavePreferences), "设置");
+        ShowPage(new SettingsPage(this, preferences, SavePreferences, lastSettings, history.IsDemo), "设置");
     }
 
     internal async void Detail(Row? row, bool edit)
