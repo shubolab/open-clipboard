@@ -14,6 +14,7 @@ internal sealed class Desktop : IDisposable
     private readonly HwndSource source;
     private readonly IntPtr handle;
     private int hotKeyId;
+    private uint? lastNotification;
     public string Shortcut { get; private set; } = "";
     public event Action? Toggle;
     public event Action<uint>? Changed;
@@ -60,7 +61,12 @@ internal sealed class Desktop : IDisposable
                 Toggle?.Invoke();
                 break;
             case 0x031D:
-                Changed?.Invoke(SystemClipboard.Sequence);
+                // Some owners flush several formats before we pump the queue.
+                // These notifications all refer to the same final clipboard.
+                var sequence = SystemClipboard.Sequence;
+                if (lastNotification == sequence) break;
+                lastNotification = sequence;
+                Changed?.Invoke(sequence);
                 break;
             case 0x001A:
                 ThemeChanged?.Invoke();

@@ -34,8 +34,34 @@ public partial class MainWindow
         Browser.Visibility = Brand.Visibility = SettingsButton.Visibility = NewButton.Visibility =
             browsing ? Visibility.Visible : Visibility.Collapsed;
         BackButton.Visibility = Page.Visibility = browsing ? Visibility.Collapsed : Visibility.Visible;
+        PreviewNavigation.Visibility = content is DetailPage { Editing: false } ? Visibility.Visible : Visibility.Collapsed;
         Heading.Text = heading;
         Page.Content = content;
+        UpdatePreviewNavigation();
+    }
+
+    private int PreviewIndex() => Page.Content is DetailPage { Editing: false, ItemId: long id }
+        ? List.Items.IndexOf(List.Items.Cast<Row>().FirstOrDefault(r => r.Clip.Id == id)) : -1;
+
+    private void UpdatePreviewNavigation()
+    {
+        int index = PreviewIndex();
+        PreviousRecord.IsEnabled = index > 0 && !Busy;
+        NextRecord.IsEnabled = index >= 0 && index + 1 < List.Items.Count && !Busy;
+    }
+
+    private void PreviousRecordClicked(object sender, RoutedEventArgs e) => MovePreview(-1);
+    private void NextRecordClicked(object sender, RoutedEventArgs e) => MovePreview(1);
+    private void MovePreview(int step)
+    {
+        if (Busy) return;
+        int index = PreviewIndex();
+        int next = index + step;
+        if (index < 0 || next < 0 || next >= List.Items.Count) return;
+        List.UnselectAll();
+        List.SelectedIndex = next;
+        List.ScrollIntoView(List.Items[next]);
+        Detail((Row)List.Items[next], false);
     }
 
     internal void ShowHistory()

@@ -20,6 +20,14 @@
       </Grid.RowDefinitions>
       <DockPanel Margin="17,0,12,0" Background="Transparent" MouseLeftButtonDown="DragTitle">
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+          <StackPanel x:Name="PreviewNavigation" Orientation="Horizontal" Visibility="Collapsed">
+            <Button x:Name="PreviousRecord" Style="{StaticResource Icon}" Click="PreviousRecordClicked" Focusable="False" ToolTip="上一条  ↑">
+              <ui:Symbol Kind="Up"/>
+            </Button>
+            <Button x:Name="NextRecord" Style="{StaticResource Icon}" Click="NextRecordClicked" Focusable="False" ToolTip="下一条  ↓">
+              <ui:Symbol Kind="Down"/>
+            </Button>
+          </StackPanel>
           <Button x:Name="NewButton" Style="{StaticResource Icon}" Click="NewClicked" ToolTip="新建文本  Ctrl+N">
             <ui:Symbol Kind="Add" Width="20" Height="20"/>
           </Button>

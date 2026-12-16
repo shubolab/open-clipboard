@@ -3,12 +3,23 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="clr-namespace:OpenClipboard.UI" Foreground="{DynamicResource Ink}">
   <Grid Margin="16,0,16,16">
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel x:Name="Summary" Margin="2,0,2,14">
       <TextBlock x:Name="When" DockPanel.Dock="Right" Style="{StaticResource Small}" Margin="10,0,0,0"/>
       <TextBlock x:Name="Info" Foreground="{DynamicResource Secondary}" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
-    <Grid Grid.Row="1">
+    <Border Grid.Row="1" x:Name="Paging" Visibility="Collapsed" CornerRadius="9" Background="{DynamicResource Overlay}" Margin="0,0,0,10" Padding="4">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+        <Button Style="{StaticResource Icon}" Click="GoToStart" ToolTip="第一段" Focusable="False">
+          <ui:Symbol Kind="First"/>
+        </Button>
+        <Button Style="{StaticResource Icon}" Click="GoBack" ToolTip="上一段  ←" Focusable="False"><ui:Symbol Kind="Left"/></Button>
+        <TextBlock x:Name="Position" VerticalAlignment="Center" TextAlignment="Center" Width="100" Foreground="{DynamicResource Secondary}"/>
+        <Button Style="{StaticResource Icon}" Click="GoNext" ToolTip="下一段  →" Focusable="False"><ui:Symbol Kind="Right"/></Button>
+        <Button Style="{StaticResource Icon}" Click="GoToEnd" ToolTip="最后一段" Focusable="False"><ui:Symbol Kind="Last"/></Button>
+      </StackPanel>
+    </Border>
+    <Grid Grid.Row="2">
       <TextBox x:Name="Body" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap" IsInactiveSelectionHighlightEnabled="True"
                ScrollViewer.VerticalScrollBarVisibility="Auto" FontSize="15" Padding="14"
                AutomationProperties.Name="文本内容" TextChanged="Changed" SpellCheck.IsEnabled="False"/>
@@ -18,7 +29,7 @@
         <Image x:Name="Picture" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
       </Border>
     </Grid>
-    <DockPanel Grid.Row="2" Margin="0,14,0,0">
+    <DockPanel Grid.Row="3" Margin="0,14,0,0">
       <Button x:Name="Commit" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="SubmitClicked" MinWidth="84"/>
       <Button x:Name="Edit" DockPanel.Dock="Right" Content="编辑" Click="EditClicked" Margin="0,0,8,0"/>
       <StackPanel x:Name="Matches" DockPanel.Dock="Left" Orientation="Horizontal" Margin="0,0,8,0" Visibility="Collapsed">

@@ -152,7 +152,9 @@ internal static partial class Program
         {
             using var history = new History(path);
             var panel = new MainWindow(history, io);
-            panel.AttachClipboard();
+            var listener = panel.AttachClipboard();
+            int notifications = 0;
+            listener.Changed += _ => ++notifications;
             panel.Show();
             Pump();
             Check(panel.List.Items.Count == 0, "first launch ignores existing clipboard");
@@ -160,6 +162,10 @@ internal static partial class Program
             WaitFor(() => panel.List.Items.Count == 1, "clipboard notification reaches panel");
             Clipboard.SetText("second note");
             WaitFor(() => panel.List.Items.Count == 2, "second copy");
+            int beforeDuplicate = notifications;
+            var hwnd = new WindowInteropHelper(panel).Handle;
+            for (int i = 0; i < 5; ++i) SendMessage(hwnd, 0x031D, IntPtr.Zero, IntPtr.Zero);
+            Check(notifications == beforeDuplicate && beforeDuplicate >= 2, "one update per clipboard sequence");
             var first = (UI.Row)panel.List.Items[1];
             panel.HandleAction("Copy", first);
             WaitFor(() => panel.Toast.IsVisible, "confirmation notice");
@@ -189,6 +195,7 @@ internal static partial class Program
             CheckTrayModes(panel, history, io);
             CheckPanelBatch(panel, history, io);
             CheckSession(panel, history, io);
+            CheckLongPreview(panel, history, io);
             Check(Desktop.Destination.Capture(IntPtr.Zero, IntPtr.Zero) == null, "never paste without a valid target");
             panel.RecordButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             WaitFor(() => history.Settings.Paused, "pause saved");
@@ -201,6 +208,29 @@ internal static partial class Program
             panel.Close();
         }
         finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
+    }
+
+    private static void CheckLongPreview(MainWindow panel, History history, SerialWorker io)
+    {
+        string text = new string('文', 35000) + "原文结尾";
+        Clipboard.SetText(text);
+        WaitFor(() => panel.List.Items.Count == 5 && panel.List.IsHitTestVisible, "long clipboard arrives");
+        var row = (UI.Row)panel.List.Items[0];
+        panel.Detail(row, false);
+        Pump();
+        KeyDown(panel, System.Windows.Input.Key.Right);
+        var page = (UI.DetailPage)panel.Page.Content;
+        Check(page.Paged && page.Body.Text.Length < text.Length, "preview is only a segment");
+        var sequence = SystemClipboard.Sequence;
+        page.Take(false, copy: true);
+        WaitFor(() => SystemClipboard.Sequence != sequence && panel.List.IsHitTestVisible, "copy whole item from middle");
+        io.Run(() => true).Wait();
+        Pump();
+        Check(Clipboard.GetText() == text && history.Items.Length == 5, "copied original, not a preview segment");
+        panel.ShowHistory();
+        WaitFor(() => panel.List.IsHitTestVisible, "long record action finishes");
+        panel.HandleAction("Delete", row);
+        WaitFor(() => panel.List.Items.Count == 4, "remove long preview fixture");
     }
 
     private static void CheckSession(MainWindow panel, History history, SerialWorker io)
@@ -326,4 +356,5 @@ internal static partial class Program
     [DllImport("user32")] private static extern IntPtr GetThreadDesktop(uint threadId);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern IntPtr CreateWindowEx(int exStyle, string cls, string title, int style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr data);
     [DllImport("user32")] private static extern bool DestroyWindow(IntPtr handle);
+    [DllImport("user32")] private static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 }

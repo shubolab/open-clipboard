@@ -81,6 +81,7 @@ public partial class MainWindow
         finally
         {
             --reading;
+            UpdatePreviewNavigation();
             ResumeSelection();
         }
     }
@@ -354,12 +355,26 @@ public partial class MainWindow
                     if (!e.IsRepeat) detail.Take(shift);
                     e.Handled = true;
                 }
-                if (!detail.Editing && key == Key.C && (ctrl || ctrlShift) && detail.Body.SelectionLength == 0)
+                if (!detail.Editing && key == Key.C && (ctrlShift || ctrl && !detail.HasManualSelection))
                 {
                     if (!e.IsRepeat) detail.Take(ctrlShift, copy: true);
                     e.Handled = true;
                 }
-                if (!detail.Editing && key == Key.F3) { detail.Jump(mods == ModifierKeys.Shift); e.Handled = true; }
+                if (detail.Editing || e.Handled) return;
+                if (key == Key.F3 && (mods == ModifierKeys.None || shift) || key == Key.G && (ctrl || ctrlShift))
+                    detail.Jump(shift || ctrlShift);
+                else if (ctrl && key == Key.E) detail.EditItem();
+                else if (mods != ModifierKeys.None) return;
+                else if (key == Key.Space && Keyboard.FocusedElement is not Button)
+                {
+                    if (!e.IsRepeat) { Back(); List.Focus(); }
+                }
+                else if (key is Key.Up or Key.Down || preferences.Vim && key is Key.J or Key.K)
+                    MovePreview(key is Key.Up or Key.K ? -1 : 1);
+                else if (detail.Paged && (key is Key.Left or Key.Right || preferences.Vim && key is Key.H or Key.L))
+                    detail.Flip(key is Key.Left or Key.H ? -1 : 1);
+                else return;
+                e.Handled = true;
             }
             return;
         }
@@ -405,7 +420,9 @@ public partial class MainWindow
         }
         else if (bare && key == Key.Space && (!Search.IsFocused || Search.Text == "" || deferredMoves.Count > 0)
                  && Keyboard.FocusedElement is not Button)
-            SelectOrDefer(Pick.Preview);
+        {
+            if (!e.IsRepeat) SelectOrDefer(Pick.Preview);
+        }
         else if ((ctrl || ctrlShift) && key == Key.C && (!Search.IsFocused || Search.SelectionLength == 0))
         {
             if (!e.IsRepeat) SelectOrDefer(ctrlShift ? Pick.CopyPlain : Pick.Copy);

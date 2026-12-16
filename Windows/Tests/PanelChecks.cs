@@ -137,6 +137,33 @@ internal static partial class Program
         Check(detail.Body.SelectionStart == start, "wrap next match");
         detail.Jump(true);
         Check(detail.Body.SelectionStart > start, "wrap previous match");
+        Check(!detail.HasManualSelection, "auto-highlight does not hijack copy");
+        detail.Body.Select(0, 1);
+        Check(detail.HasManualSelection, "respect manually selected text");
+        var boundary = new string('A', TextSections.Size - 1);
+        foreach (string between in new[] { "\r\n", "🎨" })
+        {
+            string content = boundary + between + "尾";
+            var parts = new TextSections(content, true);
+            Check(parts.Count == 2 && parts.Slice(1) == between + "尾" && parts.Slice(0) + parts.Slice(1) == content,
+                "no partial CRLF or surrogate between pages");
+            Check(new TextSections(content, false).Slice(0) == content, "editor remains complete");
+        }
+        panel.Detail(new Row(Text(boundary + "设计" + boundary + "第二处设计").Item, ["设计"], DateTime.Now), false);
+        Pump();
+        detail = (DetailPage)panel.Page.Content;
+        Check(detail.Body.SelectedText == "设计" && detail.Body.Text.Length == TextSections.Size + 1,
+            "cross-boundary search extends page to contain the full match");
+        KeyDown(panel, Key.F3);
+        Check(detail.Body.SelectedText == "设计" && detail.Position.Text == "第 3 / 3 段", "skip page without a match");
+        KeyDown(panel, Key.Left);
+        Check(detail.Position.Text == "第 2 / 3 段", "left previews preceding segment");
+        KeyDown(panel, Key.Right);
+        Check(detail.Position.Text == "第 3 / 3 段", "right previews next segment");
+        detail.Jump(true);
+        Check(detail.Body.SelectedText == "设计" && detail.Position.Text == "第 1 / 3 段", "previous match crosses pages");
+        panel.Detail(new Row(Text(string.Concat(Enumerable.Repeat("先收集灵感，再整理设计笔记。\r\n", 1200))).Item, ["设计"], DateTime.Now), false);
+        Render("long-preview");
         panel.ShowHistory();
         panel.Search.Clear();
         var image = (Row)panel.List.Items[2];
@@ -144,7 +171,16 @@ internal static partial class Program
         worker.Run(() => true).Wait();
         Render("image");
         Check(panel.Page.Content is DetailPage { Picture.Source: not null }, "preview");
-        panel.ShowHistory();
+        KeyDown(panel, Key.Up);
+        Pump();
+        Check(panel.List.SelectedIndex == 1 && ((DetailPage)panel.Page.Content).ItemId ==
+            ((Row)panel.List.SelectedItem).Clip.Id, "preview up follows results");
+        KeyDown(panel, Key.Down);
+        Pump();
+        Check(panel.List.SelectedIndex == 2 && ((DetailPage)panel.Page.Content).ItemId == image.Clip.Id, "preview down to image");
+        KeyDown(panel, Key.Space);
+        Check(panel.Page.Content == null && panel.List.SelectedIndex == 2, "space toggles back on current row");
+        panel.List.SelectedIndex = 0;
         Theme.Apply("Dark");
         Render("dark");
         panel.Width = 366;

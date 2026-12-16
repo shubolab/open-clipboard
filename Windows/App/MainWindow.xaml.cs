@@ -336,6 +336,7 @@ public partial class MainWindow : Window
         UpdateCount();
         Empty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (rows.Length == 0) UpdateEmpty(query);
+        UpdatePreviewNavigation();
         ResumeSelection();
     }
 
