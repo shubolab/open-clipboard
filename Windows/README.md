@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.7.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.7.0-preview/Open-Clipboard-0.7.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.7.0-preview/Open-Clipboard-0.7.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.7.0-preview)
+[下载 0.8.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.8.0-preview/Open-Clipboard-0.8.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.8.0-preview/Open-Clipboard-0.8.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.8.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -60,6 +60,7 @@
 | 逐行导入 UTF-8 文本 | Ctrl + I |
 | 删除、撤销 | Del、Ctrl + Z 或提示条中的「撤销」 |
 | 打开当前分组的数据库视图 | Ctrl + D |
+| 查看系统剪贴板的格式和字节 | Ctrl + Shift + I |
 | 打开设置、返回或收起 | Ctrl + 逗号、Esc |
 
 - 各类别分别记住布局。默认在「文本」用简洁列表，在「图片」用网格。可在设置启用 Vim 导航键，浏览时用 J / K 上下移动、H / L 切换分组，在结果区按 / 进入搜索。
@@ -75,7 +76,7 @@
 
 - 在「设置 → 快捷键与快贴」中点击键位，再按下组合键。用 Ctrl、Alt、Shift 中至少两个修饰键配合字母、数字、空格或功能键。Esc 取消，退格键恢复默认或清除绑定。常用编辑组合不能录制。全局动作只有呼出面板默认启用。
 - 「快速粘贴为纯文本」可绑定为 **Ctrl + Alt + Shift + V** 等组合。在目标输入框中直接使用，默认取「全部」中最新一条，保留图片和文件类型。也能选「当前分组或搜索」，始终取该视图排在第一位的记录。面板关闭时遵循「再次呼出时」设置，搜索词只在本次运行中保留。没有匹配、拒绝记录的敏感内容、等待期间产生新复制或编辑搜索时，原剪贴板会保留。
-- 打开独立面板或关闭自动粘贴时快贴键只复制。还可单独绑定暂停或继续记录、鼠标旁呼出、清空当前剪贴板、清空普通历史。数字快选可改用 Ctrl 或 Ctrl + Alt，选 Ctrl 时布局切换改用 Alt + 1–3。数字快选及其 Shift 组合优先，冲突的全局键会暂停，换键后自动恢复。
+- 打开独立面板或关闭自动粘贴时快贴键只复制。还可单独绑定暂停或继续记录、鼠标旁呼出、清空当前剪贴板、清空普通历史和打开查看器。数字快选可改用 Ctrl 或 Ctrl + Alt，选 Ctrl 时布局切换改用 Alt + 1–3。数字快选及其 Shift 组合优先，冲突的全局键会暂停，换键后自动恢复。
 - 新录制的组合被占用时原来的键位保持可用。启动时首选呼出键不可用，会尝试备用组合。有键位被外部占用时，每 30 秒重试，成功后停止。可在托盘右键菜单查看当前呼出键。
 
 ## 预览和转换
@@ -109,6 +110,14 @@
 - 在「＋」中点「逐行导入文本」，或在普通分组和置顶标签上点右键导入。每个非空行成为一条，保留文件顺序、跳过重复行。已有内容会更新时间，保留标题和原分组。导入到智能分组时只显示符合条件的记录。仅支持有效 UTF-8，单文件最多 16 MiB、10,000 个非空行。[确认前可查看数量](Docs/lines.png)，空间不足时整批取消。
 
 [分组成员](Docs/membership.png) · [智能条件](Docs/smart.png) · [选择来源](Docs/sources.png) · [修改标题](Docs/title.png)
+
+## [剪贴板查看器](Docs/inspector-drop.png)
+
+- 在历史面板按 **Ctrl + Shift + I**，也可从设置、托盘右键菜单或「＋」打开。需要在其他应用里随时查看，可到「快捷键与快贴」录制全局组合。独立窗口记住位置和大小，[窗口较窄时](Docs/inspector-compact.png)自动收起信息栏。
+- 默认只枚举系统剪贴板的格式名。按 **↑ / ↓** 选择格式，双击或 **Enter** 读取。系统剪贴板变更后用 **F5** 刷新。查看器允许在暂停记录时手动查看，遵循来源应用排除、系统隐私标记及所选格式可检查的规则。只查看不写入历史。
+- 也可以将文本、文件或图片拖到左侧，或在历史记录上右键选择「检查数据格式」。左上角菜单可切换来源。拖放时先保存常见 Windows 格式的有限副本，关闭窗口后释放。查看文件列表只读路径。HTML 和 RTF 按源码显示。
+- 按 **Ctrl + H** 在[预览和原始字节](Docs/inspector-dark.png)之间切换。**Ctrl + C** 复制当前选中文字或预览，包括缩小的图片。复制原图请使用历史面板。文本最多显示前 48,000 字节，十六进制最多 4,096 字节。PNG、JPEG 和兼容的 DIB 预览限 32 MiB、1,600 万像素，最长边缩到 1,600 像素。Windows 可能要求来源应用先提供完整格式数据。
+- 查看单条[历史记录](Docs/inspector.png)时可按 **Ctrl + S** 将已保存的 Windows 格式导出为 `type` 和 `data` 的 JSON 数组。Base64 数据按取用时的格式生成，可能包含文件路径、富文本元数据等敏感信息。这个文件未加密，仅供检查。要迁移历史请使用 PasteNow 导出。
 
 ## 数据库与备份
 
