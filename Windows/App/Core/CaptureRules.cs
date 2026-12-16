@@ -132,9 +132,12 @@ internal sealed class Exclusion
     [
         new(ExclusionField.Text, Comparison.Regex, @"\A\s*[0-9]{4,8}\s*\z", "4–8 位纯数字验证码"),
         new(ExclusionField.Text, Comparison.Regex, @"(?:验证码|一次性密码|one.time code|OTP)\D{0,20}[0-9]{4,8}", "含验证码提示的文本"),
-        new(ExclusionField.FileName, Comparison.Glob, ".env*", "环境配置文件"),
+        new(ExclusionField.FileName, Comparison.Regex, @"^\.env(?:\..+)?$", "环境配置文件"),
         new(ExclusionField.FileName, Comparison.Glob, "*.key", "密钥文件"),
-        new(ExclusionField.Format, Comparison.Exact, "HTML Format", "带 HTML 的剪贴板内容")
+        new(ExclusionField.Format, Comparison.Exact, "HTML Format", "带 HTML 的剪贴板内容"),
+        new(ExclusionField.Text, Comparison.Contains, "PRIVATE KEY-----", "私钥区块"),
+        new(ExclusionField.Text, Comparison.Regex, @"(?m)^[ \t]*authorization[ \t]*:[ \t]*bearer[ \t]+\S", "Bearer 授权请求头"),
+        new(ExclusionField.Text, Comparison.Contains, "otpauth://", "一次性密码设置链接")
     ];
 }
 

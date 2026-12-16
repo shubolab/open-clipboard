@@ -29,6 +29,27 @@ internal static class PasteNowCondition
         return null;
     }
 
+    // Created afresh for each menu. The portable preset ID survives renaming,
+    // while the per-installation ID is never shared with a previous selection.
+    internal static Exclusion[] Presets()
+    {
+        static Exclusion Template(string name, string id, string kind, string pattern)
+        {
+            var (field, op) = From(kind) ?? throw new ArgumentException(nameof(kind));
+            return new(field, op, pattern, name, pasteNowKind: kind, presetId: "builtin." + id);
+        }
+        return
+        [
+            Template("临时文件", "tmp-files", "fileNamePattern", "*.tmp"),
+            Template("文件", "public-file-url", "pasteboardType", "public.file-url"),
+            Template("图片", "public-image", "pasteboardType", "public.image"),
+            Template("PEM 私钥或证书", "pem-private-key", "textPrefix", "-----BEGIN "),
+            Template("网易 UU 远程", "netease-uuremote", "filePathPrefix",
+                "~/Library/Application Support/com.netease.uuremote.server/Clipboard"),
+            Template("小米互联", "xiaomi-interconnect", "pasteboardType", "com.xiaomi.dist_clipboard")
+        ];
+    }
+
     // Explicit format families only. No inference from a filename, an
     // unfamiliar identifier or the contents of a custom binary format.
     private static readonly Dictionary<string, string[]> Types = new(StringComparer.OrdinalIgnoreCase)
@@ -47,6 +68,9 @@ internal static class PasteNowCondition
         ["com.microsoft.bmp"] = ["CF_BITMAP", "CF_DIB", "CF_DIBV5", "image/bmp"],
         ["public.image"] = ["PNG", "image/png", "JFIF", "JPEG", "image/jpeg", "image/jpg",
             "TIFF", "CF_TIFF", "image/tiff", "GIF", "image/gif", "CF_BITMAP", "CF_DIB", "CF_DIBV5", "image/bmp"],
+        // Only the literal registered name. Never infer this marker from
+        // ordinary text, a device name or the foreground application.
+        ["com.xiaomi.dist_clipboard"] = ["com.xiaomi.dist_clipboard"],
         [PdfData.Apple] = PdfData.Names
     };
 

@@ -18,6 +18,7 @@ internal static partial class Program
 
     private static void CheckPortableConditions(string path)
     {
+        CheckRulePresets();
         bool Hit(Exclusion rule, string text) =>
             rule.Matches(new CaptureInput("editor", ["CF_UNICODETEXT"]) { Text = text }, []);
         const int budget = 64 * 1024;
@@ -84,5 +85,52 @@ internal static partial class Program
         using var reopened = new History(path);
         Check(reopened.Settings.Rules[3].SameAs(directory) && !reopened.Settings.Rules[2].Enabled &&
             reopened.Settings.Rules[4].PresetId == "example", "encrypted preference round trip");
+    }
+
+    private static void CheckRulePresets()
+    {
+        var local = Exclusion.Presets();
+        var portable = PasteNowCondition.Presets();
+        Exclusion.CheckAll([.. local, .. portable]);
+        Check(local.Length == 8 && portable.Length == 6 && local.All(x => x.PasteNowKind == null) &&
+            portable.Select(x => x.PresetId).Distinct().Count() == 6, "separate native and portable preset families");
+        Check(!portable.Select(x => x.Id).Intersect(PasteNowCondition.Presets().Select(x => x.Id)).Any(),
+            "editing two presets generates distinct local identities");
+        Exclusion Local(string label) => local.Single(r => r.Name == label);
+        Exclusion Portable(string key) => portable.Single(r => r.PresetId == "builtin." + key);
+        bool Text(Exclusion x, string value) => x.Matches(new CaptureInput("test", ["CF_UNICODETEXT"]) { Text = value }, []);
+        bool File(Exclusion x, string name) => x.Matches(new CaptureInput("explorer", ["CF_HDROP"]), [@"C:\work\" + name]);
+        var env = Local("环境配置文件");
+        Check(File(env, ".env") && File(env, ".ENV.local") && !File(env, ".environment") && !File(env, "old.env"),
+            "new environment template uses a complete filename");
+        Check(Text(Local("私钥区块"), "sample PRIVATE KEY-----") && Text(Local("一次性密码设置链接"), "sample otpauth://"),
+            "block private key marker and OTP setup URI marker");
+        var header = Local("Bearer 授权请求头");
+        Check(Text(header, "line\r\n\tAuthorization:\tBearer sample") && !Text(header, "X-Authorization: Bearer sample") &&
+            !Text(header, "Authorization: Bearer  "), "only complete authorization header lines with nonempty data");
+        Check(File(Portable("tmp-files"), "A.TMP") && !File(Portable("tmp-files"), "A.tmp.bak") &&
+            Text(Portable("tmp-files"), @"D:\work\private.tmp"), "temporary files and path strings");
+        Check(File(Portable("public-file-url"), "A") && !Text(Portable("public-file-url"), @"C:\work\A"),
+            "file format requires a real file list");
+        Check(Portable("public-image").Matches(new CaptureInput("image", ["CF_DIBV5"]), []) &&
+            !Text(Portable("public-image"), "image.png"), "image template uses the advertised format");
+        Check(Text(Portable("pem-private-key"), "-----BEGIN SAMPLE") && !Text(Portable("pem-private-key"), "-----BEGINNER"),
+            "preserve trailing blank in the PEM prefix");
+        var folder = Portable("netease-uuremote");
+        Check(Text(folder, folder.Pattern + "/file") && !Text(folder, folder.Pattern + "Else/file"),
+            "portable path template observes the complete directory");
+        var marker = Portable("xiaomi-interconnect");
+        Check(marker.Matches(new CaptureInput("test", [marker.Pattern]), []) && !Text(marker, marker.Pattern) &&
+            !marker.Matches(new CaptureInput("test", [marker.Pattern + ".data"]), []), "literal custom format marker");
+        var options = new Preferences { Rules = [.. local, .. portable], Exclusions = "" };
+        var plan = PasteNow.ReviewExport(options);
+        Check(plan.Included.Length == 6 && plan.Skipped == 8, "only compatible presets are included");
+        var file = PasteNow.Export(ClipGroup.Defaults(), [], null, _ => throw new Exception(), rules: plan);
+        using var json = new MemoryStream();
+        file.Write(json, includeRules: true);
+        json.Position = 0;
+        var rules = PasteNow.Read(json).PortableRules;
+        Check(rules.Length == 6 && rules.All(x => x.SameAs(portable.Single(p => p.PresetId == x.PresetId))),
+            "all six preset IDs and exact conditions survive a rules-only export");
     }
 }
