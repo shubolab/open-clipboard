@@ -30,6 +30,7 @@ internal static partial class Program
             CheckBatch(Path.Combine(temp, "batch"));
             CheckGroups(Path.Combine(temp, "groups"));
             CheckWindowLayout(Path.Combine(temp, "layout"));
+            CheckImages(Path.Combine(temp, "images"));
             CheckVisibility(Path.Combine(temp, "visibility"));
             CheckTextImports(Path.Combine(temp, "lines"));
             CheckArchive(Path.Combine(temp, "archives"));
