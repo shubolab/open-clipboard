@@ -67,7 +67,7 @@ internal sealed partial class History : IDisposable
                     items.Add(Clip.Deserialize(Unprotect(rows.Bytes(3)), rows.Number(0), rows.Number(1), rows.Number(2) != 0));
             ReadAnnotations();
             // No silent time-based deletion on upgrades, including pre-settings builds.
-            if (firstRun) Save(new Preferences { Limit = 2000, Retention = 30 });
+            if (firstRun) Save(new Preferences { Limit = 2000, Retention = 30, WelcomePending = true });
             else if (!demo) Prune(DateTime.UtcNow);
         }
         catch

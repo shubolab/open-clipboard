@@ -12,6 +12,8 @@ internal enum ResumeMode { UnlessCopied, Always, Reset }
 internal sealed class Preferences
 {
     [DataMember] public bool Paused { get; set; }
+    // Absent means an upgrade. Only a brand-new interactive profile needs this.
+    [DataMember] public bool WelcomePending { get; set; }
     [DataMember] public bool AutoPaste { get; set; } = true;
     [DataMember] public bool PlainText { get; set; }
     [DataMember] public bool NearPointer { get; set; }

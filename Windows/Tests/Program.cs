@@ -30,6 +30,7 @@ internal static partial class Program
                 return 0;
             }
             CheckHistory(temp);
+            CheckIntroduction(Path.Combine(temp, "introduction"));
             CheckSampleBatch(Path.Combine(temp, "samples"));
             CheckCapture(Path.Combine(temp, "capture"));
             CheckRichHistory(Path.Combine(temp, "formatted"));
@@ -95,6 +96,30 @@ internal static partial class Program
         }
         using var again = new History(path);
         Check(again.Items.Length == 6 && again.Items.All(c => c.Text != "unchanged"), "batch undo persists");
+    }
+
+    private static void CheckIntroduction(string path)
+    {
+        using (var initial = new History(path))
+            Check(initial.Settings.WelcomePending, "fresh installation offers a tour");
+        using (var background = new History(path))
+        {
+            Check(background.Settings.WelcomePending, "background-only launch keeps welcome invitation");
+            var settings = background.Settings.Clone();
+            settings.WelcomePending = false;
+            background.Save(settings);
+        }
+        using (var returning = new History(path))
+            Check(!returning.Settings.WelcomePending, "welcome not repeated on upgrade");
+        using var demo = History.Demo([]);
+        Check(!demo.Settings.WelcomePending && !new Preferences().WelcomePending, "no interruption in demo or legacy profile");
+        var notes = ReleaseNotes.All;
+        Check(notes.Count >= 17 && notes.First().Number.ToString() == ReleaseNotes.Current &&
+            notes.All(n => n.Changes.Length > 0), "bundle current Windows release notes");
+        Check(notes.Select(n => n.Number).SequenceEqual(notes.Select(n => n.Number).Distinct().OrderByDescending(v => v)),
+            "numeric Windows release order");
+        Check(ReleaseNotes.PublicUrl.EndsWith("/windows-" + ReleaseNotes.Current + "-preview") &&
+            notes.SelectMany(n => n.Changes).All(s => !s.Contains("](")), "explicit Windows-only release link and offline text");
     }
 
     private static void Fails<T>(Action action, string name) where T : Exception
