@@ -22,6 +22,22 @@ internal sealed class SvgNode(string tag)
 internal sealed class SvgDocument
 {
     internal const int Limit = 512 * 1024;
+    internal const string Mime = "image/svg+xml", Apple = "public.svg-image";
+    internal static readonly string[] Formats = [Mime, "SVG", "image/svg", Apple];
+    internal static string? Format(string value) => Array.Find(Formats, f => f.Equals(value, StringComparison.OrdinalIgnoreCase));
+
+    // HGLOBAL may be rounded up to an allocation boundary, and programs
+    // often include a UTF-8 NUL terminator. Disk files get no such allowance.
+    internal static byte[] FromClipboard(byte[] input)
+    {
+        int count = input.Length;
+        while (count != 0 && input[count - 1] == 0 && input.Length - count < 64) --count;
+        if (count == 0 || count > Limit || input[count - 1] == 0) throw Invalid();
+        if (count == input.Length) return input;
+        var bytes = new byte[count];
+        Buffer.BlockCopy(input, 0, bytes, 0, count);
+        return bytes;
+    }
     internal SvgNode Root { get; }
     internal Dictionary<string, SvgNode> References { get; } = new(StringComparer.Ordinal);
     internal double Width { get; }

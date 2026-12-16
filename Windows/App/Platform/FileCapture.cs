@@ -56,7 +56,7 @@ internal static class FileCapture
                 ".jpg" or ".jpeg" => ["JPEG", "JFIF", "image/jpeg", "image/jpg"],
                 ".gif" => ["GIF", "image/gif"],
                 ".bmp" => ["CF_BITMAP", "CF_DIB", "CF_DIBV5", "image/bmp"],
-                ".svg" => ["image/svg+xml", "image/svg", "SVG"],
+                ".svg" => SvgDocument.Formats,
                 _ => []
             };
             var pending = new CaptureInput("explorer", formats);

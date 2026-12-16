@@ -38,6 +38,7 @@ internal static partial class SystemClipboard
         };
         formats.AddRange(PdfFormats);
         formats.AddRange(ImageFormats);
+        formats.AddRange(VectorFormats);
         foreach (var format in formats)
         {
             try

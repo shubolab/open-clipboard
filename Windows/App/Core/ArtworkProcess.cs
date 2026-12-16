@@ -5,9 +5,8 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
-using OpenClipboard.Core;
 
-namespace OpenClipboard.Platform;
+namespace OpenClipboard.Core;
 
 // PDF and SVG workers receive only a bounded document through an anonymous
 // pipe. Never pass a filename, a URL, or a clipboard reference to the worker.

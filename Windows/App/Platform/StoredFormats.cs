@@ -30,10 +30,10 @@ internal sealed class StoredFormats
         Formats = SystemClipboard.Describe(native);
     }
 
-    public FormatPreview Read(ClipFormat format)
+    public FormatPreview Read(ClipFormat format, CancellationToken token = default)
     {
         if (!Formats.Contains(format)) throw new InvalidOperationException("请选择当前记录的格式。");
-        return FormatPreview.Create(format, native[format.Id]);
+        return FormatPreview.Create(format, native[format.Id], token: token);
     }
 
     public void Export(Stream stream, CancellationToken token = default)
@@ -82,9 +82,9 @@ internal sealed class DroppedFormats
         data.Add(format, part);
     }
 
-    public FormatPreview Read(ClipFormat format)
+    public FormatPreview Read(ClipFormat format, CancellationToken token = default)
     {
         if (!data.TryGetValue(format, out var part)) throw new InvalidOperationException("请重新选择格式。");
-        return FormatPreview.Create(format, part.Bytes, part.Size);
+        return FormatPreview.Create(format, part.Bytes, part.Size, token);
     }
 }

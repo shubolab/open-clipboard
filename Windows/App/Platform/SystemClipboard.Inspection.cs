@@ -96,7 +96,7 @@ internal static partial class SystemClipboard
         }
         finally { CloseClipboard(); }
         token.ThrowIfCancellationRequested();
-        var preview = FormatPreview.Create(format, bytes, size);
+        var preview = FormatPreview.Create(format, bytes, size, token);
         CheckRules(preferences, index, preview);
         token.ThrowIfCancellationRequested();
         return preview;

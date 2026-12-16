@@ -124,6 +124,26 @@ internal static partial class Program
         var oversized = Read(SystemClipboard.Inspect(prefs), "Portable Document Format");
         Check(oversized.HexOnly && oversized.Note?.Contains("16 MiB") == true && oversized.Hex.Split('\n').Length == 256,
             "oversized PDF read only hex prefix");
+        uint svg = SystemClipboard.RegisterClipboardFormat(SvgDocument.Mime);
+        SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [svg] = [.. VectorLake, 0] }, SystemClipboard.Sequence);
+        var vectorIndex = SystemClipboard.Inspect(prefs);
+        var vector = Read(vectorIndex, SvgDocument.Mime);
+        Check(vector.Picture?.PixelWidth == 1600 && vector.Format.Image && vector.Format.Category == "SVG" &&
+            vector.Note!.Contains("720 × 420") && !vector.HexOnly && vector.Hex.Contains("3C 73 76 67") &&
+            vectorIndex.Sequence == SystemClipboard.Sequence, "native SVG inspection, trailing NUL, static picture and raw bytes");
+        Fails<InvalidOperationException>(() => SystemClipboard.Inspect(new Preferences { Rules =
+            [new(ExclusionField.Format, Comparison.Exact, "public.svg-image", pasteNowKind: "pasteboardType")] }),
+            "honor portable SVG exclusion before inspecting");
+        var dragSvg = new System.Windows.DataObject();
+        dragSvg.SetData(SvgDocument.Mime, new MemoryStream(VectorLake), false);
+        var dragVector = SystemClipboard.InspectDrop((System.Runtime.InteropServices.ComTypes.IDataObject)dragSvg);
+        Check(dragVector.Read(dragVector.Formats.First(f => f.Vector)).Picture?.PixelHeight == 933, "dragged static SVG");
+        var invalidVector = FormatPreview.Create(vector.Format, Encoding.UTF8.GetBytes("<svg><foreignObject/></svg>"));
+        Check(invalidVector.HexOnly && invalidVector.Note!.Contains("静态"), "unsupported SVG offers only hex");
+        SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [svg] = new byte[SvgDocument.Limit + 4096] }, SystemClipboard.Sequence);
+        var largeVector = Read(SystemClipboard.Inspect(prefs), SvgDocument.Mime);
+        Check(largeVector.HexOnly && largeVector.Note!.Contains("512 KiB") && largeVector.Hex.Split('\n').Length == 256,
+            "over-limit SVG only copied as a 4 KiB excerpt");
         var custom = SystemClipboard.RegisterClipboardFormat("Open Clipboard Example");
         SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [custom] = new byte[8200] }, SystemClipboard.Sequence);
         var raw = Read(SystemClipboard.Inspect(prefs), "Open Clipboard Example");

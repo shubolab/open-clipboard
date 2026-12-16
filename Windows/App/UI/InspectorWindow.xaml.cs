@@ -207,7 +207,7 @@ public partial class InspectorWindow : Window
         using var next = pending = new CancellationTokenSource();
         try
         {
-            var formats = await panel.LoadFormats(item);
+            var formats = await panel.LoadFormats(item, next.Token);
             if (next.IsCancellationRequested) return;
             pending = null;
             saved = formats;
@@ -318,8 +318,8 @@ public partial class InspectorWindow : Window
             var result = await ReadAsync(token, () => choice switch
             {
                 OriginKind.System when index != null => SystemClipboard.InspectFormat(preferences, index, format, token),
-                OriginKind.History when history != null => history.Read(format),
-                OriginKind.Drop when drag != null => drag.Read(format),
+                OriginKind.History when history != null => history.Read(format, token),
+                OriginKind.Drop when drag != null => drag.Read(format, token),
                 _ => throw new InvalidOperationException("来源已变化，请重新选择。")
             });
             CheckSequence();

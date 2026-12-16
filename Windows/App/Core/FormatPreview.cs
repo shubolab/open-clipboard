@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Windows.Media.Imaging;
 
 namespace OpenClipboard.Core;
@@ -17,7 +18,8 @@ internal sealed class ClipFormat(uint id, string name)
         8 or 17 => RasterKind.Dib, 6 => RasterKind.Tiff,
         >= 0xc000 and <= 0xffff => Raster.Named(name), _ => RasterKind.Unknown
     };
-    public bool Image => RasterType != RasterKind.Unknown;
+    public bool Vector { get; } = id is >= 0xc000 and <= 0xffff && SvgDocument.Format(name) != null;
+    public bool Image => Vector || RasterType != RasterKind.Unknown;
     public bool Pdf => Id is >= 0xc000 and <= 0xffff && PdfData.Format(Name) != null;
     public bool Files => Id == 15;
     public bool Url => Id is >= 0xc000 and <= 0xffff && Name is "UniformResourceLocator" or "UniformResourceLocatorW" or "text/uri-list";
@@ -27,11 +29,11 @@ internal sealed class ClipFormat(uint id, string name)
     // HGLOBAL data. Never treat a bitmap, GDI object or private handle as bytes.
     public bool Memory => Id is 1 or 4 or 5 or 6 or 7 or 8 or 10 or 11 or 12 or 13 or 15 or 16 or 17 or >= 0xc000 and <= 0xffff;
     public string Icon => Image ? "Image" : Files ? "Files" : Pdf ? "Pdf" : Url ? "Link" : Text ? "Text" : "Database";
-    public string Category => Pdf ? "PDF" : Image ? "图像" : Files ? "文件列表" : Id == 16 ? "区域设置" :
+    public string Category => Pdf ? "PDF" : Vector ? "SVG" : Image ? "图像" : Files ? "文件列表" : Id == 16 ? "区域设置" :
         Url ? "网址" : Name == "HTML Format" ? "HTML" : Name == "Rich Text Format" ? "RTF" :
         Text ? "文本" : Memory ? "二进制" : "系统对象";
     public string Label => Category + "  ·  " + Code;
-    public int Limit => Pdf ? PdfData.Limit : Image ? FormatPreview.ImageLimit : Files || Text ? FormatPreview.TextLimit : FormatPreview.HexLimit;
+    public int Limit => Pdf ? PdfData.Limit : Vector ? SvgDocument.Limit + 64 : Image ? FormatPreview.ImageLimit : Files || Text ? FormatPreview.TextLimit : FormatPreview.HexLimit;
 }
 
 internal sealed class FormatPreview
@@ -58,8 +60,10 @@ internal sealed class FormatPreview
         Note = note;
     }
 
-    public static FormatPreview Create(ClipFormat format, byte[] data, ulong? allocation = null)
+    public static FormatPreview Create(ClipFormat format, byte[] data, ulong? allocation = null,
+        CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         ulong size = allocation ?? (ulong)data.Length;
         string? text = null, note = null, address = null;
         string[] files = [];
@@ -70,6 +74,22 @@ internal sealed class FormatPreview
             if (size > PdfData.Limit) note = "PDF 超过 16 MiB，仅显示十六进制摘录";
             else if (size != (ulong)data.Length || !PdfData.Header(data)) note = "无法识别 PDF，仅显示十六进制摘录";
             return new FormatPreview(format, size, data, null, null, note) { PdfBytes = note == null ? data : null };
+        }
+        if (format.Vector)
+        {
+            if (size > (ulong)format.Limit || size != (ulong)data.Length) note = "SVG 超过 512 KiB，仅显示十六进制摘录";
+            else
+            {
+                try
+                {
+                    var bytes = SvgDocument.FromClipboard(data);
+                    var svg = SvgDocument.Parse(bytes);
+                    picture = ArtworkProcess.ReadVector(bytes, token);
+                    note = $"SVG  ·  {svg.Width:0.##} × {svg.Height:0.##}  ·  静态预览";
+                }
+                catch (InvalidDataException) { note = "无法显示此 SVG，仅支持简单静态图形。"; }
+            }
+            return new FormatPreview(format, size, data, null, picture, note);
         }
         if (format.Image)
         {

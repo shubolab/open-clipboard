@@ -10,6 +10,8 @@ internal static partial class SystemClipboard
     // Registered formats, then native HGLOBAL formats. Never dereference
     // CF_BITMAP, a palette, or any other GDI handle as an array of bytes.
     private static readonly ClipFormat[] ImageFormats = ImageTypes();
+    private static readonly ClipFormat[] VectorFormats = Array.ConvertAll(SvgDocument.Formats,
+        name => new ClipFormat(RegisterClipboardFormat(name), name));
     private static ClipFormat[] ImageTypes()
     {
         var formats = new List<ClipFormat>();
