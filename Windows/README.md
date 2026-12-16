@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.12.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.12.0-preview/Open-Clipboard-0.12.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.12.0-preview/Open-Clipboard-0.12.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.12.0-preview)
+[下载 0.13.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.13.0-preview/Open-Clipboard-0.13.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.13.0-preview/Open-Clipboard-0.13.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.13.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -56,6 +56,7 @@
 | 查找下一处或上一处 | 预览中按 F3 或 Ctrl + G，加 Shift 反向查找 |
 | 打开候选菜单、保存文本或图片 | Shift + F10、Ctrl + S |
 | 在资源管理器定位文件或用浏览器打开网页 | Ctrl + O |
+| 在文件详情开启或停止本机预览、重新读取 | F4、F5 |
 | 快速取用 | 按住 Alt 查看编号，按 1–9 选前九条，0 选第十条，支持小键盘 |
 | 确认当前条目 | Enter、双击，或在列表单选时按 Ctrl + V |
 | 连选或间隔多选 | 在列表按 Shift + ↑ / ↓，或按住 Ctrl 点击多条 |
@@ -97,6 +98,8 @@
 - 右键或 **Shift + F10** 打开菜单，选「复制为」，有自动粘贴目标时也能选「粘贴为」。支持短划线、星号、编号列表和移除行首标记。空行占用编号，CRLF 计一行。列表会去除行首尾空白，以 Windows 换行结束。转换仅对本次生效，保留历史原文，转换结果按 UTF-8 计最多 32 MiB。
 - 单个网址、逐行复制的多个网址或多选链接可生成 Markdown。有自定义标题时使用标题，整组网址每行以网址为标签。最多识别一条记录中的 128 个 HTTP(S) 地址。浏览记录不会自动联网。
 - 文件和链接预览优先定位到最符合搜索词的一项。用 **← / →** 或上方下拉菜单切换，复制和粘贴保留整组。**Ctrl + O** 在资源管理器定位文件，或在默认浏览器打开网址。多项记录在列表按快捷键会先显示选择菜单。路径已失效时可继续复制为文本。
+- 在文件详情按 **F4** 或点「预览内容」可查看[本机图片](Docs/local-image.png)和[文本或代码](Docs/local-text.png)。开启后，左右翻页继续预览本组其他文件。**F5** 重新读取，**F4** 停止。切换到另一条记录后需要重新开启。独立预览保留当前页和开关。选取文件里的文字后按 **Ctrl + C** 可只复制选区，**Ctrl + F** 仍搜索路径。
+- 预览只读取所选的本机固定磁盘文件，原文件不会随历史保存。网络和设备路径、链接、云端占位文件及部分特殊路径不支持。图片支持 PNG、JPEG、BMP 和 GIF 首帧，最多 12 MiB、2,400 万像素。文本只读前 64 KiB，支持 UTF-8 或带字节序标记的 UTF-16，HTML 和代码只显示源码。
 - 在[颜色预览](Docs/color.png)点击 HEX 或 RGB 直接复制色值。**Ctrl + S** 另存完整 UTF-8 文本、文件路径或原尺寸 PNG。在编辑器中此快捷键仍为保存编辑。
 
 [文件组预览](Docs/files.png) · [链接组预览](Docs/links.png)
