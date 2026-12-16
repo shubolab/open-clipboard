@@ -73,6 +73,9 @@
     </Border>
     </StackPanel>
     <Grid Grid.Row="2">
+      <Grid.RowDefinitions><RowDefinition x:Name="PathRow"/><RowDefinition x:Name="FileRow" Height="0"/></Grid.RowDefinitions>
+      <ContentControl x:Name="FileHost" Grid.Row="1" Visibility="Collapsed" Margin="0,9,0,0"
+                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
       <TextBox x:Name="Body" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap" IsInactiveSelectionHighlightEnabled="True"
                ScrollViewer.VerticalScrollBarVisibility="Auto" FontSize="15" Padding="14"
                AutomationProperties.Name="文本内容" TextChanged="Changed" SpellCheck.IsEnabled="False"/>

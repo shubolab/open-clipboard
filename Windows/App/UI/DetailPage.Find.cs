@@ -53,6 +53,8 @@ public partial class DetailPage
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var mods = Keyboard.Modifiers;
         if (!Body.IsVisible && !FormattedView) return false;
+        if (mods == ModifierKeys.None && Local?.Handle(key, e.IsRepeat) == true)
+        { e.Handled = true; return true; }
         if (key == Key.F && mods == ModifierKeys.Control) OpenFind();
         else if (Editing && key == Key.H && mods == ModifierKeys.Control) OpenFind(true);
         else if (!FindBar.IsVisible) return false;

@@ -44,6 +44,7 @@ public partial class DatabaseWindow
         { if (!e.IsRepeat) DetachClicked(sender, e); }
         else if (ctrl && key == Key.M && SelectedOrMany()) { if (!e.IsRepeat) MembersClicked(sender, e); }
         else if (ctrl && key == Key.C && detail?.HasManualSelection != true) { if (!e.IsRepeat) Copy(false); }
+        else if (ctrl && key == Key.O && detail?.CurrentTarget != null) { if (!e.IsRepeat) detail.OpenTarget(); }
         else if (ctrl && key == Key.S && Selected != null) { if (!e.IsRepeat) panel.ExportItem(Selected.Row, this); }
         else if (ctrl && key == Key.E && Selected?.Clip.Editable == true) { if (!e.IsRepeat) panel.EditText(Selected.Row, this); }
         else if (ctrl && key == Key.E && Selected?.Clip.Kind == Core.Kind.Image) { if (!e.IsRepeat) panel.EditImage(Selected.Row, this); }
@@ -57,7 +58,9 @@ public partial class DatabaseWindow
                 else { HidePreview(); Table.Focus(); }
             }
         }
-        else if (detail != null && key == Key.F3 && (bare || shift)) detail.Jump(shift);
+        else if (detail != null && (key == Key.F3 && (bare || shift) || key == Key.G &&
+            (ctrl || Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))))
+            detail.Jump(shift || !bare && !ctrl);
         else if (detail != null && bare && key is Key.Left or Key.Right && detail.Paged) detail.Flip(key == Key.Left ? -1 : 1);
         else if (detail != null && bare && key is Key.Up or Key.Down && Selected != null)
         {

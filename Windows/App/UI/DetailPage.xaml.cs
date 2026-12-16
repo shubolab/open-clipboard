@@ -16,7 +16,9 @@ public partial class DetailPage : UserControl
     private readonly TargetList? targets;
     private int current;
     private bool autoSelected;
-    internal bool HasManualSelection => FormattedView ? !RichBody.Selection.IsEmpty : !autoSelected && Body.SelectionLength > 0;
+    internal FilePane? Local => FileHost.Content as FilePane;
+    internal bool HasManualSelection => Local is { Document.IsKeyboardFocusWithin: true } pane
+        ? pane.Document.SelectionLength > 0 : FormattedView ? !RichBody.Selection.IsEmpty : !autoSelected && Body.SelectionLength > 0;
     internal long? ItemId { get; }
     internal string? Digest { get; private set; }
     internal bool Paged => sections.Count > 1;
@@ -32,7 +34,7 @@ public partial class DetailPage : UserControl
 
     internal void UpdateInfo(Row? row)
     {
-        Summary.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
+        Summary.Visibility = row == null || (Local != null && ActualHeight < 376) ? Visibility.Collapsed : Visibility.Visible;
         Info.Text = row == null ? "" : row.Clip.Title == "" ? row.Meta : row.Clip.Title + "  ·  " + row.Meta;
         Info.ToolTip = Info.Text;
         When.Text = row?.Date ?? "";
@@ -64,6 +66,20 @@ public partial class DetailPage : UserControl
         // Copy only view coordinates. A pinned window must not hold onto the
         // original inspector or its parent after it has been closed.
         bool resume = !editing && from != null && from.ItemId == ItemId && from.Digest == Digest;
+        if (targets?.Files == true)
+        {
+            FileHost.Content = new FilePane(resume && from!.Local?.EnabledForGroup == true);
+            FileHost.Visibility = Visibility.Visible;
+            FileRow.Height = new GridLength(1, GridUnitType.Star);
+            PathRow.Height = GridLength.Auto;
+            SizeChanged += (_, _) => FitFileView();
+            FindBar.IsVisibleChanged += (_, _) => FitFileView();
+            Body.MaxHeight = 64;
+            Body.FontSize = 13;
+            Body.Padding = new Thickness(11, 8, 11, 8);
+            FindButton.ToolTip = "在路径中查找  Ctrl+F";
+            FindHint.Text = "在路径中查找";
+        }
         int start = resume ? from!.Body.SelectionStart : 0;
         int length = resume ? from!.Body.SelectionLength : 0;
         double offset = resume ? from!.Body.VerticalOffset : 0;
@@ -134,6 +150,19 @@ public partial class DetailPage : UserControl
         };
     }
 
+    private void FitFileView()
+    {
+        bool small = ActualHeight < 376;
+        bool tiny = ActualHeight < (FindBar.IsVisible ? 312 : 262);
+        Summary.Visibility = small ? Visibility.Collapsed : Visibility.Visible;
+        Paging.Margin = Address.Margin = new Thickness(0, 0, 0, small ? 4 : 10);
+        Address.Padding = small ? new Thickness(8, 3, 8, 3) : new Thickness(12);
+        Address.Visibility = tiny ? Visibility.Collapsed : Visibility.Visible;
+        Body.MaxHeight = small ? 36 : 64;
+        Body.ToolTip = small ? CurrentTarget : null;
+        FileHost.Margin = new Thickness(0, small ? 4 : 9, 0, 0);
+    }
+
     internal void ShowImage(ImageSource image) => Picture.Source = image;
 
     internal void UpdateImage(Row row)
@@ -179,6 +208,8 @@ public partial class DetailPage : UserControl
         {
             ResourceName.Text = targets.Names[current];
             ResourceName.ToolTip = targets.Values[current];
+            Local?.Target(targets.Values[current]);
+            if (Local != null && ActualHeight < 376) Body.ToolTip = CurrentTarget;
         }
         Body.Text = sections.Slice(current, through);
         Body.Select(0, 0);
