@@ -23,7 +23,7 @@ public partial class MainWindow
 
     private ViewState? prior;
     private long revision;
-    private bool restoring;
+    private bool restoring, linkedSearch;
     private WindowLayout layout;
     private bool standalone, switchingMode;
     private string StartGroup => prior == null
@@ -44,8 +44,44 @@ public partial class MainWindow
         RememberLayout(layout.Resized(PanelPlacement.Device(handle), standalone, ActualWidth, ActualHeight));
     }
 
+    // A link is a navigation request only. Never trigger a paste, inherit a
+    // caller's paste target or replace an editor with uncommitted changes.
+    internal void OpenLink(ClipLink link)
+    {
+        if (exiting || history.IsDemo != link.Demo) return;
+        if (choosingFile || inEditor || menuOpen || Page.Content is ExcludedAppsPage { Dirty: true }
+            or ShortcutPage { Recording: true } || draggedRows != null || draggedTab != null)
+        {
+            if (IsVisible) Notice("请先完成当前操作，再打开条目链接。");
+            return;
+        }
+        pending?.Cancel();
+        CancelSelection();
+        if (Page.Content != null) ShowHistory();
+        Open(link: link);
+    }
+
+    private void SelectLinked(ClipLink link)
+    {
+        prior = null;
+        restoring = true;
+        try
+        {
+            filter = Filter.All;
+            Search.Text = link.Query;
+            linkedSearch = true;
+        }
+        finally { restoring = false; }
+        Refresh(link.Id, [link.Id]);
+    }
+
     private void RememberView(long[]? confirmed)
     {
+        if (linkedSearch)
+        {
+            prior = new ViewState(Filter.All, "", [], 0, revision, false);
+            return;
+        }
         var ids = confirmed ?? (loading ? [] : OrderedSelection().Select(r => r.Clip.Id).ToArray());
         prior = new ViewState(filter, Search.Text, ids, loading ? 0 : Scroller?.VerticalOffset ?? 0, revision, lead < anchor);
     }

@@ -30,7 +30,7 @@ public partial class MainWindow
         var selected = Multiple && List.SelectedItems.Contains(row) ? OrderedSelection().Select(r => r.Clip).ToArray() : [row.Clip];
         bool text = selected.All(c => c.Editable);
         bool files = selected.All(c => c.Kind == Kind.Files);
-        if (!text && !files) return;
+        if (!text && !files && selected.Length != 1) return;
 
         MenuItem Submenu(bool copy)
         {
@@ -38,16 +38,25 @@ public partial class MainWindow
             void Add(OutputFormat format)
             {
                 var option = new MenuItem { Header = TextOutput.Label(format), Tag = format };
+                if (format == OutputFormat.RecordLink)
+                    option.ToolTip = history.IsDemo ? "只在示例空间中定位" : "仅供本机使用，打开后定位这条记录";
                 option.Click += (_, _) => run(() => TakeFormat(row, copy, format));
                 sub.Items.Add(option);
             }
             void Populate(bool marked)
             {
                 sub.Items.Clear();
+                if (copy && selected.Length == 1)
+                {
+                    Add(OutputFormat.RecordLink);
+                    if (text || files) sub.Items.Add(new Separator());
+                }
+                if (!text && !files) return;
                 if (files) { Add(OutputFormat.Paths); return; }
+                int initial = sub.Items.Count;
                 if (selected.All(c => c.Kind == Kind.Link)) Add(OutputFormat.Markdown);
                 if (selected.All(c => c.Kind == Kind.Color)) { Add(OutputFormat.Hex); Add(OutputFormat.Rgb); }
-                if (sub.Items.Count > 0) sub.Items.Add(new Separator());
+                if (sub.Items.Count > initial) sub.Items.Add(new Separator());
                 if (marked) Add(OutputFormat.RemoveMarkers);
                 else { Add(OutputFormat.Numbered); Add(OutputFormat.Dash); Add(OutputFormat.Star); }
             }
@@ -77,7 +86,7 @@ public partial class MainWindow
             return sub;
         }
         menu.Items.Add(Submenu(true));
-        if (CanPaste) menu.Items.Add(Submenu(false));
+        if (CanPaste && (text || files)) menu.Items.Add(Submenu(false));
     }
 
     private void KeyboardMenu()

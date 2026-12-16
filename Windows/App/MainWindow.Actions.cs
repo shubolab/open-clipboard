@@ -190,7 +190,8 @@ public partial class MainWindow
             {
                 writing = false;
                 if (IsVisible) Refresh(ids[0], ids);
-                Notice(format is OutputFormat style ? "已复制 · " + TextOutput.Label(style) :
+                Notice(format == OutputFormat.RecordLink ? history.IsDemo ? "已复制链接 · 仅供示例空间使用" : "已复制条目链接 · 仅本机有效" :
+                    format is OutputFormat style ? "已复制 · " + TextOutput.Label(style) :
                     ids.Length > 1 ? $"已复制 {ids.Length} 条" : plain ? "已复制纯文本" : "已复制");
             }
         }

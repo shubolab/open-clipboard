@@ -48,6 +48,7 @@ internal static partial class Program
             CheckStorage(Path.Combine(temp, "storage"));
             CheckOutputs();
             CheckClipLinks(Path.Combine(temp, "links"));
+            CheckLinkChannel();
             CheckFormatPreview();
             CheckFilePreviews(Path.Combine(temp, "preview"));
             CheckImportDrop(Path.Combine(temp, "drops"));

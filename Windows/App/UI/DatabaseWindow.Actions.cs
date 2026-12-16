@@ -189,6 +189,7 @@ public partial class DatabaseWindow
         if (selected.Length == 1)
         {
             Add("预览记录", ShowPreview, "Space");
+            Add("复制条目链接", () => Copy(true, OutputFormat.RecordLink));
             Add("在独立窗口预览", () => DetachClicked(this, new RoutedEventArgs()), "Ctrl+Shift+P");
             if (selected[0].Clip.Editable) Add("编辑文本", () => panel.EditText(selected[0].Row, this), "Ctrl+E");
             if (selected[0].Clip.Kind == Kind.Image) Add("标记图片", () => panel.EditImage(selected[0].Row, this), "Ctrl+E");
@@ -217,7 +218,7 @@ public partial class DatabaseWindow
         try
         {
             await panel.CopyLibrary(selected, plain, format, source.Token);
-            Notice($"已复制 {selected.Length:N0} 条记录");
+            Notice(format == OutputFormat.RecordLink ? "已复制条目链接 · 仅本机有效" : $"已复制 {selected.Length:N0} 条记录");
         }
         catch (Exception error) { Failure(error); }
         finally { copying = null; }

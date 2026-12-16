@@ -12,6 +12,7 @@ namespace OpenClipboard;
 public partial class App : Application
 {
     private EventWaitHandle? show;
+    private LinkChannel? links;
     private RegisteredWaitHandle? activation;
     private SerialWorker? worker;
     private History? history;
@@ -19,8 +20,18 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        var link = ClipLink.FromArguments(e.Args);
+        if (e.Args.Contains("--open-link") && link == null) { Shutdown(2); return; }
         bool demo = e.Args.Contains("--demo");
         show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\OpenClipboard.Windows.Activate", out bool first);
+        if (link != null && (!first || link.Demo))
+        {
+            if (first || !LinkChannel.Send(link))
+                MessageBox.Show(link.Demo ? "示例空间未打开，此链接不可用。" : "当前窗口无法接收链接，请在本机历史搜索框中粘贴链接。",
+                    "Open Clipboard", MessageBoxButton.OK, MessageBoxImage.Information);
+            Shutdown();
+            return;
+        }
         if (!first)
         {
             if (demo) MessageBox.Show("请先从托盘退出 Open Clipboard，再打开示例空间。", "Open Clipboard");
@@ -32,6 +43,11 @@ public partial class App : Application
         try
         {
             var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenClipboard", "Windows");
+            // Reserve the activation slot before opening the store so a
+            // second launch during startup never selects an unrelated item.
+            try { links = new LinkChannel(demo); }
+            catch (Exception fault) when (fault is IOException or UnauthorizedAccessException)
+            { /* Local search remains usable if IPC is unavailable. */ }
             worker = new SerialWorker();
             var samples = demo ? Examples.Demo(DateTime.Now) : null;
             history = await worker.Run(() => samples == null ? new History(path) : History.Demo(samples));
@@ -41,7 +57,9 @@ public partial class App : Application
             panel.Connect();
             activation = ThreadPool.RegisterWaitForSingleObject(show,
                 (_, _) => Dispatcher.BeginInvoke(new Action(panel.Launch)), null, Timeout.Infinite, false);
-            if (demo || !e.Args.Contains("--background")) panel.Launch();
+            if (link != null) panel.OpenLink(link);
+            else if (demo || !e.Args.Contains("--background")) panel.Launch();
+            links?.Listen(next => Dispatcher.BeginInvoke(new Action(() => panel.OpenLink(next))));
         }
         catch (Exception error)
         {
@@ -54,6 +72,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         activation?.Unregister(null);
+        links?.Dispose();
         show?.Dispose();
         if (MainWindow is MainWindow panel) panel.Disconnect();
         worker?.Run(() => { history?.Dispose(); return true; });

@@ -253,7 +253,7 @@ public partial class MainWindow : Window
         Open(fromKeyboard, !fromKeyboard);
     }
 
-    internal void Open(bool rememberTarget = false, bool fromTray = false, bool forcePointer = false)
+    internal void Open(bool rememberTarget = false, bool fromTray = false, bool forcePointer = false, ClipLink? link = null)
     {
         if (exiting || ActivateEditor()) return;
         if (choosingFile)
@@ -297,11 +297,13 @@ public partial class MainWindow : Window
         if (Page.Content == null)
         {
             CancelSelection();
-            if (resuming) Reopen();
+            if (link != null) SelectLinked(link);
+            else if (resuming) Reopen();
             FocusBrowser(selectSearch: true);
         }
         if (retryKeys.IsEnabled) RegisterShortcuts(preferences);
         UpdateStatus();
+        if (link != null) return;
         if (Shortcut != preferences.HotKey)
             Notice(Shortcut == "" ? "快捷键已被占用，请从托盘打开" : "当前使用 " + Shortcut);
         else if (history.IsDemo && !transient) Notice("示例在退出时清空，复制会写入系统剪贴板");
@@ -419,7 +421,8 @@ public partial class MainWindow : Window
         CountSidebar();
         RevealGroup();
         Row[] rows;
-        if (entries.Length > 50 || entries.Any(c => c.Text.Length > 32768))
+        if (ClipLink.Exact(query, history.IsDemo) == null &&
+            (entries.Length > 50 || entries.Any(c => c.Text.Length > 32768)))
         {
             loading = true;
             List.IsHitTestVisible = false;
@@ -469,6 +472,12 @@ public partial class MainWindow : Window
             : !help ? filter == Filter.Pinned ? "选中常用内容按 Ctrl + P，就能在这里快速找到。" : ActiveGroup.Regular ? "将记录拖到分组，或在这里按 Ctrl + N 新建文本。" : "符合筛选条件的记录会自动出现在这里。"
             : preferences.Paused ? "继续记录后，新的复制内容会保存在本机。"
             : "复制文字、图片或文件后，\n" + key + " 随时找回。";
+        if (ClipLink.Exact(query, history.IsDemo) is long id)
+        {
+            EmptyTitle.Text = id == 0 ? "链接属于另一个空间" : "没有找到这条记录";
+            EmptyText.Text = id == 0 ? "示例空间与本机历史的链接不能混用。" : filter == Filter.All ?
+                "条目链接只在原来的本机历史中有效。记录可能已被删除。" : "当前分组中没有这个编号，试试在「全部」中查找。";
+        }
         EmptyButton.Content = query.Length > 0 ? "清除搜索" : !help ? "查看全部"
             : preferences.Paused ? "继续记录" : "添加示例体验";
         AdjustEmpty();
@@ -487,8 +496,10 @@ public partial class MainWindow : Window
         if (!groups.Any(g => g.Key == next)) next = groups[0].Key;
         if (filter != next || reset)
         {
+            bool leaveLink = filter != next && linkedSearch;
             filter = next;
-            Refresh();
+            if (leaveLink) Search.Clear();
+            else Refresh();
         }
         else RevealGroup();
         if (IsVisible && Page.Content == null) FocusBrowser();
@@ -497,6 +508,7 @@ public partial class MainWindow : Window
     private void SearchChanged(object sender, TextChangedEventArgs e)
     {
         if (!IsInitialized) return;
+        if (!restoring) linkedSearch = false;
         CancelSelection();
         pending?.Cancel();
         Placeholder.Visibility = SearchHint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
