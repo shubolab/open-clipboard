@@ -92,8 +92,10 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
 
     private sealed class Figure(int width, int height, string label, byte[] png)
     {
-        private readonly byte[] tag = Encoding.UTF8.GetBytes(FormattableString.Invariant(
-            $"<img alt=\"{label}\" width=\"{width}\" height=\"{height}\" src=\"data:image/png;base64,"));
+        // Use intrinsic dimensions. A host may constrain just one axis, e.g.
+        // max-height on all images. Two fixed dimensions distort such pastes.
+        private readonly byte[] tag = Encoding.UTF8.GetBytes(
+            $"<img alt=\"{label}\" style=\"max-width:100%;width:auto;height:auto\" src=\"data:image/png;base64,");
         private readonly byte[] pict = Encoding.ASCII.GetBytes(FormattableString.Invariant(
             $@"{{\pict\pngblip\picw{width}\pich{height}\picwgoal{width * 15}\pichgoal{height * 15} "));
         internal int HtmlLength => tag.Length + 4 * ((png.Length + 2) / 3) + 2;

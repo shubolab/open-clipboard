@@ -219,9 +219,18 @@
         let documentCheck = '';
         if (images.length && formats.includes('text/html')) {
           const layout = $('rich').cloneNode(true);
-          layout.querySelectorAll('img,br').forEach(node => node.replaceWith(
-            node.tagName === 'BR' ? '\n' : '[图片 ' + node.getAttribute('width') + ' × ' + node.getAttribute('height') + ']'));
-          documentCheck = ' · 图文顺序与换行' + (layout.textContent === 'before[' + raw + ']after' ? '一致' : '请复核');
+          let index = 0;
+          layout.querySelectorAll('img,br').forEach(node => {
+            if (node.tagName === 'BR') { node.replaceWith('\n'); return; }
+            const image = images[index++];
+            node.replaceWith('[图片 ' + image.naturalWidth + ' × ' + image.naturalHeight + ']');
+          });
+          const boxes = images.map(image => image.getBoundingClientRect());
+          const accurate = boxes.every(({width, height}, i) => width > 0 && height > 0 &&
+            Math.abs(width - height * images[i].naturalWidth / images[i].naturalHeight) <= 1);
+          documentCheck = ' · 图文顺序与换行' + (layout.textContent === 'before[' + raw + ']after' ? '一致' : '请复核') +
+            ' · 显示 ' + boxes.map(box => Math.round(box.width) + ' × ' + Math.round(box.height)).join(', ') +
+            ' · ' + (accurate ? '宽高比一致' : '宽高比变化');
         }
         $('status').textContent = '粘贴次数 ' + count + ' · ' + id + ' · ' + (trusted ? '原生事件' : '模拟事件') + ' · ' + (match ? '两侧保留' : '请核对');
         $('trace').textContent = '格式 ' + formats + ' · 焦点 ' + document.activeElement.id +

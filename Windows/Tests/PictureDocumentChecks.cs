@@ -39,6 +39,8 @@ internal static partial class Program
         Check(html.StartsWith("<span") && html.EndsWith("</span>") && Offset("EndHTML:") == doc.Html.Length - 1 &&
             !html.Contains("invalid.test") && html.Contains("&lt;img src=x&gt; &amp;") &&
             html.Contains("font-weight:bold") && html.Contains("color:#8A291C"), "literal content and safe HTML styles");
+        Check(!html.Contains(" width=") && !html.Contains(" height=") && html.Contains("max-width:100%;width:auto;height:auto"),
+            "let a constrained editor preserve intrinsic proportions");
         var parts = html.Split(["data:image/png;base64,"], StringSplitOptions.None);
         Check(parts.Length == 3 && parts[0].Contains("春日 🌿") && parts[1].Contains("&lt;img") &&
             Convert.FromBase64String(parts[1].Split('"')[0]).SequenceEqual(first) &&
