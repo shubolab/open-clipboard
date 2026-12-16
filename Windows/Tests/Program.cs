@@ -72,6 +72,12 @@ internal static partial class Program
                 LocalTitleTls().GetAwaiter().GetResult();
                 return 0;
             }
+            CheckRestart(Path.Combine(temp, "recovery"));
+            if (args.Contains("--restart"))
+            {
+                Console.WriteLine($"PASS native restart ({checks} assertions)");
+                return 0;
+            }
             CheckWatch(Path.Combine(temp, "monitor"));
             CheckSounds(Path.Combine(temp, "feedback"));
             if (args.Contains("--monitor"))
