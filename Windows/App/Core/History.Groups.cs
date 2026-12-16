@@ -69,7 +69,7 @@ internal sealed partial class History
             Encode(new Annotation { Title = clip.Title, Groups = clip.Groups, Hidden = clip.Hidden }));
     }
 
-    private static void ValidateGroups(ClipGroup[] groups)
+    internal static void ValidateGroups(ClipGroup[] groups)
     {
         if (!groups.Any(g => g.Key == "All") || !groups.Any(g => g.Key == "Pinned") ||
             groups.Select(g => g.Key).Distinct().Count() != groups.Length)

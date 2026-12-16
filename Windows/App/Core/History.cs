@@ -9,8 +9,8 @@ namespace OpenClipboard.Core;
 
 internal sealed partial class History : IDisposable
 {
-    private const long TextBudget = 24 * 1024 * 1024;
-    private const long ImageBudget = 128 * 1024 * 1024;
+    internal const long TextBudget = 24 * 1024 * 1024;
+    internal const long ImageBudget = 128 * 1024 * 1024;
     private readonly Database db;
     private List<Clip> items = [];
     public Preferences Settings { get; private set; } = new();

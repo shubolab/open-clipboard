@@ -30,6 +30,7 @@ internal static partial class Program
             CheckGroups(Path.Combine(temp, "groups"));
             CheckVisibility(Path.Combine(temp, "visibility"));
             CheckTextImports(Path.Combine(temp, "lines"));
+            CheckArchive(Path.Combine(temp, "archives"));
             CheckOutputs();
             CheckExports(temp);
             CheckDelivery();

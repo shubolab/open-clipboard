@@ -1,0 +1,250 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+
+namespace OpenClipboard.Core;
+
+// A bounded data format, deliberately independent of the live SQLite schema.
+// DPAPI associated entropy binds each block to the archive nonce and position.
+// The encrypted manifest fixes the block count, so removal, reordering or
+// splicing a block from another backup fails before we offer an import.
+internal sealed class ArchiveFile
+{
+    private const int MaxEntries = 100000, MaxGroups = 2048, MaxFrame = 16 * 1024 * 1024;
+    private const long MaxFile = 256L * 1024 * 1024;
+    private const string Invalid = "无法验证此归档。请使用本机同一 Windows 账户导出的完整文件。";
+    private static readonly byte[] Magic = Encoding.ASCII.GetBytes("OCWIN\x1a\x01");
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    public ClipGroup[] Groups { get; }
+    public Entry[] Entries { get; }
+    public DateTime CreatedUtc { get; }
+
+    private ArchiveFile(ClipGroup[] groups, Entry[] entries, DateTime created)
+    {
+        Groups = groups;
+        Entries = entries;
+        CreatedUtc = created;
+    }
+
+    private static InvalidDataException Bad() => new(Invalid);
+
+    private static int Count(BinaryReader input, int limit)
+    {
+        int count = input.ReadInt32();
+        return count >= 0 && count <= limit ? count : throw Bad();
+    }
+
+    private static byte[] Bytes(BinaryReader input, int count)
+    {
+        if (input.BaseStream.Length - input.BaseStream.Position < count) throw Bad();
+        var bytes = input.ReadBytes(count);
+        return bytes.Length == count ? bytes : throw Bad();
+    }
+
+    private static void Put(BinaryWriter writer, string value, int limit)
+    {
+        if (value.Length > limit) throw new InvalidDataException("记录中的字段过长，未生成归档。");
+        var bytes = Utf8.GetBytes(value);
+        writer.Write(bytes.Length);
+        writer.Write(bytes);
+    }
+
+    private static string ReadString(BinaryReader input, int limit)
+    {
+        string text = Utf8.GetString(Bytes(input, Count(input, 3 * limit)));
+        return text.Length <= limit && !text.Contains('\0') ? text : throw Bad();
+    }
+
+    private static void Pack(BinaryWriter output, byte[] salt, int index, Action<BinaryWriter> write)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream, Utf8, true);
+        write(writer);
+        writer.Flush();
+        if (stream.Length > MaxFrame - 1024) throw new InvalidDataException("归档数据块过大。");
+        var encrypted = ProtectedData.Protect(stream.ToArray(), [.. Magic, .. salt, .. BitConverter.GetBytes(index)], DataProtectionScope.CurrentUser);
+        if (encrypted.Length > MaxFrame || output.BaseStream.Position + encrypted.Length + 4 > MaxFile)
+            throw new InvalidDataException("归档超过 256 MiB。");
+        output.Write(encrypted.Length);
+        output.Write(encrypted);
+    }
+
+    private static T Unpack<T>(BinaryReader input, byte[] salt, int index, Func<BinaryReader, T> read)
+    {
+        var encrypted = Bytes(input, Count(input, MaxFrame));
+        var plain = ProtectedData.Unprotect(encrypted, [.. Magic, .. salt, .. BitConverter.GetBytes(index)], DataProtectionScope.CurrentUser);
+        using var stream = new MemoryStream(plain, false);
+        using var reader = new BinaryReader(stream, Utf8);
+        var item = read(reader);
+        if (stream.Position != stream.Length) throw Bad();
+        return item;
+    }
+
+    internal static void Write(Stream output, ClipGroup[] groups, Clip[] items,
+        Func<Clip, Entry> load, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (items.Length > MaxEntries || groups.Length > MaxGroups)
+            throw new InvalidDataException("归档最多包含 100,000 条记录和 2,048 个分组。");
+        if (items.Sum(c => (long)(c.Thumbnail?.Length ?? 0)) > 96L * 1024 * 1024)
+            throw new InvalidDataException("缩略图总量超过 96 MiB，未生成归档。");
+        using var file = new BinaryWriter(output, Utf8, true);
+        byte[] salt = Guid.NewGuid().ToByteArray();
+        file.Write(Magic);
+        file.Write(salt);
+        Pack(file, salt, 0, writer =>
+        {
+            writer.Write(DateTime.UtcNow.Ticks);
+            writer.Write(items.Length);
+            writer.Write(groups.Length);
+            foreach (var group in groups)
+            {
+                token.ThrowIfCancellationRequested();
+                Put(writer, group.Key, 64);
+                Put(writer, group.Name, 40);
+                writer.Write(group.Any);
+                writer.Write(group.Rules.Length);
+                foreach (var rule in group.Rules)
+                {
+                    writer.Write((byte)rule.Field);
+                    Put(writer, rule.Value, 1024);
+                }
+                // Remove deleted IDs and place not-yet-ranked members exactly
+                // where they appear in the list at the instant of export.
+                long[] order = !group.CanAdd || group.Order.Length == 0 ? [] :
+                    group.Arrange(items.Where(c => group.Matches(c, DateTime.Today))).Select(c => c.Id).ToArray();
+                writer.Write(order.Length);
+                foreach (long id in order) writer.Write(id);
+            }
+        });
+        int index = 0;
+        foreach (var item in items)
+        {
+            token.ThrowIfCancellationRequested();
+            Pack(file, salt, ++index, writer =>
+            {
+                writer.Write(item.Id);
+                writer.Write(item.CopiedUtc.Ticks);
+                writer.Write((byte)item.Kind);
+                writer.Write(item.Pinned);
+                writer.Write(item.Hidden);
+                writer.Write(item.Sample);
+                Put(writer, item.Title, 120);
+                Put(writer, item.Source, 1024);
+                Put(writer, item.Text, Clip.MaxText);
+                writer.Write(item.Groups.Length);
+                foreach (string key in item.Groups) Put(writer, key, 64);
+                byte[]? attachment = item.HasFormatting || item.Kind == Kind.Image ? load(item).Attachment : null;
+                if ((item.HasFormatting || item.Kind == Kind.Image) && attachment == null)
+                    throw new InvalidDataException("缺少原始附件，未生成归档。");
+                writer.Write(attachment?.Length ?? 0);
+                if (attachment != null) writer.Write(attachment);
+            });
+        }
+        token.ThrowIfCancellationRequested();
+    }
+
+    internal static ArchiveFile Read(Stream stream, CancellationToken token = default)
+    {
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (!stream.CanSeek || stream.Length > MaxFile) throw Bad();
+            using var file = new BinaryReader(stream, Utf8, true);
+            if (!Bytes(file, Magic.Length).SequenceEqual(Magic)) throw Bad();
+            byte[] salt = Bytes(file, 16);
+            var (created, count, groups) = Unpack(file, salt, 0, input =>
+            {
+                var date = new DateTime(input.ReadInt64(), DateTimeKind.Utc);
+                int size = Count(input, MaxEntries);
+                var definitions = new ClipGroup[Count(input, MaxGroups)];
+                for (int i = 0; i < definitions.Length; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var key = ReadString(input, 64);
+                    var name = ReadString(input, 40);
+                    bool any = input.ReadBoolean();
+                    var rules = new SmartRule[Count(input, 32)];
+                    for (int r = 0; r < rules.Length; r++)
+                        rules[r] = new SmartRule((RuleField)input.ReadByte(), ReadString(input, 1024));
+                    var order = new long[Count(input, size)];
+                    for (int j = 0; j < order.Length; j++) order[j] = input.ReadInt64();
+                    var group = new ClipGroup(name, rules, any, key, order);
+                    if (!group.CanAdd && order.Length > 0 || order.Length != order.Distinct().Count() ||
+                        key.Any(char.IsControl)) throw Bad();
+                    definitions[i] = group;
+                }
+                History.ValidateGroups(definitions);
+                return (date, size, definitions);
+            });
+            var regular = new HashSet<string>(groups.Where(g => g.Regular).Select(g => g.Key));
+            var entries = new Entry[count];
+            var digests = new HashSet<string>();
+            var ids = new Dictionary<long, Clip>();
+            long text = 0, images = 0, thumbnails = 0;
+            for (int index = 0; index < count; index++)
+            {
+                token.ThrowIfCancellationRequested();
+                var entry = Unpack(file, salt, index + 1, block => ReadEntry(block, regular));
+                var item = entry.Item;
+                if (ids.ContainsKey(item.Id) || !digests.Add(item.Digest)) throw Bad();
+                if (item.Kind == Kind.Image) images += item.Cost;
+                else text += item.Cost;
+                thumbnails += item.Thumbnail?.Length ?? 0;
+                if (images > History.ImageBudget || text > History.TextBudget || thumbnails > 96L * 1024 * 1024)
+                    throw new InvalidDataException("归档内容超过本机容量。");
+                ids.Add(item.Id, item);
+                entries[index] = entry;
+            }
+            if (stream.Position != stream.Length) throw Bad();
+            foreach (var group in groups)
+                foreach (var id in group.Order)
+                    if (!ids.TryGetValue(id, out var item) || !group.Matches(item, DateTime.Today)) throw Bad();
+            return new ArchiveFile(groups, entries, created);
+        }
+        catch (Exception error) when (error is CryptographicException or EndOfStreamException or ArgumentException or FormatException or NotSupportedException)
+        {
+            throw Bad();
+        }
+    }
+
+    private static Entry ReadEntry(BinaryReader reader, HashSet<string> regular)
+    {
+        long id = reader.ReadInt64();
+        var date = new DateTime(reader.ReadInt64(), DateTimeKind.Utc);
+        Kind kind = (Kind)reader.ReadByte();
+        bool pinned = reader.ReadBoolean(), hidden = reader.ReadBoolean(), sample = reader.ReadBoolean();
+        string title = ReadString(reader, 120);
+        string source = ReadString(reader, 1024);
+        string text = ReadString(reader, Clip.MaxText);
+        var keys = new string[Count(reader, regular.Count)];
+        for (int k = 0; k < keys.Length; k++) keys[k] = ReadString(reader, 64);
+        if (id <= 0 || title.Any(char.IsControl) || source.Any(char.IsControl) ||
+            hidden && keys.Length == 0 || keys.Any(key => !regular.Contains(key)) || keys.Distinct().Count() != keys.Length)
+            throw Bad();
+        int length = Count(reader, kind == Kind.Image ? Clip.MaxImage : TextFormats.Limit + 5);
+        var data = length == 0 ? null : Bytes(reader, length);
+        // Recompute identity, cost, classification, dimensions and thumbnails
+        // from primary data. No executables, SQL, or CLR type names in files.
+        Clip clip;
+        if (kind == Kind.Image && data != null && text.Length == 0)
+            clip = Clip.FromImage(data, source);
+        else if (kind == Kind.Files && data == null)
+            clip = Clip.FromFiles(text.Split(new[] { "\r\n" }, StringSplitOptions.None), source);
+        else if (kind is Kind.Text or Kind.Color or Kind.Link)
+        {
+            if (data != null)
+            {
+                var (html, rtf) = TextFormats.Unpack(data);
+                if (TextFormats.Pack(html, rtf) is not byte[] normalized || !data.SequenceEqual(normalized)) throw Bad();
+            }
+            clip = Clip.FromText(text, source, data);
+        }
+        else throw Bad();
+        return new Entry(clip.With(id, date, pinned, sample, title, keys, hidden), data);
+    }
+}
