@@ -157,7 +157,7 @@ public partial class FilePane : UserControl
                 Stored.IsEnabled = false;
                 var token = source.Token;
                 var image = await panel!.ReadSnapshot(clip!, slot, token);
-                result = await Task.Run(() => FilePreview.RenderImage(image.Bytes, token), token);
+                result = await Task.Run(() => FilePreview.RenderImage(image.Bytes, token, image.Format == "SVG"), token);
                 if (request != source || !IsLoaded) return;
                 Shown = image;
                 Stored.Content = "另存快照";

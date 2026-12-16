@@ -60,19 +60,30 @@ internal static class FilePictures
                 ++number;
                 try
                 {
+                    bool vector = FileSnapshot.Vector(paths[i]);
                     byte[] data = saved ? history.GetSnapshot(clip, i, token).Bytes :
-                        LocalFile.Read(paths[i], MaxFile, false, token).Bytes;
+                        LocalFile.Read(paths[i], vector ? SvgDocument.Limit : MaxFile, false, token).Bytes;
                     token.ThrowIfCancellationRequested();
-                    var kind = Raster.Identify(data);
-                    if (!Matches(paths[i], kind)) throw new InvalidDataException();
-                    var (width, height) = Pictures.Dimensions(data);
-                    if ((long)width * height > MaxPixels || Animated(data, kind))
-                        throw new InvalidDataException();
-                    pixels += (long)width * height;
-                    if (pixels > PictureDocument.MaxPixels) throw BatchTooLarge();
-                    // Re-encode pixels, not the original file with metadata or
-                    // trailing bytes. Decode at the final edge before conversion.
-                    var png = Pictures.AsPng(Raster.Decode(data, kind, MaxEdge));
+                    byte[] png;
+                    if (vector)
+                    {
+                        var picture = ArtworkProcess.ReadVector(data, token);
+                        pixels += (long)picture.PixelWidth * picture.PixelHeight;
+                        if (pixels > PictureDocument.MaxPixels) throw BatchTooLarge();
+                        png = Pictures.AsPng(picture);
+                    }
+                    else
+                    {
+                        var kind = Raster.Identify(data);
+                        if (!Matches(paths[i], kind)) throw new InvalidDataException();
+                        var (width, height) = Pictures.Dimensions(data);
+                        if ((long)width * height > MaxPixels || Animated(data, kind))
+                            throw new InvalidDataException();
+                        pixels += (long)width * height;
+                        if (pixels > PictureDocument.MaxPixels) throw BatchTooLarge();
+                        // Re-encode pixels, not file metadata or trailing bytes.
+                        png = Pictures.AsPng(Raster.Decode(data, kind, MaxEdge));
+                    }
                     token.ThrowIfCancellationRequested();
                     bytes += png.Length;
                     if (bytes > PictureDocument.MaxBytes) throw BatchTooLarge();
@@ -84,7 +95,9 @@ internal static class FilePictures
                 {
                     token.ThrowIfCancellationRequested();
                     string source = saved ? "图片快照不可用" : "图片文件不可用";
-                    throw new InvalidOperationException($"第 {number} 个{source}。仅支持 16 MiB、1,600 万像素以内的单帧本机图片。");
+                    string limit = FileSnapshot.Vector(paths[i]) ? "仅支持 512 KiB 以内的简单静态 SVG。" :
+                        "仅支持 16 MiB、1,600 万像素以内的单帧本机图片。";
+                    throw new InvalidOperationException($"第 {number} 个{source}。{limit}");
                 }
             }
         }

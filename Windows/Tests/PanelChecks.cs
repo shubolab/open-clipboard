@@ -43,6 +43,11 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--svg"))
+        {
+            CheckVectorPanel(Path.Combine(path, "vector"), worker, screenshots);
+            return;
+        }
         if (options.Contains("--raw"))
         {
             CheckRawExport(Path.Combine(path, "raw"), worker, screenshots);
@@ -587,6 +592,7 @@ internal static partial class Program
         CheckQuickList(worker, screenshots);
         CheckCoordinatedTransfers(Path.Combine(path, "transfers"), worker, screenshots);
         CheckRawExport(Path.Combine(path, "raw"), worker, screenshots);
+        CheckVectorPanel(Path.Combine(path, "vector"), worker, screenshots);
         CheckSuspendedHistory(worker);
         CheckRecall(worker, screenshots);
         CheckSearchCaptions(worker, screenshots);

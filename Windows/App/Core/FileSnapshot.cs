@@ -22,12 +22,22 @@ internal sealed class FileSnapshot
     public FileSnapshot(int index, string path, byte[] bytes)
     {
         if (index is < 0 or >= Clip.MaxFiles || bytes.Length is 0 or > MaxImage) throw Invalid();
-        Format = Identify(bytes);
-        if (!Matches(path)) throw Invalid();
-        Pictures.Dimensions(bytes);
+        if (Vector(path))
+        {
+            SvgDocument.Parse(bytes);
+            Format = "SVG";
+        }
+        else
+        {
+            Format = Identify(bytes);
+            if (!Matches(path)) throw Invalid();
+            Pictures.Dimensions(bytes);
+        }
         Slot = new FileSlot(index, bytes.Length);
         Bytes = bytes;
     }
+
+    internal static bool Vector(string path) => path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase);
 
     private bool Matches(string path) => path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) ||
         Format == "JPEG" && path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase);

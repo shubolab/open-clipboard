@@ -95,7 +95,7 @@ public partial class ExclusionEditor : UserControl
             ("所有图片", "public.image"), ("文件", "public.file-url"), ("PDF", PdfData.Apple),
             ("链接和文件", "public.url"), ("文本", "public.text"), ("纯文本", "public.plain-text"),
             ("网页格式", "public.html"), ("富文本", "public.rtf"), ("PNG", "public.png"), ("JPEG", "public.jpeg"),
-            ("TIFF", "public.tiff"), ("GIF", "com.compuserve.gif"), ("BMP", "com.microsoft.bmp")
+            ("TIFF", "public.tiff"), ("GIF", "com.compuserve.gif"), ("BMP", "com.microsoft.bmp"), ("SVG", "public.svg-image")
         })
         {
             var option = new MenuItem { Header = title, InputGestureText = value };

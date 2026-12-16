@@ -72,7 +72,11 @@ internal static class LocalFile
             throw NotLocal();
         using var stream = new FileStream(handle, FileAccess.Read);
         long size = stream.Length;
-        if (!prefix && size > limit) throw new InvalidDataException($"文件超过 {limit / 1048576} MiB 预览上限。");
+        if (!prefix && size > limit)
+        {
+            string maximum = limit < 1048576 ? $"{limit / 1024} KiB" : $"{limit / 1048576} MiB";
+            throw new InvalidDataException($"文件超过 {maximum} 预览上限。");
+        }
         var bytes = new byte[(int)Math.Min(size, limit)];
         for (int index = 0; index < bytes.Length;)
         {

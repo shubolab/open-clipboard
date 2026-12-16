@@ -17,11 +17,8 @@ internal sealed class ArchiveFile
     private const int MaxEntries = 100000, MaxGroups = 2048, MaxFrame = 16 * 1024 * 1024;
     private const long MaxFile = 256L * 1024 * 1024;
     private const string Invalid = "无法验证此归档。请使用本机同一 Windows 账户导出的完整文件。";
-    private static readonly byte[] Magic = Encoding.ASCII.GetBytes("OCWIN\x1a\x01");
-    private static readonly byte[] SnapshotMagic = Encoding.ASCII.GetBytes("OCWIN\x1a\x02");
-    private static readonly byte[] HintMagic = Encoding.ASCII.GetBytes("OCWIN\x1a\x03");
-    private static readonly byte[] PdfMagic = Encoding.ASCII.GetBytes("OCWIN\x1a\x04");
-    private static readonly byte[] PortableMagic = Encoding.ASCII.GetBytes("OCWIN\x1a\x05");
+    private enum Revision : byte { Initial = 1, Snapshots, Hints, Pdf, Portable, Vectors }
+    private static readonly byte[] Signature = Encoding.ASCII.GetBytes("OCWIN\x1a");
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public ClipGroup[] Groups { get; }
     public Entry[] Entries { get; }
@@ -98,12 +95,15 @@ internal sealed class ArchiveFile
             throw new InvalidDataException("缩略图总量超过 96 MiB，未生成归档。");
         using var file = new BinaryWriter(output, Utf8, true);
         byte[] salt = Guid.NewGuid().ToByteArray();
-        bool portable = items.Any(c => c.Portable != null) || groups.Any(g => g.Rules.Any(r => r.NeedsPortableArchive));
+        bool vectors = items.Any(HasVector);
+        bool portable = vectors || items.Any(c => c.Portable != null) || groups.Any(g => g.Rules.Any(r => r.NeedsPortableArchive));
         bool documents = portable || items.Any(c => c.Kind == Kind.Pdf);
         bool hints = documents || items.Any(c => c.SuggestedFormats.Length != 0);
         bool snapshots = hints || items.Any(c => c.FileImages.Length != 0);
         if (items.Sum(c => (long)c.SnapshotBytes) > History.SnapshotBudget) throw FileSnapshot.Invalid();
-        salt = [.. portable ? PortableMagic : documents ? PdfMagic : hints ? HintMagic : snapshots ? SnapshotMagic : Magic, .. salt];
+        var revision = vectors ? Revision.Vectors : portable ? Revision.Portable : documents ? Revision.Pdf :
+            hints ? Revision.Hints : snapshots ? Revision.Snapshots : Revision.Initial;
+        salt = [.. Signature, (byte)revision, .. salt];
         file.Write(salt);
         Pack(file, salt, 0, writer =>
         {
@@ -191,6 +191,13 @@ internal sealed class ArchiveFile
         token.ThrowIfCancellationRequested();
     }
 
+    private static bool HasVector(Clip item)
+    {
+        if (item.FileImages.Length == 0 || item.Text.IndexOf(".svg", StringComparison.OrdinalIgnoreCase) < 0) return false;
+        var paths = item.Paths;
+        return item.FileImages.Any(slot => FileSnapshot.Vector(paths[slot.Index]));
+    }
+
     internal static ArchiveFile Read(Stream stream, CancellationToken token = default)
     {
         try
@@ -198,13 +205,11 @@ internal sealed class ArchiveFile
             token.ThrowIfCancellationRequested();
             if (!stream.CanSeek || stream.Length > MaxFile) throw Bad();
             using var file = new BinaryReader(stream, Utf8, true);
-            var header = Bytes(file, Magic.Length);
-            bool portable = header.SequenceEqual(PortableMagic);
-            bool documents = portable || header.SequenceEqual(PdfMagic);
-            bool hints = documents || header.SequenceEqual(HintMagic);
-            bool snapshots = hints || header.SequenceEqual(SnapshotMagic);
-            if (!snapshots && !header.SequenceEqual(Magic)) throw Bad();
-            byte[] salt = [.. header, .. Bytes(file, 16)];
+            if (!Bytes(file, Signature.Length).SequenceEqual(Signature)) throw Bad();
+            var revision = (Revision)file.ReadByte();
+            if (revision < Revision.Initial || revision > Revision.Vectors) throw Bad();
+            bool portable = revision >= Revision.Portable;
+            byte[] salt = [.. Signature, (byte)revision, .. Bytes(file, 16)];
             var (created, count, groups) = Unpack(file, salt, 0, input =>
             {
                 var date = new DateTime(input.ReadInt64(), DateTimeKind.Utc);
@@ -241,7 +246,7 @@ internal sealed class ArchiveFile
             for (int index = 0; index < count; index++)
             {
                 token.ThrowIfCancellationRequested();
-                var entry = Unpack(file, salt, index + 1, block => ReadEntry(block, regular, snapshots, hints, documents, portable, token));
+                var entry = Unpack(file, salt, index + 1, block => ReadEntry(block, regular, revision, token));
                 var item = entry.Item;
                 if (ids.ContainsKey(item.Id) || !digests.Add(item.Digest)) throw Bad();
                 if (item.Binary) images += item.HistoryBytes;
@@ -266,9 +271,9 @@ internal sealed class ArchiveFile
         }
     }
 
-    private static Entry ReadEntry(BinaryReader reader, HashSet<string> regular, bool snapshots, bool hints,
-        bool documents, bool portable, CancellationToken token)
+    private static Entry ReadEntry(BinaryReader reader, HashSet<string> regular, Revision revision, CancellationToken token)
     {
+        bool documents = revision >= Revision.Pdf;
         long id = reader.ReadInt64();
         var date = new DateTime(reader.ReadInt64(), DateTimeKind.Utc);
         Kind kind = (Kind)reader.ReadByte();
@@ -304,7 +309,7 @@ internal sealed class ArchiveFile
         }
         else throw Bad();
         FileSnapshot[] files = [];
-        if (snapshots && kind == Kind.Files)
+        if (revision >= Revision.Snapshots && kind == Kind.Files)
         {
             var paths = clip.Paths;
             files = new FileSnapshot[Count(reader, paths.Length)];
@@ -314,18 +319,20 @@ internal sealed class ArchiveFile
                 token.ThrowIfCancellationRequested();
                 int index = Count(reader, paths.Length - 1);
                 if (i > 0 && index <= files[i - 1].Slot.Index) throw Bad();
-                var raw = Bytes(reader, Count(reader, Math.Min(remaining, FileSnapshot.MaxImage)));
+                bool vector = FileSnapshot.Vector(paths[index]);
+                if (vector && revision < Revision.Vectors) throw Bad();
+                var raw = Bytes(reader, Count(reader, Math.Min(remaining, vector ? SvgDocument.Limit : FileSnapshot.MaxImage)));
                 remaining -= raw.Length;
                 files[i] = new FileSnapshot(index, paths[index], raw);
             }
         }
-        if (hints)
+        if (revision >= Revision.Hints)
         {
             string[] names = new string[Count(reader, FormatHints.Limit)];
             for (int i = 0; i < names.Length; ++i) names[i] = ReadString(reader, FormatHints.MaxLength);
             if (names.Length != 0) clip = clip.With(suggestedFormats: FormatHints.Validate(names));
         }
-        if (portable && reader.ReadBoolean())
+        if (revision >= Revision.Portable && reader.ReadBoolean())
         {
             string primary = ReadString(reader, 512);
             string secondary = ReadString(reader, 512);

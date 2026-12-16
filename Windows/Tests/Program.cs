@@ -32,9 +32,11 @@ internal static partial class Program
                 Console.WriteLine($"PASS capture commands ({checks} assertions)");
                 return 0;
             }
-            if (args.Contains("--svg"))
+            if (args.Contains("--svg") && !args.Contains("--panel"))
             {
                 CheckVectorRendering(args.Contains("--screenshots"));
+                CheckVectorFiles(Path.Combine(temp, "vector"));
+                CheckSnapshots(Path.Combine(temp, "snapshots"));
                 Console.WriteLine($"PASS static SVG ({checks} assertions)");
                 return 0;
             }
@@ -162,6 +164,7 @@ internal static partial class Program
             CheckFilePreviews(Path.Combine(temp, "preview"));
             CheckVectorRendering(args.Contains("--screenshots"));
             CheckSnapshots(Path.Combine(temp, "snapshots"));
+            CheckVectorFiles(Path.Combine(temp, "vector"));
             CheckFormatHints(Path.Combine(temp, "format-hints"));
             CheckImportDrop(Path.Combine(temp, "drops"));
             CheckExportDrop(Path.Combine(temp, "outgoing"));

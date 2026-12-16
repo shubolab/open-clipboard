@@ -27,7 +27,7 @@ internal sealed class FilePreview
         return Path.GetExtension(path).ToLowerInvariant() switch
         {
             ".pdf" => FileContent.Pdf,
-            ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" => FileContent.Image,
+            ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".svg" => FileContent.Image,
             ".txt" or ".md" or ".markdown" or ".log" or ".csv" or ".tsv" or ".ini" or ".toml" or ".json" or
             ".yaml" or ".yml" or ".xml" or ".html" or ".htm" or ".css" or ".sql" or ".c" or ".h" or ".cpp" or
             ".cs" or ".java" or ".js" or ".ts" or ".jsx" or ".tsx" or ".go" or ".rs" or ".py" or ".rb" or
@@ -48,7 +48,9 @@ internal sealed class FilePreview
         var kind = Identify(path);
         if (kind == FileContent.Path) throw new InvalidDataException("此文件只显示路径。");
         bool text = kind == FileContent.Text;
-        var (data, size) = LocalFile.Read(path, text ? TextLimit : kind == FileContent.Pdf ? PdfData.Limit : Clip.MaxImage, text, token);
+        bool vector = FileSnapshot.Vector(path);
+        int limit = text ? TextLimit : kind == FileContent.Pdf ? PdfData.Limit : vector ? SvgDocument.Limit : Clip.MaxImage;
+        var (data, size) = LocalFile.Read(path, limit, text, token);
         token.ThrowIfCancellationRequested();
         var result = new FilePreview { Size = size };
         if (size == 0) throw new InvalidDataException("文件为空。");
@@ -71,14 +73,24 @@ internal sealed class FilePreview
         }
         else
         {
-            return RenderImage(data, token);
+            return RenderImage(data, token, vector);
         }
         return result;
     }
 
-    internal static FilePreview RenderImage(byte[] data, CancellationToken token)
+    internal static FilePreview RenderImage(byte[] data, CancellationToken token, bool vector)
     {
         token.ThrowIfCancellationRequested();
+        if (vector)
+        {
+            var scene = SvgDocument.Parse(data);
+            return new FilePreview
+            {
+                Size = data.Length,
+                Image = ArtworkProcess.ReadVector(data, token),
+                Description = $"SVG  ·  {scene.Width:0.##} × {scene.Height:0.##}"
+            };
+        }
         string type = FileSnapshot.Identify(data);
         if (type == "GIF") type += " 首帧";
         var (width, height) = Pictures.Dimensions(data);

@@ -62,11 +62,12 @@ internal static class PasteNowCondition
         ["public.file-url"] = ["CF_HDROP"],
         ["public.url"] = ["UniformResourceLocator", "UniformResourceLocatorW", "text/uri-list", "CF_HDROP"],
         ["public.png"] = ["PNG", "image/png"],
+        ["public.svg-image"] = ["image/svg+xml", "SVG", "image/svg"],
         ["public.jpeg"] = ["JFIF", "JPEG", "image/jpeg", "image/jpg"],
         ["public.tiff"] = ["TIFF", "CF_TIFF", "image/tiff"],
         ["com.compuserve.gif"] = ["GIF", "image/gif"],
         ["com.microsoft.bmp"] = ["CF_BITMAP", "CF_DIB", "CF_DIBV5", "image/bmp"],
-        ["public.image"] = ["PNG", "image/png", "JFIF", "JPEG", "image/jpeg", "image/jpg",
+        ["public.image"] = ["image/svg+xml", "SVG", "image/svg", "PNG", "image/png", "JFIF", "JPEG", "image/jpeg", "image/jpg",
             "TIFF", "CF_TIFF", "image/tiff", "GIF", "image/gif", "CF_BITMAP", "CF_DIB", "CF_DIBV5", "image/bmp"],
         // Only the literal registered name. Never infer this marker from
         // ordinary text, a device name or the foreground application.

@@ -95,6 +95,21 @@ internal static partial class Program
             Send([large.Id], current);
             Check(Clipboard.GetImage().PixelWidth == 1600 && Math.Abs(Clipboard.GetImage().PixelHeight - 1067) <= 1,
                 "longest edge is 1600 without stretching");
+            var svgPath = FileOf("晚霞.svg", VectorLake);
+            var vector = history.Add(new Entry(Clip.FromFiles([svgPath], "explorer"), snapshots: [new FileSnapshot(0, svgPath, VectorLake)]));
+            Send([vector.Id], current);
+            Check(Clipboard.GetImage().PixelWidth == 1600 && Clipboard.GetImage().PixelHeight == 933 &&
+                !Clipboard.ContainsFileDropList(), "SVG file pastes as rendered pixels");
+            File.Delete(svgPath);
+            var snapshotSequence = SystemClipboard.Sequence;
+            Fails<InvalidOperationException>(() => Send([vector.Id], current), "current SVG requires current file");
+            Check(snapshotSequence == SystemClipboard.Sequence, "missing files never replace the clipboard");
+            Send([vector.Id], saved);
+            Check(Clipboard.GetImage().PixelWidth == 1600, "explicit missing SVG snapshot paste");
+            Send([title.Id, vector.Id], saved);
+            var mixed = Clipboard.GetText(TextDataFormat.Html);
+            Check(mixed.Contains("data:image/png;base64,") && !mixed.Contains("<svg") && !mixed.Contains("image/svg+xml") && !mixed.Contains(root),
+                "no source code or file paths in rich SVG result");
             Clipboard.Clear();
         }
         finally { Directory.Delete(root, true); }

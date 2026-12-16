@@ -41,6 +41,28 @@ internal static class FileCapture
 
         var timer = Stopwatch.StartNew();
         var results = (Entry[])capture.Entries.Clone();
+        // A path can be accepted while its optional image representation
+        // is excluded. Decide before disk access and reuse per extension.
+        var allowed = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        var rules = settings.Rules.Where(r => r.Enabled && r.Field == ExclusionField.Format).ToArray();
+        bool CanRetain(string path)
+        {
+            if (rules.Length == 0) return true;
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+            if (allowed.TryGetValue(ext, out bool value)) return value;
+            string[] formats = ext switch
+            {
+                ".png" => ["PNG", "image/png"],
+                ".jpg" or ".jpeg" => ["JPEG", "JFIF", "image/jpeg", "image/jpg"],
+                ".gif" => ["GIF", "image/gif"],
+                ".bmp" => ["CF_BITMAP", "CF_DIB", "CF_DIBV5", "image/bmp"],
+                ".svg" => ["image/svg+xml", "image/svg", "SVG"],
+                _ => []
+            };
+            var pending = new CaptureInput("explorer", formats);
+            try { return allowed[ext] = formats.Length > 0 && !rules.Any(r => r.Matches(pending, [])); }
+            catch (TimeoutException) { return allowed[ext] = false; }
+        }
         for (int i = 0; i < results.Length && budget > 0 && timer.ElapsedMilliseconds < 1000; ++i)
         {
             var clip = results[i].Item;
@@ -51,7 +73,8 @@ internal static class FileCapture
                 if (FilePreview.Identify(paths[j]) != FileContent.Image) continue;
                 try
                 {
-                    int limit = (int)Math.Min(FileSnapshot.MaxImage, budget);
+                    if (!CanRetain(paths[j])) continue;
+                    int limit = (int)Math.Min(FileSnapshot.Vector(paths[j]) ? SvgDocument.Limit : FileSnapshot.MaxImage, budget);
                     var (data, _) = LocalFile.Read(paths[j], limit, false, default);
                     budget -= data.Length;
                     saved.Add(new FileSnapshot(j, paths[j], data));
