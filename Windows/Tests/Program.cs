@@ -38,6 +38,7 @@ internal static partial class Program
             CheckDatabaseSearch();
             CheckStorage(Path.Combine(temp, "storage"));
             CheckOutputs();
+            CheckFormatPreview();
             CheckExports(temp);
             CheckShortcuts(Path.Combine(temp, "keys"));
             CheckDelivery();

@@ -106,6 +106,7 @@ internal static partial class Program
         SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [8] = Pictures.AsDib(png) }, SystemClipboard.Sequence);
         Check(Read()?.Item.Width == 2, "native DIB");
         CheckRichClipboard(owner, Read, Write);
+        CheckInspectorClipboard(owner);
 
         foreach (string flag in new[] { "ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "Clipboard Viewer Ignore" })
         {
@@ -115,6 +116,11 @@ internal static partial class Program
                 [SystemClipboard.RegisterClipboardFormat(flag)] = new byte[4]
             }, SystemClipboard.Sequence);
             Check(Read() == null, "respect " + flag);
+            Fails<InvalidOperationException>(() =>
+            {
+                var index = SystemClipboard.Inspect(prefs);
+                SystemClipboard.InspectFormat(prefs, index, index.Formats.First(f => f.Id == 13));
+            }, "inspector respects " + flag);
         }
         Clipboard.SetText("WPF 双向测试\r\n123");
         Check(Read()?.Item.Text == "WPF 双向测试\r\n123", "capture WPF Unicode text");

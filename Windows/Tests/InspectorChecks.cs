@@ -1,0 +1,74 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using OpenClipboard.Core;
+using OpenClipboard.Platform;
+
+namespace OpenClipboard.Tests;
+
+internal static partial class Program
+{
+    private static void CheckFormatPreview()
+    {
+        var unicode = new ClipFormat(13, "CF_UNICODETEXT");
+        var longText = new string('里', 23999) + "🥝" + "suffix";
+        var display = FormatPreview.Create(unicode, Encoding.Unicode.GetBytes(longText));
+        Check(display.Text == new string('里', 23999) && display.Note != null, "split surrogate discarded");
+        Check(display.Hex.Split('\n').Length == 256 && display.Hex.Contains("0FF0  "), "bounded hex has ASCII and offsets");
+        var html = new ClipFormat(0xc000, "HTML Format");
+        var utf8 = FormatPreview.Create(html, Encoding.UTF8.GetBytes(new string('a', 47999) + "文"));
+        Check(utf8.Text == new string('a', 47999), "preview does not split a UTF-8 scalar");
+        var binary = FormatPreview.Create(new ClipFormat(0xcc10, "example"), [0, 1, 32, 65, 255]);
+        Check(binary.HexOnly && binary.Hex.StartsWith("0000  00 01 20 41 FF") && binary.Hex.EndsWith(".. A."), "binary representation");
+        var image = new ClipFormat(0xc000, "PNG");
+        Check(FormatPreview.Create(image, [1, 2, 3]).HexOnly, "malformed image falls back to bytes");
+        Check(FormatPreview.Create(image, Pixels(), FormatPreview.ImageLimit + 1UL).HexOnly, "large image prefix cannot be decoded");
+        Check(FormatPreview.Create(new ClipFormat(15, "CF_HDROP"), new byte[60]).HexOnly, "invalid DROPFILES offset");
+        Check(new uint[] { 2, 3, 9, 14, 0x80, 0x201, 0x310 }.All(id => !new ClipFormat(id, "object").Memory), "never lock GDI or private handles");
+        Fails<InvalidDataException>(() => FormatPreview.Create(html, []), "empty data");
+    }
+
+    private static void CheckInspectorClipboard(IntPtr owner)
+    {
+        var prefs = new Preferences { Paused = true };
+        var html = FormattedHtml("<strong>样例</strong>");
+        var rich = Entry.FromText("样例", "Chrome", html, Encoding.ASCII.GetBytes(@"{\rtf1 sample}"));
+        uint sequence = SystemClipboard.Write(owner, rich, SystemClipboard.Sequence);
+        var index = SystemClipboard.Inspect(prefs);
+        Check(index.Sequence == sequence && index.Source == Process.GetCurrentProcess().ProcessName &&
+            index.Formats.Any(f => f.Name == "HTML Format"), "enumerate without changing content during manual inspection");
+        FormatPreview Read(ClipboardIndex input, string name) =>
+            SystemClipboard.InspectFormat(prefs, input, input.Formats.First(f => f.Name == name));
+        Check(Read(index, "CF_UNICODETEXT").Text == "样例", "inspect Unicode without NUL padding");
+        Check(Read(index, "HTML Format").Text?.Contains("<strong>样例</strong>") == true, "HTML is displayed as source");
+        Check(Read(index, "Rich Text Format").Text == @"{\rtf1 sample}", "RTF as inert source");
+        Check(sequence == SystemClipboard.Sequence, "inspecting multiple formats is read-only");
+        var blocked = new Preferences { Exclusions = index.Source };
+        Fails<InvalidOperationException>(() => SystemClipboard.Inspect(blocked), "excluded app");
+        blocked = new Preferences { Rules = [new(ExclusionField.Format, Comparison.Exact, "HTML Format")] };
+        Fails<InvalidOperationException>(() => SystemClipboard.Inspect(blocked), "excluded native type");
+        blocked = new Preferences { Rules = [new(ExclusionField.Text, Comparison.Contains, "样例")] };
+        Fails<InvalidOperationException>(() => SystemClipboard.InspectFormat(blocked, index, index.Formats.First(f => f.Id == 13)), "excluded preview text");
+        Fails<OperationCanceledException>(() => SystemClipboard.InspectFormat(prefs, index, index.Formats[0], new CancellationToken(true)), "cancel a preview");
+        Fails<InvalidOperationException>(() => SystemClipboard.InspectFormat(prefs, index, new ClipFormat(13, "CF_UNICODETEXT")), "format must belong to snapshot");
+
+        var png = Pixels();
+        SystemClipboard.Write(owner, new Entry(Clip.FromImage(png, "paint"), png), sequence);
+        Fails<ClipboardChangedException>(() => Read(index, "CF_UNICODETEXT"), "old clipboard never previews a new item");
+        var picture = SystemClipboard.Inspect(prefs);
+        Check(Read(picture, "PNG").Picture?.PixelWidth == 2 && Read(picture, "CF_DIB").Picture?.PixelHeight == 1, "native PNG and DIB");
+        var files = new Entry(Clip.FromFiles([@"C:\not a file\猫.txt", @"Z:\not-loaded.png"], "explorer"));
+        SystemClipboard.Write(owner, files, SystemClipboard.Sequence);
+        Check(Read(SystemClipboard.Inspect(prefs), "CF_HDROP").Text == files.Item.Text, "file paths without probing the filesystem");
+        var custom = SystemClipboard.RegisterClipboardFormat("Open Clipboard Example");
+        SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [custom] = new byte[8200] }, SystemClipboard.Sequence);
+        var raw = Read(SystemClipboard.Inspect(prefs), "Open Clipboard Example");
+        Check(raw.HexOnly && raw.Hex.Split('\n').Length == 256 && raw.Size >= 8200, "unknown format reads bounded prefix");
+        Check(SystemClipboard.Describe(SystemClipboard.NativeFormats(rich)).Select(f => f.Name).SequenceEqual(
+            new[] { "HTML Format", "Rich Text Format", "CF_UNICODETEXT" }), "record formats match native clipboard");
+    }
+}

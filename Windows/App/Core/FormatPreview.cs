@@ -1,0 +1,170 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Media.Imaging;
+
+namespace OpenClipboard.Core;
+
+internal sealed class ClipFormat(uint id, string name)
+{
+    public uint Id { get; } = id;
+    public string Name { get; } = name;
+    public string Code => $"0x{Id:X4}";
+    public bool Image => Id is 8 or 17 || Name is "PNG" or "JFIF" or "image/png" or "image/jpeg";
+    public bool Files => Id == 15;
+    public bool Text => Id is 1 or 7 or 13 || Name is "HTML Format" or "Rich Text Format" or
+        "UniformResourceLocator" or "UniformResourceLocatorW" or "text/plain" or "text/html" or "text/uri-list";
+    // Only these predefined IDs and registered clipboard formats carry
+    // HGLOBAL data. Never treat a bitmap, GDI object or private handle as bytes.
+    public bool Memory => Id is 1 or 4 or 5 or 6 or 7 or 8 or 10 or 11 or 12 or 13 or 15 or 16 or 17 or >= 0xc000 and <= 0xffff;
+    public string Icon => Image ? "Image" : Files ? "Files" : Text ? "Text" : "Database";
+    public string Category => Image ? "图像" : Files ? "文件列表" : Id == 16 ? "区域设置" :
+        Name == "HTML Format" ? "HTML" : Name == "Rich Text Format" ? "RTF" :
+        Text ? "文本" : Memory ? "二进制" : "系统对象";
+    public string Label => Category + "  ·  " + Code;
+    public int Limit => Image ? FormatPreview.ImageLimit : Files || Text ? FormatPreview.TextLimit : FormatPreview.HexLimit;
+}
+
+internal sealed class FormatPreview
+{
+    public const int TextLimit = 48000, HexLimit = 4096, ImageLimit = 32 * 1024 * 1024;
+    public ClipFormat Format { get; }
+    public ulong Size { get; }
+    public string Hex { get; }
+    public string? Text { get; }
+    public BitmapSource? Picture { get; }
+    public string? Note { get; }
+    public bool HexOnly => Picture == null && Text == null;
+
+    private FormatPreview(ClipFormat format, ulong size, byte[] bytes, string? text, BitmapSource? picture, string? note)
+    {
+        Format = format;
+        Size = size;
+        Hex = Dump(bytes);
+        Text = text;
+        Picture = picture;
+        Note = note;
+    }
+
+    public static FormatPreview Create(ClipFormat format, byte[] data, ulong? allocation = null)
+    {
+        ulong size = allocation ?? (ulong)data.Length;
+        string? text = null, note = null;
+        BitmapSource? picture = null;
+        if (size == 0 || data.Length == 0) throw new InvalidDataException("这个格式没有可读取的数据。");
+        if (format.Image)
+        {
+            if (size > ImageLimit || size != (ulong)data.Length) note = "图片大于 32 MiB，仅显示十六进制摘录";
+            else
+            {
+                try
+                {
+                    byte[] bytes = data;
+                    if (format.Id is 8 or 17)
+                    {
+                        if (bytes.Length < 40) throw new InvalidDataException();
+                        CheckPixels(BitConverter.ToInt32(bytes, 4), Math.Abs((long)BitConverter.ToInt32(bytes, 8)));
+                        bytes = Pictures.DibToPng(bytes);
+                    }
+                    else
+                    {
+                        if (bytes.Length < 8 || !(bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71 ||
+                            bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255)) throw new InvalidDataException();
+                    }
+                    var (width, height) = Pictures.Dimensions(bytes);
+                    CheckPixels(width, height);
+                    picture = Pictures.Decode(bytes, 1600);
+                    note = $"{width:N0} × {height:N0} 像素" + (Math.Max(width, height) > 1600 ? "  ·  已缩小预览" : "");
+                }
+                catch (Exception e) when (e is InvalidDataException or NotSupportedException or FileFormatException or
+                    ArgumentException or COMException or OverflowException)
+                {
+                    note = "图片损坏、过大或不支持，仅显示十六进制摘录";
+                }
+            }
+        }
+        else if (format.Files || format.Text)
+        {
+            int limit = Math.Min(data.Length, TextLimit);
+            if (size > (ulong)limit) note = "仅显示前 48,000 字节";
+            if (format.Files) text = Paths(data, limit);
+            else
+            {
+                Encoding codec = format.Id switch
+                {
+                    13 => Encoding.Unicode,
+                    1 => Encoding.Default,
+                    7 => Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage),
+                    _ => format.Name switch
+                    {
+                        "UniformResourceLocatorW" => Encoding.Unicode,
+                        "UniformResourceLocator" or "Rich Text Format" => Encoding.Default,
+                        _ => Encoding.UTF8
+                    }
+                };
+                text = Decode(data, 0, limit, codec, size > (ulong)limit);
+                int end = text.IndexOf('\0');
+                if (end >= 0) text = text.Substring(0, end);
+                text = text.TrimStart('\uFEFF');
+            }
+            if (string.IsNullOrEmpty(text)) text = null;
+        }
+        else if (format.Id == 16 && data.Length >= 4)
+        {
+            int locale = BitConverter.ToInt32(data, 0);
+            try { text = CultureInfo.GetCultureInfo(locale).DisplayName + $"  ·  0x{locale:X4}"; }
+            catch (ArgumentException) { }
+        }
+        return new FormatPreview(format, size, data, text, picture, note);
+    }
+
+    private static void CheckPixels(long width, long height)
+    {
+        if (width <= 0 || height <= 0 || width > 32768 || height > 32768 || width * height > 16000000)
+            throw new InvalidDataException();
+    }
+
+    private static string Decode(byte[] input, int start, int count, Encoding codec, bool truncated)
+    {
+        var decoder = codec.GetDecoder();
+        var chars = new char[codec.GetMaxCharCount(count)];
+        // When the prefix ends mid-codepoint, discard the incomplete tail.
+        int written = decoder.GetChars(input, start, count, chars, 0, !truncated);
+        if (written > 0 && char.IsHighSurrogate(chars[written - 1])) written--;
+        return new string(chars, 0, written);
+    }
+
+    private static string? Paths(byte[] input, int limit)
+    {
+        if (limit < 20) return null;
+        int offset = BitConverter.ToInt32(input, 0);
+        if (offset < 20 || offset >= limit) return null;
+        bool wide = BitConverter.ToInt32(input, 16) != 0;
+        var paths = Decode(input, offset, limit - offset, wide ? Encoding.Unicode : Encoding.Default, true);
+        int end = paths.IndexOf("\0\0", StringComparison.Ordinal);
+        if (end >= 0) paths = paths.Substring(0, end);
+        return paths.TrimEnd('\0').Replace("\0", "\r\n");
+    }
+
+    private static string Dump(byte[] bytes)
+    {
+        int limit = Math.Min(bytes.Length, HexLimit);
+        var result = new StringBuilder();
+        for (int index = 0; index < limit; index += 16)
+        {
+            if (index > 0) result.Append("\r\n");
+            result.Append(index.ToString("X4", CultureInfo.InvariantCulture)).Append("  ");
+            for (int k = 0; k < 16; k++)
+            {
+                if (k == 8) result.Append(' ');
+                result.Append(index + k < limit ? bytes[index + k].ToString("X2", CultureInfo.InvariantCulture) : "  ").Append(' ');
+            }
+            result.Append(' ');
+            for (int k = index; k < Math.Min(index + 16, limit); k++)
+                result.Append(bytes[k] is >= 32 and <= 126 ? (char)bytes[k] : '.');
+        }
+        return result.ToString();
+    }
+}

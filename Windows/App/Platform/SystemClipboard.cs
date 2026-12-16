@@ -12,7 +12,7 @@ namespace OpenClipboard.Platform;
 
 internal sealed class ClipboardChangedException() : InvalidOperationException("剪贴板刚刚更新，请重新选择。");
 
-internal static class SystemClipboard
+internal static partial class SystemClipboard
 {
     private const uint UnicodeText = 13, DropFiles = 15, Dib = 8;
     private static readonly uint Png = RegisterClipboardFormat("PNG");
@@ -86,9 +86,11 @@ internal static class SystemClipboard
         return input.Filter(preferences);
     }
 
-    private static string[] FormatNames()
+    private static string[] FormatNames() => Array.ConvertAll(Formats(), f => f.Name);
+
+    private static ClipFormat[] Formats()
     {
-        var result = new List<string>();
+        var result = new List<ClipFormat>();
         uint id = 0;
         while ((id = EnumClipboardFormats(id)) != 0)
         {
@@ -107,7 +109,7 @@ internal static class SystemClipboard
                     throw new InvalidDataException("无法识别剪贴板格式，已跳过记录。");
                 name = buffer.ToString();
             }
-            result.Add(name ?? "CF_" + id);
+            result.Add(new ClipFormat(id, name ?? "CF_" + id));
         }
         return result.ToArray();
     }
@@ -171,14 +173,17 @@ internal static class SystemClipboard
         return paths;
     }
 
-    public static uint Write(IntPtr window, Entry entry, uint sequence, bool asText = false, Func<bool>? cancelled = null)
+    public static uint Write(IntPtr window, Entry entry, uint sequence, bool asText = false, Func<bool>? cancelled = null) =>
+        WriteFormats(window, NativeFormats(entry, asText, includeDib: true), sequence, cancelled);
+
+    internal static Dictionary<uint, byte[]> NativeFormats(Entry entry, bool asText = false, bool includeDib = false)
     {
         var item = entry.Item;
         var formats = new Dictionary<uint, byte[]>();
         if (entry.Image != null)
         {
             formats[Png] = entry.Image;
-            formats[Dib] = Pictures.AsDib(entry.Image);
+            if (includeDib) formats[Dib] = Pictures.AsDib(entry.Image);
         }
         else if (item.Kind == Kind.Files && !asText)
         {
@@ -199,7 +204,7 @@ internal static class SystemClipboard
             }
             formats[UnicodeText] = Encoding.Unicode.GetBytes(item.Text + "\0");
         }
-        return WriteFormats(window, formats, sequence, cancelled);
+        return formats;
     }
 
     internal static uint WriteText(IntPtr window, string text, uint sequence, Func<bool> cancelled)
