@@ -57,6 +57,8 @@ internal static class FileCapture
                 ".gif" => ["GIF", "image/gif"],
                 ".bmp" => ["CF_BITMAP", "CF_DIB", "CF_DIBV5", "image/bmp"],
                 ".svg" => SvgDocument.Formats,
+                ".tif" or ".tiff" => ["TIFF", "CF_TIFF", "image/tiff"],
+                ".ico" => Raster.IconNames,
                 _ => []
             };
             var pending = new CaptureInput("explorer", formats);

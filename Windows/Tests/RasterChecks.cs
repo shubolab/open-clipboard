@@ -93,7 +93,9 @@ internal static partial class Program
                 "normalize first frame after drop " + name);
             var inspect = SystemClipboard.InspectDrop(com);
             var offered = inspect.Formats.First(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-            Check(offered.Image && inspect.Read(offered).Picture?.PixelWidth == 2, "inspect drop " + name);
+            var preview = inspect.Read(offered);
+            Check(offered.Image && (kind == RasterKind.Tiff ? preview.Tiff?.Length == 2 :
+                preview.Picture?.PixelWidth == 2), "inspect drop " + name);
             var rule = RuleSuggestion.Images();
             Check(drop.Filter(new() { Rules = [rule] }).Match == rule.Id, "exclude image family " + name);
         }
@@ -156,8 +158,9 @@ internal static partial class Program
                 "image family in native clipboard " + name);
             var index = SystemClipboard.Inspect(new());
             var format = index.Formats.Single(f => f.Id == id);
-            Check(format.Image && SystemClipboard.InspectFormat(new(), index, format).Picture?.PixelWidth == 2,
-                "native inspect " + name);
+            var preview = SystemClipboard.InspectFormat(new(), index, format);
+            Check(format.Image && (kind == RasterKind.Tiff ? preview.Tiff?.Length == 2 :
+                preview.Picture?.PixelWidth == 2), "native inspect " + name);
         }
         uint alias = SystemClipboard.RegisterClipboardFormat("image/png");
         uint canonical = SystemClipboard.RegisterClipboardFormat("PNG");

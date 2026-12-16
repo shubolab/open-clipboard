@@ -7,7 +7,7 @@ using OpenClipboard.Core;
 
 namespace OpenClipboard.Platform;
 
-internal sealed class PdfFrame(int page, int pages, BitmapSource picture)
+internal sealed class PageFrame(int page, int pages, BitmapSource picture)
 {
     public int Page { get; } = page;
     public int Pages { get; } = pages;
@@ -32,12 +32,12 @@ internal static class PdfRenderer
         return (Dimension(width), Dimension(height));
     }
 
-    internal static async Task<PdfFrame> Render(byte[] bytes, int page, CancellationToken token)
+    internal static async Task<PageFrame> Render(byte[] bytes, int page, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (bytes.Length > PdfData.Limit) throw new InvalidDataException("PDF 超过 16 MiB 预览上限。");
         if (page < 0 || !PdfData.Header(bytes)) throw new InvalidDataException("无法识别 PDF 文件。");
         var (pages, picture) = await ArtworkProcess.ReadPage(bytes, page, token).ConfigureAwait(false);
-        return new PdfFrame(page, pages, picture);
+        return new PageFrame(page, pages, picture);
     }
 }

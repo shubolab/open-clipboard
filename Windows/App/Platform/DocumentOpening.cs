@@ -24,7 +24,7 @@ internal static class DocumentOpening
         {
             ".txt" or ".log" or ".md" or ".markdown" or ".json" or ".rtf" or ".pdf" or
             ".docx" or ".xlsx" or ".pptx" or ".odt" or ".ods" or ".odp" or
-            ".jpg" or ".jpeg" or ".png" or ".gif" or ".bmp" or ".tif" or ".tiff" or ".webp" or ".heic" or
+            ".jpg" or ".jpeg" or ".png" or ".gif" or ".bmp" or ".tif" or ".tiff" or ".ico" or ".webp" or ".heic" or
             ".wav" or ".mp3" or ".mp4" or ".flac" or ".m4a" or ".mov" or ".mkv" or ".webm" => extension,
             _ => null
         };

@@ -35,7 +35,7 @@ public partial class InspectorWindow : Window
     {
         this.panel = panel;
         InitializeComponent();
-        Pdf.Changed += UpdatePdf;
+        Pdf.Changed += UpdatePage;
         if (demo) Heading.Text = Title = "剪贴板查看器 · 示例空间";
         SizeChanged += (_, _) =>
         {
@@ -360,8 +360,8 @@ public partial class InspectorWindow : Window
         Body.HorizontalScrollBarVisibility = showBytes ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         Body.FontSize = showBytes ? 12 : 14;
         Body.Text = showBytes ? preview.Hex : preview.Text ?? "";
-        bool pdf = !showBytes && preview.PdfBytes != null;
-        Body.Visibility = Picture.Source != null || pdf ? Visibility.Collapsed : Visibility.Visible;
+        bool paged = !showBytes && preview.Paged;
+        Body.Visibility = Picture.Source != null || paged ? Visibility.Collapsed : Visibility.Visible;
         Body.ScrollToHome();
         DataSize.Text = $"{preview.Size:N0} 字节";
         string message = showBytes ? preview.Note != null && preview.HexOnly ? preview.Note :
@@ -369,28 +369,29 @@ public partial class InspectorWindow : Window
             preview.Note ?? preview.Format.Category;
         Caption.Text = DataSize.Text + "  ·  " + message;
         Caption.ToolTip = Caption.Text;
-        Copy.ToolTip = pdf ? "复制当前页图片  Ctrl+C" : "复制当前预览  Ctrl+C";
-        if (pdf)
+        Copy.ToolTip = paged ? "复制当前页图片  Ctrl+C" : "复制当前预览  Ctrl+C";
+        if (paged)
         {
-            Pdf.Open(preview.PdfBytes!);
-            UpdatePdf();
+            if (preview.Tiff != null) Pdf.Open(preview.Tiff);
+            else Pdf.Open(preview.PdfBytes!);
+            UpdatePage();
         }
         else Pdf.Visibility = Visibility.Collapsed;
         ShowActions();
         if (!stale) Status.Text = showBytes ? preview.HexOnly ? "Ctrl + C 复制字节摘录    ·    F5 刷新剪贴板" :
             "Ctrl + C 复制字节摘录    ·    Ctrl + H 恢复预览" :
             paths.Length > 0 ? "F4 快速查看    ·    Ctrl + C 复制路径    ·    Ctrl + H 切换字节" :
-            pdf ? "← → 翻页    ·    Ctrl + C 复制当前页图片    ·    Ctrl + H 切换字节" :
+            paged ? "← → 翻页    ·    Ctrl + C 复制当前页图片    ·    Ctrl + H 切换字节" :
             "Ctrl + C 复制预览    ·    Ctrl + H 切换字节    ·    F5 刷新剪贴板";
     }
 
-    private void UpdatePdf()
+    private void UpdatePage()
     {
-        if (showBytes || preview?.PdfBytes == null) return;
+        if (showBytes || preview?.Paged != true) return;
         var frame = Pdf.Current;
         if (frame == null) copying?.Cancel();
         Copy.IsEnabled = frame != null;
-        Caption.Text = DataSize.Text + "  ·  PDF" + (frame == null ? "" :
+        Caption.Text = DataSize.Text + "  ·  " + Pdf.FormatName.Text + (frame == null ? "" :
             $"  ·  {frame.Picture.PixelWidth:N0} × {frame.Picture.PixelHeight:N0} 像素");
         Caption.ToolTip = Caption.Text;
     }

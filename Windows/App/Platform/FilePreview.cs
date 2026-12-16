@@ -16,6 +16,7 @@ internal sealed class FilePreview
     internal const int TextLimit = 65536;
     private static readonly SemaphoreSlim Readers = new(2);
     public string? Text { get; private set; }
+    public TiffPages? Tiff { get; private set; }
     public byte[]? PdfBytes { get; private set; }
     public BitmapSource? Image { get; private set; }
     public long Size { get; private set; }
@@ -27,7 +28,7 @@ internal sealed class FilePreview
         return Path.GetExtension(path).ToLowerInvariant() switch
         {
             ".pdf" => FileContent.Pdf,
-            ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".svg" => FileContent.Image,
+            ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".svg" or ".tif" or ".tiff" or ".ico" => FileContent.Image,
             ".txt" or ".md" or ".markdown" or ".log" or ".csv" or ".tsv" or ".ini" or ".toml" or ".json" or
             ".yaml" or ".yml" or ".xml" or ".html" or ".htm" or ".css" or ".sql" or ".c" or ".h" or ".cpp" or
             ".cs" or ".java" or ".js" or ".ts" or ".jsx" or ".tsx" or ".go" or ".rs" or ".py" or ".rb" or
@@ -92,13 +93,18 @@ internal sealed class FilePreview
             };
         }
         string type = FileSnapshot.Identify(data);
+        if (type == "TIFF" && TiffPages.Multiple(data) is { } tiff)
+            return new FilePreview { Size = data.Length, Tiff = tiff, Description = $"TIFF  ·  {tiff.Length} 页" };
         if (type == "GIF") type += " 首帧";
-        var (width, height) = Pictures.Dimensions(data);
+        var (width, height) = Raster.Dimensions(data);
         token.ThrowIfCancellationRequested();
+        var image = Raster.Decode(data, Raster.Identify(data), 1600);
+        if (width != height && (image.PixelWidth > image.PixelHeight) != (width > height) &&
+            image.PixelWidth != image.PixelHeight) (width, height) = (height, width);
         return new FilePreview
         {
             Size = data.Length,
-            Image = Pictures.Decode(data, 1600),
+            Image = image,
             Description = $"{type}  ·  {width} × {height}"
         };
     }

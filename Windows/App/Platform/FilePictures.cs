@@ -76,7 +76,9 @@ internal static class FilePictures
                     {
                         var kind = Raster.Identify(data);
                         if (!Matches(paths[i], kind)) throw new InvalidDataException();
-                        var (width, height) = Pictures.Dimensions(data);
+                        var (width, height) = Raster.Dimensions(data);
+                        if (kind == RasterKind.Tiff && TiffPages.Count(data) != 1)
+                            throw new InvalidOperationException($"第 {number} 个文件是多页 TIFF，请先在预览中选择并复制当前页。");
                         if ((long)width * height > MaxPixels || Animated(data, kind))
                             throw new InvalidDataException();
                         pixels += (long)width * height;
@@ -111,6 +113,7 @@ internal static class FilePictures
     {
         ".png" => kind == RasterKind.Png, ".jpg" or ".jpeg" => kind == RasterKind.Jpeg,
         ".gif" => kind == RasterKind.Gif, ".bmp" => kind == RasterKind.Bmp,
+        ".ico" => kind == RasterKind.Ico, ".tif" or ".tiff" => kind == RasterKind.Tiff,
         _ => false
     };
 

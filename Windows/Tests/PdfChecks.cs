@@ -54,7 +54,7 @@ internal static partial class Program
     private static void CheckPdfRendering()
     {
         var bytes = SamplePdf();
-        PdfFrame Render(byte[] data, int page, CancellationToken token = default) =>
+        PageFrame Render(byte[] data, int page, CancellationToken token = default) =>
             PdfRenderer.Render(data, page, token).GetAwaiter().GetResult();
         Fails<InvalidDataException>(() => Render([1, 2, 3], 0), "reject invalid document signature");
         Fails<InvalidDataException>(() => Render(new byte[PdfData.Limit + 1], 0), "preview document size limit");

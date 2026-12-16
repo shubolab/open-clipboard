@@ -9,7 +9,7 @@ namespace OpenClipboard.UI;
 
 public partial class DetailPage
 {
-    internal PdfView? Pdf { get; private set; }
+    internal DocumentPages? Pdf { get; private set; }
     private int firstPage;
     private CancellationTokenSource? documentRead, pageCopy;
 
@@ -18,7 +18,7 @@ public partial class DetailPage
         firstPage = page;
         Body.Visibility = Visibility.Collapsed;
         PdfCard.Visibility = Visibility.Visible;
-        Pdf = new PdfView();
+        Pdf = new DocumentPages();
         Length.Text = "PDF  ·  " + DatabaseRow.Size(item.Cost);
         Export.ToolTip = "保存原始 PDF  Ctrl+S";
         Commit.ToolTip = CopyRecord.ToolTip = "复制整份 PDF";

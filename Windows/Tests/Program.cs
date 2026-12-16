@@ -128,6 +128,7 @@ internal static partial class Program
             }
             CheckRasters();
             CheckIcons();
+            CheckTiffFiles(Path.Combine(temp, "tiff-files"));
             if (args.Contains("--raster"))
             {
                 Console.WriteLine($"PASS native images ({checks} assertions)");

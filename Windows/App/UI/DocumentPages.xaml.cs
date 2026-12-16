@@ -2,23 +2,26 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using OpenClipboard.Core;
 using System.Windows.Input;
 using OpenClipboard.Platform;
 
 namespace OpenClipboard.UI;
 
-public partial class PdfView : UserControl
+public partial class DocumentPages : UserControl
 {
     private byte[]? document;
     private int pages;
+    private bool tiff;
     private CancellationTokenSource? request;
-    internal PdfFrame? Current { get; private set; }
+    internal PageFrame? Current { get; private set; }
     internal int Position { get; private set; }
     internal event Action? Changed;
-    internal event Action<PdfFrame>? CopyRequested;
+    internal event Action<PageFrame>? CopyRequested;
 
-    public PdfView()
+    public DocumentPages()
     {
         InitializeComponent();
         Unloaded += (_, _) => Reset();
@@ -36,13 +39,21 @@ public partial class PdfView : UserControl
         Visibility = Visibility.Collapsed;
     }
 
-    internal void Open(byte[] bytes, int page = 0)
+    internal void Open(byte[] bytes, int page = 0) => Open(bytes, page, 0);
+    internal void Open(TiffPages images, int page = 0) => Open(images.Bytes, page, images.Length);
+
+    private void Open(byte[] bytes, int page, int count)
     {
         Visibility = Visibility.Visible;
-        if (document == bytes) return;
+        if (document == bytes && tiff == (count != 0)) return;
         document = bytes;
-        pages = 0;
-        ShowPage(Math.Max(0, page));
+        pages = count;
+        tiff = count != 0;
+        string type = FormatName.Text = tiff ? "TIFF" : "PDF";
+        AutomationProperties.SetName(PageImage, type + " 当前页");
+        AutomationProperties.SetName(Previous, "上一页 " + type);
+        AutomationProperties.SetName(Next, "下一页 " + type);
+        ShowPage(Math.Max(0, pages > 0 ? Math.Min(page, pages - 1) : page));
     }
 
     internal bool Handle(Key key, bool repeat, bool arrows)
@@ -74,7 +85,15 @@ public partial class PdfView : UserControl
         UpdateButtons();
         try
         {
-            var result = await PdfRenderer.Render(document, index, source.Token);
+            PageFrame result;
+            if (tiff)
+            {
+                var frame = await ArtworkProcess.ReadPage(document, index, source.Token, tiff: true);
+                if (request != source) return;
+                if (frame.Pages != pages) throw new InvalidDataException("TIFF 页数不匹配。");
+                result = new PageFrame(index, frame.Pages, frame.Picture);
+            }
+            else result = await PdfRenderer.Render(document, index, source.Token);
             if (request != source) return;
             pages = result.Pages;
             Current = result;
@@ -87,7 +106,7 @@ public partial class PdfView : UserControl
             if (request != source) return;
             Progress.Visibility = Visibility.Collapsed;
             Retry.Visibility = Visibility.Visible;
-            Explanation.Text = error is InvalidDataException ? error.Message : "PDF 预览暂不可用。";
+            Explanation.Text = error is InvalidDataException ? error.Message : FormatName.Text + " 预览暂不可用。";
         }
         finally
         {

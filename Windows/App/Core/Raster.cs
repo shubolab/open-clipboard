@@ -48,7 +48,9 @@ internal static class Raster
 
     internal static (int Width, int Height) Dimensions(byte[] bytes)
     {
-        if (Identify(bytes) != RasterKind.Ico) return Pictures.Dimensions(bytes);
+        var kind = Identify(bytes);
+        if (kind == RasterKind.Tiff) TiffPages.Count(bytes);
+        if (kind != RasterKind.Ico) return Pictures.Dimensions(bytes);
         var icon = IconImage.Select(bytes);
         return (icon.Width, icon.Height);
     }
@@ -71,6 +73,7 @@ internal static class Raster
 
     internal static BitmapSource Decode(byte[] bytes, RasterKind kind, int edge = 0)
     {
+        if (kind == RasterKind.Tiff) TiffPages.Count(bytes);
         if (kind == RasterKind.Ico) return IconImage.Select(bytes).Decode(bytes);
         var image = Pictures.Decode(bytes, edge);
         if (kind is not (RasterKind.Jpeg or RasterKind.Tiff)) return image;

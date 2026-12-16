@@ -8,7 +8,7 @@ using System.Windows.Media.Imaging;
 
 namespace OpenClipboard.Core;
 
-// PDF and SVG workers receive only a bounded document through an anonymous
+// PDF, SVG and TIFF workers receive only a bounded document through an anonymous
 // pipe. Never pass a filename, a URL, or a clipboard reference to the worker.
 internal static class ArtworkProcess
 {
@@ -16,10 +16,15 @@ internal static class ArtworkProcess
     internal const int MaxFrame = Edge * Edge * 4 + 65536;
     private static readonly SemaphoreSlim Slots = new(2);
 
-    internal static async Task<(int Pages, BitmapSource Picture)> ReadPage(byte[] bytes, int page, CancellationToken token)
+    private enum Worker { PDF, SVG, TIFF }
+
+    internal static async Task<(int Pages, BitmapSource Picture)> ReadPage(byte[] bytes, int page, CancellationToken token,
+        bool tiff = false)
     {
+        if (tiff && (page is < 0 or >= TiffPages.MaxPages || bytes.Length is < 8 or > FormatPreview.ImageLimit))
+            throw new InvalidDataException("TIFF 页码或文件大小无效。");
         await Slots.WaitAsync(token).ConfigureAwait(false);
-        try { return await Task.Run(() => Run(bytes, page, false, token), token).ConfigureAwait(false); }
+        try { return await Task.Run(() => Run(bytes, page, tiff ? Worker.TIFF : Worker.PDF, token), token).ConfigureAwait(false); }
         finally { Slots.Release(); }
     }
 
@@ -29,17 +34,18 @@ internal static class ArtworkProcess
         token.ThrowIfCancellationRequested();
         if (bytes.Length is 0 or > SvgDocument.Limit) throw SvgDocument.Invalid();
         Slots.Wait(token);
-        try { return Run(bytes, 0, true, token).Picture; }
+        try { return Run(bytes, 0, Worker.SVG, token).Picture; }
         finally { Slots.Release(); }
     }
 
-    private static (int Pages, BitmapSource Picture) Run(byte[] bytes, int page, bool svg, CancellationToken token)
+    private static (int Pages, BitmapSource Picture) Run(byte[] bytes, int page, Worker kind, CancellationToken token)
     {
-        string kind = svg ? "SVG" : "PDF";
+        bool svg = kind == Worker.SVG;
+        string mode = kind switch { Worker.SVG => "--svg-image", Worker.TIFF => "--tiff-page", _ => "--pdf-page" };
         var file = typeof(ArtworkProcess).Assembly.Location;
         using var child = new Process
         {
-            StartInfo = new ProcessStartInfo(file, svg ? "--svg-image" : "--pdf-page")
+            StartInfo = new ProcessStartInfo(file, mode)
             {
                 WorkingDirectory = Path.GetDirectoryName(file), UseShellExecute = false,
                 CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
@@ -67,7 +73,7 @@ internal static class ArtworkProcess
             using var reader = new BinaryReader(child.StandardOutput.BaseStream);
             int pages = reader.ReadInt32();
             int length = reader.ReadInt32();
-            if (pages <= page || svg && pages != 1 || length is < 8 or > MaxFrame)
+            if (pages <= page || svg && pages != 1 || kind == Worker.TIFF && pages > TiffPages.MaxPages || length is < 8 or > MaxFrame)
                 throw new InvalidDataException($"Invalid {kind} frame header {pages} pages, {length} bytes.");
             byte[] png = reader.ReadBytes(length);
             if (!child.WaitForExit(3000)) throw new InvalidDataException($"{kind} worker did not exit.");
@@ -84,6 +90,7 @@ internal static class ArtworkProcess
             token.ThrowIfCancellationRequested();
             throw new InvalidDataException(timeout.IsCancellationRequested ? $"{kind} 渲染超时，请重试。" :
                 svg ? "无法显示此 SVG，请使用自包含的简单静态图形。" :
+                kind == Worker.TIFF ? "无法显示此 TIFF 页，图像可能已损坏或超过 1,600 万像素。" :
                 "无法显示此页，PDF 可能已加密、损坏或不受支持。", e);
         }
         finally { Stop(); }

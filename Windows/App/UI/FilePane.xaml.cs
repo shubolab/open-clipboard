@@ -20,7 +20,7 @@ public partial class FilePane : UserControl
     private int startPage;
     private readonly bool inspecting;
     internal event Action? PreviewChanged;
-    private string pdfInfo = "";
+    private string pageInfo = "";
     internal bool EnabledForGroup { get; private set; }
 
     private MainWindow? panel;
@@ -39,7 +39,7 @@ public partial class FilePane : UserControl
         Pdf.Changed += () =>
         {
             copy?.Cancel();
-            Status("", pdfInfo);
+            Status("", pageInfo);
         };
         EnabledForGroup = enabled;
         SnapshotOnly = snapshotOnly;
@@ -170,10 +170,11 @@ public partial class FilePane : UserControl
                 prefix + result.Description.Substring(result.Description.LastIndexOf('·') + 1).Trim();
             Status("", compact, summary);
             Picture.Source = result.Image;
-            if (result.PdfBytes != null)
+            if (result.PdfBytes != null || result.Tiff != null)
             {
-                pdfInfo = "PgUp / PgDn 翻页  ·  " + DatabaseRow.Size(result.Size);
-                Pdf.Open(result.PdfBytes, startPage);
+                pageInfo = prefix + "PgUp / PgDn 翻页  ·  " + DatabaseRow.Size(result.Size);
+                if (result.Tiff != null) Pdf.Open(result.Tiff, startPage);
+                else Pdf.Open(result.PdfBytes!, startPage);
                 startPage = 0;
             }
             if (result.Text != null)
@@ -202,14 +203,14 @@ public partial class FilePane : UserControl
         }
     }
 
-    private async void CopyPage(PdfFrame frame)
+    private async void CopyPage(PageFrame frame)
     {
         if (copy != null || panel == null || Pdf.Current != frame) return;
         using var source = copy = new CancellationTokenSource();
         try
         {
             await panel.CopyInspection(frame.Picture, "", source.Token);
-            if (!source.IsCancellationRequested) Status("", $"第 {frame.Page + 1} 页已复制为图片", pdfInfo);
+            if (!source.IsCancellationRequested) Status("", $"第 {frame.Page + 1} 页已复制为图片", pageInfo);
         }
         catch (Exception error)
         {

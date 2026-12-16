@@ -46,9 +46,11 @@ internal sealed class FormatPreview
     public BitmapSource? Picture { get; }
     public string? WebAddress { get; private set; }
     public string[] FilePaths { get; private set; } = [];
+    internal TiffPages? Tiff { get; private set; }
+    internal bool Paged => PdfBytes != null || Tiff != null;
     public byte[]? PdfBytes { get; private set; }
     public string? Note { get; }
-    public bool HexOnly => Picture == null && Text == null && PdfBytes == null;
+    public bool HexOnly => Picture == null && Text == null && !Paged;
 
     private FormatPreview(ClipFormat format, ulong size, byte[] bytes, string? text, BitmapSource? picture, string? note)
     {
@@ -106,6 +108,8 @@ internal sealed class FormatPreview
                         bytes = Pictures.DibToPng(bytes);
                     }
                     else if (Raster.Identify(bytes) != format.RasterType) throw new InvalidDataException();
+                    if (format.RasterType == RasterKind.Tiff && TiffPages.Multiple(bytes) is { } tiff)
+                        return new FormatPreview(format, size, data, null, null, "TIFF") { Tiff = tiff };
                     var (width, height) = Raster.Dimensions(bytes);
                     CheckPixels(width, height);
                     picture = Raster.Decode(bytes, format.RasterType, 1600);

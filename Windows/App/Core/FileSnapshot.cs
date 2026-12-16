@@ -31,7 +31,7 @@ internal sealed class FileSnapshot
         {
             Format = Identify(bytes);
             if (!Matches(path)) throw Invalid();
-            Pictures.Dimensions(bytes);
+            Raster.Dimensions(bytes);
         }
         Slot = new FileSlot(index, bytes.Length);
         Bytes = bytes;
@@ -39,12 +39,18 @@ internal sealed class FileSnapshot
 
     internal static bool Vector(string path) => path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase);
 
-    private bool Matches(string path) => path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) ||
-        Format == "JPEG" && path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase);
+    internal static bool Extended(string path) =>
+        path.EndsWith(".tiff", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".tif", StringComparison.OrdinalIgnoreCase) ||
+        path.EndsWith(".ico", StringComparison.OrdinalIgnoreCase);
+
+    internal bool Matches(string path) => path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) ||
+        Format == "JPEG" && path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase) ||
+        Format == "TIFF" && path.EndsWith(".tif", StringComparison.OrdinalIgnoreCase);
 
     public static string Identify(byte[] data) => Raster.Identify(data) switch
     {
         RasterKind.Png => "PNG", RasterKind.Jpeg => "JPEG", RasterKind.Bmp => "BMP", RasterKind.Gif => "GIF",
+        RasterKind.Tiff => "TIFF", RasterKind.Ico => "ICO",
         _ => throw new InvalidDataException("无法识别图片内容。")
     };
 
