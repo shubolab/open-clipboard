@@ -138,6 +138,18 @@ public partial class MainWindow
         if (writing || loading || exiting) return;
         copyOnly |= standalone;
         ids ??= SelectionFor(row);
+        if (!copyOnly && ids.Length > 1 && format == null && CanPastePictures && target != null && row.Clip.Kind == Kind.Image)
+        {
+            // Keep the exact versions the user saw, including the ordered
+            // selection captured before a double-click collapsed the rows.
+            var byId = List.Items.Cast<Row>().ToDictionary(r => r.Clip.Id, r => r.Clip);
+            var pictures = ids.Select(id => byId.TryGetValue(id, out var item) ? item : null).OfType<Clip>().ToArray();
+            if (pictures.Length == ids.Length && pictures.All(c => c.Kind == Kind.Image))
+            {
+                _ = PasteImages(pictures, target);
+                return;
+            }
+        }
         _ = WriteSelection(ids, SystemClipboard.Sequence, copyOnly ? null : target,
             copyOnly, row.Clip.Editable && (ids.Length > 1 || row.Clip.HasFormatting) && (asText ?? preferences.PlainText), format);
     }
@@ -186,16 +198,7 @@ public partial class MainWindow
             }
             else if (!copyOnly && (destination != null || !Topmost))
             {
-                // Hand off while the panel still has permission to return focus.
-                // Detach only for our own Hide. Reopening cancels pending input.
-                handingOff = !direct;
-                var delivery = destination?.Deliver(handle, result.written, automatic, token, direct);
-                if (!direct && !Topmost)
-                {
-                    pending = null;
-                    Dismiss(ids);
-                    pending = cancellation;
-                }
+                var delivery = Handoff(destination, result.written, automatic, cancellation, ids, direct);
                 var outcome = delivery == null ? PasteOutcome.Unknown : await delivery;
                 if (delivery != null) diagnostics.Delivery(outcome);
                 bool delivered = outcome is PasteOutcome.Manual or PasteOutcome.Sent;
@@ -457,6 +460,7 @@ public partial class MainWindow
             bool images = rows.All(r => r.Clip.Kind == Kind.Image);
             if (images)
             {
+                if (CanPastePictures) Add($"逐张粘贴至 {TargetName} · {rows.Length:N0} 张", "Confirm", "Enter");
                 Add("选择图片标记…", "Edit", "Ctrl+E");
                 Add($"保存 {rows.Length:N0} 张图片…", "Save", "Ctrl+S");
             }

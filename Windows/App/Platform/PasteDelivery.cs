@@ -7,6 +7,17 @@ namespace OpenClipboard.Platform;
 internal enum PasteOutcome { Unknown, Sent, Manual, Cancelled, Stale, FocusChanged, Timeout, SendFailed }
 internal enum PasteFocus { None, Panel, Destination, Other }
 
+// A series hands foreground to the destination just once. Later images
+// require uninterrupted focus and a fresh input stamp after each Ctrl+V.
+internal interface IPasteTarget
+{
+    bool CanStart(IntPtr panel);
+    Func<bool> TrackInput();
+    Task WaitBetweenChecks(CancellationToken token);
+    Task<PasteOutcome> Deliver(IntPtr panel, uint sequence, bool automatic, CancellationToken token,
+        bool direct = false, Func<bool>? uninterrupted = null);
+}
+
 internal interface IPasteEvents
 {
     bool IsCurrent { get; }

@@ -14,6 +14,15 @@ internal sealed partial class History
             current.Select(c => c.Digest).SequenceEqual(expected.Select(c => c.Digest));
     }
 
+    internal Entry PictureForPaste(Clip expected)
+    {
+        var entry = Get(expected.Id);
+        if (entry.Item.Kind != Kind.Image || entry.Item.Digest != expected.Digest ||
+            entry.Image == null || !expected.MatchesImage(entry.Image))
+            throw new InvalidDataException("图片已改变，请重新选择。");
+        return entry;
+    }
+
     private Clip EditableImage(long id, string expected)
     {
         var current = Find(items, id);

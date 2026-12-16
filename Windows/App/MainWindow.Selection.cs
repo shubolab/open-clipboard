@@ -64,7 +64,8 @@ public partial class MainWindow
         Count.Text = Multiple ? $"已选 {List.SelectedItems.Count:N0}" : $"{List.Items.Count:N0} 条";
         bool images = Multiple && selectedImages == List.SelectedItems.Count;
         bool mixed = Multiple && !images && (selectedImages + selectedDocuments > 0 || selectedFiles > 0 && selectedFiles != List.SelectedItems.Count);
-        Count.ToolTip = images ? "按显示顺序保存或拖出" :
+        Count.ToolTip = images && CanPastePictures ? "按显示顺序逐张粘贴，间隔约一秒" :
+            images ? "按显示顺序保存或拖出" :
             mixed && selectedImages + selectedDocuments == List.SelectedItems.Count ? "图片和 PDF 可按显示顺序一起拖出" :
             mixed ? "多种类型的记录可以一起整理" :
             Multiple && selectedFiles > 0 ? "按显示顺序取用文件。可在右键菜单选择完整路径。" :
@@ -72,6 +73,7 @@ public partial class MainWindow
         ImageTools.Visibility = images ? Visibility.Visible : Visibility.Collapsed;
         MixedTools.Visibility = mixed ? Visibility.Visible : Visibility.Collapsed;
         TakeTools.Visibility = images || mixed ? Visibility.Collapsed : Visibility.Visible;
+        FitFooter();
     }
 
     private void ChooseImageClicked(object sender, RoutedEventArgs e)

@@ -219,6 +219,15 @@
                     <TextBlock Text="保存图片" VerticalAlignment="Center" Margin="5,0,0,0" FontSize="12"/>
                   </StackPanel>
                 </Button>
+                <Button x:Name="PastePictures" Style="{StaticResource Flat}" Click="PastePicturesClicked" Height="30"
+                        Margin="4,0,0,0" Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}"
+                        Padding="8,0" Visibility="Collapsed" AutomationProperties.AcceleratorKey="Enter">
+                  <StackPanel Orientation="Horizontal">
+                    <ui:Symbol Kind="Return" Width="15" Height="15" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="PicturesVerb" Text="逐张粘贴" MaxWidth="118" TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" FontSize="12"/>
+                  </StackPanel>
+                </Button>
               </StackPanel>
               <Button x:Name="MixedTools" Style="{StaticResource Flat}" Click="OrganizeClicked" Height="30" DockPanel.Dock="Right" Visibility="Collapsed"
                       Content="整理到分组  Ctrl+M" FontSize="12"/>

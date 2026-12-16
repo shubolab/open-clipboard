@@ -463,6 +463,7 @@ public partial class MainWindow : Window
         string? destination = CanPaste ? TargetName : null;
         ConfirmVerb.Text = destination == null ? "复制" : "粘贴至 " + destination;
         ConfirmVerb.ToolTip = destination == null ? "复制到剪贴板" : ConfirmVerb.Text;
+        FitFooter();
         if (Page.Content is DetailPage detail) detail.SetDestination(destination);
         if (Topmost) StayButton.SetResourceReference(BackgroundProperty, "AccentSoft"); else StayButton.ClearValue(BackgroundProperty);
         StayButton.SetResourceReference(ForegroundProperty, Topmost ? "Accent" : "Secondary");
@@ -480,7 +481,7 @@ public partial class MainWindow : Window
         }
         else if (show || Activity.Visibility == Visibility.Visible)
         {
-            Activity.Text = reading > 0 ? "正在读取剪贴板…" : writing ? "正在加载条目…" :
+            Activity.Text = reading > 0 ? "正在读取剪贴板…" : writing ? pasteProgress ?? "正在加载条目…" :
                 Search.Text.Trim().Length > 0 ? "正在搜索…" : "正在加载历史…";
             Activity.Visibility = Visibility.Visible;
         }

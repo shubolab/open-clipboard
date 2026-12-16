@@ -153,7 +153,7 @@ internal sealed class Desktop : IDisposable
         return name.ToString() is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "WorkerW" or "Progman" or "#32768");
     }
 
-    internal sealed class Destination
+    internal sealed class Destination : IPasteTarget
     {
         public IntPtr Handle { get; }
         private readonly uint process, thread;
@@ -181,16 +181,38 @@ internal sealed class Desktop : IDisposable
         internal bool StillFocused => Foreground == Handle && Available &&
             (control == IntPtr.Zero || FocusedControl(thread) == control);
 
-        public Task<PasteOutcome> Deliver(IntPtr panel, uint sequence, bool automatic, CancellationToken token, bool direct = false) =>
-            PasteDelivery.Complete(new Events(this, panel, sequence, direct), automatic, token);
+        public bool CanStart(IntPtr panel) => Foreground == panel && Available;
 
-        private sealed class Events(Destination target, IntPtr panel, uint sequence, bool direct) : IPasteEvents
+        // Compare timestamps for equality only. GetLastInputInfo can go
+        // backwards, and two fields in a browser can share a single HWND.
+        private static uint? InputStamp()
+        {
+            var info = new LastInput { size = Marshal.SizeOf(typeof(LastInput)) };
+            return GetLastInputInfo(ref info) ? info.time : null;
+        }
+
+        public Func<bool> TrackInput()
+        {
+            IntPtr focus = FocusedControl(thread);
+            uint? input = InputStamp();
+            return () => input.HasValue && focus != IntPtr.Zero && input == InputStamp()
+                && StillFocused && focus == FocusedControl(thread);
+        }
+
+        public Task WaitBetweenChecks(CancellationToken token) => Task.Delay(40, token);
+
+        public Task<PasteOutcome> Deliver(IntPtr panel, uint sequence, bool automatic, CancellationToken token,
+            bool direct = false, Func<bool>? uninterrupted = null) =>
+            PasteDelivery.Complete(new Events(this, panel, sequence, direct, uninterrupted), automatic, token);
+
+        private sealed class Events(Destination target, IntPtr panel, uint sequence, bool direct, Func<bool>? uninterrupted) : IPasteEvents
         {
             public bool IsCurrent => target.Available && SystemClipboard.OwnedBy(panel) && SystemClipboard.Sequence == sequence;
             public PasteFocus Focus
             {
                 get
                 {
+                    if (uninterrupted?.Invoke() == false) return PasteFocus.Other;
                     IntPtr current = Foreground;
                     if (current == IntPtr.Zero) return PasteFocus.None;
                     if (current == panel) return direct ? PasteFocus.Other : PasteFocus.Panel;
@@ -205,11 +227,14 @@ internal sealed class Desktop : IDisposable
             public bool Send()
             {
                 var keys = new[] { Key(0x11), Key(0x56), Key(0x56, true), Key(0x11, true) };
-                return IsCurrent && target.StillFocused &&
+                return IsCurrent && target.StillFocused && uninterrupted?.Invoke() != false &&
                     SendInput((uint)keys.Length, keys, Marshal.SizeOf(typeof(Input))) == keys.Length;
             }
         }
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput { public int size; public uint time; }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct GuiThreadInfo
@@ -252,6 +277,7 @@ internal sealed class Desktop : IDisposable
     [DllImport("user32")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32")] private static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32")] private static extern bool IsIconic(IntPtr window);
+    [DllImport("user32")] private static extern bool GetLastInputInfo(ref LastInput info);
     [DllImport("user32")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int size);
     [DllImport("user32")] internal static extern bool SetForegroundWindow(IntPtr window);

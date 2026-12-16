@@ -138,6 +138,14 @@ public partial class MainWindow
     {
         var narrow = ResultsSurface.ActualWidth < 410;
         ChooseHint.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
-        ChooseImage.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        bool series = ImageTools.Visibility == Visibility.Visible && CanPastePictures;
+        ChooseImage.Visibility = narrow || series && ResultsSurface.ActualWidth < 586 ? Visibility.Collapsed : Visibility.Visible;
+        SavePictures.Visibility = series && ResultsSurface.ActualWidth < 500 ? Visibility.Collapsed : Visibility.Visible;
+        PastePictures.Visibility = series ? Visibility.Visible : Visibility.Collapsed;
+        if (!series) return;
+        string label = "逐张粘贴至 " + TargetName;
+        PicturesVerb.Text = label;
+        PastePictures.ToolTip = label + "  Enter\n每张间隔约一秒。重新呼出历史、复制或操作鼠标键盘会停止。";
+        System.Windows.Automation.AutomationProperties.SetName(PastePictures, label);
     }
 }
