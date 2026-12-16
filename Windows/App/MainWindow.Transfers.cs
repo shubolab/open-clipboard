@@ -31,14 +31,17 @@ public partial class MainWindow
         return result.counts.ToString();
     }
 
-    internal static async Task<string?> Present(FrameworkElement workspace, ContentControl host, TransferSheet sheet)
+    internal static Task<string?> Present(FrameworkElement workspace, ContentControl host, TransferSheet sheet) =>
+        Present(workspace, host, sheet, sheet.Completion);
+
+    internal static async Task<T> Present<T>(FrameworkElement workspace, ContentControl host, UserControl sheet, Task<T> completion)
     {
         if (host.Content != null) throw new InvalidOperationException("请先完成当前操作。");
         var focus = Keyboard.FocusedElement;
         workspace.IsEnabled = false;
         host.Content = sheet;
         host.Visibility = Visibility.Visible;
-        try { return await sheet.Completion; }
+        try { return await completion; }
         finally
         {
             host.Visibility = Visibility.Collapsed;

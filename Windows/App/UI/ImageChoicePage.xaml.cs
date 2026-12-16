@@ -10,7 +10,7 @@ using OpenClipboard.Core;
 
 namespace OpenClipboard.UI;
 
-public partial class ImageChoiceWindow : Window
+public partial class ImageChoicePage : UserControl, ISheet
 {
     private readonly Row[] rows;
     private readonly Func<Core.Clip, Task<BitmapSource>> load;
@@ -20,16 +20,28 @@ public partial class ImageChoiceWindow : Window
     internal Row? Choice { get; private set; }
     internal bool Ready { get; private set; }
 
-    internal ImageChoiceWindow(Row[] rows, Func<Core.Clip, Task<BitmapSource>> load)
+    private readonly TaskCompletionSource<Row?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal Task<Row?> Completion => completion.Task;
+
+    internal ImageChoicePage(Row[] rows, Func<Core.Clip, Task<BitmapSource>> load)
     {
         this.rows = rows;
         this.load = load;
         InitializeComponent();
-        var area = SystemParameters.WorkArea;
-        Width = Math.Min(Width, area.Width - 24);
-        Height = Math.Min(Height, area.Height - 24);
-        Loaded += (_, _) => ShowAt(0);
-        Closed += (_, _) => { closed = true; Preview.Source = null; };
+        Loaded += (_, _) =>
+        {
+            if (Window.GetWindow(this)?.IsActive == true) Surface.Focus();
+            ShowAt(0);
+        };
+        Unloaded += (_, _) => RequestCancel();
+    }
+
+    void ISheet.RequestCancel() => RequestCancel();
+    private void RequestCancel()
+    {
+        closed = true;
+        Preview.Source = null;
+        completion.TrySetResult(Choice);
     }
 
     private void ShowAt(int index)
@@ -121,15 +133,15 @@ public partial class ImageChoiceWindow : Window
         if (closed || !Choose.IsEnabled) return;
         if (!Ready) { acceptAfterLoad = true; return; }
         Choice = rows[Index];
-        Close();
+        RequestCancel();
     }
 
     private void PreviousClicked(object sender, RoutedEventArgs e) => ShowAt(Index - 1);
     private void NextClicked(object sender, RoutedEventArgs e) => ShowAt(Index + 1);
-    private void CancelClicked(object sender, RoutedEventArgs e) => Close();
+    private void CancelClicked(object sender, RoutedEventArgs e) => RequestCancel();
     private void ConfirmClicked(object sender, RoutedEventArgs e) => Confirm();
 
-    private void OnKey(object sender, KeyEventArgs e)
+    internal void HandleKey(KeyEventArgs e)
     {
         if (Keyboard.Modifiers != ModifierKeys.None) return;
         if (e.Key == Key.Left) ShowAt(Index - 1);
@@ -137,7 +149,7 @@ public partial class ImageChoiceWindow : Window
         else if (e.Key == Key.Home) ShowAt(0);
         else if (e.Key == Key.End) ShowAt(rows.Length - 1);
         else if (e.Key == Key.Enter) { if (!e.IsRepeat) Confirm(); }
-        else if (e.Key == Key.Escape) Close();
+        else if (e.Key == Key.Escape) RequestCancel();
         else return;
         e.Handled = true;
     }

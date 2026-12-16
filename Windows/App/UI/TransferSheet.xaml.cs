@@ -19,7 +19,12 @@ internal sealed class TransferPlan(string summary, string detail, string hint, s
     public Func<CancellationToken, Task<string>> Commit { get; } = commit;
 }
 
-public partial class TransferSheet : UserControl
+internal interface ISheet
+{
+    void RequestCancel();
+}
+
+public partial class TransferSheet : UserControl, ISheet
 {
     private readonly CancellationTokenSource cancellation = new();
     private readonly TaskCompletionSource<string?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -84,6 +89,8 @@ public partial class TransferSheet : UserControl
         }
         ImageStrip.Visibility = Visibility.Visible;
     }
+
+    void ISheet.RequestCancel() => RequestCancel();
 
     internal void RequestCancel()
     {

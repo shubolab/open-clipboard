@@ -52,7 +52,7 @@ public partial class DatabaseWindow : Window
         undoTimer.Tick += (_, _) => { removed = null; undoTimer.Stop(); RefreshActions(); };
         Closing += (_, e) =>
         {
-            if (TransferHost.Content is TransferSheet sheet && !Dispatcher.HasShutdownStarted)
+            if (TransferHost.Content is ISheet sheet && !Dispatcher.HasShutdownStarted)
             {
                 e.Cancel = true;
                 sheet.RequestCancel();
@@ -76,7 +76,7 @@ public partial class DatabaseWindow : Window
         undoTimer.Stop();
         pending?.Cancel();
         copying?.Cancel();
-        if (TransferHost.Content is TransferSheet sheet) sheet.RequestCancel();
+        if (TransferHost.Content is ISheet sheet) sheet.RequestCancel();
         removed = null;
     }
 

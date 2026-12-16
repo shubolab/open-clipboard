@@ -222,7 +222,7 @@ public partial class MainWindow : Window
 
     private void OnShortcut(GlobalAction action)
     {
-        if ((markup != null || imageChoice != null) && action == GlobalAction.History) { ActivateEditor(); return; }
+        if (markup != null && action == GlobalAction.History) { ActivateEditor(); return; }
         if (exiting || choosingFile || menuOpen) return;
         if (Page.Content is ShortcutPage { Recording: true } listener && IsActive)
         {
@@ -309,8 +309,8 @@ public partial class MainWindow : Window
 
     private void Dismiss(long[]? confirmed = null)
     {
-        if (TransferHost.Content is TransferSheet sheet) { sheet.RequestCancel(); return; }
-        if (inspector?.TransferHost.Content is TransferSheet raw) { raw.RequestCancel(); return; }
+        if (TransferHost.Content is ISheet sheet) { sheet.RequestCancel(); return; }
+        if (inspector?.TransferHost.Content is ISheet raw) { raw.RequestCancel(); return; }
         if (!MayDiscard()) return;
         if (IsVisible) RememberView(confirmed);
         countWork?.Cancel();
@@ -345,16 +345,15 @@ public partial class MainWindow : Window
 
     internal async void Exit()
     {
-        imageChoice?.Close();
         if (markup != null)
         {
             var editor = markup;
             editor.Close();
             if (editor.IsVisible) return;
         }
-        if (TransferHost.Content is TransferSheet sheet) { sheet.RequestCancel(); return; }
-        if (database?.TransferHost.Content is TransferSheet dataSheet) { dataSheet.RequestCancel(); return; }
-        if (inspector?.TransferHost.Content is TransferSheet inspectorSheet) { inspectorSheet.RequestCancel(); return; }
+        if (TransferHost.Content is ISheet sheet) { sheet.RequestCancel(); return; }
+        if (database?.TransferHost.Content is ISheet dataSheet) { dataSheet.RequestCancel(); return; }
+        if (inspector?.TransferHost.Content is ISheet inspectorSheet) { inspectorSheet.RequestCancel(); return; }
         if (requestingExit || !MayDiscard()) return;
         requestingExit = true;
         try

@@ -9,9 +9,8 @@ namespace OpenClipboard;
 public partial class MainWindow
 {
     private MarkupWindow? markup;
-    private ImageChoiceWindow? imageChoice;
 
-    internal void ChoosePicture(Row[] rows, Window owner)
+    internal async void ChoosePicture(Row[] rows, Window owner)
     {
         if (exiting || choosingFile || Busy || writing || rows.Length < 2) return;
         if (rows.Any(r => r.Clip.Kind != Kind.Image))
@@ -25,15 +24,13 @@ public partial class MainWindow
         Row? choice = null;
         try
         {
-            var view = imageChoice = new ImageChoiceWindow(rows, LoadPicture)
-            {
-                Owner = owner, Topmost = Topmost || owner.Topmost || previews.Count > 0
-            };
-            view.ShowDialog();
-            choice = view.Choice;
+            var view = new ImageChoicePage(rows, LoadPicture);
+            choice = owner is DatabaseWindow data
+                ? await Present(data.Workspace, data.TransferHost, view, view.Completion)
+                : await Present(Workspace, TransferHost, view, view.Completion);
         }
         catch (Exception error) { ReportExport(owner, FailureMessage(error)); }
-        finally { imageChoice = null; choosingFile = false; }
+        finally { choosingFile = false; }
         if (choice != null && owner.IsVisible) EditImage(choice, owner);
     }
 
@@ -69,10 +66,9 @@ public partial class MainWindow
 
     private bool ActivateEditor()
     {
-        Window? active = (Window?)imageChoice ?? markup;
-        if (active == null) return false;
-        if (active.WindowState == WindowState.Minimized) active.WindowState = WindowState.Normal;
-        active.Activate();
+        if (markup == null) return false;
+        if (markup.WindowState == WindowState.Minimized) markup.WindowState = WindowState.Normal;
+        markup.Activate();
         return true;
     }
 }
