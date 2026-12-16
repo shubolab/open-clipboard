@@ -12,6 +12,9 @@ public sealed class Symbol : Control
     private static readonly Dictionary<string, Geometry> Icons = new()
     {
         ["Search"] = Icon("M17 10 A7 7 0 1 1 3 10 A7 7 0 1 1 17 10 M15 15 L21 21"),
+        ["Database"] = Icon("M3 6 C3 1.5 21 1.5 21 6 C21 10.5 3 10.5 3 6 V18 C3 22.5 21 22.5 21 18 V6 M3 12 C3 16.5 21 16.5 21 12"),
+        ["Minimize"] = Icon("M4 12 H20"),
+        ["Maximize"] = Icon("M5 4 H19 Q20 4 20 5 V19 Q20 20 19 20 H5 Q4 20 4 19 V5 Q4 4 5 4 Z"),
         ["Close"] = Icon("M5 5 L19 19 M19 5 L5 19"),
         ["Add"] = Icon("M12 4 V20 M4 12 H20"),
         ["Save"] = Icon("M12 3 V16 M6 10 L12 16 L18 10 M4 15 V19 Q4 21 6 21 H18 Q20 21 20 19 V15"),

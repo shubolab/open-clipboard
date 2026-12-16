@@ -40,6 +40,7 @@ public partial class MainWindow
     private void ApplySnapshot(Clip[] currentItems, ClipGroup[] currentGroups)
     {
         items = currentItems;
+        database?.Update(currentItems, currentGroups);
         if (groups == currentGroups) return;
         groups = currentGroups;
         filter = ActiveGroup.Key;
@@ -80,6 +81,7 @@ public partial class MainWindow
                 return;
             }
             items = snapshot;
+            database?.Update(items, groups);
             ++revision;
             if (IsVisible) Refresh(!Multiple && List.SelectedIndex <= 0 ? null : SelectedId);
             if (manual) Notice("已保存到历史记录");
@@ -120,6 +122,7 @@ public partial class MainWindow
             });
             if (exiting) return;
             items = result.Items;
+            database?.Update(items, groups);
             if (token.IsCancellationRequested) return;
             if (!copyOnly && (destination != null || !Topmost))
             {
@@ -482,6 +485,7 @@ public partial class MainWindow
         { CancelSelection(); pending?.Cancel(); Search.Focus(); Search.SelectAll(); }
         else if (ctrl && key == Key.OemComma) Settings();
         else if (ctrl && key == Key.N) Detail(null, true);
+        else if (ctrl && key == Key.D) { if (!e.IsRepeat) ShowDatabase(ActiveGroup.Key); }
         else if (ctrl && key == Key.I) { if (!e.IsRepeat) _ = ImportText(this, ActiveGroup); }
         else if (ctrlShift && key == Key.N) EditGroup(null, false);
         else if (ctrl && key == Key.J) PickGroup();

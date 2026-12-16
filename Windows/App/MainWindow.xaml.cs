@@ -141,6 +141,7 @@ public partial class MainWindow : Window
                 var snapshot = await worker.Run(() => history.Prune(DateTime.UtcNow) ? history.Items : null);
                 if (exiting || snapshot == null) return;
                 items = snapshot;
+                database?.Update(items, groups);
                 if (IsVisible) Refresh(SelectedId);
             }
             catch (Exception error) { ShowFailure(error); }
@@ -158,7 +159,7 @@ public partial class MainWindow : Window
         };
         tray = new Tray(Dispatcher, () => Open(fromTray: true), () => Toggle(false),
             () => { Open(); if (!inEditor) Settings(); }, TogglePause,
-            () => Capture(SystemClipboard.Sequence, true), Exit);
+            () => Capture(SystemClipboard.Sequence, true), () => ShowDatabase(), Exit);
         UpdateStatus();
     }
 
@@ -184,6 +185,7 @@ public partial class MainWindow : Window
     internal void Disconnect()
     {
         exiting = true;
+        database?.Stop();
         pending?.Cancel();
         searchToken?.Cancel();
         desktop?.Dispose();
@@ -212,7 +214,7 @@ public partial class MainWindow : Window
     internal void Open(bool rememberTarget = false, bool fromTray = false)
     {
         if (exiting) return;
-        if (choosingFile) { if (TransferHost.Content != null) Activate(); return; }
+        if (choosingFile) { if (TransferHost.Content != null) Activate(); else database?.ActivateTransfer(); return; }
         pending?.Cancel();
         transient = rememberTarget || fromTray;
         var previous = Desktop.Foreground;

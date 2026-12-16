@@ -250,6 +250,7 @@ internal static partial class Program
             "title search leaves body unchanged");
         panel.Search.Clear();
         CheckGroupUi(panel, history, Render);
+        CheckDatabaseUi(panel, history, screenshots);
         panel.Hide();
         panel.Disconnect();
         panel.Close();
@@ -291,6 +292,7 @@ internal static partial class Program
         };
         panel.Show();
         WaitFor(() => panel.List.Items.Count == 298, "load history asynchronously");
+        CheckLargeDatabase(panel, history);
         panel.SwitchView(ViewMode.Grid);
         WaitFor(() => panel.List.IsHitTestVisible && panel.List.Items.Count == 298, "large virtualized grid");
         panel.UpdateLayout();

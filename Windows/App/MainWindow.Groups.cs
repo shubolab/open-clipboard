@@ -81,6 +81,7 @@ public partial class MainWindow
         Command(menu, "逐行导入文本…", async () => await ImportText(this, ActiveGroup), "Ctrl+I");
         menu.Items.Add(new Separator());
         Command(menu, "查找分组…", () => PickGroup(), "Ctrl+J");
+        Command(menu, "数据库视图", () => ShowDatabase(ActiveGroup.Key), "Ctrl+D");
         if (ClipGroup.Defaults().Any(d => groups.All(g => g.Key != d.Key)))
             Command(menu, "恢复缺少的默认分组", async () =>
             {
@@ -104,8 +105,14 @@ public partial class MainWindow
 
     private void TabMenu(Button anchor, ClipGroup group)
     {
-        if (group.Key == Filter.All) { QuickGroups(anchor); return; }
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+        Command(menu, "在数据库中查看", () => ShowDatabase(group.Key), "Ctrl+D");
+        if (group.Key == Filter.All)
+        {
+            Command(menu, "查找分组…", () => PickGroup(), "Ctrl+J");
+            OpenPopup(menu);
+            return;
+        }
         Command(menu, group.SystemGroup ? "修改名称" : "编辑分组", () => EditGroup(group, group.Smart));
         if (group.CanAdd)
         {

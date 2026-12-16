@@ -14,13 +14,14 @@ internal sealed class Tray : IDisposable
     private readonly ToolStripMenuItem pause = new("暂停记录");
 
     public Tray(Dispatcher dispatcher, Action open, Action toggle, Action settings, Action record,
-        Action saveCurrent, Action exit)
+        Action saveCurrent, Action database, Action exit)
     {
         icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         show.Click += (_, _) => dispatcher.BeginInvoke(open);
         pause.Click += (_, _) => dispatcher.BeginInvoke(record);
         menu.ShowImageMargin = false;
         menu.Items.Add(show);
+        menu.Items.Add("数据库视图", null, (_, _) => dispatcher.BeginInvoke(database));
         menu.Items.Add("保存当前剪贴板", null, (_, _) => dispatcher.BeginInvoke(saveCurrent));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(pause);

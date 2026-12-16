@@ -1,0 +1,274 @@
+using System;
+using System.ComponentModel;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using OpenClipboard.Core;
+
+namespace OpenClipboard.UI;
+
+public partial class DatabaseWindow : Window
+{
+    private static readonly string[] Modes = ["记录 ID", "文本", "内容或来源"];
+    private static readonly string[] Hints = ["输入部分编号，或用 #12、id:12 精确查找", "查找一段连续的正文", "搜索标题、内容、文件名或来源应用"];
+    private readonly MainWindow panel;
+    private Core.Clip[] items;
+    private ClipGroup[] groups;
+    private string scope;
+    private SearchBy by;
+    private Column column = Column.Copied;
+    private bool descending = true, loading, busy, closed;
+    private CancellationTokenSource? pending, copying;
+    private DatabaseRow? Selected => Table.SelectedItems.Count == 1 ? Table.SelectedItem as DatabaseRow : null;
+    private readonly DispatcherTimer notes = new() { Interval = TimeSpan.FromSeconds(4) };
+    private readonly DispatcherTimer undoTimer = new() { Interval = TimeSpan.FromSeconds(12) };
+    private long[]? confirming;
+    private Removal? removed;
+    private string? notice;
+    private bool Ready => !loading && !busy && !closed && TransferHost.Content == null;
+    internal bool Searching => loading;
+    internal bool Working => busy;
+    private bool Previewing => Inspector.Visibility == Visibility.Visible;
+
+    internal DatabaseWindow(MainWindow panel, Core.Clip[] items, ClipGroup[] groups, string key, bool demo)
+    {
+        this.panel = panel;
+        this.items = items;
+        this.groups = groups;
+        scope = key;
+        InitializeComponent();
+        if (demo) Heading.Text = Title = "剪贴板数据库 · 示例空间";
+        var area = SystemParameters.WorkArea;
+        Width = Math.Min(Width, area.Width - 20);
+        Height = Math.Min(Height, area.Height - 20);
+        Hint.Text = Hints[0];
+        notes.Tick += (_, _) => ClearNotice();
+        undoTimer.Tick += (_, _) => { removed = null; undoTimer.Stop(); RefreshActions(); };
+        Closing += (_, e) =>
+        {
+            if (TransferHost.Content is TransferSheet sheet && !Dispatcher.HasShutdownStarted)
+            {
+                e.Cancel = true;
+                sheet.RequestCancel();
+            }
+        };
+        Closed += (_, _) => Stop();
+        Loaded += (_, _) => { Update(items, groups); Search.Focus(); };
+        Deactivated += (_, _) => copying?.Cancel();
+    }
+
+    internal void ActivateTransfer()
+    {
+        if (TransferHost.Content != null && IsVisible) Activate();
+    }
+
+    internal void Stop()
+    {
+        if (closed) return;
+        closed = true;
+        notes.Stop();
+        undoTimer.Stop();
+        pending?.Cancel();
+        copying?.Cancel();
+        if (TransferHost.Content is TransferSheet sheet) sheet.RequestCancel();
+        removed = null;
+    }
+
+    internal void Update(Core.Clip[] current, ClipGroup[] plan)
+    {
+        if (closed) return;
+        items = current;
+        groups = plan;
+        if (scope != DatabaseQuery.Hidden && !groups.Any(g => g.Key == scope)) scope = Filter.All;
+        Query(true);
+    }
+
+    internal void SetScope(string key)
+    {
+        if (!groups.Any(g => g.Key == key) && key != DatabaseQuery.Hidden) key = Filter.All;
+        scope = key;
+        Search.Clear();
+        Query(false);
+    }
+
+    internal void SetMode(SearchBy mode)
+    {
+        by = mode;
+        ModeName.Text = Modes[(int)mode];
+        Hint.Text = Hints[(int)mode];
+        Query(false);
+        Search.Focus();
+        Search.SelectAll();
+    }
+
+    private void SearchChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        Hint.Visibility = Search.Text == "" ? Visibility.Visible : Visibility.Collapsed;
+        Reset.Visibility = Search.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+        Query(false);
+    }
+
+    private void ClearClicked(object sender, RoutedEventArgs e) { Search.Clear(); Search.Focus(); }
+
+    private async void Query(bool preserve)
+    {
+        if (closed) return;
+        pending?.Cancel();
+        copying?.Cancel();
+        confirming = null;
+        if (!preserve) { HidePreview(); ClearNotice(); }
+        var cancellation = pending = new CancellationTokenSource();
+        var token = cancellation.Token;
+        string key = scope, text = Search.Text;
+        var mode = by;
+        var sort = column;
+        bool reverse = descending;
+        var source = items;
+        var plan = groups;
+        var ids = preserve ? Table.SelectedItems.Cast<DatabaseRow>().Select(r => r.Id).ToArray() : [];
+        var previewId = Previewing ? Selected?.Id : null;
+        loading = true;
+        Table.IsHitTestVisible = false;
+        ScopeName.Text = scope == Filter.All ? "全部记录" : scope == DatabaseQuery.Hidden ? "首页已隐藏" :
+            groups.First(g => g.Key == scope).Name;
+        Scope.ToolTip = ScopeName.Text;
+        RefreshActions();
+        try
+        {
+            if (text != "" && !preserve) await Task.Delay(65, token);
+            var result = await Task.Run(() => DatabaseQuery.Find(source, plan, key, text, mode, sort, reverse, token), token);
+            if (token.IsCancellationRequested || closed) return;
+            Table.ItemsSource = result;
+            // DataGrid resets indicators whenever the source collection changes.
+            foreach (var header in Table.Columns)
+                header.SortDirection = header.SortMemberPath != sort.ToString() ? null :
+                    reverse ? ListSortDirection.Descending : ListSortDirection.Ascending;
+            if (ids.Length != 0)
+            {
+                var lookup = result.ToDictionary(r => r.Id);
+                // Restoring a partial selection after a deletion can make the
+                // next batch command target the wrong set. Require a fresh pick.
+                if (ids.All(lookup.ContainsKey))
+                {
+                    foreach (var id in ids) Table.SelectedItems.Add(lookup[id]);
+                    Table.ScrollIntoView(lookup[ids[0]]);
+                    if (previewId == Selected?.Id && previewId.HasValue) ShowPreview();
+                }
+            }
+            if (Selected == null) HidePreview();
+            Totals.Text = $"匹配 {result.Length:N0} 条   /   全库 {source.Length:N0} 条    ·    内容 {DatabaseRow.Size(source.Sum(c => (long)c.Cost))}";
+            Empty.Visibility = result.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            EmptyText.Text = source.Length == 0 ? "还没有剪贴记录" : "没有匹配的记录";
+            EmptyHint.Text = source.Length == 0 ? "复制一些内容，或从右上角导入" : "试试其他关键词或切换分组";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            if (cancellation == pending) { Table.ItemsSource = null; Failure(error); }
+        }
+        finally
+        {
+            if (cancellation == pending)
+            {
+                pending = null;
+                Table.IsHitTestVisible = true;
+                loading = false;
+                RefreshActions();
+            }
+            cancellation.Dispose();
+        }
+    }
+
+    private void Sort(object sender, DataGridSortingEventArgs e)
+    {
+        e.Handled = true;
+        if (!Ready || !Enum.TryParse(e.Column.SortMemberPath, out Column next)) return;
+        descending = next == column ? !descending : next == Column.Copied;
+        column = next;
+        Query(true);
+    }
+
+    private void SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        confirming = null;
+        copying?.Cancel();
+        if (loading) return;
+        if (Selected == null) HidePreview();
+        else if (Previewing) ShowPreview();
+        ClearNotice();
+    }
+
+    private void TitleDrag(object sender, MouseButtonEventArgs e)
+    {
+        if (ParentOf<Button>(e.OriginalSource) != null) return;
+        if (e.ClickCount == 2) ToggleSize();
+        else if (e.LeftButton == MouseButtonState.Pressed) DragMove();
+    }
+
+    private static T? ParentOf<T>(object source) where T : DependencyObject
+    {
+        var node = source as DependencyObject;
+        while (node != null && node is not T)
+            node = node is Visual ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
+        return node as T;
+    }
+
+    private void ToggleSize() => WindowState = WindowState == WindowState.Normal ? WindowState.Maximized : WindowState.Normal;
+    private void MinimizeClicked(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void MaximizeClicked(object sender, RoutedEventArgs e) => ToggleSize();
+    private void CloseClicked(object sender, RoutedEventArgs e) => Close();
+
+    private static ContextMenu Menu(Button owner) => new() { PlacementTarget = owner, Placement = PlacementMode.Bottom };
+    private static void Option(ContextMenu menu, string title, Action command, string hint = "", bool danger = false)
+    {
+        var item = new MenuItem { Header = new TextBlock { Text = title, MaxWidth = 280, TextTrimming = TextTrimming.CharacterEllipsis }, InputGestureText = hint };
+        if (danger) item.SetResourceReference(ForegroundProperty, "Danger");
+        item.Click += (_, _) => command();
+        menu.Items.Add(item);
+    }
+
+    private void ScopeClicked(object sender, RoutedEventArgs e)
+    {
+        var menu = Menu(Scope);
+        Option(menu, "全部记录", () => SetScope(Filter.All), scope == Filter.All ? "✓" : "");
+        Option(menu, "首页已隐藏", () => SetScope(DatabaseQuery.Hidden), scope == DatabaseQuery.Hidden ? "✓" : "");
+        menu.Items.Add(new Separator());
+        foreach (var group in groups.Where(g => g.Key != Filter.All))
+            Option(menu, group.Name, () => SetScope(group.Key), scope == group.Key ? "✓" : group.Smart ? "智能" : "");
+        menu.IsOpen = true;
+    }
+
+    private void ModeClicked(object sender, RoutedEventArgs e)
+    {
+        var menu = Menu(Mode);
+        foreach (SearchBy mode in Enum.GetValues(typeof(SearchBy)))
+            Option(menu, Modes[(int)mode], () => SetMode(mode), by == mode ? "✓" : "");
+        menu.IsOpen = true;
+    }
+
+    private void ImportClicked(object sender, RoutedEventArgs e)
+    {
+        var menu = Menu(Import);
+        Option(menu, "逐行导入文本…", Lines, "Ctrl+I");
+        Option(menu, "导入本机归档…", async () => { if (await panel.ImportArchive(this) is string result) Notice(result); });
+        menu.IsOpen = true;
+    }
+
+    private async void Lines()
+    {
+        var destination = groups.FirstOrDefault(g => g.Key == scope) ?? groups.First(g => g.Key == Filter.All);
+        if (await panel.ImportText(this, destination) is string result) Notice(result);
+    }
+
+    private async void ExportClicked(object sender, RoutedEventArgs e)
+    {
+        if (await panel.ExportArchive(this) is string result) Notice(result);
+    }
+}

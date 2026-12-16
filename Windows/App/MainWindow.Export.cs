@@ -15,7 +15,7 @@ public partial class MainWindow
 {
     private bool choosingFile;
 
-    private async void ExportItem(Row row)
+    internal async void ExportItem(Row row, Window? owner = null)
     {
         if (choosingFile || Busy || writing || exiting) return;
         pending?.Cancel();
@@ -32,13 +32,18 @@ public partial class MainWindow
         choosingFile = true;
         try
         {
-            if (dialog.ShowDialog(this) != true) return;
+            if (dialog.ShowDialog(owner ?? this) != true) return;
             string destination = dialog.FileName;
             bool existing = File.Exists(destination);
             var entry = await worker.Run(() => history.Get(row.Clip.Id));
             if (entry.Item.Digest != row.Clip.Digest) throw new InvalidOperationException("内容已变化，请重新选择。");
             await Task.Run(() => Exports.Save(entry, destination, existing));
-            if (!exiting) Notice(picture ? "已保存 PNG 图片" : "已保存 UTF-8 文本");
+            if (!exiting)
+            {
+                var text = picture ? "已保存 PNG 图片" : "已保存 UTF-8 文本";
+                if (owner is DatabaseWindow data) data.Notice(text);
+                else Notice(text);
+            }
         }
         catch (UnauthorizedAccessException) { Notice("无法写入，请选择其他位置。"); }
         catch (Exception error) { ShowFailure(error); }

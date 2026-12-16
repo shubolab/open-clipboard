@@ -1,0 +1,253 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using OpenClipboard.Core;
+using OpenClipboard.Platform;
+
+namespace OpenClipboard.UI;
+
+public partial class DatabaseWindow
+{
+    private DatabaseRow[] Chosen()
+    {
+        var ids = new HashSet<long>(Table.SelectedItems.Cast<DatabaseRow>().Select(r => r.Id));
+        return Table.Items.Cast<DatabaseRow>().Where(r => ids.Contains(r.Id)).ToArray();
+    }
+
+    internal void Notice(string text)
+    {
+        if (closed) return;
+        notes.Stop();
+        notice = text;
+        notes.Start();
+        RefreshActions();
+    }
+
+    private void ClearNotice()
+    {
+        notes.Stop();
+        notice = null;
+        RefreshActions();
+    }
+
+    private void Failure(Exception error)
+    {
+        if (error is OperationCanceledException) return;
+        Notice(error is InvalidOperationException or IOException or InvalidDataException ? error.Message : "操作未完成，请稍后重试。");
+    }
+
+    private void RefreshActions()
+    {
+        int count = Table.SelectedItems.Count;
+        Eye.IsEnabled = Ready && count == 1;
+        Pin.IsEnabled = Membership.IsEnabled = Delete.IsEnabled = Ready && count > 0;
+        Import.IsEnabled = Export.IsEnabled = !busy;
+        Pin.ToolTip = count > 0 && Table.SelectedItems.Cast<DatabaseRow>().All(r => r.Clip.Pinned) ?
+            "取消置顶  Ctrl+P" : "置顶  Ctrl+P";
+        bool confirm = confirming != null;
+        Status.Text = confirm ? $"从数据库和所有分组中删除 {confirming!.Length:N0} 条记录？" :
+            notice ?? (busy ? "正在保存…" : loading ? "正在检索…" : count == 0 ?
+            "按 Ctrl 或 Shift 多选    ·    空格预览    ·    Ctrl + F 搜索" :
+            $"已选 {count:N0} 条    ·    {DatabaseRow.Size(Table.SelectedItems.Cast<DatabaseRow>().Sum(r => (long)r.Clip.Cost))}");
+        Status.ToolTip = Status.Text;
+        Dismiss.Visibility = confirm ? Visibility.Visible : Visibility.Collapsed;
+        Action.Visibility = confirm || removed != null ? Visibility.Visible : Visibility.Collapsed;
+        Action.Content = confirm ? "确认删除" : "撤销删除";
+        Action.SetResourceReference(Control.BackgroundProperty, confirm ? "DangerBg" : "AccentSoft");
+        Action.SetResourceReference(Control.ForegroundProperty, confirm ? "Danger" : "Accent");
+        Action.IsEnabled = Ready;
+        FooterHint.Visibility = Action.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async Task Change(Func<History, string> action)
+    {
+        if (!Ready) return;
+        busy = true;
+        confirming = null;
+        ClearNotice();
+        try { Notice(await panel.ModifyLibrary(action)); }
+        catch (Exception error) { Failure(error); }
+        finally { busy = false; RefreshActions(); }
+    }
+
+    private void RequestDelete()
+    {
+        if (!Ready || Table.SelectedItems.Count == 0) return;
+        if (Table.SelectedItems.Count > 10000) { Notice("一次最多删除 10,000 条。"); return; }
+        confirming = Chosen().Select(r => r.Id).ToArray();
+        RefreshActions();
+    }
+
+    private async void ActionClicked(object sender, RoutedEventArgs e)
+    {
+        if (!Ready) return;
+        if (confirming != null)
+        {
+            var ids = confirming;
+            confirming = null;
+            if (!ids.SequenceEqual(Chosen().Select(r => r.Id))) { RefreshActions(); return; }
+            Removal? batch = null;
+            await Change(h =>
+            {
+                batch = h.Remove(ids, false);
+                return $"已从数据库删除 {ids.Length:N0} 条记录";
+            });
+            if (batch == null || closed) return;
+            removed = batch;
+            undoTimer.Stop();
+            undoTimer.Start();
+            RefreshActions();
+        }
+        else if (removed != null)
+        {
+            var batch = removed;
+            await Change(h => $"已恢复 {h.Undo(batch):N0} 条记录");
+            removed = null;
+            undoTimer.Stop();
+            RefreshActions();
+        }
+    }
+
+    private void CancelDelete(object sender, RoutedEventArgs e)
+    {
+        confirming = null;
+        RefreshActions();
+        Table.Focus();
+    }
+
+    private async void SetMembership(string? key)
+    {
+        if (!Ready || Table.SelectedItems.Count == 0) return;
+        var ids = Chosen().Select(r => r.Id).ToArray();
+        await Change(h =>
+        {
+            bool added = h.SetMembership(ids, key);
+            if (key == null) return $"已清除 {ids.Length:N0} 条记录的分组和置顶";
+            return $"已{(key == Filter.Pinned ? added ? "置顶" : "取消置顶" : added ? "加入分组" : "移出分组")} {ids.Length:N0} 条";
+        });
+    }
+
+    private async void RestoreHome()
+    {
+        var ids = Chosen().Where(r => r.Clip.Hidden).Select(r => r.Id).ToArray();
+        if (ids.Length == 0) return;
+        await Change(h => { h.Reveal(ids); return $"已在首页显示 {ids.Length:N0} 条"; });
+    }
+
+    private void PinClicked(object sender, RoutedEventArgs e) => SetMembership(Filter.Pinned);
+    private void DeleteClicked(object sender, RoutedEventArgs e) => RequestDelete();
+    private void MembersClicked(object sender, RoutedEventArgs e)
+    {
+        if (!Ready || Table.SelectedItems.Count == 0) return;
+        var selected = Chosen();
+        var menu = Menu(Membership);
+        void Checked(Action action)
+        {
+            if (Ready && selected.SequenceEqual(Chosen())) action();
+        }
+        foreach (var group in groups.Where(g => g.CanAdd))
+        {
+            int n = selected.Count(r => group.Matches(r.Clip, DateTime.Now));
+            Option(menu, group.Name, () => Checked(() => SetMembership(group.Key)),
+                n == 0 ? "" : n == selected.Length ? "✓" : $"{n} / {selected.Length}");
+        }
+        menu.Items.Add(new Separator());
+        Option(menu, "无", () => Checked(() => SetMembership(null)));
+        menu.IsOpen = true;
+    }
+
+    private void PrepareMenu(object sender, MouseButtonEventArgs e)
+    {
+        if (!Ready || ParentOf<DataGridRow>(e.OriginalSource)?.Item is not DatabaseRow row) return;
+        if (!Table.SelectedItems.Contains(row)) Table.SelectedItem = row;
+        e.Handled = true;
+    }
+
+    private void RightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (ParentOf<DataGridRow>(e.OriginalSource) == null) return;
+        e.Handled = true;
+        OpenRowMenu();
+    }
+
+    private void OpenRowMenu()
+    {
+        if (!Ready || Table.SelectedItems.Count == 0) return;
+        var selected = Chosen();
+        var menu = new ContextMenu { PlacementTarget = Table };
+        void Add(string label, Action run, string key = "", bool danger = false) => Option(menu, label, () =>
+        {
+            if (Ready && selected.SequenceEqual(Chosen())) run();
+            else Notice("选区已变化，请重新打开菜单。");
+        }, key, danger);
+        if (selected.Length == 1) Add("预览记录", ShowPreview, "Space");
+        Add("复制", () => Copy(false), "Ctrl+C");
+        Add(selected.All(r => r.Clip.Pinned) ? "取消置顶" : "置顶", () => SetMembership(Filter.Pinned), "Ctrl+P");
+        Add("调整分组…", () => MembersClicked(Membership, new RoutedEventArgs()), "Ctrl+M");
+        if (selected.Any(r => r.Clip.Hidden)) Add("在首页显示", RestoreHome);
+        menu.Items.Add(new Separator());
+        Add($"从数据库删除 {selected.Length:N0} 条…", RequestDelete, "Del", true);
+        menu.IsOpen = true;
+    }
+
+    private async void Copy(bool plain, OutputFormat? format = null)
+    {
+        if (!Ready || Table.SelectedItems.Count == 0 || copying != null) return;
+        var selected = Chosen().Select(r => r.Clip).ToArray();
+        using var source = copying = new CancellationTokenSource();
+        try
+        {
+            await panel.CopyLibrary(selected, plain, format, source.Token);
+            Notice($"已复制 {selected.Length:N0} 条记录");
+        }
+        catch (Exception error) { Failure(error); }
+        finally { copying = null; }
+    }
+
+    private void DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (!Ready || ParentOf<DataGridRow>(e.OriginalSource) == null || e.ChangedButton != MouseButton.Left) return;
+        e.Handled = true;
+        ShowPreview();
+    }
+    private void PreviewClicked(object sender, RoutedEventArgs e) => ShowPreview();
+    private void DismissPreview(object sender, RoutedEventArgs e) => HidePreview();
+
+    private void HidePreview()
+    {
+        Inspector.Visibility = Visibility.Collapsed;
+        PreviewContent.Content = null;
+    }
+
+    private async void ShowPreview()
+    {
+        if (Selected is not DatabaseRow current) return;
+        InspectorTitle.Text = "记录 #" + current.Id;
+        var detail = new DetailPage(current.Row, false);
+        detail.Edit.Visibility = Visibility.Collapsed;
+        detail.TakeRequested += (plain, _) => { if (Selected == current) Copy(plain); };
+        detail.ConvertRequested += format => { if (Selected == current) Copy(true, format); };
+        detail.ExportRequested += () => { if (Selected == current) panel.ExportItem(current.Row, this); };
+        detail.OpenRequested += async (address, file) =>
+        {
+            if (Selected != current || !Ready) return;
+            try { await Task.Run(() => Exports.Reveal(address, file)); }
+            catch (Exception error) { Failure(error); }
+        };
+        PreviewContent.Content = detail;
+        Inspector.Visibility = Visibility.Visible;
+        if (current.Clip.Kind != Kind.Image) return;
+        try
+        {
+            var picture = await panel.LoadPicture(current.Clip);
+            if (PreviewContent.Content == detail && !closed) detail.ShowImage(picture);
+        }
+        catch (Exception error) { if (PreviewContent.Content == detail) Failure(error); }
+    }
+}

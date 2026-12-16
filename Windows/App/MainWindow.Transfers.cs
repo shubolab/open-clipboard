@@ -62,7 +62,9 @@ public partial class MainWindow
             if (dialog.ShowDialog(owner) != true || exiting) return null;
             var sheet = new TransferSheet(dialog.Title, dialog.FileName, icon,
                 token => prepare(dialog.FileName, token));
-            return await Present(Workspace, TransferHost, sheet);
+            return owner is DatabaseWindow data
+                ? await Present(data.Workspace, data.TransferHost, sheet)
+                : await Present(Workspace, TransferHost, sheet);
         }
         catch (Exception error) { ShowFailure(error); return null; }
         finally { choosingFile = false; }

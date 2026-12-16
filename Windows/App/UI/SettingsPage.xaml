@@ -105,6 +105,12 @@
         <TextBlock Style="{StaticResource Label}" Text="数据管理"/>
         <Border Style="{StaticResource Group}">
           <StackPanel>
+            <DockPanel Margin="0,4,0,6">
+              <Button x:Name="Database" DockPanel.Dock="Right" Style="{StaticResource Flat}" Foreground="{DynamicResource Accent}"
+                      Background="{DynamicResource AccentSoft}" Click="DatabaseClicked" Content="数据库视图" Padding="12,0"/>
+              <TextBlock Text="检索和整理全部记录" VerticalAlignment="Center"/>
+            </DockPanel>
+            <Border Style="{StaticResource SeparatorLine}"/>
             <DockPanel Margin="0,6,0,9">
               <ui:Symbol Kind="Shield" Width="18" Height="18" Margin="0,0,7,0" Foreground="{DynamicResource Accent}"/>
               <TextBlock FontWeight="SemiBold" Text="本机加密归档" VerticalAlignment="Center"/>

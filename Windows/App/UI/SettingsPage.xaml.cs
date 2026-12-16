@@ -172,6 +172,7 @@ public partial class SettingsPage : UserControl
     private void RemoveClicked(object sender, RoutedEventArgs e) => panel.RemoveSamples();
     private void ClearClicked(object sender, RoutedEventArgs e) => panel.ClearOrdinary();
     private async void BackupClicked(object sender, RoutedEventArgs e) => await panel.ExportArchive(panel);
+    private void DatabaseClicked(object sender, RoutedEventArgs e) => panel.ShowDatabase();
     private async void RestoreClicked(object sender, RoutedEventArgs e) => await panel.ImportArchive(panel);
     private void ExitClicked(object sender, RoutedEventArgs e) => panel.Exit();
 }
