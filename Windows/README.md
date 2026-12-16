@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.5.1 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.5.1-preview/Open-Clipboard-0.5.1-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.5.1-preview/Open-Clipboard-0.5.1-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.5.1-preview)
+[下载 0.6.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.6.0-preview/Open-Clipboard-0.6.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.6.0-preview/Open-Clipboard-0.6.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.6.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -56,6 +56,7 @@
 | 只复制纯文本 | Ctrl + Shift + C |
 | 只复制、置顶或取消置顶 | Ctrl + C、Ctrl + P |
 | 新建、编辑、保存文本 | Ctrl + N、Ctrl + E、Ctrl + Enter 或 Ctrl + S |
+| 编辑历史中的图片 | Ctrl + E，标记窗口内 Ctrl + S 保存 |
 | 逐行导入 UTF-8 文本 | Ctrl + I |
 | 删除、撤销 | Del、Ctrl + Z 或提示条中的「撤销」 |
 | 打开当前分组的数据库视图 | Ctrl + D |
@@ -90,6 +91,13 @@
 - 在[颜色预览](Docs/color.png)点击 HEX 或 RGB 直接复制色值。**Ctrl + S** 另存完整 UTF-8 文本、文件路径或原尺寸 PNG。在编辑器中此快捷键仍为保存编辑。
 
 [文件组预览](Docs/files.png) · [链接组预览](Docs/links.png)
+
+## [标记图片](Docs/markup.png)
+
+- 选中单条图片按 **Ctrl + E**，也可在详情、独立预览和数据库中点「标记」。支持画笔、箭头、矩形、椭圆、文字和实色遮挡。裁剪时拖出保留范围，松开即可预览结果。按 Ctrl + R 顺时针旋转。
+- **Ctrl + 滚轮** 调整显示比例。Ctrl + 1 显示原始尺寸，Ctrl + 0 适应窗口。Ctrl + Z 撤销，Ctrl + Y 重做，最多连续编辑 128 步。
+- **Ctrl + S** 将编辑结果保存到原历史记录，保留原时间、标题、分组和置顶状态。预览和列表同步更新，系统剪贴板保持不变。重新取用记录即可粘贴修改后的图。需要保留原图时请先在历史或预览中按 Ctrl + S 另存 PNG。
+- 保存会将可见像素合成为单张 PNG。请在原始尺寸下检查遮挡范围。已有的剪贴板内容、外部文件和旧备份仍可能保留原图。图片最长边不能超过 8,192 像素，总像素上限 8,388,608，保存结果不超过 12 MiB 和设置中的单条上限。
 
 ## 分组和整理
 
