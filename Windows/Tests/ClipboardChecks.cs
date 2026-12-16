@@ -271,6 +271,7 @@ internal static partial class Program
             panel.Close();
             CheckDeferredCommands(io);
             CheckNativeFileModes(io);
+            CheckPanelFileDocument(io);
             CheckReusePreference(io);
             CheckNativeTitleCapture(io);
             CheckFallbackWatch(io);

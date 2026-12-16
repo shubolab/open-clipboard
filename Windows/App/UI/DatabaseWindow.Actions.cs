@@ -227,13 +227,21 @@ public partial class DatabaseWindow
             Add("选择图片标记…", () => panel.ChoosePicture(selected.Select(r => r.Row).ToArray(), this), "Ctrl+E");
             Add($"保存 {selected.Length:N0} 张图片…", () => panel.ExportPictures(selected.Select(r => r.Row).ToArray(), this), "Ctrl+S");
         }
-        if (SharePackage.Supports(selected.Select(r => r.Clip).ToArray()))
+        var content = selected.Select(r => r.Clip).ToArray();
+        if (FilePictures.Supports(content, false)) Add("复制为图片内容（当前文件）", () => Copy(null, OutputFormat.FilePictures));
+        if (FilePictures.Supports(content, true)) Add("复制为图片内容（已存快照）", () => Copy(null, OutputFormat.SnapshotPictures));
+        if (SharePackage.Supports(content))
             Add("共享…", () => ShareRecords(), "Alt+K");
         if (selected.Length == 1 || selected.All(r => r.Clip.Editable) || selected.All(r => r.Clip.Kind == Kind.Files))
             Add("复制", () => Copy(null), "Ctrl+C");
-        else if (PictureDocument.Supports(selected.Select(r => r.Clip).ToArray()))
+        else if (PictureDocument.Supports(content))
             Add(selected.All(r => r.Clip.Kind == Kind.Image) ? "合并复制图片" : "合并复制图文", () => Copy(null), "Ctrl+C");
-        if (selected.All(r => r.Clip.Editable) && selected.Any(r => r.Clip.HasFormatting))
+        if (PictureDocument.Supports(content) && content.Any(c => c.HasFormatting))
+        {
+            var keys = panel.PasteKeys;
+            Add(keys.Plain ? "复制图文并保留文字格式" : "复制图文并清除文字格式", () => Copy(!keys.Plain), keys.CopyHint);
+        }
+        else if (selected.All(r => r.Clip.Editable) && selected.Any(r => r.Clip.HasFormatting))
         {
             var keys = panel.PasteKeys;
             Add("复制" + keys.Alternate, () => Copy(!keys.Plain), keys.CopyHint);

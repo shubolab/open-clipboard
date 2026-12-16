@@ -177,6 +177,38 @@ internal static partial class Program
         panel.Close();
     }
 
+    private static void CheckPanelFileDocument(SerialWorker io)
+    {
+        using var history = History.Demo([]);
+        history.Save(new Preferences { Paused = true, KeepOrder = true });
+        const string first = @"C:\Test\demo-one.png", second = @"C:\Test\demo-two.png";
+        var title = history.Add(Entry.FromText("图文 🌿", "Edge", FormattedHtml("<b>图文 🌿</b>"), null));
+        var files = history.Add(new Entry(Clip.FromFiles([first, second], "explorer"),
+            snapshots: [new FileSnapshot(0, first, AlphaSample()), new FileSnapshot(1, second, Pixels())]));
+        var panel = new MainWindow(history, io);
+        panel.AttachClipboard();
+        panel.Open();
+        WaitFor(() => panel.List.IsHitTestVisible && panel.List.Items.Count == 2, "file document fixture");
+        panel.MoveSelection(1, true);
+        panel.TakeFormat((Row)panel.List.SelectedItem, true, OutputFormat.SnapshotPictures);
+        WaitFor(() => history.Usage.Copies == 1 && panel.List.IsHitTestVisible, "snapshot copy from panel");
+        const string images = "[图片 3 × 2]\r\n[图片 2 × 1]";
+        Check(Clipboard.GetText() == images + "\r\n图文 🌿" && Clipboard.GetText(TextDataFormat.Html).Contains("font-weight:bold"),
+            "panel expands files in order without losing title style");
+        var copy = panel.CopyLibrary([title, files], true, OutputFormat.SnapshotPictures, default);
+        WaitFor(() => copy.IsCompleted && panel.List.IsHitTestVisible, "snapshot copy from database");
+        copy.GetAwaiter().GetResult();
+        Check(Clipboard.GetText() == "图文 🌿\r\n" + images && !Clipboard.GetText(TextDataFormat.Html).Contains("font-weight:bold"),
+            "database order and style override");
+        uint seq = SystemClipboard.Sequence;
+        var stale = panel.CopyLibrary([files.WithImages([])], false, OutputFormat.SnapshotPictures, default);
+        WaitFor(() => stale.IsCompleted, "database stale snapshot finished");
+        Fails<InvalidOperationException>(() => stale.GetAwaiter().GetResult(), "reject stale file metadata");
+        Check(seq == SystemClipboard.Sequence && history.Usage.Copies == 2, "rejected action changes neither stats nor clipboard");
+        panel.Disconnect();
+        panel.Close();
+    }
+
     private static void CheckPinnedRefresh(MainWindow panel, History history, SerialWorker io)
     {
         panel.Search.Clear();

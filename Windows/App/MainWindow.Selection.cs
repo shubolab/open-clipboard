@@ -69,6 +69,8 @@ public partial class MainWindow
             images ? "按显示顺序合并复制、保存或拖出" :
             illustrated ? "文字和图片按显示顺序合并，每条之间换行" :
             mixed && selectedImages + selectedDocuments == List.SelectedItems.Count ? "图片和 PDF 可按显示顺序一起拖出" :
+            mixed && selectedFiles > 0 && selectedDocuments == 0 ?
+                "右键可将本机图片文件与文字合并，其他类型可以一起整理" :
             mixed ? "多种类型的记录可以一起整理" :
             Multiple && selectedFiles > 0 ? "按显示顺序取用文件。可在右键菜单选择完整路径。" :
             Multiple ? "按显示顺序取用，文字以换行连接" : null;

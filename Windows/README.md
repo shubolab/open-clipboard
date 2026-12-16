@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.45.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.45.0-preview/Open-Clipboard-0.45.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.45.0-preview/Open-Clipboard-0.45.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.45.0-preview)
+[下载 0.46.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.46.0-preview/Open-Clipboard-0.46.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.46.0-preview/Open-Clipboard-0.46.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.46.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -197,8 +197,10 @@ $check.ExitCode
 - 再次呼出历史、切换窗口、操作鼠标键盘或复制新内容会终止后续发送。系统能确认按键已发送，实际是否插入图片取决于目标应用。请在目标中检查已插入的张数。结束后剪贴板保留最后写入的一张或你新复制的内容。
 - 仅对多条纯图片记录启用逐张发送。文件路径仍按文件列表一次交给系统。
 - **[图文合并](Docs/picture-document.png)**。选中图片和文字、链接或颜色后，按 **Enter** 一次性粘贴到富文本输入区。多张纯图片或图文混排都可以按 **Ctrl + C** 合并复制，数据库窗口也支持。关闭自动粘贴、在独立窗口或没有外部目标时，按 **Enter** 合并复制。不会额外向目标发送回车。
-- 一份图文按显示顺序换行，包含 HTML、RTF 和纯文本。嵌入历史中的 PNG 原图，保留常见行内文字样式，不生成临时文件。目标程序可能过滤部分样式或内嵌图片，记事本等纯文本应用会看到类似 `[图片 192 × 72]` 的尺寸标记。仅选文字时仍遵循纯文本选项。
-- 一次合并最多 64 张、24 MiB 的 PNG 数据和 9,600 万像素，文字最多 524,288 个 UTF-16 单元，样式或格式过大时请分批复制。不会展开文件路径或读取链接内容。
+- 一份图文按显示顺序换行，包含 HTML、RTF 和纯文本。嵌入历史中的 PNG 原图，保留常见行内文字样式，不生成临时文件。目标程序可能过滤部分样式或内嵌图片，记事本等纯文本应用会看到类似 `[图片 192 × 72]` 的尺寸标记。纯文本选项和格式切换键只会清除文字样式，图片仍保留。
+- 一次合并最多 64 张、24 MiB 的 PNG 数据和 9,600 万像素，文字最多 524,288 个 UTF-16 单元，样式或格式过大时请分批复制。不会自动展开文件路径或读取链接内容。
+- **嵌入文件中的图片**。选中一条或多条图片文件记录，也可同时选中文字和图片。右键选择「复制为 → 嵌入图片文件」，或在目标程序里呼出面板，选择「粘贴为 → 嵌入图片文件」。文件都有快照时，可改选「嵌入图片快照」，只读取当时保存的版本。数据库窗口的右键菜单也能复制。普通 **Ctrl + C** 复制文件列表，完整路径仍单独可选。
+- 单张文件转换为一张图片，可直接贴到绘图应用。多张或与文字混选时按面板和文件列表的顺序合成图文。只读取普通本机单帧 PNG、JPEG、BMP 和 GIF，每张最多 16 MiB、1,600 万像素。按相机方向转正，最长边缩至 1,600 像素以内，按像素重新编码。不会把文件路径、原始 JPEG 元数据写入图文。总像素按缩放前计算。任意一张缺失、不可读或超限时会整批取消，不会静默改用其他版本。
 
 - 复制或拖入单张图片时支持 PNG、JPEG、BMP、GIF、TIFF 及兼容的 DIB / DIBV5。读取动画和多页图片的第一帧，JPEG 和 TIFF 会按相机方向调整。历史保存 PNG，其他格式的原始编码和动画不会随之保留。复制文件仍按文件路径处理。
 - 复制图片会提供 PNG 和 `image/png`，带透明通道的图片还提供带透明度的 `CF_DIBV5`。只支持传统位图的应用可能会丢失透明度。原有「图片格式」快捷排除规则会覆盖新增类型。修改过名称或匹配条件的规则保留原样。

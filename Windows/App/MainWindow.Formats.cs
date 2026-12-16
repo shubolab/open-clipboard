@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using OpenClipboard.Core;
+using OpenClipboard.Platform;
 using OpenClipboard.UI;
 
 namespace OpenClipboard;
@@ -31,7 +32,10 @@ public partial class MainWindow
         var selected = Multiple && List.SelectedItems.Contains(row) ? OrderedSelection().Select(r => r.Clip).ToArray() : [row.Clip];
         bool text = selected.All(c => c.Editable);
         bool files = selected.All(c => c.Kind == Kind.Files);
-        if (!text && !files && selected.Length != 1) return;
+        bool current = FilePictures.Supports(selected, false);
+        bool snapshots = FilePictures.Supports(selected, true);
+        bool pictures = current || snapshots;
+        if (!text && !files && !pictures && selected.Length != 1) return;
 
         MenuItem Submenu(bool copy)
         {
@@ -41,6 +45,10 @@ public partial class MainWindow
                 var option = new MenuItem { Header = TextOutput.Label(format), Tag = format };
                 if (format == OutputFormat.RecordLink)
                     option.ToolTip = history.IsDemo ? "只在示例空间中定位" : "仅供本机使用，打开后定位这条记录";
+                if (format == OutputFormat.FilePictures)
+                    option.ToolTip = "现在读取本机图片。长边最多 1,600 像素，任意一张不可用时整批取消。";
+                if (format == OutputFormat.SnapshotPictures)
+                    option.ToolTip = "使用记录中保存的图片，不读取当前文件。长边最多 1,600 像素。";
                 option.Click += (_, _) => run(() => TakeFormat(row, copy, format));
                 sub.Items.Add(option);
             }
@@ -55,8 +63,13 @@ public partial class MainWindow
                     sub.Items.Add(share);
                     if (text || files) sub.Items.Add(new Separator());
                 }
-                if (!text && !files) return;
-                if (files) { Add(OutputFormat.Paths); return; }
+                if (files) Add(OutputFormat.Paths);
+                if (pictures && (copy || CanPastePictures))
+                {
+                    if (current) Add(OutputFormat.FilePictures);
+                    if (snapshots) Add(OutputFormat.SnapshotPictures);
+                }
+                if (!text) return;
                 int initial = sub.Items.Count;
                 if (selected.All(c => c.Kind == Kind.Link))
                 {
@@ -70,8 +83,8 @@ public partial class MainWindow
                 else { Add(OutputFormat.Numbered); Add(OutputFormat.Dash); Add(OutputFormat.Star); }
             }
 
-            if (files || selected.Sum(c => (long)c.Text.Length) < 16384)
-                Populate(!files && TextOutput.Marked(selected));
+            if (files || pictures || selected.Sum(c => (long)c.Text.Length) < 16384)
+                Populate(text && TextOutput.Marked(selected));
             else
             {
                 sub.Items.Add(new MenuItem { Header = "正在检查列表格式…", IsEnabled = false });
@@ -95,7 +108,7 @@ public partial class MainWindow
             return sub;
         }
         menu.Items.Add(Submenu(true));
-        if (CanPaste && (text || files)) menu.Items.Add(Submenu(false));
+        if (CanPaste && (text || files || pictures && CanPastePictures)) menu.Items.Add(Submenu(false));
     }
 
     private void KeyboardMenu()

@@ -487,16 +487,20 @@ public partial class MainWindow
                 Add("合并复制图文", "Copy", "Ctrl+C");
             }
             if (take && CanPaste) Add("粘贴至 " + TargetName + suffix, "Confirm", "Enter");
-            bool rich = text && rows.Any(r => r.Clip.HasFormatting);
-            if (CanPaste && rich)
+            bool rich = (text || illustrated) && rows.Any(r => r.Clip.HasFormatting);
+            if (CanPaste && rich && (!illustrated || CanPastePictures))
             {
-                if (preferences.PlainText) Add("合并粘贴格式", "Original", PasteKeys.EnterHint);
+                if (illustrated) Add(preferences.PlainText ? "粘贴图文并保留文字格式" : "粘贴图文并清除文字格式",
+                    preferences.PlainText ? "Original" : "Plain", PasteKeys.EnterHint);
+                else if (preferences.PlainText) Add("合并粘贴格式", "Original", PasteKeys.EnterHint);
                 else Add("粘贴纯文本", "Plain", PasteKeys.EnterHint);
             }
             if (take) Add("复制" + suffix, "Copy", "Ctrl+C");
             if (rich)
             {
-                if (preferences.PlainText) Add("合并复制格式", "CopyOriginal", PasteKeys.CopyHint);
+                if (illustrated) Add(preferences.PlainText ? "复制图文并保留文字格式" : "复制图文并清除文字格式",
+                    preferences.PlainText ? "CopyOriginal" : "CopyPlain", PasteKeys.CopyHint);
+                else if (preferences.PlainText) Add("合并复制格式", "CopyOriginal", PasteKeys.CopyHint);
                 else Add("复制纯文本", "CopyPlain", PasteKeys.CopyHint);
             }
             AddFormats(menu, row, Run);
