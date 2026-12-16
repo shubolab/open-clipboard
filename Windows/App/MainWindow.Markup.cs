@@ -42,7 +42,7 @@ public partial class MainWindow
             var updated = await ModifyLibrary(h => h.EditImage(source.Id, source.Digest, png));
             if (!exiting && Page.Content is DetailPage { Editing: false } page && page.ItemId == source.Id)
                 Detail(new Row(updated, Results.Terms(Search.Text), DateTime.Now), false);
-        });
+        }, source.Vector);
     }
 
     internal void EditImage(Row row, Window? origin = null)

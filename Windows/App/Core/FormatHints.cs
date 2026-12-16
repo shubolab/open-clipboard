@@ -15,7 +15,7 @@ internal static class FormatHints
     {
         "Text", "UnicodeText", "OEMText", "Locale", "HTML Format", "Rich Text Format", "Rich Text Format Without Objects",
         "UTF8_STRING", "text/plain", "text/html", "text/rtf", "text/uri-list", "CSV", "XML Spreadsheet", "DataObject",
-        "Bitmap", "PNG", "JPEG", "JFIF", "GIF", "TIFF", "DIB", "DeviceIndependentBitmap", "image/png", "image/jpeg",
+        "Bitmap", SvgDocument.Mime, "SVG", "image/svg", SvgDocument.Apple, "PNG", "JPEG", "JFIF", "GIF", "TIFF", "DIB", "DeviceIndependentBitmap", "image/png", "image/jpeg",
         "FileDrop", "UniformResourceLocator", "UniformResourceLocatorW", "FileName", "FileNameW", "FileContents",
         "FileGroupDescriptor", "FileGroupDescriptorW", "Shell IDList Array", "Shell Object Offsets", "Shell IDList Offset",
         "Preferred DropEffect", "Performed DropEffect", "Logical Performed DropEffect", "Paste Succeeded",

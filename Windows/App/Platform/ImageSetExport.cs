@@ -16,8 +16,8 @@ internal static class ImageSetExport
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool CreateDirectory(string path, IntPtr attributes);
 
-    internal static string Number(int index, int total) => (index + 1).ToString(
-        "D" + Math.Max(3, total.ToString(CultureInfo.InvariantCulture).Length), CultureInfo.InvariantCulture) + ".png";
+    internal static string Number(int index, int total, Clip? clip = null) => (index + 1).ToString(
+        "D" + Math.Max(3, total.ToString(CultureInfo.InvariantCulture).Length), CultureInfo.InvariantCulture) + (clip?.Vector == true ? ".svg" : ".png");
 
     // Stage beside the destination, one original at a time. A same-parent
     // rename publishes the complete set, without a check-then-overwrite race.
@@ -46,7 +46,8 @@ internal static class ImageSetExport
                     stored.Image is not { } data || !item.MatchesImage(data))
                     throw new InvalidDataException("图片已变化或不可用，请重新选择。");
                 cancel.ThrowIfCancellationRequested();
-                string path = Path.Combine(temp, Number(i, images.Length));
+                if (stored.Vector is { } vector) data = vector.Original;
+                string path = Path.Combine(temp, Number(i, images.Length, item));
                 using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                 created.Add(path);
                 output.Write(data, 0, data.Length);

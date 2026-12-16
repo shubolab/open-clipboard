@@ -36,6 +36,7 @@ internal static partial class Program
             {
                 CheckVectorRendering(args.Contains("--screenshots"));
                 CheckVectorFiles(Path.Combine(temp, "vector"));
+                CheckNativeVectors(Path.Combine(temp, "vector-images"));
                 CheckSnapshots(Path.Combine(temp, "snapshots"));
                 Console.WriteLine($"PASS static SVG ({checks} assertions)");
                 return 0;
@@ -165,6 +166,7 @@ internal static partial class Program
             CheckVectorRendering(args.Contains("--screenshots"));
             CheckSnapshots(Path.Combine(temp, "snapshots"));
             CheckVectorFiles(Path.Combine(temp, "vector"));
+            CheckNativeVectors(Path.Combine(temp, "vector-images"));
             CheckFormatHints(Path.Combine(temp, "format-hints"));
             CheckImportDrop(Path.Combine(temp, "drops"));
             CheckExportDrop(Path.Combine(temp, "outgoing"));

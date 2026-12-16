@@ -21,7 +21,7 @@ public partial class MainWindow
         choosingFile = true;
         try
         {
-            long freed = affected.Sum(c => (long)c.Cost);
+            long freed = affected.Sum(c => (long)c.HistoryBytes);
             var proposal = new TransferPlan($"清理 {affected.Length:N0} 条普通记录？",
                 $"历史内容将减少 {DatabaseRow.Size(freed)}，剩余 {DatabaseRow.Size(usage.Total - freed)}。" +
                 $"置顶和普通分组中的 {snapshot.Length - usage.Ordinary:N0} 条记录都会保留。",

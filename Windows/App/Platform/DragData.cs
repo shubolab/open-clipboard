@@ -11,10 +11,10 @@ using OpenClipboard.Core;
 
 namespace OpenClipboard.Platform;
 
-internal enum DragPart { Original, Dib, DibV5 }
+internal enum DragPart { Original, Dib, DibV5, Svg }
 
 // OLE transfer object. Only advertise formats that can be provided completely.
-// The FileGroupDescriptorW/FileContents pair exposes in-memory PNG and PDF files to the
+// The FileGroupDescriptorW/FileContents pair exposes in-memory PNG, SVG and PDF files to the
 // Windows shell without depositing plaintext temporary files on the machine.
 [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
 internal sealed class DragData : IDataObject, IDisposable
@@ -109,7 +109,7 @@ internal sealed class DragData : IDataObject, IDisposable
             for (int i = 0; i < selected.Length; i++)
             {
                 var file = selected[i];
-                result.parts.Add((Contents, i), () => readAttachment(file, DragPart.Original));
+                result.parts.Add((Contents, i), () => readAttachment(file, file.Vector ? DragPart.Svg : DragPart.Original));
             }
             if (selected.Length == 1 && selected[0].Kind == Kind.Pdf)
             {
@@ -118,6 +118,9 @@ internal sealed class DragData : IDataObject, IDisposable
             }
             else if (selected.Length == 1)
             {
+                if (selected[0].Vector)
+                    foreach (uint format in SystemClipboard.VectorOutputFormats(selected[0], true))
+                        result.parts.Add((format, -1), () => readAttachment(selected[0], DragPart.Svg));
                 result.parts.Add((Png, -1), () => readAttachment(selected[0], DragPart.Original));
                 if (SystemClipboard.PngMime != 0)
                     result.parts.Add((SystemClipboard.PngMime, -1), () => readAttachment(selected[0], DragPart.Original));
@@ -139,6 +142,7 @@ internal sealed class DragData : IDataObject, IDisposable
             throw new InvalidOperationException("待拖出的内容已更改。");
         return part switch
         {
+            DragPart.Svg => entry.Vector?.Original ?? throw VectorImage.Invalid(),
             DragPart.Dib => Pictures.AsDib(bytes),
             DragPart.DibV5 => Pictures.AsDibV5(Pictures.Decode(bytes)),
             _ => bytes
@@ -158,7 +162,7 @@ internal sealed class DragData : IDataObject, IDisposable
                 + "-" + (i + 1).ToString("D2", CultureInfo.InvariantCulture) + Exports.Suffix(file);
             BitConverter.GetBytes(0x80000044u).CopyTo(values, at); // FD_UNICODE | FD_FILESIZE | FD_ATTRIBUTES
             BitConverter.GetBytes(0x80).CopyTo(values, at + 36); // FILE_ATTRIBUTE_NORMAL
-            BitConverter.GetBytes(file.Cost).CopyTo(values, at + 68);
+            BitConverter.GetBytes(Exports.FileBytes(file)).CopyTo(values, at + 68);
             Encoding.Unicode.GetBytes(name).CopyTo(values, at + 72);
         }
         return values;

@@ -16,15 +16,17 @@ public partial class MarkupWindow : Window
     private readonly Func<byte[], Task> commit;
     private ImageEdits? edits;
     private bool fitting = true, saving, closed, completed;
+    private readonly bool vector;
     private double scale = 1;
     private double weight = 4;
     internal MarkupPage? Page => edits?.Page;
     internal bool Saved { get; private set; }
 
-    internal MarkupWindow(Func<Task<BitmapSource>> load, Func<byte[], Task> commit)
+    internal MarkupWindow(Func<Task<BitmapSource>> load, Func<byte[], Task> commit, bool vector = false)
     {
         this.load = load;
         this.commit = commit;
+        this.vector = vector;
         InitializeComponent();
         var area = SystemParameters.WorkArea;
         Width = Math.Min(Width, area.Width - 24);
@@ -65,7 +67,8 @@ public partial class MarkupWindow : Window
         Reset.IsEnabled = ready && (edits!.CanUndo || edits.CanRedo);
         Redo.IsEnabled = ready && edits!.CanRedo;
         ExitEditor.IsEnabled = !saving;
-        Save.Content = saving ? "保存中…" : "保存";
+        Save.Content = saving ? "保存中…" : vector ? "替换为 PNG" : "保存";
+        if (vector) Save.ToolTip = "保存将用位图替换历史中的原始 SVG。";
     }
 
     private void Report(string message)
@@ -178,7 +181,14 @@ public partial class MarkupWindow : Window
             byte[]? png;
             using (var renderer = new SerialWorker()) png = await renderer.Run(edits.Encode);
             if (closed) return;
-            if (png != null) { await commit(png); Saved = true; }
+            if (png != null)
+            {
+                if (vector && MessageBox.Show(this, "保存后，这条记录将只保留标记后的 PNG。需要原始 SVG 时，请先取消并另存原图。",
+                    "将 SVG 替换为 PNG？", MessageBoxButton.OKCancel, MessageBoxImage.Warning,
+                    MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+                await commit(png);
+                Saved = true;
+            }
             completed = true;
         }
         catch (Exception error) { Report(MainWindow.FailureMessage(error)); }

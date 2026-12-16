@@ -76,7 +76,8 @@ internal static partial class PasteNow
             }
             if (clip.Kind == Kind.Image)
             {
-                Add("public.png", entry.Attachment);
+                if (entry.Vector is { } vector) Add(SvgDocument.Apple, vector.Original);
+                Add("public.png", entry.Image!);
                 return result.ToArray();
             }
             var (html, rtf) = TextFormats.Unpack(entry.Attachment);

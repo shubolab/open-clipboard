@@ -26,24 +26,48 @@ internal static partial class SystemClipboard
         return formats.ToArray();
     }
 
-    // Several applications advertise an unavailable synthetic format. Try
-    // the next real representation if the provider cannot supply the bytes.
-    // Only one buffer escapes this method. Decoding happens after filtering,
+    private static bool OffersImage(Func<uint, bool> offers) =>
+        Array.Exists(ImageFormats, f => offers(f.Id)) || Array.Exists(VectorFormats, f => f.Id != 0 && offers(f.Id));
+
+    internal static IEnumerable<uint> VectorOutputFormats(Clip item, bool aliases)
+    {
+        var original = Array.Find(VectorFormats, type => type.Id != 0 && type.Name == item.Text);
+        if (!item.Vector || original == null) throw VectorImage.Invalid();
+        yield return original.Id;
+        if (aliases && original.Name != SvgDocument.Mime && VectorFormats[0].Id != 0)
+            yield return VectorFormats[0].Id;
+    }
+
+    // Preserve a vector even if the provider also offers a bitmap. Hold at
+    // most one small SVG and one raster fallback. Decode only after filtering,
     // with the system clipboard closed and the OLE provider released.
     private static void ReadImageBytes(CaptureInput input, Func<uint, bool> offers, Func<uint, int, byte[]?> read)
     {
+        foreach (var format in VectorFormats)
+        {
+            if (format.Id == 0 || !offers(format.Id)) continue;
+            byte[]? svg;
+            try { svg = read(format.Id, format.Limit); }
+            catch (InvalidDataException) { continue; }
+            if (svg == null) continue;
+            input.Vector = (format.Name, svg);
+            break;
+        }
         foreach (var format in ImageFormats)
         {
             if (!offers(format.Id)) continue;
             var kind = format.RasterType;
             int limit = kind == RasterKind.Dib ? 96 * 1024 * 1024 : Clip.MaxImage;
-            var bytes = read(format.Id, limit);
+            byte[]? bytes;
+            try { bytes = read(format.Id, limit); }
+            catch (InvalidDataException) when (input.Vector != null) { continue; }
             if (bytes == null) continue;
             if (kind != RasterKind.Dib && Raster.Identify(bytes) != kind) continue;
             input.Bitmap = bytes;
             input.RasterType = kind;
             return;
         }
+        if (input.Vector != null) return;
         throw new InvalidDataException("图片损坏、过大或与声明格式不符。");
     }
 }

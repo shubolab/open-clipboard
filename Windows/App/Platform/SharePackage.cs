@@ -59,7 +59,7 @@ internal static class SharePackage
 
         if (clips.Sum(c => c.Binary ? 1L : c.FileCount) > MaxFiles)
             throw new InvalidOperationException($"一次最多分享 {MaxFiles} 个文件，请分批分享。");
-        if (clips.Sum(c => c.Binary ? (long)c.Cost : 0L) > MaxGenerated)
+        if (clips.Sum(c => c.Binary ? (long)Exports.FileBytes(c) : 0L) > MaxGenerated)
             throw new InvalidOperationException("生成的分享附件合计最多 32 MiB，请分批分享。");
         var files = new List<IStorageItem>();
         int generated = 0;
@@ -74,7 +74,7 @@ internal static class SharePackage
             if (item.Binary)
             {
                 token.ThrowIfCancellationRequested();
-                Count(item.Cost);
+                Count(Exports.FileBytes(item));
                 var entry = await get(item);
                 token.ThrowIfCancellationRequested();
                 var bytes = entry.Image ?? entry.Pdf;
@@ -82,14 +82,20 @@ internal static class SharePackage
                     throw new InvalidOperationException("附件已变更，请重新选择。");
                 string name = clips.Length == 1 ? Exports.Name(item) :
                     $"Open Clipboard {files.Count + 1:D3}" + Exports.Suffix(item);
-                var attachment = await Generated(name, bytes, token);
+                var attachment = await Generated(name, entry.Vector?.Original ?? bytes, token);
                 files.Add(attachment);
                 if (clips.Length == 1 && entry.Image != null)
                 {
                     // A .NET MemoryStream projected via AsRandomAccessStream
                     // cannot be cloned by a WinRT consumer. A file reference
                     // supports repeated reads and stays valid after the call.
-                    var reference = RandomAccessStreamReference.CreateFromFile(attachment);
+                    var raster = attachment;
+                    if (entry.Item.Vector)
+                    {
+                        Count(bytes.Length);
+                        raster = await Generated("Open Clipboard.png", bytes, token);
+                    }
+                    var reference = RandomAccessStreamReference.CreateFromFile(raster);
                     data.SetBitmap(reference);
                     data.Properties.Thumbnail = reference;
                 }

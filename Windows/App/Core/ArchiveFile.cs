@@ -17,7 +17,7 @@ internal sealed class ArchiveFile
     private const int MaxEntries = 100000, MaxGroups = 2048, MaxFrame = 16 * 1024 * 1024;
     private const long MaxFile = 256L * 1024 * 1024;
     private const string Invalid = "无法验证此归档。请使用本机同一 Windows 账户导出的完整文件。";
-    private enum Revision : byte { Initial = 1, Snapshots, Hints, Pdf, Portable, Vectors }
+    private enum Revision : byte { Initial = 1, Snapshots, Hints, Pdf, Portable, Vectors, VectorImages }
     private static readonly byte[] Signature = Encoding.ASCII.GetBytes("OCWIN\x1a");
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public ClipGroup[] Groups { get; }
@@ -95,13 +95,15 @@ internal sealed class ArchiveFile
             throw new InvalidDataException("缩略图总量超过 96 MiB，未生成归档。");
         using var file = new BinaryWriter(output, Utf8, true);
         byte[] salt = Guid.NewGuid().ToByteArray();
-        bool vectors = items.Any(HasVector);
+        bool nativeVector = items.Any(item => item.Vector);
+        bool vectors = nativeVector || items.Any(HasVector);
         bool portable = vectors || items.Any(c => c.Portable != null) || groups.Any(g => g.Rules.Any(r => r.NeedsPortableArchive));
         bool documents = portable || items.Any(c => c.Kind == Kind.Pdf);
         bool hints = documents || items.Any(c => c.SuggestedFormats.Length != 0);
         bool snapshots = hints || items.Any(c => c.FileImages.Length != 0);
         if (items.Sum(c => (long)c.SnapshotBytes) > History.SnapshotBudget) throw FileSnapshot.Invalid();
-        var revision = vectors ? Revision.Vectors : portable ? Revision.Portable : documents ? Revision.Pdf :
+        var revision = nativeVector ? Revision.VectorImages : vectors ? Revision.Vectors :
+            portable ? Revision.Portable : documents ? Revision.Pdf :
             hints ? Revision.Hints : snapshots ? Revision.Snapshots : Revision.Initial;
         salt = [.. Signature, (byte)revision, .. salt];
         file.Write(salt);
@@ -151,6 +153,7 @@ internal sealed class ArchiveFile
                 if (item.Attached && attachment == null)
                     throw new InvalidDataException("缺少原始附件，未生成归档。");
                 if (item.Kind == Kind.Pdf && !item.MatchesPdf(attachment!)) throw PdfData.Invalid();
+                if (item.Vector) item.VerifiedVector(attachment!);
                 writer.Write(attachment?.Length ?? 0);
                 if (attachment != null) writer.Write(attachment);
                 if (snapshots && item.Kind == Kind.Files)
@@ -207,7 +210,7 @@ internal sealed class ArchiveFile
             using var file = new BinaryReader(stream, Utf8, true);
             if (!Bytes(file, Signature.Length).SequenceEqual(Signature)) throw Bad();
             var revision = (Revision)file.ReadByte();
-            if (revision < Revision.Initial || revision > Revision.Vectors) throw Bad();
+            if (revision < Revision.Initial || revision > Revision.VectorImages) throw Bad();
             bool portable = revision >= Revision.Portable;
             byte[] salt = [.. Signature, (byte)revision, .. Bytes(file, 16)];
             var (created, count, groups) = Unpack(file, salt, 0, input =>
@@ -294,6 +297,8 @@ internal sealed class ArchiveFile
         Clip clip;
         if (kind == Kind.Image && data != null && text.Length == 0)
             clip = Clip.FromImage(data, source);
+        else if (kind == Kind.Image && data != null && revision >= Revision.VectorImages && SvgDocument.Format(text) != null)
+            clip = Clip.FromVector(VectorImage.Decode(data), source, text);
         else if (documents && kind == Kind.Pdf && data != null)
             clip = Clip.FromPdf(data, source, text);
         else if (kind == Kind.Files && data == null)

@@ -110,6 +110,19 @@ internal static partial class Program
         Fails<OperationCanceledException>(() => Package([image], token: new CancellationToken(true)), "cancel before read");
         Check(!SharePackage.Supports([]), "nothing selected");
 
+        var vector = history.Add(VectorImage.Capture(VectorLake, "ink", SvgDocument.Mime));
+        var shared = Package([vector]).GetView();
+        var svg = (StorageFile)Wait(shared.GetStorageItemsAsync().AsTask()).Single();
+        using var svgInput = Wait(svg.OpenStreamForReadAsync());
+        using var svgOutput = new MemoryStream();
+        svgInput.CopyTo(svgOutput);
+        Check(svg.Name.EndsWith(".svg") && svgOutput.ToArray().SequenceEqual(VectorLake), "share original SVG file");
+        var fallback = Wait(shared.GetBitmapAsync().AsTask());
+        using var preview = Wait(fallback.OpenReadAsync().AsTask());
+        using var previewData = new MemoryStream();
+        preview.AsStreamForRead().CopyTo(previewData);
+        Check(previewData.ToArray().SequenceEqual(history.Get(vector.Id).Image!), "bitmap-only share targets receive PNG");
+
         var report = new DiagnosticLog().Take();
         string path = Path.Combine(root, "private-test-name.txt");
         report.Export(path, false);

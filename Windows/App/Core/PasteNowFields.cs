@@ -73,7 +73,7 @@ internal sealed class PasteNowFields
         {
             Kind.Files => ("public.file-url", FileType(clip)),
             Kind.Pdf => (PdfData.Apple, null),
-            Kind.Image => ("public.image", "public.png"),
+            Kind.Image => ("public.image", clip.Vector ? SvgDocument.Apple : "public.png"),
             Kind.Color => ("public.text", "com.apple.cocoa.pasteboard.color"),
             Kind.Link when WebAddress.Parse(clip.Text) != null => ("public.url", null),
             _ => ("public.text", null)
@@ -93,7 +93,7 @@ internal sealed class PasteNowFields
             ".pdf" => PdfData.Apple, ".txt" => "public.plain-text", ".json" => "public.json",
             ".rtf" => "public.rtf", ".html" or ".htm" => "public.html", ".png" => "public.png",
             ".jpg" or ".jpeg" => "public.jpeg", ".tif" or ".tiff" => "public.tiff",
-            ".gif" => "com.compuserve.gif", ".bmp" => "com.microsoft.bmp", ".heic" => "public.heic",
+            ".gif" => "com.compuserve.gif", ".bmp" => "com.microsoft.bmp", ".heic" => "public.heic", ".svg" => SvgDocument.Apple,
             _ => null
         };
     }

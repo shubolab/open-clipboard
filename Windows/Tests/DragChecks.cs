@@ -183,6 +183,31 @@ internal static partial class Program
         pair.GetData(ref which, out var fileBytes);
         try { Check(ReadGlobal(fileBytes.unionmember, png.Length).SequenceEqual(png), "indexed file bytes in display order"); }
         finally { ReleaseStgMedium(ref fileBytes); }
+        var vector = history.Add(VectorImage.Capture(VectorLake, "ink", "SVG"));
+        using var drawing = Payload([vector]);
+        var svg = Request(SvgDocument.Mime, -1);
+        Check(drawing.QueryGetData(ref svg) == 0 && drawing.QueryGetData(ref raw) == 0, "drag SVG with PNG fallback");
+        drawing.GetData(ref descriptor, out var svgDescriptor);
+        try
+        {
+            var header = ReadGlobal(svgDescriptor.unionmember, 596);
+            Check(BitConverter.ToInt32(header, 4 + 68) == VectorLake.Length &&
+                Encoding.Unicode.GetString(header, 4 + 72, 520).TrimEnd('\0').EndsWith(".svg"), "describe exact SVG bytes");
+        }
+        finally { ReleaseStgMedium(ref svgDescriptor); }
+        foreach (var query in new[] { svg, Request("SVG", -1), Request("FileContents", 0), raw })
+        {
+            var requested = query;
+            drawing.GetData(ref requested, out var svgBytes);
+            try
+            {
+                var expected = query.cfFormat == raw.cfFormat ? history.Get(vector.Id).Image! : VectorLake;
+                Check(ReadGlobal(svgBytes.unionmember, expected.Length).SequenceEqual(expected), "preserve each vector drag representation");
+            }
+            finally { ReleaseStgMedium(ref svgBytes); }
+        }
+        Check(SystemClipboard.ImportDrop(drawing, "test", new Preferences()).Filter(new()).Entries.Single().Item.Vector,
+            "drag target retains SVG when raster fallback available");
         var pdf = SamplePdf();
         var document = history.Add(Entry.FromPdf(pdf, "reader", PdfData.Apple));
         int initialReads = reads;

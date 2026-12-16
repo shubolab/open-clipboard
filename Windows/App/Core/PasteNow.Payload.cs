@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace OpenClipboard.Core;
 
@@ -52,8 +53,47 @@ internal static partial class PasteNow
         return formats;
     }
 
-    private static Entry? ReadImage(Dictionary<string, byte[]> formats, string source, ref long pixels)
+    // Extra list memberships often repeat the same payload. A batch may
+    // spend only a bounded number of renderer launches, including failures.
+    private sealed class ImageBudget
     {
+        private readonly Dictionary<string, VectorImage?> vectors = new(StringComparer.Ordinal);
+        private long pixels;
+
+        internal void Count(long additional)
+        {
+            pixels += additional;
+            if (pixels > 160000000) throw new InvalidOperationException("图片总像素超过 1.6 亿，请分组导入。");
+        }
+
+        internal Entry? Vector(byte[] bytes, string source, CancellationToken token)
+        {
+            if (bytes.Length is 0 or > SvgDocument.Limit) return null;
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            string key = Convert.ToBase64String(sha.ComputeHash(bytes));
+            if (!vectors.TryGetValue(key, out var image))
+            {
+                if (vectors.Count >= 128) throw new InvalidOperationException("每批最多 128 张不同的 SVG，请分组导入。");
+                try
+                {
+                    var entry = VectorImage.Capture(bytes, source, SvgDocument.Mime, token);
+                    vectors.Add(key, entry.Vector);
+                    Count((long)entry.Item.Width * entry.Item.Height);
+                    return entry;
+                }
+                catch (InvalidDataException) { vectors.Add(key, null); return null; }
+            }
+            if (image == null) return null;
+            var duplicate = image.AsEntry(source, SvgDocument.Mime);
+            Count((long)duplicate.Item.Width * duplicate.Item.Height);
+            return duplicate;
+        }
+    }
+
+    private static Entry? ReadImage(Dictionary<string, byte[]> formats, string source, ImageBudget budget, CancellationToken token)
+    {
+        if (formats.TryGetValue(SvgDocument.Apple, out var svg) && budget.Vector(svg, source, token) is { } vector)
+            return vector;
         foreach (string type in new[] { "public.png", "public.tiff", "public.jpeg", "com.compuserve.gif", "com.microsoft.bmp", "public.image" })
         {
             if (!formats.TryGetValue(type, out var bytes) || bytes.Length < 8 || bytes.Length > Clip.MaxImage) continue;
@@ -64,8 +104,7 @@ internal static partial class PasteNow
                 var size = Pictures.Dimensions(bytes);
                 // Bound expansion of compressed inputs before decoding, including
                 // duplicates, so even a small archive cannot inflate indefinitely.
-                pixels += (long)size.Width * size.Height;
-                if (pixels > 160000000) throw new InvalidOperationException("图片总像素超过 1.6 亿，请分组导入。");
+                budget.Count((long)size.Width * size.Height);
                 bytes = Raster.ToPng(bytes, kind);
                 return new Entry(Clip.FromImage(bytes, source), bytes);
             }
@@ -75,7 +114,7 @@ internal static partial class PasteNow
         return null;
     }
 
-    private static Entry? ConvertItem(Item input, string source, ref long pixels, out bool downgraded)
+    private static Entry? ConvertItem(Item input, string source, ImageBudget budget, CancellationToken token, out bool downgraded)
     {
         var formats = Representations(input);
         downgraded = false;
@@ -89,11 +128,11 @@ internal static partial class PasteNow
             return Entry.FromPdf(pdf, source, PdfData.Apple);
         }
         bool image = input.baseUniformType is "public.image" or "public.png" or "public.jpeg" or "public.tiff"
-            or "com.compuserve.gif" or "com.microsoft.bmp" or "public.heic" or "com.adobe.pdf";
-        if (!file && !link && (image || formats.ContainsKey("public.png") || formats.ContainsKey("public.jpeg") ||
+            or "com.compuserve.gif" or "com.microsoft.bmp" or "public.heic" or "com.adobe.pdf" or SvgDocument.Apple;
+        if (!file && !link && (image || formats.ContainsKey(SvgDocument.Apple) || formats.ContainsKey("public.png") || formats.ContainsKey("public.jpeg") ||
             formats.ContainsKey("public.tiff") || formats.ContainsKey("com.compuserve.gif") || formats.ContainsKey("com.microsoft.bmp")))
         {
-            var picture = ReadImage(formats, source, ref pixels);
+            var picture = ReadImage(formats, source, budget, token);
             if (picture != null) return picture;
             if (image) return null; // An excerpt/filename is not a substitute for a picture.
         }

@@ -483,6 +483,7 @@ internal sealed partial class History : IDisposable
         var clip = entry.Item;
         if (clip.Attached != (entry.Attachment != null)) throw new InvalidDataException();
         if (clip.Kind == Kind.Pdf && !clip.MatchesPdf(entry.Attachment!)) throw PdfData.Invalid();
+        if (clip.Vector) _ = entry.Vector;
         var existing = at < 0 ? null : list[at];
         if (entry.Snapshots.Length > 0 && otherSnapshots + clip.SnapshotBytes > SnapshotBudget)
         {

@@ -97,7 +97,8 @@ internal static partial class PasteNow
             ordered.Add(members.Group);
         }
 
-        long pixels = 0, images = 0, text = 0, thumbnails = 0;
+        var budget = new ImageBudget();
+        long images = 0, text = 0, thumbnails = 0;
         var records = new Dictionary<string, Entry>(StringComparer.Ordinal);
         for (int index = 0; index < data.items.Length; index++)
         {
@@ -107,7 +108,7 @@ internal static partial class PasteNow
             DateTime date = Date(input.timestamp);
             string source = input.appBundleID is string bundle && names.TryGetValue(bundle, out var name) && name != ""
                 ? name : Label(input.appBundleID, 256);
-            var entry = ConvertItem(input, source.Length == 0 ? "PasteNow" : source, ref pixels, out bool fallback);
+            var entry = ConvertItem(input, source.Length == 0 ? "PasteNow" : source, budget, token, out bool fallback);
             if (entry == null) { result.Skipped++; continue; }
             var fields = PasteNowFields.Import(entry.Item, input.baseUniformType, input.secondaryUniformType, input.text);
             var clip = entry.Item.With(portable: fields);

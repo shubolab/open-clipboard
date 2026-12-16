@@ -77,6 +77,7 @@ internal static partial class Program
     private static void CheckVectorPanel(string root, SerialWorker worker, bool screenshots)
     {
         Directory.CreateDirectory(root);
+        CheckNativeVectorPanel(worker, screenshots);
         var scene = Path.Combine(root, "湖畔晚风.svg");
         File.WriteAllBytes(scene, VectorLake);
         using var history = History.Demo([new Entry(Clip.FromFiles([scene], "explorer"),

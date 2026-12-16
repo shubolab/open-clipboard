@@ -36,8 +36,8 @@ public partial class MainWindow
         var name = ImageSetExport.Name;
         int n = images.Length;
         var sheet = new TransferSheet("保存多张图片", parent, "Image", _ =>
-            Task.FromResult(new TransferPlan($"保存 {n:N0} 张图片  ·  {DatabaseRow.Size(images.Sum(c => (long)c.Cost))}",
-                $"新建「{name}」文件夹。\n按显示顺序保存为 {ImageSetExport.Number(0, n)} 到 {ImageSetExport.Number(n - 1, n)}。",
+            Task.FromResult(new TransferPlan($"保存 {n:N0} 张图片  ·  {DatabaseRow.Size(images.Sum(c => (long)Exports.FileBytes(c)))}",
+                $"新建「{name}」文件夹。\n按显示顺序保存为 {ImageSetExport.Number(0, n, images[0])} 到 {ImageSetExport.Number(n - 1, n, images[n - 1])}。",
                 "保存原尺寸图片。同名文件夹会自动加编号，已有文件保持不变。",
                 "保存图片", async token =>
                 {
@@ -118,7 +118,8 @@ public partial class MainWindow
         var dialog = new SaveFileDialog
         {
             Title = "保存剪贴内容",
-            Filter = picture ? "PNG 图片 (*.png)|*.png" : pdf ? "PDF 文档 (*.pdf)|*.pdf" : "UTF-8 文本 (*.txt)|*.txt",
+            Filter = row.Clip.Vector ? "SVG 矢量图片 (*.svg)|*.svg|PNG 图片 (*.png)|*.png" :
+                picture ? "PNG 图片 (*.png)|*.png" : pdf ? "PDF 文档 (*.pdf)|*.pdf" : "UTF-8 文本 (*.txt)|*.txt",
             DefaultExt = Exports.Suffix(row.Clip),
             FileName = Exports.Name(row.Clip), AddExtension = true, OverwritePrompt = true,
             RestoreDirectory = true, ValidateNames = true
@@ -132,7 +133,8 @@ public partial class MainWindow
             var entry = await worker.Run(() => history.Get(row.Clip.Id));
             if (entry.Item.Digest != row.Clip.Digest) throw new InvalidOperationException("内容已变化，请重新选择。");
             await Task.Run(() => Exports.Save(entry, destination, existing));
-            ReportExport(owner, picture ? "已保存 PNG 图片" : pdf ? "已保存原始 PDF" : "已保存 UTF-8 文本");
+            ReportExport(owner, entry.Item.Vector && destination.EndsWith(".svg", StringComparison.OrdinalIgnoreCase) ?
+                "已保存原始 SVG" : picture ? "已保存 PNG 图片" : pdf ? "已保存原始 PDF" : "已保存 UTF-8 文本");
         }
         catch (UnauthorizedAccessException) { ReportExport(owner, "无法写入，请选择其他位置。"); }
         catch (Exception error) { ReportExport(owner, FailureMessage(error)); }

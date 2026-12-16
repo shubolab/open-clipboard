@@ -16,14 +16,15 @@ internal sealed class RuleSuggestion(string id, string label, Exclusion rule, bo
     internal bool Preselect { get; } = preselect;
 
     private const string PreviousImageRule = @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|JFIF|JPEG|image/(?:png|jpeg|bmp))\z";
-    private const string ImageRule = @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|CF_TIFF|JFIF|JPEG|GIF|TIFF|image/(?:png|jpe?g|bmp|gif|tiff))\z";
+    private const string RasterRule = @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|CF_TIFF|JFIF|JPEG|GIF|TIFF|image/(?:png|jpe?g|bmp|gif|tiff))\z";
+    private const string ImageRule = @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?|CF_TIFF|JFIF|JPEG|GIF|TIFF|SVG|public\.svg-image|image/(?:png|jpe?g|bmp|gif|tiff|svg(?:\+xml)?))\z";
     internal static Exclusion Images() => new(ExclusionField.Format, Comparison.Regex, ImageRule, "图片格式");
 
     // Keep the previous "all bitmap formats" preset effective when the
     // reader gains new formats. Never broaden hand-edited expressions.
     internal static Exclusion UpgradeImages(Exclusion rule) =>
         rule is { Field: ExclusionField.Format, Comparison: Comparison.Regex, Name: "图片格式",
-            CaseSensitive: false, Pattern: PreviousImageRule }
+            CaseSensitive: false, Pattern: PreviousImageRule or RasterRule }
             ? new Exclusion(rule.Field, rule.Comparison, ImageRule, rule.Name, enabled: rule.Enabled, id: rule.Id)
             : rule;
 
@@ -63,7 +64,12 @@ internal sealed class RuleSuggestion(string id, string label, Exclusion rule, bo
             Add("Path", "路径包含", ExclusionField.Path, Comparison.Contains, Fits(path) ? path : Sample(name), editable: true);
         }
         else if (item.Kind == Kind.Image)
-            result.Add(new RuleSuggestion("Images", "所有含位图的复制", Images()));
+        {
+            if (item.Vector)
+                Add("Vectors", "所有含 SVG 的复制", ExclusionField.Format, Comparison.Regex,
+                    @"\A(?:SVG|public\.svg-image|image/svg(?:\+xml)?)\z", selected: true);
+            result.Add(new RuleSuggestion("Images", "所有含图片的复制", Images()));
+        }
         else if (item.Kind == Kind.Pdf)
             Add("Pdf", "所有含 PDF 的复制", ExclusionField.Format, Comparison.Regex,
                 @"\A(?:Portable Document Format|PDF|application/pdf|Adobe PDF|com\.adobe\.pdf)\z", selected: true);

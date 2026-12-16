@@ -10,7 +10,7 @@ namespace OpenClipboard.Core;
 
 internal enum Kind { Text, Link, Image, Files, Color, Pdf }
 
-internal sealed class Clip
+internal sealed partial class Clip
 {
     public const int MaxText = 512 * 1024;
     // Persist paths as CRLF-separated UTF-16. Count the separators as well,
@@ -52,7 +52,7 @@ internal sealed class Clip
     public int Cost { get; private set; }
     public FileSlot[] FileImages { get; private set; } = [];
     public int SnapshotBytes { get; private set; }
-    internal int HistoryBytes => Cost + (Portable?.Bytes ?? 0);
+    internal int HistoryBytes => AttachmentCost + (Portable?.Bytes ?? 0);
     public int TotalBytes => HistoryBytes + SnapshotBytes;
 
     internal Clip WithImages(FileSlot[] images)
@@ -74,7 +74,7 @@ internal sealed class Clip
     public int FileCount { get; private set; }
     public string KindName => Kind switch
     {
-        Kind.Link => "链接", Kind.Files => "文件", Kind.Image => "图片", Kind.Pdf => "PDF", Kind.Color => "颜色", _ => HasFormatting ? "富文本" : "文本"
+        Kind.Link => "链接", Kind.Files => "文件", Kind.Image => Vector ? "SVG 图片" : "图片", Kind.Pdf => "PDF", Kind.Color => "颜色", _ => HasFormatting ? "富文本" : "文本"
     };
 
     private static readonly Regex Hex = new(@"\A#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{6})\z");
@@ -199,7 +199,8 @@ internal sealed class Clip
     }
 
     internal bool MatchesImage(byte[] data) =>
-        Kind == Kind.Image && data.Length == Cost && Digest == Fingerprint(Kind, data);
+        Kind == Kind.Image && data.Length == Cost && (Vector ?
+            Digest.EndsWith(":" + Fingerprint(Kind, data), StringComparison.Ordinal) : Digest == Fingerprint(Kind, data));
 
     internal bool MatchesPdf(byte[] data) =>
         Kind == Kind.Pdf && data.Length == Cost && PdfData.Complete(data) && Digest == Fingerprint(Kind.Pdf, data);
@@ -244,7 +245,7 @@ internal sealed class Clip
         // Older clients can still open the v1 database. As with Rich1, the
         // digest identifies the attachment. A legacy reader sees its format
         // name, never the raw bytes as text or a pretend filesystem path.
-        writer.Write((byte)(bodyKind == Kind.Pdf ? Kind.Text : bodyKind));
+        writer.Write((byte)(bodyKind == Kind.Pdf || Vector ? Kind.Text : bodyKind));
         writer.Write(Sample);
         writer.Write(Source);
         writer.Write(Digest);
@@ -270,6 +271,7 @@ internal sealed class Clip
             Width = reader.ReadInt32(), Height = reader.ReadInt32()
         };
         int length = reader.ReadInt32();
+        clip.RestoreVector(length);
         if (clip.Kind == Kind.Text && clip.Digest.StartsWith("Pdf:", StringComparison.Ordinal))
             clip.Kind = Kind.Pdf;
         if (clip.Kind == Kind.Pdf && (clip.Width != 0 || clip.Height != 0 || length != 0 ||
@@ -296,7 +298,9 @@ internal sealed class Entry(Clip item, byte[]? attachment = null, FileSnapshot[]
     public Clip Item { get; } = snapshots is { Length: > 0 } ? item.WithImages(FileSnapshot.Index(item, snapshots)) : item;
     public FileSnapshot[] Snapshots { get; } = snapshots ?? [];
     public byte[]? Attachment { get; } = attachment;
-    public byte[]? Image => Item.Kind == Kind.Image ? Attachment : null;
+    private VectorImage? vector;
+    internal VectorImage? Vector => Item.Vector && Attachment != null ? vector ??= Item.VerifiedVector(Attachment) : null;
+    public byte[]? Image => Item.Kind == Kind.Image ? Vector?.Png ?? Attachment : null;
     public byte[]? Pdf => Item.Kind == Kind.Pdf ? Attachment : null;
 
     internal static Entry FromPdf(byte[] bytes, string source, string format) =>

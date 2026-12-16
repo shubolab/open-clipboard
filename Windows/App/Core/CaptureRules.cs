@@ -161,9 +161,10 @@ internal sealed class CaptureInput(string source, string[] formats)
     public byte[]? Rtf { get; set; }
     public (string Name, byte[] Bytes)? Pdf { get; set; }
     public byte[]? Bitmap { get; set; }
+    public (string Name, byte[] Bytes)? Vector { get; set; }
     public RasterKind RasterType { get; set; } = RasterKind.Png;
     public long Size => (long)(Text?.Length ?? 0) * 2 + (Html?.Length ?? 0) + (Rtf?.Length ?? 0) +
-        (Bitmap?.Length ?? 0) + (Pdf?.Bytes.Length ?? 0) + Clip.PathLength(Paths) * 2;
+        (Bitmap?.Length ?? 0) + (Vector?.Bytes.Length ?? 0) + (Pdf?.Bytes.Length ?? 0) + Clip.PathLength(Paths) * 2;
 
     public CaptureResult Filter(Preferences settings)
     {
@@ -171,7 +172,7 @@ internal sealed class CaptureInput(string source, string[] formats)
         if (settings.Paused) return Skip("记录已暂停");
         if (settings.IsExcluded(Source)) return Skip(Source == "" ? "无法确认来源应用" : "已排除来源应用");
         if ((Paths.Length != 0 || Pdf != null) && !settings.Files) return Skip("未开启文件记录");
-        if (string.IsNullOrWhiteSpace(Text) && Paths.Length == 0 && Pdf == null && Bitmap != null && !settings.Images)
+        if (string.IsNullOrWhiteSpace(Text) && Paths.Length == 0 && Pdf == null && (Bitmap != null || Vector != null) && !settings.Images)
             return Skip("未开启图片记录");
         if (Paths.Length > Clip.MaxFiles) return Skip("文件超过 10,000 项");
         if (Clip.PathLength(Paths) > Clip.MaxPathText) return Skip("文件路径合计超过 4 MiB");
@@ -195,7 +196,12 @@ internal sealed class CaptureInput(string source, string[] formats)
             return false;
         }
 
-        bool Fits(Entry entry) => settings.ItemMiB == 0 || entry.Item.Cost <= settings.ItemMiB * 1024L * 1024L;
+        Entry ImageEntry()
+        {
+            var png = Raster.ToPng(Bitmap!, RasterType);
+            return new Entry(Clip.FromImage(png, Source), png);
+        }
+        bool Fits(Entry entry) => settings.ItemMiB == 0 || entry.Item.AttachmentCost <= settings.ItemMiB * 1024L * 1024L;
         try
         {
             if (settings.SplitFiles && Paths.Length > 1)
@@ -220,11 +226,13 @@ internal sealed class CaptureInput(string source, string[] formats)
                         return Skip("无法识别 PDF 或超过 12 MiB");
                     entry = Entry.FromPdf(bytes, Source, document.Name);
                 }
-                else if (Bitmap != null)
+                else if (Vector is { } svg)
                 {
-                    var png = Raster.ToPng(Bitmap, RasterType);
-                    entry = new Entry(Clip.FromImage(png, Source), png);
+                    try { entry = VectorImage.Capture(svg.Bytes, Source, svg.Name); }
+                    catch (InvalidDataException) when (Bitmap != null) { entry = ImageEntry(); }
+                    catch (InvalidDataException) { return Skip("仅支持 512 KiB 以内的简单静态 SVG"); }
                 }
+                else if (Bitmap != null) entry = ImageEntry();
                 else return Skip("没有支持的内容");
                 if (!Fits(entry)) return Skip("超出单条内容大小上限");
                 if (entry.Item.Bookmarks.Length > 0)

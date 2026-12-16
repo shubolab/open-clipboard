@@ -23,7 +23,7 @@ internal static partial class SystemClipboard
         {
             if (Offers(source, Private) || Offers(source, Ignore) || Offers(source, Internal)) return false;
             return Offers(source, DropFiles) || Offers(source, UnicodeText) || Offers(source, WebUrl) ||
-                ImageFormats.Any(f => Offers(source, f.Id)) || Offers(source, 1) || PdfFormats.Any(f => Offers(source, f.Id));
+                OffersImage(id => Offers(source, id)) || Offers(source, 1) || PdfFormats.Any(f => Offers(source, f.Id));
         }
         catch (Exception error) when (error is COMException or InvalidOperationException or ArgumentException) { return false; }
     }
@@ -156,7 +156,7 @@ internal static partial class SystemClipboard
             input.Pdf = (pdf.Name, DropBytes(source, pdf.Id, PdfReadLimit(settings)) ?? throw PdfData.Invalid());
             return input;
         }
-        if (ImageFormats.Any(f => Offers(source, f.Id)))
+        if (OffersImage(id => Offers(source, id)))
         {
             if (!settings.Images) throw new InvalidOperationException("未开启图片记录。");
             ReadImageBytes(input, id => Offers(source, id), Optional);

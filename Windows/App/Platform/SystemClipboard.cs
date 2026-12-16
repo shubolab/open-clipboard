@@ -102,7 +102,7 @@ internal static partial class SystemClipboard
                     if (bytes == null) return new("无法读取 PDF", input.Formats);
                     input.Pdf = (pdf.Name, bytes);
                 }
-                if (input.Text == null && input.Pdf == null && Array.Exists(ImageFormats, f => IsClipboardFormatAvailable(f.Id)))
+                if (input.Text == null && input.Pdf == null && OffersImage(IsClipboardFormatAvailable))
                 {
                     if (!preferences.Images) return new("未开启图片记录", input.Formats);
                     ReadImageBytes(input, IsClipboardFormatAvailable, (id, limit) =>
@@ -250,6 +250,8 @@ internal static partial class SystemClipboard
         }
         else if (entry.Image != null)
         {
+            if (entry.Vector is { } vector)
+                foreach (uint id in VectorOutputFormats(item, includeDib)) formats[id] = vector.Original;
             formats[Png] = entry.Image;
             if (includeDib)
             {

@@ -134,10 +134,31 @@ internal static partial class Program
         Fails<InvalidOperationException>(() => SystemClipboard.Inspect(new Preferences { Rules =
             [new(ExclusionField.Format, Comparison.Exact, "public.svg-image", pasteNowKind: "pasteboardType")] }),
             "honor portable SVG exclusion before inspecting");
+        var capture = SystemClipboard.Read(vectorIndex.Sequence, new Preferences(), IntPtr.Zero).Entries.Single();
+        Check(capture.Item.Vector && capture.Vector!.Original.SequenceEqual(VectorLake), "store SVG without native padding");
+        Check(SystemClipboard.Read(vectorIndex.Sequence, new Preferences { Images = false }, IntPtr.Zero).Entries.Length == 0 &&
+            SystemClipboard.Read(vectorIndex.Sequence, new Preferences { Rules =
+                [new(ExclusionField.Format, Comparison.Exact, "public.svg-image", pasteNowKind: "pasteboardType")] },
+                IntPtr.Zero).Entries.Length == 0, "SVG capture honors image switch and portable rules");
+        var dual = SystemClipboard.Write(owner, capture, vectorIndex.Sequence);
+        var dualIndex = SystemClipboard.Inspect(prefs);
+        Check(dualIndex.Formats.Any(f => f.Vector) && dualIndex.Formats.Any(f => f.Name == "PNG") &&
+            dualIndex.Formats.Any(f => f.Id == 8) && SystemClipboard.Read(dual, new(), IntPtr.Zero).Entries.Single().Item.Vector,
+            "native clipboard carries vector plus raster with vector priority");
+        var alternative = SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]>
+        {
+            [svg] = Encoding.UTF8.GetBytes("<svg><foreignObject/></svg>"),
+            [SystemClipboard.RegisterClipboardFormat("PNG")] = png
+        }, dual);
+        Check(SystemClipboard.Read(alternative, new(), IntPtr.Zero).Entries.Single().Image!.Take(png.Length).SequenceEqual(png),
+            "unsupported SVG does not suppress PNG");
         var dragSvg = new System.Windows.DataObject();
         dragSvg.SetData(SvgDocument.Mime, new MemoryStream(VectorLake), false);
         var dragVector = SystemClipboard.InspectDrop((System.Runtime.InteropServices.ComTypes.IDataObject)dragSvg);
         Check(dragVector.Read(dragVector.Formats.First(f => f.Vector)).Picture?.PixelHeight == 933, "dragged static SVG");
+        var droppedSvg = SystemClipboard.ImportDrop((System.Runtime.InteropServices.ComTypes.IDataObject)dragSvg, "studio", new());
+        Check(droppedSvg.Filter(new()).Entries.Single().Vector!.Original.SequenceEqual(VectorLake) &&
+            droppedSvg.Filter(new() { Images = false }).Entries.Length == 0, "capture original-only SVG drag");
         var invalidVector = FormatPreview.Create(vector.Format, Encoding.UTF8.GetBytes("<svg><foreignObject/></svg>"));
         Check(invalidVector.HexOnly && invalidVector.Note!.Contains("静态"), "unsupported SVG offers only hex");
         SystemClipboard.WriteFormats(owner, new Dictionary<uint, byte[]> { [svg] = new byte[SvgDocument.Limit + 4096] }, SystemClipboard.Sequence);
