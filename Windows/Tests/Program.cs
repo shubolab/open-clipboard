@@ -49,6 +49,13 @@ internal static partial class Program
                 Console.WriteLine($"PASS native share packages ({checks} assertions)");
                 return 0;
             }
+            CheckWebAddresses();
+            if (args.Contains("--web"))
+            {
+                CheckWebRuntime(temp);
+                Console.WriteLine($"PASS WebView2 loopback ({checks} assertions)");
+                return 0;
+            }
             if (!args.Contains("--raster"))
             {
                 CheckPdfRendering();
