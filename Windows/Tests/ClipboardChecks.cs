@@ -270,6 +270,7 @@ internal static partial class Program
             panel.Disconnect();
             panel.Close();
             CheckDeferredCommands(io);
+            CheckQuickReaderClipboard(io);
             CheckNativeFileModes(io);
             CheckPanelFileDocument(io);
             CheckReusePreference(io);

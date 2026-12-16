@@ -226,6 +226,20 @@ internal sealed partial class History : IDisposable
 
     public Entry Get(long id) => LoadAttachment(Find(items, id));
 
+    // Run on the serial worker immediately before assembling any output.
+    // Metadata such as pin, timestamp and group is allowed to change.
+    internal void VerifySelection(Clip[] displayed, OutputFormat? style)
+    {
+        int[] current = Positions(displayed.Select(c => c.Id).ToArray());
+        for (int i = 0; i < displayed.Length; ++i)
+        {
+            var item = items[current[i]];
+            if (item.Digest != displayed[i].Digest ||
+                style == OutputFormat.SnapshotPictures && item.FileImages != displayed[i].FileImages)
+                throw new InvalidOperationException("选中的内容已变化，请重新选择。");
+        }
+    }
+
     private Entry LoadAttachment(Clip clip)
     {
         // The v1 image column holds encrypted PNG, PDF or native text formats.

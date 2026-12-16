@@ -13,6 +13,46 @@ namespace OpenClipboard.Tests;
 
 internal static partial class Program
 {
+    // Only the isolated Win32 clipboard suite calls this method.
+    private static void CheckQuickReaderClipboard(SerialWorker io)
+    {
+        using var store = History.Demo([Text("春日"), Text("夏至"), Text("秋分")]);
+        var panel = new MainWindow(store, io);
+        panel.AttachClipboard(false);
+        panel.Open();
+        panel.Width = 820;
+        WaitFor(() => panel.List.Items.Count == 3, "preview clipboard fixture");
+        panel.Detail((Row)panel.List.Items[0], false);
+        Pump();
+        var closed = (DetailPage)panel.Page.Content;
+        panel.QuickList.SelectedIndex = 1;
+        var current = (DetailPage)panel.Page.Content;
+        var selected = (Row)panel.QuickList.SelectedItem;
+        Check(closed != current && current.ItemId == selected.Clip.Id, "move before delayed confirm");
+        Clipboard.SetText("保留刚复制的内容");
+        var sequence = SystemClipboard.Sequence;
+        closed.Take(false, copy: true);
+        io.Run(() => true).Wait();
+        Pump();
+        Check(sequence == SystemClipboard.Sequence && store.Usage.Copies == 0, "discard delayed confirm from previous card");
+
+        // Model a write committed by another editor before the UI has had
+        // a chance to apply its callback. Never take an unseen revision.
+        io.Run(() => store.Edit(selected.Clip.Id, "还没看到的改动")).Wait();
+        current.Take(false, copy: true);
+        io.Run(() => true).Wait();
+        Pump();
+        Check(sequence == SystemClipboard.Sequence && store.Usage.Copies == 0 && panel.ToastText.Text.Contains("变化"),
+            "an edited version cannot be sent by the old preview");
+        panel.QuickList.SelectedIndex = 2;
+        var final = (Row)panel.QuickList.SelectedItem;
+        ((DetailPage)panel.Page.Content).Take(false, copy: true);
+        WaitFor(() => store.Usage.Copies == 1 && Clipboard.GetText() == final.Clip.Text, "take exactly the card the reader shows");
+        Pump();
+        panel.Disconnect();
+        panel.Close();
+    }
+
     private static void CheckQuickList(SerialWorker worker, bool screenshots)
     {
         if (screenshots) Directory.CreateDirectory(".build/previews");

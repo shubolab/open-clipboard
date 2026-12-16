@@ -171,14 +171,14 @@ public partial class MainWindow
                 Confirm(row, asText: PasteKeys.ForPointer(Keyboard.Modifiers));
             };
             detail.OpenRequested += (address, file, edge) => _ = OpenTarget(row, address, file, edge: edge, detail: detail);
-            detail.ConvertRequested += style => TakeFormat(row, true, style);
+            detail.ConvertRequested += style => { if (Page.Content == detail) TakeFormat(row, true, style); };
             detail.ExportRequested += () => ExportItem(detail.WebRow ?? row);
             detail.ShareRequested += () => ShareItems(this, [(detail.WebRow ?? row).Clip], () => Page.Content == detail);
         }
         detail.EditRequested += () => Detail(detail.WebRow ?? row, true);
         detail.TakeRequested += (plain, copy) =>
         {
-            if (row != null) Confirm(row, copy, plain);
+            if (row != null && Page.Content == detail) Confirm(row, copy, plain);
         };
         detail.Save += async text =>
         {

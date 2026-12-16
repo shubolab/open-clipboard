@@ -155,31 +155,35 @@ public partial class MainWindow
         if (writing || loading || exiting) return;
         copyOnly |= standalone;
         ids ??= SelectionFor(row);
-        if (!copyOnly && ids.Length > 1 && format == null && editorTarget != null)
+        // Capture what was actually displayed, even when a double-click
+        // collapsed a range or a second window has committed a pending edit.
+        Clip[] displayed = [row.Clip];
+        if (ids.Length > 1)
         {
             var selected = new HashSet<long>(ids);
-            copyOnly = List.Items.Cast<Row>().Any(r => selected.Contains(r.Clip.Id) && r.Clip.Kind == Kind.Image);
+            displayed = List.Items.Cast<Row>().Where(r => selected.Contains(r.Clip.Id)).Select(r => r.Clip).ToArray();
+            if (!copyOnly && format == null && editorTarget != null)
+                copyOnly = displayed.Any(c => c.Kind == Kind.Image);
         }
-        if (!copyOnly && ids.Length > 1 && format == null && CanPastePictures && target != null && row.Clip.Kind == Kind.Image)
+        if (!ids.SequenceEqual(displayed.Select(c => c.Id)))
         {
-            // Keep the exact versions the user saw, including the ordered
-            // selection captured before a double-click collapsed the rows.
-            var byId = List.Items.Cast<Row>().ToDictionary(r => r.Clip.Id, r => r.Clip);
-            var pictures = ids.Select(id => byId.TryGetValue(id, out var item) ? item : null).OfType<Clip>().ToArray();
-            if (pictures.Length == ids.Length && pictures.All(c => c.Kind == Kind.Image))
-            {
-                _ = PasteImages(pictures, target);
-                return;
-            }
+            Notice("选区已变化，请重新选择。");
+            return;
+        }
+        if (!copyOnly && ids.Length > 1 && format == null && CanPastePictures && target != null &&
+            displayed.All(c => c.Kind == Kind.Image))
+        {
+            _ = PasteImages(displayed, target);
+            return;
         }
         _ = WriteSelection(ids, SystemClipboard.Sequence, copyOnly ? null : target,
             copyOnly, (ids.Length > 1 || row.Clip.HasFormatting) && (asText ?? preferences.PlainText), format,
-            expected: FilePictures.Embeds(format) ? items : null);
+            expected: FilePictures.Embeds(format) ? items : null, displayed: displayed);
     }
 
     private async Task WriteSelection(long[] ids, uint sequence, Desktop.Destination? destination,
         bool copyOnly, bool plain, OutputFormat? format = null, bool direct = false,
-        Func<bool>? interrupted = null, Clip[]? expected = null)
+        Func<bool>? interrupted = null, Clip[]? expected = null, Clip[]? displayed = null)
     {
         pending?.Cancel();
         var cancellation = pending = new CancellationTokenSource();
@@ -195,6 +199,8 @@ public partial class MainWindow
         {
             var result = await worker.Run(() =>
             {
+                token.ThrowIfCancellationRequested();
+                if (displayed != null) history.VerifySelection(displayed, format);
                 if (expected != null && !expected.SequenceEqual(history.Items)) throw new OperationCanceledException();
                 uint written = SystemClipboard.WriteSelection(handle, history, ids, sequence, plain,
                     draft != null && automatic, Cancelled, token, format);

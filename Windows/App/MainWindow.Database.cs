@@ -80,10 +80,7 @@ public partial class MainWindow
         {
             await ModifyLibrary(store =>
             {
-                var current = store.Items.ToDictionary(c => c.Id);
-                if (selected.Any(c => !current.TryGetValue(c.Id, out var item) || item.Digest != c.Digest ||
-                    style == OutputFormat.SnapshotPictures && item.FileImages != c.FileImages))
-                    throw new InvalidOperationException("选区已改变，请重试。");
+                store.VerifySelection(selected, style);
                 SystemClipboard.WriteSelection(handle, store, ids, sequence, asText, false,
                     () => token.IsCancellationRequested, token, style);
                 wrote = true;
