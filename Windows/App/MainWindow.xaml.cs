@@ -132,7 +132,7 @@ public partial class MainWindow : Window
             if (Page.Content is ShortcutPage keys) keys.StopRecording();
             List.Tag = null;
             if (Topmost && followTarget && IsVisible && !exiting) follow.Start();
-            if (handingOff || switchingMode || draggedRows != null || draggedTab != null) return;
+            if (handingOff || switchingMode || openingPicker || draggedRows != null || draggedTab != null) return;
             pending?.Cancel();
             if (transient && !Topmost && !menuOpen && !choosingFile && Page.Content == null && !exiting && IsVisible)
                 Dismiss();
@@ -354,6 +354,7 @@ public partial class MainWindow : Window
 
     private void Dismiss(long[]? confirmed = null)
     {
+        CancelShare(this);
         if (TransferHost.Content is ISheet sheet) { sheet.RequestCancel(); return; }
         if (inspector?.TransferHost.Content is ISheet raw) { raw.RequestCancel(); return; }
         if (!MayDiscard()) return;

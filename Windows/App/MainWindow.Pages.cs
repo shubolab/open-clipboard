@@ -56,6 +56,7 @@ public partial class MainWindow
 
     private void ShowPage(UserControl? content, string heading)
     {
+        CancelShare(this);
         pending?.Cancel();
         CancelSelection();
         ClearNotice();
@@ -160,6 +161,7 @@ public partial class MainWindow
             detail.OpenRequested += (address, file) => OpenTarget(row, address, file);
             detail.ConvertRequested += style => TakeFormat(row, true, style);
             detail.ExportRequested += () => ExportItem(row);
+            detail.ShareRequested += () => ShareItems(this, [row.Clip], () => Page.Content == detail);
         }
         detail.EditRequested += () => Detail(row, true);
         detail.TakeRequested += (plain, copy) =>

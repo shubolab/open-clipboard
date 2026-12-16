@@ -31,6 +31,7 @@ public partial class DetailPage : UserControl
     internal event Action? PasteRequested;
     internal event Action<OutputFormat>? ConvertRequested;
     internal event Action? ExportRequested;
+    internal event Action? ShareRequested;
     internal event Action<string, bool>? OpenRequested;
     internal string? CurrentTarget => targets?.Values[current];
 
@@ -106,7 +107,7 @@ public partial class DetailPage : UserControl
         Commit.ToolTip = editing ? "Ctrl + Enter" : "按原格式复制整条记录";
         if (editing && row?.Clip.HasFormatting == true) Info.Text = "修改后将保存为纯文本";
         Edit.Visibility = !editing && row?.Clip.Editable == true ? Visibility.Visible : Visibility.Collapsed;
-        Export.Visibility = editing ? Visibility.Collapsed : Visibility.Visible;
+        Share.Visibility = Export.Visibility = editing ? Visibility.Collapsed : Visibility.Visible;
         UpdateLength();
         if (!editing && row?.Clip.Kind == Kind.Color)
         {
@@ -178,12 +179,29 @@ public partial class DetailPage : UserControl
         FitActions();
     }
 
+    private void ShareClicked(object sender, RoutedEventArgs e) => ShareRequested?.Invoke();
+
     private void FitActions()
     {
+        // In a compact window favor actions over metadata. The arrows for
+        // search hits can coexist with both paste and share at minimum width.
+        if (Editing) return;
+        bool tight = ActualWidth < 414 && Matches.IsVisible;
+        var gap = new Thickness(0, 0, tight ? 4 : 8, 0);
+        Edit.Margin = Matches.Margin = gap;
+        Edit.Padding = new Thickness(tight ? 8 : 13, 0, tight ? 8 : 13, 0);
+        foreach (var button in new[] { CopyRecord, Share, Export, FindButton })
+        {
+            button.Margin = gap;
+            button.Width = tight ? 32 : 35;
+            button.Padding = new Thickness(tight ? 6 : 9, 0, tight ? 6 : 9, 0);
+        }
         if (targetName == null) { Destination.Text = ""; return; }
-        double available = ActualWidth - (Matches.IsVisible ? 78 : 0) -
-            (Edit.Visibility == Visibility.Visible ? 60 : 0) - (FindButton.Visibility == Visibility.Visible ? 43 : 0);
-        Destination.MaxWidth = Math.Max(46, Math.Min(174, available - 191));
+        double icon = tight ? 36 : 43;
+        double available = ActualWidth - 32 - (Matches.IsVisible ? 66 + gap.Right : 0) -
+            (Edit.Visibility == Visibility.Visible ? tight ? 48 : 60 : 0) -
+            (FindButton.Visibility == Visibility.Visible ? icon : 0) - 3 * icon;
+        Destination.MaxWidth = Math.Max(46, Math.Min(174, available - 25));
         Destination.Text = Destination.MaxWidth < 85 ? "粘贴" : "粘贴至 " + targetName;
     }
 

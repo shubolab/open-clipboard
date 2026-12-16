@@ -195,6 +195,13 @@ public partial class DatabaseWindow
         OpenRowMenu();
     }
 
+    private void ShareRecords(bool link = false)
+    {
+        if (!Ready || Table.SelectedItems.Count == 0) return;
+        var selected = Chosen();
+        panel.ShareItems(this, selected.Select(r => r.Clip).ToArray(), () => Ready && selected.SequenceEqual(Chosen()), link);
+    }
+
     private void OpenRowMenu()
     {
         if (!Ready || Table.SelectedItems.Count == 0) return;
@@ -209,6 +216,7 @@ public partial class DatabaseWindow
         {
             Add("预览记录", ShowPreview, "Space");
             Add("复制条目链接", () => Copy(true, OutputFormat.RecordLink));
+            Add("共享条目链接…", () => ShareRecords(true));
             Add("在独立窗口预览", () => DetachClicked(this, new RoutedEventArgs()), "Ctrl+Shift+P");
             if (selected[0].Clip.Editable) Add("编辑文本", () => panel.EditText(selected[0].Row, this), "Ctrl+E");
             if (selected[0].Clip.Kind == Kind.Image) Add("标记图片", () => panel.EditImage(selected[0].Row, this), "Ctrl+E");
@@ -219,6 +227,8 @@ public partial class DatabaseWindow
             Add("选择图片标记…", () => panel.ChoosePicture(selected.Select(r => r.Row).ToArray(), this), "Ctrl+E");
             Add($"保存 {selected.Length:N0} 张图片…", () => panel.ExportPictures(selected.Select(r => r.Row).ToArray(), this), "Ctrl+S");
         }
+        if (SharePackage.Supports(selected.Select(r => r.Clip).ToArray()))
+            Add("共享…", () => ShareRecords(), "Alt+K");
         if (selected.Length == 1 || selected.All(r => r.Clip.Editable) || selected.All(r => r.Clip.Kind == Kind.Files))
             Add("复制", () => Copy(null), "Ctrl+C");
         if (selected.All(r => r.Clip.Editable) && selected.Any(r => r.Clip.HasFormatting))
@@ -284,6 +294,8 @@ public partial class DatabaseWindow
         detail.TakeRequested += (plain, _) => { if (Selected == current) Copy(plain); };
         detail.ConvertRequested += format => { if (Selected == current) Copy(true, format); };
         detail.ExportRequested += () => { if (Selected == current) panel.ExportItem(current.Row, this); };
+        detail.ShareRequested += () => panel.ShareItems(this, [current.Clip],
+            () => Ready && Selected == current && PreviewContent.Content == detail);
         detail.OpenRequested += async (address, file) =>
         {
             if (Selected != current || !Ready) return;

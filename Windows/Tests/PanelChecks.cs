@@ -180,13 +180,24 @@ internal static partial class Program
             detail.PasteRecord.IsVisible && detail.PasteRecord.ActualWidth >= 64 &&
             detail.PasteRecord.ToolTip.ToString().Contains("企业浏览器") && detail.FindButton.ActualWidth > 30 &&
             detail.Matches.ActualWidth >= 65 && !detail.Length.IsVisible, "compact preview keeps controls without a lone ellipsis");
+        bool Hit(Button button)
+        {
+            var point = button.TranslatePoint(new Point(button.ActualWidth * .75, button.ActualHeight / 2), detail);
+            for (var hit = detail.InputHitTest(point) as Visual; hit != null; hit = VisualTreeHelper.GetParent(hit) as Visual)
+                if (hit == button) return true;
+            return false;
+        }
+        Check(detail.Matches.Children.OfType<Button>().All(Hit) && Hit(detail.Export) && Hit(detail.Share) &&
+            Hit(detail.CopyRecord) && Hit(detail.FindButton), "compact preview tools and both match arrows accept clicks");
         detail.SetDestination(null);
         panel.Width = 436;
         Pump();
         Check(detail.Commit.IsVisible && !detail.PasteRecord.IsVisible && !detail.CopyRecord.IsVisible && detail.Length.IsVisible &&
             detail.Destination.Text.Length == 0, "drop stale destination and restore standalone copy");
         var actions = new DetailPage(row, false);
-        int pasteClicks = 0, copyClicks = 0;
+        int pasteClicks = 0, copyClicks = 0, shares = 0;
+        actions.ShareRequested += () => ++shares;
+        actions.Share.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         actions.PasteRequested += () => ++pasteClicks;
         actions.TakeRequested += (plain, copy) => { if (copy && !plain) ++copyClicks; };
         actions.SetDestination("记事本");
@@ -194,7 +205,7 @@ internal static partial class Program
         actions.CopyRecord.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         actions.SetDestination(null);
         actions.PasteRecord.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(pasteClicks == 1 && copyClicks == 1, "paste and original-format copy use distinct actions");
+        Check(pasteClicks == 1 && copyClicks == 1 && shares == 1, "paste, share and original copy are distinct actions");
         var start = detail.Body.SelectionStart;
         KeyDown(panel, Key.F3);
         Check(detail.Body.SelectionStart > start && detail.Body.SelectedText == "设计", "preview next match");

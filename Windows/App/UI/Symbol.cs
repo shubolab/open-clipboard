@@ -26,6 +26,7 @@ public sealed class Symbol : Control
         ["Calendar"] = Icon("M5 5 H19 Q21 5 21 7 V19 Q21 21 19 21 H5 Q3 21 3 19 V7 Q3 5 5 5 Z M7 3 V7 M17 3 V7 M3 10 H21 M7 15 H10"),
         ["Close"] = Icon("M5 5 L19 19 M19 5 L5 19"),
         ["Add"] = Icon("M12 4 V20 M4 12 H20"),
+        ["Share"] = Icon("M4 9 V18 Q4 21 7 21 H17 Q20 21 20 18 V9 M12 15 V3 M7 8 L12 3 L17 8"),
         ["Save"] = Icon("M12 3 V16 M6 10 L12 16 L18 10 M4 15 V19 Q4 21 6 21 H18 Q20 21 20 19 V15"),
         ["Smart"] = Icon("M4 4 H20 L14 12 V18 L10 21 V12 Z"),
         ["Back"] = Icon("M11 5 L4 12 L11 19 M4 12 H21"),

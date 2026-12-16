@@ -128,6 +128,10 @@
       </Button>
       <Button x:Name="Commit" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="SubmitClicked" MinWidth="84"/>
       <Button x:Name="Edit" DockPanel.Dock="Right" Content="编辑" Click="EditClicked" Margin="0,0,8,0"/>
+      <Button x:Name="Share" DockPanel.Dock="Right" Click="ShareClicked" Margin="0,0,8,0" ToolTip="共享整条记录  Alt+K"
+              Padding="9,0" AutomationProperties.Name="共享整条记录">
+        <ui:Symbol Kind="Share" Width="17" Height="17"/>
+      </Button>
       <Button x:Name="Export" DockPanel.Dock="Right" Click="ExportClicked" Margin="0,0,8,0" ToolTip="另存为  Ctrl+S" Padding="9,0">
         <ui:Symbol Kind="Save" Width="17" Height="17"/>
       </Button>

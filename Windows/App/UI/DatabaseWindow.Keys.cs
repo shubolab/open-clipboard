@@ -48,6 +48,8 @@ public partial class DatabaseWindow
             Table.Focus();
         }
         else if (Search.IsKeyboardFocusWithin || !Ready) return;
+        else if (Keyboard.Modifiers == ModifierKeys.Alt && key == Key.K && SelectedOrMany())
+        { if (!e.IsRepeat) ShareRecords(); }
         else if (ctrl && key == Key.Z && removed != null && confirming == null)
         { if (!e.IsRepeat) ActionClicked(sender, e); }
         else if (ctrl && key == Key.P && SelectedOrMany()) { if (!e.IsRepeat) SetMembership(Filter.Pinned); }

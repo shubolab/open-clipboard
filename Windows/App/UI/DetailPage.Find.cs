@@ -52,6 +52,12 @@ public partial class DetailPage
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var mods = Keyboard.Modifiers;
+        if (!Editing && key == Key.K && mods == ModifierKeys.Alt && !FindBar.IsVisible)
+        {
+            if (!e.IsRepeat) ShareRequested?.Invoke();
+            e.Handled = true;
+            return true;
+        }
         if (mods == ModifierKeys.None && Keyboard.FocusedElement is not System.Windows.Controls.TextBox &&
             Pdf?.Handle(key, e.IsRepeat, true) == true)
         { e.Handled = true; return true; }

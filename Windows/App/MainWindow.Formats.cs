@@ -50,6 +50,9 @@ public partial class MainWindow
                 if (copy && selected.Length == 1)
                 {
                     Add(OutputFormat.RecordLink);
+                    var share = new MenuItem { Header = "共享条目链接…", ToolTip = "链接只在这台电脑和当前空间有效" };
+                    share.Click += (_, _) => run(() => ShareSelection(row, true));
+                    sub.Items.Add(share);
                     if (text || files) sub.Items.Add(new Separator());
                 }
                 if (!text && !files) return;

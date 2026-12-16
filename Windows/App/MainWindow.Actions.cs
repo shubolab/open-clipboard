@@ -328,6 +328,7 @@ public partial class MainWindow
             case "Inspect": ShowInspector(row.Clip); break;
             case "Open": ChooseTarget(row); break;
             case "Save": ExportSelection(row); break;
+            case "Share": ShareSelection(row); break;
             case "Title": Rename(row); break;
             case "Groups": PickGroup(SelectionFor(row)); break;
             case "Edit": Detail(row, true); break;
@@ -443,7 +444,9 @@ public partial class MainWindow
                 else Add("复制纯文本", "CopyPlain", PasteKeys.CopyHint);
             }
             AddFormats(menu, row, Run);
-            if (take || images) menu.Items.Add(new Separator());
+            if (SharePackage.Supports(rows.Select(r => r.Clip).ToArray()))
+                Add("共享" + suffix + "…", "Share", ShareHint);
+            if (take || images || rows.All(r => r.Clip.Binary || r.Clip.Kind == Kind.Files)) menu.Items.Add(new Separator());
             menu.Items.Add(MembershipChoices(rows.Select(r => r.Clip).ToArray(), Run));
             Add((rows.All(r => r.Clip.Pinned) ? "取消置顶" : "置顶") + suffix, "Pin", "Ctrl+P");
             if (rows.Any(r => r.Clip.Hidden)) Add("在首页显示", "Reveal");
@@ -474,6 +477,7 @@ public partial class MainWindow
             if (row.Targets is { Count: > 0 } targets)
                 Add((targets.Files ? "定位文件" : "浏览器打开") + (targets.Count > 1 ? "…" : ""), "Open", "Ctrl+O");
             Add(Exports.Label(row.Clip), "Save", "Ctrl+S");
+            Add("共享…", "Share", ShareHint);
             menu.Items.Add(MembershipChoices([row.Clip], Run));
             Add(row.Clip.Pinned ? "取消置顶" : "置顶", "Pin", "Ctrl+P");
             Add("修改标题", "Title", "Ctrl+T");
@@ -637,6 +641,8 @@ public partial class MainWindow
             e.Handled = true;
             return;
         }
+        else if (mods == ModifierKeys.Alt && key == Key.K && Selected != null)
+        { if (!e.IsRepeat) ShareSelection(Selected); }
         else if (ctrl && key == Key.B) { if (!e.IsRepeat) ToggleSidebar(); }
         else if (ctrlShift && key == Key.Space) { if (!e.IsRepeat) SwitchWindowMode(); }
         else if (ctrl && key == Key.OemQuestion) { if (!e.IsRepeat) ToggleFooter(); }
