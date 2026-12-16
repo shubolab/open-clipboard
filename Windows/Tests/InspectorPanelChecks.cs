@@ -48,6 +48,8 @@ internal static partial class Program
         view.HistorySource(text);
         WaitFor(() => view.FormatName.Text == "CF_UNICODETEXT" && view.Read.IsVisible, "switch to stored text");
         Check(view.Body.Text == "" && view.Picture.Source == null, "release previous content immediately");
+        Check(view.Caption.ToolTip as string == view.Caption.Text && !view.Caption.Text.Contains("像素"),
+            "do not expose old image metadata after selecting text");
         view.Width = 645;
         view.Height = 436;
         view.InspectSelected();

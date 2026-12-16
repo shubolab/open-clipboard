@@ -102,6 +102,7 @@ public partial class InspectorWindow : Window
         Position.Text = Selected == null ? "—" : $"{Formats.SelectedIndex + 1} / {Formats.Items.Count}";
         DataSize.Text = Selected == null ? "—" : "尚未读取";
         Caption.Text = Selected?.Label ?? "等待选择";
+        Caption.ToolTip = Caption.Text;
         SetTab(View, false);
         SetTab(Raw, false);
     }
