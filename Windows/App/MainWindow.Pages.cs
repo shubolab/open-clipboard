@@ -10,6 +10,7 @@ namespace OpenClipboard;
 public partial class MainWindow
 {
     internal string ActiveKey => Shortcut;
+    internal string ActiveBinding(GlobalAction action) => desktop?.Bindings[action] ?? HotKeys.Get(preferences, action);
     internal bool Ask(string text) => MessageBox.Show(this, text, "Open Clipboard",
         MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
 
@@ -24,6 +25,11 @@ public partial class MainWindow
 
     private void Back()
     {
+        if (Page.Content is ShortcutPage shortcuts)
+        {
+            if (!shortcuts.StopRecording()) Settings();
+            return;
+        }
         if (Page.Content is GroupEditor editor && editor.CloseSources()) return;
         if (Page.Content is TitlePage || MayDiscard()) ShowHistory();
     }
@@ -71,6 +77,12 @@ public partial class MainWindow
     {
         ShowPage(null, history.IsDemo ? "示例空间" : "Open Clipboard");
         Search.Focus();
+    }
+
+    internal void Shortcuts()
+    {
+        if (choosingFile || !MayDiscard()) return;
+        ShowPage(new ShortcutPage(this, preferences), "快捷键");
     }
 
     internal void Settings()

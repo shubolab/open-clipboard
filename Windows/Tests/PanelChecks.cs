@@ -235,6 +235,37 @@ internal static partial class Program
         Check(panel.Page.Content is SettingsPage, "settings");
         var settings = (SettingsPage)panel.Page.Content;
         WaitFor(() => settings.Locate.IsEnabled && settings.Added.Text == "0", "storage size and per-device usage");
+        settings.Shortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(panel.Page.Content is ShortcutPage, "open keyboard preferences");
+        var keys = (ShortcutPage)panel.Page.Content;
+        Render("shortcuts");
+        var bind = keys.Actions.Children.OfType<DockPanel>().SelectMany(row => row.Children.OfType<Button>())
+            .Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "BindPlain");
+        bind.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        keys.CaptureKey(ModifierKeys.Control, Key.C);
+        Check(keys.Recording && keys.Tip.Text.Contains("受保护"), "recording refuses edit combinations");
+        keys.CaptureBinding(HotKeys.Default);
+        Check(keys.Recording && keys.Tip.Text.Contains("已用于"), "prevent assigned hotkey firing while recording");
+        KeyDown(panel, Key.Escape);
+        Check(!keys.Recording && panel.Page.Content == keys, "escape only cancels recording");
+        bind.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        keys.CaptureKey(ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift, Key.V);
+        WaitFor(() => history.Settings.QuickKey == "Ctrl + Alt + Shift + V", "save recorded keys");
+        Pump();
+        keys.Current.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitFor(() => history.Settings.QuickFromView, "choose current group");
+        Pump();
+        keys.Ctrl.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitFor(() => history.Settings.Numbers == NumberModifier.Control, "bind Ctrl to digits");
+        Pump();
+        panel.Width = 366;
+        Render("shortcuts-small");
+        panel.Width = 436;
+        KeyDown(panel, Key.Escape);
+        Check(panel.Page.Content is SettingsPage && ((SettingsPage)panel.Page.Content).KeyHelp.Text.Contains("Ctrl + 数字"),
+            "settings reflect new shortcut");
+        settings = (SettingsPage)panel.Page.Content;
+        Pump();
         settings.Scroll.ScrollToEnd();
         Render("storage");
         settings.ResetData.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

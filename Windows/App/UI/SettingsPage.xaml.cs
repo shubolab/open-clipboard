@@ -47,9 +47,12 @@ public partial class SettingsPage : UserControl
             else button.ClearValue(BackgroundProperty);
         }
         KeyLabel.Text = panel.ActiveKey == "" ? "选择快捷键" : panel.ActiveKey;
+        if (KeyLabel.Text.Length > 20) KeyLabel.Text = KeyLabel.Text.Replace(" + ", "+");
+        var digit = HotKeys.ModifierName(HotKeys.Modifier(prefs.Numbers));
+        KeyHelp.Text = $"↑ ↓ 选择   ·   空格预览   ·   {digit} + 数字快选\nCtrl + P 置顶   ·   Ctrl + E 编辑   ·   Del 删除";
         ShortcutNote.Visibility = panel.ActiveKey == prefs.HotKey ? Visibility.Collapsed : Visibility.Visible;
         ShortcutNote.Text = panel.ActiveKey == "" ? "快捷键均不可用，请从托盘打开历史。"
-            : prefs.HotKey + " 已被占用，正使用备用组合。下次打开时会重试。";
+            : prefs.HotKey + " 暂不可用，正使用备用组合。";
         LimitLabel.Text = prefs.Limit + " 条";
         AgeLabel.Text = Ages.TryGetValue(prefs.Retention, out var label) ? label : prefs.Retention + " 天";
         AgeNote.Text = prefs.Retention == 0 ? "仅按条数和容量清理。置顶和普通分组中的内容会保留。"
@@ -58,7 +61,7 @@ public partial class SettingsPage : UserControl
         Paste.IsChecked = prefs.AutoPaste;
         Plain.IsChecked = prefs.PlainText;
         FormatNote.Text = prefs.PlainText
-            ? "复制和粘贴时忽略文本格式。右键可选原格式。"
+            ? "忽略文本格式。按 Shift + Enter 临时使用原格式。"
             : "保留原格式。按 Shift + Enter 可临时使用纯文本。";
         NearPointer.IsChecked = prefs.NearPointer;
         Vim.IsChecked = prefs.Vim;
@@ -113,8 +116,7 @@ public partial class SettingsPage : UserControl
         menu.IsOpen = true;
     }
 
-    private void ChooseShortcut(object sender, RoutedEventArgs e) =>
-        Choose(Shortcut, HotKeys.Options, key => Change(p => p.HotKey = key));
+    private void ChooseShortcut(object sender, RoutedEventArgs e) => panel.Shortcuts();
 
     private static readonly string[] ResumeChoices = ["有新复制时重置", "始终恢复上次位置", "始终回到全部"];
     private void ChooseResume(object sender, RoutedEventArgs e) =>

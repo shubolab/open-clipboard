@@ -437,6 +437,12 @@ public partial class MainWindow
             return;
         }
         var mods = Keyboard.Modifiers;
+        if (Page.Content is ShortcutPage { Recording: true } shortcut)
+        {
+            if (!e.IsRepeat) shortcut.CaptureKey(mods, key);
+            e.Handled = true;
+            return;
+        }
         bool ctrl = mods == ModifierKeys.Control;
         bool shift = mods == ModifierKeys.Shift;
         bool ctrlShift = mods == (ModifierKeys.Control | ModifierKeys.Shift);

@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.3.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.3.0-preview/Open-Clipboard-0.3.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.3.0-preview/Open-Clipboard-0.3.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.3.0-preview)
+[下载 0.3.1 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.3.1-preview/Open-Clipboard-0.3.1-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.3.1-preview/Open-Clipboard-0.3.1-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.3.1-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -38,10 +38,11 @@
 | 查找下一处或上一处 | 预览中按 F3 或 Ctrl + G，加 Shift 反向查找 |
 | 打开候选菜单、保存文本或图片 | Shift + F10、Ctrl + S |
 | 在资源管理器定位文件或用浏览器打开网页 | Ctrl + O |
-| 快速取用 | 按住 Alt 查看编号，按 Alt + 1–9 选择可见记录 |
-| 确认当前条目 | Enter、双击，或在列表按 Ctrl + V |
+| 快速取用 | 按住 Alt 查看编号，按 1–9 选前九条，0 选第十条，支持小键盘 |
+| 确认当前条目 | Enter、双击，或在列表单选时按 Ctrl + V |
 | 连选或间隔多选 | 在列表按 Shift + ↑ / ↓，或按住 Ctrl 点击多条 |
-| 临时使用纯文本 | Shift + Enter、Shift + 双击，或在列表按 Ctrl + Shift + V |
+| 临时切换原格式与纯文本 | Shift + Enter、Shift + 双击、数字快选加 Shift |
+| 明确粘贴纯文本 | 列表单选时按 Ctrl + Shift + V |
 | 只复制纯文本 | Ctrl + Shift + C |
 | 只复制、置顶或取消置顶 | Ctrl + C、Ctrl + P |
 | 新建、编辑、保存文本 | Ctrl + N、Ctrl + E、Ctrl + Enter 或 Ctrl + S |
@@ -57,7 +58,14 @@
 - 默认保留带有 Unicode 文本副本的 HTML、RTF 格式。设置可改为默认使用纯文本，也可以从右键菜单临时选择另一种格式。搜索框和编辑器中的 **Ctrl + V** 仍用于输入文字。预览中按 **Enter** 取用整条记录，选中文字后按 **Ctrl + C** 只复制选区。
 - 已有的纯文本历史无法恢复更早丢失的样式，请重新复制来源文字。预览只显示正文，编辑并保存改动会将该条转为纯文本。纯文本快捷键保留图片和文件本身，复制文件路径请用右键菜单。
 - 右键文件记录选择「复制为 → 完整路径」，也可以通过「粘贴为」输入路径。右上角图钉用于固定窗口，条目内的图钉保护该记录免被普通清理删除。未改动的示例可以在设置里移除。
-- 设置可选择跟随系统、浅色或深色，调整浮窗位置和呼出键。首次从开始菜单打开会保留任务栏窗口。通过快捷键临时唤出的面板切走后会收起。 如需从任务栏或辅助工具定位浮窗，可打开「在任务栏显示浮窗」，下次呼出时生效。
+- 设置可选择跟随系统、浅色或深色，调整浮窗位置和呼出键。首次从开始菜单打开会保留任务栏窗口。通过快捷键临时唤出的面板切走后会收起。如需从任务栏或辅助工具定位浮窗，可打开「在任务栏显示浮窗」，下次呼出时生效。
+
+## [快捷键与快贴](Docs/shortcuts.png)
+
+- 在「设置 → 快捷键与快贴」中点击键位，再按下组合键。用 Ctrl、Alt、Shift 中至少两个修饰键配合字母、数字、空格或功能键。Esc 取消，退格键恢复默认或清除绑定。常用编辑组合不能录制。全局动作只有呼出面板默认启用。
+- 「快速粘贴为纯文本」可绑定为 **Ctrl + Alt + Shift + V** 等组合。在目标输入框中直接使用，默认取「全部」中最新一条，保留图片和文件类型。也能选「当前分组或搜索」，始终取该视图排在第一位的记录。面板关闭时遵循「再次呼出时」设置，搜索词只在本次运行中保留。没有匹配、拒绝记录的敏感内容、等待期间产生新复制或编辑搜索时，原剪贴板会保留。
+- 打开独立面板或关闭自动粘贴时快贴键只复制。还可单独绑定暂停或继续记录、在鼠标旁呼出。数字快选可改用 Ctrl 或 Ctrl + Alt，选 Ctrl 时布局切换改用 Alt + 1–3。数字快选及其 Shift 组合优先，冲突的全局键会暂停，换键后自动恢复。
+- 新录制的组合被占用时原来的键位保持可用。启动时首选呼出键不可用，会尝试备用组合。有键位被外部占用时，每 30 秒重试，成功后停止。可在托盘右键菜单查看当前呼出键。
 
 ## 预览和转换
 

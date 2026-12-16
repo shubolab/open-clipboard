@@ -18,10 +18,10 @@
                       Foreground="{DynamicResource Accent}" Click="ChooseShortcut" Padding="10,0">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock x:Name="KeyLabel"/>
-                  <ui:Symbol Kind="Down" Width="14" Height="14" Margin="6,0,0,0"/>
+                  <ui:Symbol Kind="Right" Width="14" Height="14" Margin="6,0,0,0"/>
                 </StackPanel>
               </Button>
-              <TextBlock Text="呼出快捷键" VerticalAlignment="Center"/>
+              <TextBlock Text="快捷键与快贴" VerticalAlignment="Center"/>
             </DockPanel>
             <TextBlock x:Name="ShortcutNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6" Visibility="Collapsed"/>
             <DockPanel Margin="0,4">
@@ -155,7 +155,7 @@
               </UniformGrid>
             </Border>
             <TextBlock Style="{StaticResource Small}" Text="本机累计次数。自动粘贴按已发送的按键计数，无法确认目标应用是否接受。"/>
-            <TextBlock Text="↑ ↓ 选择   ·   空格预览   ·   Alt + 1–9 快选&#10;Ctrl + P 置顶   ·   Ctrl + E 编辑   ·   Del 删除" Style="{StaticResource Small}" Margin="0,8"/>
+            <TextBlock x:Name="KeyHelp" Style="{StaticResource Small}" Margin="0,8"/>
             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
               <Button x:Name="Samples" Click="SamplesClicked" Content="添加示例" Margin="0,0,8,0"/>
               <Button x:Name="RemoveSamples" Click="RemoveClicked" Content="移除未使用的示例"/>

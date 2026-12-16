@@ -120,6 +120,7 @@ public partial class MainWindow : Window
         Deactivated += (_, _) =>
         {
             CancelSelection();
+            if (Page.Content is ShortcutPage keys) keys.StopRecording();
             List.Tag = null;
             if (Topmost && followTarget && IsVisible && !exiting) follow.Start();
             if (handingOff) return;
@@ -213,6 +214,11 @@ public partial class MainWindow : Window
     private void OnShortcut(GlobalAction action)
     {
         if (exiting || choosingFile || menuOpen) return;
+        if (Page.Content is ShortcutPage { Recording: true } listener && IsActive)
+        {
+            listener.CaptureBinding(ActiveBinding(action));
+            return;
+        }
         switch (action)
         {
             case GlobalAction.History: Toggle(true); break;
@@ -320,6 +326,7 @@ public partial class MainWindow : Window
         RecordButton.ToolTip = preferences.Paused ? "继续记录剪贴板" : "暂停记录剪贴板";
         tray?.Update(Shortcut, preferences.Paused, desktop?.Bindings[GlobalAction.Pause] ?? "");
         if (Page.Content is SettingsPage settings) settings.Sync(preferences);
+        if (Page.Content is ShortcutPage shortcuts) shortcuts.Sync(preferences);
         ConfirmVerb.Text = CanPaste ? "粘贴至 " + TargetName : "复制";
         ConfirmVerb.ToolTip = CanPaste ? ConfirmVerb.Text : "复制到剪贴板";
         if (Topmost) StayButton.SetResourceReference(BackgroundProperty, "AccentSoft"); else StayButton.ClearValue(BackgroundProperty);

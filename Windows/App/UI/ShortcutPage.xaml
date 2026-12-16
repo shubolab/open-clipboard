@@ -1,0 +1,50 @@
+<UserControl x:Class="OpenClipboard.UI.ShortcutPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:OpenClipboard.UI" Foreground="{DynamicResource Ink}">
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0,9,0" Margin="0,1,0,8">
+    <StackPanel>
+      <DockPanel>
+        <Button DockPanel.Dock="Right" x:Name="Presets" Style="{StaticResource Flat}" Click="OpenPresets"
+                Height="24" Margin="0,0,0,5" Padding="5,0" FontSize="12" Foreground="{DynamicResource Accent}">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="常用呼出键"/>
+            <ui:Symbol Kind="Down" Width="13" Height="13" Margin="4,1,0,0"/>
+          </StackPanel>
+        </Button>
+        <TextBlock Text="全局快捷键" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+      </DockPanel>
+      <Border Style="{StaticResource Group}">
+        <StackPanel>
+          <StackPanel x:Name="Actions"/>
+          <TextBlock x:Name="Tip" Style="{StaticResource Small}" Margin="0,5,0,3"/>
+        </StackPanel>
+      </Border>
+      <TextBlock Text="快速粘贴来源" Style="{StaticResource Label}"/>
+      <Border Style="{StaticResource Group}">
+        <StackPanel>
+          <UniformGrid Columns="2" Margin="0,3">
+            <Button x:Name="Latest" Style="{StaticResource Flat}" Content="历史最新一条" Click="SourceClicked"/>
+            <Button x:Name="Current" Style="{StaticResource Flat}" Content="当前分组或搜索" Click="SourceClicked"/>
+          </UniformGrid>
+          <TextBlock x:Name="SourceNote" Style="{StaticResource Small}" Margin="0,6,0,3"/>
+        </StackPanel>
+      </Border>
+      <TextBlock Text="数字快选" Style="{StaticResource Label}"/>
+      <Border Style="{StaticResource Group}">
+        <StackPanel>
+          <UniformGrid Columns="3" Margin="0,3">
+            <Button x:Name="Alt" Style="{StaticResource Flat}" Content="Alt" Click="NumberClicked"/>
+            <Button x:Name="Ctrl" Style="{StaticResource Flat}" Content="Ctrl" Click="NumberClicked"/>
+            <Button x:Name="Both" Style="{StaticResource Flat}" Content="Ctrl + Alt" Click="NumberClicked"/>
+          </UniformGrid>
+          <TextBlock x:Name="NumberNote" Style="{StaticResource Small}" Margin="0,6,0,3"/>
+        </StackPanel>
+      </Border>
+      <StackPanel Orientation="Horizontal" Margin="4,0,3,2">
+        <ui:Symbol Kind="Shield" Width="15" Height="15" Margin="0,0,5,0" Foreground="{DynamicResource Muted}"/>
+        <TextBlock Text="常用编辑键和系统组合键会保留给原应用。" Style="{StaticResource Small}"/>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
