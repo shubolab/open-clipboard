@@ -8,8 +8,8 @@ using Microsoft.Win32.SafeHandles;
 
 namespace OpenClipboard.Platform;
 
-// Clipboard paths are untrusted. Only resolve them on a worker after a user
-// gesture. Don't follow shell links, mount points, remote drives or placeholders.
+// Only resolve clipboard paths on a worker on request or for opted-in
+// Explorer captures. Skip links, mount points, remote drives and placeholders.
 internal static class LocalFile
 {
     private static readonly Regex Device = new(

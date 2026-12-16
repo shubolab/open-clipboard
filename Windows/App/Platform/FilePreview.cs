@@ -63,17 +63,23 @@ internal sealed class FilePreview
         }
         else
         {
-            bool Starts(params byte[] signature) => data.Take(signature.Length).SequenceEqual(signature);
-            string type = Starts(137, 80, 78, 71, 13, 10, 26, 10) ? "PNG" :
-                Starts(255, 216, 255) ? "JPEG" :
-                Starts(66, 77) ? "BMP" :
-                Starts(71, 73, 70, 56, 55, 97) || Starts(71, 73, 70, 56, 57, 97) ? "GIF 首帧" :
-                throw new InvalidDataException("无法识别图片内容。");
-            var (width, height) = Pictures.Dimensions(data);
-            token.ThrowIfCancellationRequested();
-            result.Image = Pictures.Decode(data, 1600);
-            result.Description = $"{type}  ·  {width} × {height}";
+            return RenderImage(data, token);
         }
         return result;
+    }
+
+    internal static FilePreview RenderImage(byte[] data, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string type = FileSnapshot.Identify(data);
+        if (type == "GIF") type += " 首帧";
+        var (width, height) = Pictures.Dimensions(data);
+        token.ThrowIfCancellationRequested();
+        return new FilePreview
+        {
+            Size = data.Length,
+            Image = Pictures.Decode(data, 1600),
+            Description = $"{type}  ·  {width} × {height}"
+        };
     }
 }

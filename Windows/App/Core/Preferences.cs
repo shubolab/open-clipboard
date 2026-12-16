@@ -23,6 +23,7 @@ internal sealed class Preferences
     [DataMember] public ResumeMode Resume { get; set; }
     [DataMember] public bool Images { get; set; } = true;
     [DataMember] public bool Files { get; set; } = true;
+    [DataMember] public bool FileImages { get; set; }
     // Missing in old DataContract payloads => false, preserving old merged file lists.
     [DataMember] public bool SplitFiles { get; set; } = true;
     [DataMember] public bool KeepLargeExcel { get; set; }

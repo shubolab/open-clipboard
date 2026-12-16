@@ -9,7 +9,7 @@ namespace OpenClipboard.Core;
 internal sealed partial class History
 {
     internal void WriteArchive(Stream target, CancellationToken token = default) =>
-        ArchiveFile.Write(target, Groups, Items, LoadAttachment, token);
+        ArchiveFile.Write(target, Groups, Items, FullEntry, token);
 
     private static bool DefaultPlan(ClipGroup[] groups)
     {
@@ -104,12 +104,18 @@ internal sealed partial class History
                         pinned: source.Pinned || destination.Pinned, sample: source.Sample && destination.Sample,
                         title: destination.Title.Length == 0 ? source.Title : destination.Title,
                         groups: destination.Groups.Union(source.Groups).ToArray(), hidden: destination.Hidden && source.Hidden);
+                    if (entry.Snapshots.Length > 0 && (newest == source || destination.FileImages.Length == 0))
+                    {
+                        merged = merged.WithImages(source.FileImages);
+                        ReplaceImages(merged, entry.Snapshots);
+                    }
+                    else merged = merged.WithImages(destination.FileImages);
                     Replace(list, destination, merged, index);
                     localIds.Add(source.Id, destination.Id);
                 }
                 else
                 {
-                    var clip = Insert(list, source, entry.Attachment);
+                    var clip = Insert(list, source, entry.Attachment, entry.Snapshots);
                     localIds.Add(source.Id, clip.Id);
                     added++;
                 }

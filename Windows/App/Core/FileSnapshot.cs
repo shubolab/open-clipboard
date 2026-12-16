@@ -1,0 +1,63 @@
+using System;
+using System.IO;
+using System.Linq;
+
+namespace OpenClipboard.Core;
+
+// A record keeps only this sparse index in memory. The bytes stay in
+// separately protected rows until a particular file is requested.
+internal readonly struct FileSlot(int index, int size)
+{
+    public int Index { get; } = index;
+    public int Size { get; } = size;
+}
+
+internal sealed class FileSnapshot
+{
+    public const int MaxImage = 4 * 1024 * 1024, MaxBatch = 8 * 1024 * 1024;
+    public FileSlot Slot { get; }
+    public byte[] Bytes { get; }
+    public string Format { get; }
+    public string Extension => Format == "JPEG" ? ".jpg" : "." + Format.ToLowerInvariant();
+
+    public FileSnapshot(int index, string path, byte[] bytes)
+    {
+        if (index is < 0 or >= 512 || bytes.Length is 0 or > MaxImage) throw Invalid();
+        Format = Identify(bytes);
+        if (!Matches(path)) throw Invalid();
+        Pictures.Dimensions(bytes);
+        Slot = new FileSlot(index, bytes.Length);
+        Bytes = bytes;
+    }
+
+    private bool Matches(string path) => path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) ||
+        Format == "JPEG" && path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase);
+
+    public static string Identify(byte[] data)
+    {
+        bool Starts(params byte[] signature) => data.Take(signature.Length).SequenceEqual(signature);
+        return Starts(137, 80, 78, 71, 13, 10, 26, 10) ? "PNG" :
+            Starts(255, 216, 255) ? "JPEG" :
+            Starts(66, 77) ? "BMP" :
+            Starts(71, 73, 70, 56, 55, 97) || Starts(71, 73, 70, 56, 57, 97) ? "GIF" :
+            throw new InvalidDataException("无法识别图片内容。");
+    }
+
+    internal static InvalidDataException Invalid() => new("图片快照不完整或格式不受支持。");
+
+    internal static FileSlot[] Index(Clip item, FileSnapshot[] images)
+    {
+        var paths = item.Paths;
+        int previous = -1, total = 0;
+        var slots = new FileSlot[images.Length];
+        for (int i = 0; i < images.Length; ++i)
+        {
+            var slot = slots[i] = images[i].Slot;
+            total += slot.Size;
+            if (slot.Index <= previous || slot.Index >= paths.Length || total > MaxBatch ||
+                !images[i].Matches(paths[slot.Index])) throw Invalid();
+            previous = slot.Index;
+        }
+        return slots;
+    }
+}

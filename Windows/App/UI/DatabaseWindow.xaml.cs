@@ -165,7 +165,7 @@ public partial class DatabaseWindow : Window
                 }
             }
             if (Selected == null) HidePreview();
-            Totals.Text = $"匹配 {result.Length:N0} 条   /   全库 {source.Length:N0} 条    ·    内容 {DatabaseRow.Size(source.Sum(c => (long)c.Cost))}";
+            Totals.Text = $"匹配 {result.Length:N0} 条   /   全库 {source.Length:N0} 条    ·    内容 {DatabaseRow.Size(source.Sum(c => (long)c.TotalBytes))}";
             Empty.Visibility = result.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             EmptyText.Text = source.Length == 0 ? "还没有剪贴记录" : "没有匹配的记录";
             EmptyHint.Text = source.Length == 0 ? "复制一些内容，或从右上角导入" : "试试其他关键词或切换分组";

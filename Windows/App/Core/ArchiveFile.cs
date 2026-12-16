@@ -18,6 +18,7 @@ internal sealed class ArchiveFile
     private const long MaxFile = 256L * 1024 * 1024;
     private const string Invalid = "无法验证此归档。请使用本机同一 Windows 账户导出的完整文件。";
     private static readonly byte[] Magic = Encoding.ASCII.GetBytes("OCWIN\x1a\x01");
+    private static readonly byte[] SnapshotMagic = Encoding.ASCII.GetBytes("OCWIN\x1a\x02");
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public ClipGroup[] Groups { get; }
     public Entry[] Entries { get; }
@@ -66,7 +67,7 @@ internal sealed class ArchiveFile
         write(writer);
         writer.Flush();
         if (stream.Length > MaxFrame - 1024) throw new InvalidDataException("归档数据块过大。");
-        var encrypted = ProtectedData.Protect(stream.ToArray(), [.. Magic, .. salt, .. BitConverter.GetBytes(index)], DataProtectionScope.CurrentUser);
+        var encrypted = ProtectedData.Protect(stream.ToArray(), [.. salt, .. BitConverter.GetBytes(index)], DataProtectionScope.CurrentUser);
         if (encrypted.Length > MaxFrame || output.BaseStream.Position + encrypted.Length + 4 > MaxFile)
             throw new InvalidDataException("归档超过 256 MiB。");
         output.Write(encrypted.Length);
@@ -76,7 +77,7 @@ internal sealed class ArchiveFile
     private static T Unpack<T>(BinaryReader input, byte[] salt, int index, Func<BinaryReader, T> read)
     {
         var encrypted = Bytes(input, Count(input, MaxFrame));
-        var plain = ProtectedData.Unprotect(encrypted, [.. Magic, .. salt, .. BitConverter.GetBytes(index)], DataProtectionScope.CurrentUser);
+        var plain = ProtectedData.Unprotect(encrypted, [.. salt, .. BitConverter.GetBytes(index)], DataProtectionScope.CurrentUser);
         using var stream = new MemoryStream(plain, false);
         using var reader = new BinaryReader(stream, Utf8);
         var item = read(reader);
@@ -94,7 +95,9 @@ internal sealed class ArchiveFile
             throw new InvalidDataException("缩略图总量超过 96 MiB，未生成归档。");
         using var file = new BinaryWriter(output, Utf8, true);
         byte[] salt = Guid.NewGuid().ToByteArray();
-        file.Write(Magic);
+        bool snapshots = items.Any(c => c.FileImages.Length != 0);
+        if (items.Sum(c => (long)c.SnapshotBytes) > History.SnapshotBudget) throw FileSnapshot.Invalid();
+        salt = [.. snapshots ? SnapshotMagic : Magic, .. salt];
         file.Write(salt);
         Pack(file, salt, 0, writer =>
         {
@@ -143,6 +146,22 @@ internal sealed class ArchiveFile
                     throw new InvalidDataException("缺少原始附件，未生成归档。");
                 writer.Write(attachment?.Length ?? 0);
                 if (attachment != null) writer.Write(attachment);
+                if (snapshots && item.Kind == Kind.Files)
+                {
+                    var images = item.FileImages.Length == 0 ? [] : load(item).Snapshots;
+                    if (images.Length != item.FileImages.Length) throw FileSnapshot.Invalid();
+                    writer.Write(images.Length);
+                    for (int n = 0; n < images.Length; ++n)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var image = images[n];
+                        if (image.Slot.Index != item.FileImages[n].Index || image.Bytes.Length != item.FileImages[n].Size)
+                            throw FileSnapshot.Invalid();
+                        writer.Write(image.Slot.Index);
+                        writer.Write(image.Bytes.Length);
+                        writer.Write(image.Bytes);
+                    }
+                }
             });
         }
         token.ThrowIfCancellationRequested();
@@ -155,8 +174,10 @@ internal sealed class ArchiveFile
             token.ThrowIfCancellationRequested();
             if (!stream.CanSeek || stream.Length > MaxFile) throw Bad();
             using var file = new BinaryReader(stream, Utf8, true);
-            if (!Bytes(file, Magic.Length).SequenceEqual(Magic)) throw Bad();
-            byte[] salt = Bytes(file, 16);
+            var header = Bytes(file, Magic.Length);
+            bool snapshots = header.SequenceEqual(SnapshotMagic);
+            if (!snapshots && !header.SequenceEqual(Magic)) throw Bad();
+            byte[] salt = [.. header, .. Bytes(file, 16)];
             var (created, count, groups) = Unpack(file, salt, 0, input =>
             {
                 var date = new DateTime(input.ReadInt64(), DateTimeKind.Utc);
@@ -185,17 +206,19 @@ internal sealed class ArchiveFile
             var entries = new Entry[count];
             var digests = new HashSet<string>();
             var ids = new Dictionary<long, Clip>();
-            long text = 0, images = 0, thumbnails = 0;
+            long text = 0, images = 0, thumbnails = 0, fileImages = 0;
             for (int index = 0; index < count; index++)
             {
                 token.ThrowIfCancellationRequested();
-                var entry = Unpack(file, salt, index + 1, block => ReadEntry(block, regular));
+                var entry = Unpack(file, salt, index + 1, block => ReadEntry(block, regular, snapshots, token));
                 var item = entry.Item;
                 if (ids.ContainsKey(item.Id) || !digests.Add(item.Digest)) throw Bad();
                 if (item.Kind == Kind.Image) images += item.Cost;
                 else text += item.Cost;
                 thumbnails += item.Thumbnail?.Length ?? 0;
-                if (images > History.ImageBudget || text > History.TextBudget || thumbnails > 96L * 1024 * 1024)
+                fileImages += item.SnapshotBytes;
+                if (images > History.ImageBudget || text > History.TextBudget ||
+                    fileImages > History.SnapshotBudget || thumbnails > 96L * 1024 * 1024)
                     throw new InvalidDataException("归档内容超过本机容量。");
                 ids.Add(item.Id, item);
                 entries[index] = entry;
@@ -212,7 +235,7 @@ internal sealed class ArchiveFile
         }
     }
 
-    private static Entry ReadEntry(BinaryReader reader, HashSet<string> regular)
+    private static Entry ReadEntry(BinaryReader reader, HashSet<string> regular, bool snapshots, CancellationToken token)
     {
         long id = reader.ReadInt64();
         var date = new DateTime(reader.ReadInt64(), DateTimeKind.Utc);
@@ -245,6 +268,22 @@ internal sealed class ArchiveFile
             clip = Clip.FromText(text, source, data);
         }
         else throw Bad();
-        return new Entry(clip.With(id, date, pinned, sample, title, keys, hidden), data);
+        FileSnapshot[] files = [];
+        if (snapshots && kind == Kind.Files)
+        {
+            var paths = clip.Paths;
+            files = new FileSnapshot[Count(reader, paths.Length)];
+            int remaining = FileSnapshot.MaxBatch;
+            for (int i = 0; i < files.Length; ++i)
+            {
+                token.ThrowIfCancellationRequested();
+                int index = Count(reader, paths.Length - 1);
+                if (i > 0 && index <= files[i - 1].Slot.Index) throw Bad();
+                var raw = Bytes(reader, Count(reader, Math.Min(remaining, FileSnapshot.MaxImage)));
+                remaining -= raw.Length;
+                files[i] = new FileSnapshot(index, paths[index], raw);
+            }
+        }
+        return new Entry(clip.With(id, date, pinned, sample, title, keys, hidden), data, files);
     }
 }

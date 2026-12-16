@@ -18,7 +18,8 @@ internal sealed partial class History : IDisposable
     public Clip[] Items => items.ToArray();
     public bool IsDemo { get; }
 
-    // Only row IDs, timestamps and pin flags are stored as plain columns.
+    // Payloads are encrypted. Plain columns are limited to structural
+    // metadata (IDs, timestamps, pin flags, snapshot slots and lengths).
     private static byte[] Protect(byte[] bytes) =>
         ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser);
     private static byte[] Unprotect(byte[] bytes) =>
@@ -67,6 +68,7 @@ internal sealed partial class History : IDisposable
                 while (rows.Read())
                     items.Add(Clip.Deserialize(Unprotect(rows.Bytes(3)), rows.Number(0), rows.Number(1), rows.Number(2) != 0));
             ReadAnnotations();
+            PrepareFileImages();
             // No silent time-based deletion on upgrades, including pre-settings builds.
             if (firstRun) Save(new Preferences { Limit = 2000, Retention = 30, WelcomePending = true });
             else if (!demo) Prune(DateTime.UtcNow);
@@ -129,7 +131,7 @@ internal sealed partial class History : IDisposable
             {
                 int previous = list.Count;
                 var item = Upsert(list, entries.Length == 1 ? entry :
-                    new Entry(entry.Item.With(time: now.AddTicks(-accepted.Count)), entry.Attachment));
+                    new Entry(entry.Item.With(time: now.AddTicks(-accepted.Count)), entry.Attachment, entry.Snapshots));
                 if (list.Count > previous && !item.Sample) ++added;
                 if (group?.CanAdd == true)
                 {
@@ -271,7 +273,7 @@ internal sealed partial class History : IDisposable
             throw new InvalidOperationException("首页内容已变化，请重新选择。");
         var hidden = selected.Where(c => fromHome && c.Groups.Length > 0).ToArray();
         var removing = new HashSet<long>(ids.Except(hidden.Select(c => c.Id)));
-        var deleted = selected.Where(c => removing.Contains(c.Id)).Select(LoadAttachment).ToArray();
+        var deleted = selected.Where(c => removing.Contains(c.Id)).Select(c => ReadFiles(c, deleting: true)).ToArray();
         Change(list =>
         {
             ChangeVisibility(list, hidden.Select(c => c.Id), true);
@@ -301,6 +303,7 @@ internal sealed partial class History : IDisposable
                 db.Execute("INSERT INTO history (id,copied,pinned,info,image) VALUES (?,?,?,?,?)", clip.Id,
                     clip.CopiedUtc.Ticks, clip.Pinned ? 1 : 0, Protect(clip.Serialize()),
                     entry.Attachment == null ? null! : Protect(entry.Attachment));
+                StoreImages(clip, entry.Snapshots);
                 if (clip.Title.Length > 0 || clip.Groups.Length > 0) WriteAnnotation(clip);
                 list.Add(clip);
                 restored++;
@@ -374,22 +377,33 @@ internal sealed partial class History : IDisposable
         var clip = entry.Item;
         if ((clip.Kind == Kind.Image || clip.HasFormatting) != (entry.Attachment != null)) throw new InvalidDataException();
         var existing = list.Find(i => i.Digest == clip.Digest);
+        if (entry.Snapshots.Length > 0 && list.Sum(c => (long)c.SnapshotBytes) - (existing?.SnapshotBytes ?? 0) +
+            clip.SnapshotBytes > SnapshotBudget)
+        {
+            // Optional images can never evict a history entry or prevent a
+            // normal path capture when their separate allowance is full.
+            clip = clip.WithImages([]);
+            entry = new Entry(clip);
+        }
         if (existing != null)
         {
             clip = clip.With(id: existing.Id, pinned: existing.Pinned || clip.Pinned, title: existing.Title, groups: existing.Groups);
+            if (entry.Snapshots.Length > 0) ReplaceImages(clip, entry.Snapshots);
+            else clip = clip.WithImages(existing.FileImages);
             Replace(list, existing, clip);
             return clip;
         }
 
-        return Insert(list, clip, entry.Attachment);
+        return Insert(list, clip, entry.Attachment, entry.Snapshots);
     }
 
-    private Clip Insert(List<Clip> list, Clip clip, byte[]? attachment)
+    private Clip Insert(List<Clip> list, Clip clip, byte[]? attachment, FileSnapshot[]? snapshots = null)
     {
         db.Execute("INSERT INTO history (copied, pinned, info, image) VALUES (?, ?, ?, ?)",
             clip.CopiedUtc.Ticks, clip.Pinned ? 1 : 0, Protect(clip.Serialize()),
             attachment == null ? null! : Protect(attachment));
         clip = clip.With(id: db.LastId);
+        StoreImages(clip, snapshots);
         if (clip.Title.Length > 0 || clip.Groups.Length > 0) WriteAnnotation(clip);
         list.Add(clip);
         return clip;
@@ -409,7 +423,8 @@ internal sealed partial class History : IDisposable
 
     private static bool OverBudget(List<Clip> list) =>
         list.Where(c => c.Kind == Kind.Image).Sum(c => (long)c.Cost) > ImageBudget ||
-        list.Where(c => c.Kind != Kind.Image).Sum(c => (long)c.Cost) > TextBudget;
+        list.Where(c => c.Kind != Kind.Image).Sum(c => (long)c.Cost) > TextBudget ||
+        list.Sum(c => (long)c.SnapshotBytes) > SnapshotBudget;
 
     private void Trim(List<Clip> list, int limit, long keep = 0)
     {

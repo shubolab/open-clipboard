@@ -25,10 +25,11 @@ internal static partial class SystemClipboard
     public static uint Sequence => GetClipboardSequenceNumber();
     public static bool OwnedBy(IntPtr handle) => handle != IntPtr.Zero && GetClipboardOwner() == handle;
 
-    public static CaptureResult Read(uint sequence, Preferences preferences, IntPtr ownWindow)
+    public static CaptureResult Read(uint sequence, Preferences preferences, IntPtr ownWindow, bool captureFiles = false)
     {
         if (preferences.Paused) return new("记录已暂停", []);
         CaptureInput input;
+        uint explorer = 0;
         Open(IntPtr.Zero);
         try
         {
@@ -51,6 +52,9 @@ internal static partial class SystemClipboard
             {
                 if (!preferences.Files) return new("未开启文件记录", input.Formats);
                 input.Paths = ReadFiles();
+                if (captureFiles && preferences.FileImages && preferences.Images &&
+                    process.Equals("explorer", StringComparison.OrdinalIgnoreCase))
+                    GetWindowThreadProcessId(owner, out explorer);
             }
             else
             {
@@ -83,7 +87,9 @@ internal static partial class SystemClipboard
         finally { CloseClipboard(); }
 
         // User-supplied patterns and image decoders must never hold the system clipboard lock.
-        return input.Filter(preferences);
+        var accepted = input.Filter(preferences);
+        return explorer != 0 && accepted.Entries.Length > 0 && FileCapture.Explorer(explorer)
+            ? FileCapture.AddSnapshots(accepted, preferences) : accepted;
     }
 
     private static string[] FormatNames() => Array.ConvertAll(Formats(), f => f.Name);

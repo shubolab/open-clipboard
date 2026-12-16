@@ -30,6 +30,18 @@ internal sealed class Clip
     public int Height { get; private set; }
     public byte[]? Thumbnail { get; private set; }
     public int Cost { get; private set; }
+    public FileSlot[] FileImages { get; private set; } = [];
+    public int SnapshotBytes { get; private set; }
+    public int TotalBytes => Cost + SnapshotBytes;
+
+    internal Clip WithImages(FileSlot[] images)
+    {
+        if (images == FileImages) return this;
+        var item = (Clip)MemberwiseClone();
+        item.FileImages = images;
+        item.SnapshotBytes = images.Sum(slot => slot.Size);
+        return item;
+    }
 
     // The prefix is part of the encrypted v1 digest. Older builds can still
     // read the plain fallback without loading or interpreting the attachment.
@@ -161,9 +173,10 @@ internal sealed class Clip
     }
 }
 
-internal sealed class Entry(Clip item, byte[]? attachment = null)
+internal sealed class Entry(Clip item, byte[]? attachment = null, FileSnapshot[]? snapshots = null)
 {
-    public Clip Item { get; } = item;
+    public Clip Item { get; } = snapshots is { Length: > 0 } ? item.WithImages(FileSnapshot.Index(item, snapshots)) : item;
+    public FileSnapshot[] Snapshots { get; } = snapshots ?? [];
     public byte[]? Attachment { get; } = attachment;
     public byte[]? Image => Item.Kind == Kind.Image ? Attachment : null;
 

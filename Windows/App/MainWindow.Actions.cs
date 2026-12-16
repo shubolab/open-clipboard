@@ -74,7 +74,7 @@ public partial class MainWindow
         {
             var (snapshot, count, reason, skipped) = await worker.Run(() =>
             {
-                var capture = SystemClipboard.Read(sequence, history.Settings, handle);
+                var capture = SystemClipboard.Read(sequence, history.Settings, handle, captureFiles: true);
                 var accepted = history.Accept(capture, countHit: !manual);
                 return (accepted.Length == 0 ? null : history.Items, accepted.Length, capture.Reason, capture.Skipped);
             });

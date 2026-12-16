@@ -108,7 +108,7 @@ public partial class MainWindow
     // queue and fetch at most one original attachment at a time.
     private Entry ExportAttachment(Core.Clip clip)
     {
-        var entry = worker.Run(() => history.Get(clip.Id)).GetAwaiter().GetResult();
+        var entry = worker.Run(() => history.GetFull(clip)).GetAwaiter().GetResult();
         if (entry.Item.Digest != clip.Digest)
             throw new InvalidOperationException("记录已改变，请重新导出。");
         return entry;
@@ -130,7 +130,7 @@ public partial class MainWindow
             var plan = groups;
             var count = clips.Length;
             return Task.FromResult(new TransferPlan($"备份 {count:N0} 条记录和 {plan.Length} 个分组",
-                $"含 {clips.Count(c => c.Pinned):N0} 条置顶和 {clips.Count(c => c.Hidden):N0} 条首页隐藏记录。\n保留标题、分组顺序和原始格式。文件仅保存路径。",
+                $"含 {clips.Count(c => c.Pinned):N0} 条置顶和 {clips.Count(c => c.Hidden):N0} 条首页隐藏记录。\n保留标题、分组顺序、原始格式、文件路径和 {clips.Sum(c => c.FileImages.Length):N0} 张图片快照。",
                 "使用本机当前 Windows 账户加密。请妥善保存，重装系统或更换账户后可能无法恢复。",
                 "确认导出", async token =>
                 {
@@ -161,8 +161,9 @@ public partial class MainWindow
             int total = archive.Entries.Length;
             var cutoff = preferences.Cutoff(DateTime.UtcNow);
             int expired = archive.Entries.Count(e => !e.Item.Protected && !known.Contains(e.Item.Digest) && e.Item.CopiedUtc < cutoff);
+            int snapshots = archive.Entries.Sum(e => e.Item.FileImages.Length);
             return new TransferPlan($"合并 {total:N0} 条记录和 {archive.Groups.Length} 个分组",
-                $"归档时间  {archive.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}\n预计新增 {total - merged:N0} 条，合并已有内容 {merged:N0} 条。",
+                $"归档时间  {archive.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}\n预计新增 {total - merged:N0} 条，合并已有内容 {merged:N0} 条。含 {snapshots:N0} 张图片快照。",
                 "保留本地标题和设置。重复内容合并分组与置顶状态。" +
                 (expired == 0 ? "" : $"其中 {expired:N0} 条已超过保留时长，下次清理将被移除。"),
                 "确认合并", cancel => ApplyImport(() => history.ImportArchive(archive, cancel)));

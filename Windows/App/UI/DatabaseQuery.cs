@@ -19,7 +19,7 @@ internal sealed class DatabaseRow
     private int? count;
     public string Groups { get; }
     public string Time => Clip.CopiedUtc.ToLocalTime().ToString("yyyy-MM-dd  HH:mm:ss");
-    public string Info => $"{Row.Meta}\n{Size(Clip.Cost)}  ·  {Time}";
+    public string Info => $"{Row.Meta}\n{Size(Clip.TotalBytes)}  ·  {Time}";
     internal static string Size(long bytes) => bytes < 1024 ? $"{bytes:N0} B" : bytes < 1048576 ?
         $"{bytes / 1024d:0.#} KiB" : $"{bytes / 1048576d:0.##} MiB";
 

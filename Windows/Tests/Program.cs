@@ -59,6 +59,7 @@ internal static partial class Program
             CheckLinkChannel();
             CheckFormatPreview();
             CheckFilePreviews(Path.Combine(temp, "preview"));
+            CheckSnapshots(Path.Combine(temp, "snapshots"));
             CheckImportDrop(Path.Combine(temp, "drops"));
             CheckExportDrop(Path.Combine(temp, "outgoing"));
             CheckExports(temp);

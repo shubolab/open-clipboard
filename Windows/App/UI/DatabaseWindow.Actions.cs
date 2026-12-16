@@ -54,7 +54,7 @@ public partial class DatabaseWindow
         Status.Text = confirm ? $"从数据库和所有分组中删除 {confirming!.Length:N0} 条记录？" :
             notice ?? (busy ? "正在保存…" : loading ? "正在检索…" : count == 0 ?
             "按 Ctrl 或 Shift 多选    ·    空格预览    ·    Ctrl + F 搜索" :
-            $"已选 {count:N0} 条    ·    {DatabaseRow.Size(Table.SelectedItems.Cast<DatabaseRow>().Sum(r => (long)r.Clip.Cost))}");
+            $"已选 {count:N0} 条    ·    {DatabaseRow.Size(Table.SelectedItems.Cast<DatabaseRow>().Sum(r => (long)r.Clip.TotalBytes))}");
         Status.ToolTip = Status.Text;
         Dismiss.Visibility = confirm ? Visibility.Visible : Visibility.Collapsed;
         Action.Visibility = confirm || removed != null ? Visibility.Visible : Visibility.Collapsed;
