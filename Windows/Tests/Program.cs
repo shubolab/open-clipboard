@@ -47,6 +47,7 @@ internal static partial class Program
             CheckBatch(Path.Combine(temp, "batch"));
             CheckGroups(Path.Combine(temp, "groups"));
             CheckPinRemoval(Path.Combine(temp, "pin-tab"));
+            CheckColorModes(Path.Combine(temp, "hex-display"));
             CheckWindowLayout(Path.Combine(temp, "layout"));
             CheckImages(Path.Combine(temp, "images"));
             CheckVisibility(Path.Combine(temp, "visibility"));

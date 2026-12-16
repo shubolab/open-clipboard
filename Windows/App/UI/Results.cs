@@ -144,7 +144,8 @@ internal sealed class Row : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
     public string Name => $"{Clip.KindName}，{Caption}，{Meta}，{When}";
     public Visibility PinVisible => Clip.Pinned ? Visibility.Visible : Visibility.Collapsed;
-    public Brush? Swatch => Clip.Kind == Kind.Color ? new SolidColorBrush((Color)ColorConverter.ConvertFromString(Clip.Text.Trim())) : null;
+    public Brush? Swatch => Clip.Kind == Kind.Color
+        ? new SolidColorBrush((Color)ColorConverter.ConvertFromString(TextOutput.Hex(Clip.Text))) : null;
     private BitmapSource? thumbnail;
     public BitmapSource? Thumbnail => Clip.Thumbnail == null ? null : thumbnail ??= Pictures.Decode(Clip.Thumbnail);
     private static readonly Regex White = new(@"\s+");

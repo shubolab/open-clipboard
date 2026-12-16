@@ -32,7 +32,9 @@ internal sealed class Clip
     public string Text { get; private set; } = "";
     public string Digest { get; private set; } = "";
     private Kind bodyKind;
-    public Kind Kind { get => Bookmarks.Length == 0 ? bodyKind : Kind.Link; private set => bodyKind = value; }
+    private Kind? displayKind;
+    internal Kind ArchiveKind => Bookmarks.Length == 0 ? bodyKind : Kind.Link;
+    public Kind Kind { get => Bookmarks.Length == 0 ? displayKind ?? bodyKind : Kind.Link; private set => bodyKind = value; }
     public int Width { get; private set; }
     public int Height { get; private set; }
     public byte[]? Thumbnail { get; private set; }
@@ -61,6 +63,24 @@ internal sealed class Clip
     };
 
     private static readonly Regex Hex = new(@"\A#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{6})\z");
+
+    // Color recognition changes how a result is shown, never the v1 type
+    // prefix, source text, rich payload or digest used for deduplication.
+    internal Clip WithColors(HexRecognition mode)
+    {
+        if (bodyKind is not (Kind.Text or Kind.Color)) return this;
+        Kind? presentation = bodyKind switch
+        {
+            Kind.Color when mode == HexRecognition.Off => Kind.Text,
+            Kind.Text when mode == HexRecognition.IncludeBare &&
+                Text.Trim() is { Length: 6 } code && code.All(Uri.IsHexDigit) => Kind.Color,
+            _ => null
+        };
+        if (displayKind == presentation) return this;
+        var copy = (Clip)MemberwiseClone();
+        copy.displayKind = presentation;
+        return copy;
+    }
 
     public static Clip FromText(string text, string source, byte[]? formatting = null)
     {

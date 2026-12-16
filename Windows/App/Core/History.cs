@@ -66,7 +66,8 @@ internal sealed partial class History : IDisposable
             }
             using (var rows = db.Prepare("SELECT id, copied, pinned, info FROM history ORDER BY copied DESC, id DESC"))
                 while (rows.Read())
-                    items.Add(Clip.Deserialize(Unprotect(rows.Bytes(3)), rows.Number(0), rows.Number(1), rows.Number(2) != 0));
+                    items.Add(Clip.Deserialize(Unprotect(rows.Bytes(3)), rows.Number(0), rows.Number(1), rows.Number(2) != 0)
+                        .WithColors(Settings.HexMode));
             ReadAnnotations();
             PrepareFileImages();
             // An older client can create pins while the navigation tab is absent.
@@ -98,6 +99,8 @@ internal sealed partial class History : IDisposable
             if (next.Retention != Settings.Retention) ClearBefore(list, next.Cutoff(DateTime.UtcNow));
             if (next.Limit < Settings.Limit || next.HistoryBytes < Settings.HistoryBytes)
                 Trim(list, next);
+            if (next.HexMode != Settings.HexMode)
+                for (int i = 0; i < list.Count; ++i) list[i] = list[i].WithColors(next.HexMode);
         });
         Settings = next;
         Usage = usage;
@@ -302,7 +305,7 @@ internal sealed partial class History : IDisposable
                 var clip = entry.Item;
                 // Do not overwrite an intervening copy or restore deleted groups.
                 if (!seen.Add(clip.Digest)) continue;
-                clip = clip.With(groups: ActiveGroups(clip.Groups));
+                clip = clip.With(groups: ActiveGroups(clip.Groups)).WithColors(Settings.HexMode);
                 db.Execute("INSERT INTO history (id,copied,pinned,info,image) VALUES (?,?,?,?,?)", clip.Id,
                     clip.CopiedUtc.Ticks, clip.Pinned ? 1 : 0, Protect(clip.Serialize()),
                     entry.Attachment == null ? null! : Protect(entry.Attachment));
@@ -345,7 +348,7 @@ internal sealed partial class History : IDisposable
             throw new InvalidOperationException("历史中已有相同内容。");
         Change(list =>
         {
-            Replace(list, old, edited);
+            edited = Replace(list, old, edited);
             if (OverBudget(list)) throw new InvalidOperationException("文本保存空间不足，请先释放部分记录。");
             if (old.HasFormatting || edited.HasFormatting)
                 db.Execute("UPDATE history SET image=? WHERE id=?", entry.Attachment == null ? null! : Protect(entry.Attachment), id);
@@ -405,8 +408,7 @@ internal sealed partial class History : IDisposable
             clip = clip.With(id: existing.Id, pinned: existing.Pinned || clip.Pinned, title: existing.Title, groups: existing.Groups);
             if (entry.Snapshots.Length > 0) ReplaceImages(clip, entry.Snapshots);
             else clip = clip.WithImages(existing.FileImages);
-            Replace(list, existing, clip);
-            return clip;
+            return Replace(list, existing, clip);
         }
 
         return Insert(list, clip, entry.Attachment, entry.Snapshots);
@@ -417,20 +419,22 @@ internal sealed partial class History : IDisposable
         db.Execute("INSERT INTO history (copied, pinned, info, image) VALUES (?, ?, ?, ?)",
             clip.CopiedUtc.Ticks, clip.Pinned ? 1 : 0, Protect(clip.Serialize()),
             attachment == null ? null! : Protect(attachment));
-        clip = clip.With(id: db.LastId);
+        clip = clip.With(id: db.LastId).WithColors(Settings.HexMode);
         StoreImages(clip, snapshots);
         if (clip.Annotated) WriteAnnotation(clip);
         list.Add(clip);
         return clip;
     }
 
-    private void Replace(List<Clip> list, Clip old, Clip next, int? at = null)
+    private Clip Replace(List<Clip> list, Clip old, Clip next, int? at = null)
     {
+        next = next.WithColors(Settings.HexMode);
         db.Execute("UPDATE history SET copied=?, pinned=?, info=? WHERE id=?",
             next.CopiedUtc.Ticks, next.Pinned ? 1 : 0, Protect(next.Serialize()), old.Id);
         if (old.Title != next.Title || old.Hidden != next.Hidden || !old.Groups.SequenceEqual(next.Groups) ||
             old.LinkIndex != next.LinkIndex || !old.SuggestedFormats.SequenceEqual(next.SuggestedFormats)) WriteAnnotation(next);
         list[at ?? list.IndexOf(old)] = next;
+        return next;
     }
 
     private void DeleteRow(long id) => db.Execute("DELETE FROM history WHERE id=?", id);

@@ -6,6 +6,7 @@ namespace OpenClipboard.Core;
 
 internal enum ViewMode { Rich, Compact, Grid }
 internal enum ResumeMode { UnlessCopied, Always, Reset }
+internal enum HexRecognition { WithHash, IncludeBare, Off }
 
 [DataContract]
 internal sealed class Preferences
@@ -15,6 +16,7 @@ internal sealed class Preferences
     [DataMember] public bool WelcomePending { get; set; }
     [DataMember] public bool AutoPaste { get; set; } = true;
     [DataMember] public bool PlainText { get; set; }
+    [DataMember(EmitDefaultValue = false)] public HexRecognition HexMode { get; set; }
     [DataMember] public TextModifier FormatKey { get; set; }
     internal PasteKeys PasteKeys => new(this);
     // Older versions always promoted reused records. A missing field is
@@ -96,6 +98,7 @@ internal sealed class Preferences
     {
         if (!Enum.IsDefined(typeof(ResumeMode), Resume)) Resume = ResumeMode.UnlessCopied;
         if (!Enum.IsDefined(typeof(PanelAnchor), Anchor)) Anchor = PanelAnchor.Previous;
+        if (!Enum.IsDefined(typeof(HexRecognition), HexMode)) HexMode = HexRecognition.WithHash;
         if (Theme is not ("Light" or "Dark")) Theme = "System";
         if (Limit is < 1 or > 10000) Limit = 300;
         if (HistoryMiB is < 0 or > Capacity.MaxMiB) HistoryMiB = 0;

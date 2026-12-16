@@ -134,7 +134,7 @@ internal sealed class ArchiveFile
             {
                 writer.Write(item.Id);
                 writer.Write(item.CopiedUtc.Ticks);
-                writer.Write((byte)item.Kind);
+                writer.Write((byte)item.ArchiveKind);
                 writer.Write(item.Pinned);
                 writer.Write(item.Hidden);
                 writer.Write(item.Sample);
