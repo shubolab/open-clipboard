@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text;
+using System.Threading.Tasks;
 using OpenClipboard.Core;
 using OpenClipboard.Platform;
 
@@ -48,6 +49,39 @@ internal static partial class Program
         var incoming = SystemClipboard.ImportDrop(rich, "test", new Preferences());
         Check(incoming.Text == "OC-634\r\n标题" && incoming.Rtf != null &&
             StyledText.Read(incoming.Filter(new()).Entries.Single()).Pieces.Last().Style.Italic, "merged rich drag includes styled text");
+        var ready = new TaskCompletionSource<DragData>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (var early = DragData.PendingText(ready.Task, () => current))
+        {
+            var dragSource = new NativeDrag.Source(() => !early.Invalidated && current, value => allowed = value);
+            Check(!ready.Task.IsCompleted && dragSource.QueryContinueDrag(false, 1) == 0 &&
+                dragSource.QueryContinueDrag(false, 0) == 0x40100, "enter drag loop and observe release before rich read completes");
+            var payload = Payload([first, second]);
+            var send = Task.Run(async () => { await Task.Delay(30); ready.SetResult(payload); });
+            var text = SystemClipboard.ImportDrop(early, "test", new Preferences());
+            send.GetAwaiter().GetResult();
+            Check(text.Text == incoming.Text && text.Rtf!.SequenceEqual(incoming.Rtf!) && text.Html!.SequenceEqual(incoming.Html!) &&
+                early.Delivered && !early.Invalidated, "delayed output includes both verified formats without losing the drop");
+        }
+        var unicodeRequest = new FORMATETC { cfFormat = 13, dwAspect = DVASPECT.DVASPECT_CONTENT,
+            lindex = -1, tymed = TYMED.TYMED_HGLOBAL };
+        var stalled = new TaskCompletionSource<DragData>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (var timedOut = DragData.PendingText(stalled.Task, () => current, 1))
+        {
+            Check(timedOut.QueryGetData(ref unicodeRequest) != 0 && timedOut.Invalidated, "do not hang OLE on a stalled read");
+            stalled.SetResult(Payload([second]));
+            Fails<COMException>(() => timedOut.GetData(ref unicodeRequest, out _), "timeout never accepts late results");
+        }
+        using (var broken = DragData.PendingText(Task.FromException<DragData>(new IOException()), () => true))
+            Check(broken.QueryGetData(ref unicodeRequest) != 0 && broken.Invalidated &&
+                !SystemClipboard.CanImportDrop(broken), "failed rich preparation never advertises a subset");
+        int calls = 0;
+        using (var stale = DragData.PendingText(Task.FromResult(Payload([second])), () => ++calls == 1))
+            Check(stale.QueryGetData(ref unicodeRequest) != 0 && stale.Invalidated && calls == 2, "check selection again after waiting");
+        var cancelled = new TaskCompletionSource<DragData>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var abandoned = DragData.PendingText(cancelled.Task, () => current);
+        abandoned.Dispose();
+        cancelled.SetException(new IOException());
+        Check(abandoned.QueryGetData(ref unicodeRequest) != 0 && !abandoned.Delivered, "abandoned request cannot serve a later drop");
         using var plain = Payload([second, first], true);
         var simple = SystemClipboard.ImportDrop(plain, "test", new Preferences());
         Check(simple.Text == "标题\r\nOC-634" && simple.Html == null && simple.Rtf == null, "explicitly plain drag in supplied order");

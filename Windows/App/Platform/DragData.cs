@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text;
+using System.Threading.Tasks;
 using OpenClipboard.Core;
 
 namespace OpenClipboard.Platform;
@@ -29,6 +30,33 @@ internal sealed class DragData : IDataObject, IDisposable
     private DragData(Func<bool> valid) => current = valid;
     internal bool Invalidated { get; private set; }
     internal bool Delivered { get; private set; }
+
+    // Register the drag with OLE while the initiating mouse move is still
+    // being handled. A queued selection read must not consume the later
+    // mouse-up event. Only an actual native format request needs its result.
+    private Task<DragData>? preparing;
+    private int timeout;
+    internal static DragData PendingText(Task<DragData> data, Func<bool> valid, int timeoutMs = 1200) =>
+        new(valid) { preparing = data, timeout = timeoutMs };
+
+    private bool Ready()
+    {
+        if (preparing is not { } data) return !Invalidated && current != null;
+        try
+        {
+            if (current != null && current() && data.Wait(timeout) && current != null && current() && preparing == data)
+            {
+                preparing = null;
+                using var prepared = data.GetAwaiter().GetResult();
+                foreach (var pair in prepared.parts) parts.Add(pair.Key, pair.Value);
+                return true;
+            }
+        }
+        catch (Exception) { /* Never propagate a failed history read into a foreign OLE caller. */ }
+        Invalidated = true;
+        Dispose();
+        return false;
+    }
 
     internal static bool Supports(Clip[] selected) => selected.Length is > 0 and <= 10000 &&
         (selected.All(c => c.Editable) && selected.Sum(c => (long)c.Text.Length + 2) - 2 <= TextOutput.MaxBytes ||
@@ -147,8 +175,9 @@ internal sealed class DragData : IDataObject, IDisposable
 
     public int QueryGetData(ref FORMATETC format)
     {
+        if (format.dwAspect != DVASPECT.DVASPECT_CONTENT || !Ready()) return BadFormat;
         var key = Key(format);
-        if (format.dwAspect != DVASPECT.DVASPECT_CONTENT || !parts.ContainsKey(key)) return BadFormat;
+        if (!parts.ContainsKey(key)) return BadFormat;
         return (format.tymed & Media(key.Item1)) != 0 ? 0 : BadMedium;
     }
 
@@ -185,6 +214,7 @@ internal sealed class DragData : IDataObject, IDisposable
     public IEnumFORMATETC EnumFormatEtc(DATADIR direction)
     {
         if (direction != DATADIR.DATADIR_GET) throw new COMException("只读。", NotImplemented);
+        if (!Ready()) return new FormatIterator([], 0);
         return new FormatIterator(parts.Keys.Select(k => new FORMATETC
         {
             cfFormat = unchecked((short)k.Format), dwAspect = DVASPECT.DVASPECT_CONTENT,
@@ -223,7 +253,18 @@ internal sealed class DragData : IDataObject, IDisposable
     public int DAdvise(ref FORMATETC format, ADVF flags, IAdviseSink sink, out int link) { link = 0; return NoAdvise; }
     public void DUnadvise(int link) => throw new COMException("", NoAdvise);
     public int EnumDAdvise(out IEnumSTATDATA enumerator) { enumerator = null!; return NoAdvise; }
-    public void Dispose() { current = null; parts.Clear(); }
+    public void Dispose()
+    {
+        current = null;
+        parts.Clear();
+        if (preparing is not { } data) return;
+        preparing = null;
+        _ = data.ContinueWith(finished =>
+        {
+            if (finished.Status == TaskStatus.RanToCompletion) finished.Result.Dispose();
+            else _ = finished.Exception;
+        }, TaskScheduler.Default);
+    }
 
     [DllImport("shlwapi.dll", ExactSpelling = true)]
     private static extern IntPtr SHCreateMemStream(byte[] bytes, uint size);

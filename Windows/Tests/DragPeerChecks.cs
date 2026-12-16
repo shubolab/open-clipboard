@@ -32,8 +32,10 @@ internal static partial class Program
         {
             foreach (var item in new[] { rich, file, image, pdf })
             {
-                using var provider = DragData.Prepare(history, [item], false, () => true,
+                var content = DragData.Prepare(history, [item], false, () => true,
                     (clip, part) => DragData.ReadAttachment(history, clip, part));
+                using var provider = item.HasFormatting ? DragData.PendingText(
+                    System.Threading.Tasks.Task.Run(() => { Thread.Sleep(25); return content; }), () => true) : content;
                 Marshal.ThrowExceptionForHR(OleSetClipboard(provider));
                 try
                 {

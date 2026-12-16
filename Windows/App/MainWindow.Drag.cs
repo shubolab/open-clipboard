@@ -80,7 +80,7 @@ public partial class MainWindow
         hoverTab = null;
     }
 
-    private async void StartDrag(UIElement source, Row? row = null)
+    private void StartDrag(UIElement source, Row? row = null)
     {
         pending?.Cancel();
         CancelSelection();
@@ -114,10 +114,10 @@ public partial class MainWindow
                         (selected.Any(c => plain ? c.NeedsBookmarkIndex : c.HasFormatting) ||
                          selected.Sum(c => c.Text.Length + 2L) > Core.Clip.MaxText ||
                          plain && selected.Any(c => c.Bookmarks.Length > 1));
+                    if (!Valid()) return;
                     using var data = needsRead
-                        ? await worker.Run(() => DragData.Prepare(history, selected, plain, Valid, AttachmentBytes))
+                        ? DragData.PendingText(worker.Run(() => DragData.Prepare(history, selected, plain, Valid, AttachmentBytes)), Valid)
                         : DragData.FromSnapshot(selected, plain, Valid, AttachmentBytes);
-                    if (!Valid() || needsRead && Mouse.LeftButton != MouseButtonState.Pressed) return;
                     using var cue = new DragCue(Surface, row, ids.Length, plain);
                     NativeDrag.Copy(data, Valid, cue.Position);
                     if (data.Invalidated || !Valid()) Notice("选区已变化或无法读取，请重试。");
