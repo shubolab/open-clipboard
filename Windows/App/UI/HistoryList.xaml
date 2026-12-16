@@ -21,10 +21,10 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ListBoxItem">
-          <Grid Height="82" Width="{Binding ActualWidth,RelativeSource={RelativeSource AncestorType=ScrollContentPresenter}}" Background="Transparent">
+          <Grid x:Name="CardRoot" Height="82" Width="{Binding ActualWidth,RelativeSource={RelativeSource AncestorType=ScrollContentPresenter}}" Background="Transparent">
             <Border x:Name="Frame" CornerRadius="12" Background="{DynamicResource Card}"
                     BorderThickness="1" BorderBrush="{DynamicResource Line}"/>
-            <Grid Margin="14,9,13,9">
+            <Grid x:Name="Body" Margin="14,9,13,9">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
@@ -66,6 +66,16 @@
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="Tag" Value="Compact">
+              <Setter TargetName="CardRoot" Property="Height" Value="58"/>
+              <Setter TargetName="Body" Property="Margin" Value="12,7,12,6"/>
+              <Setter TargetName="Caption" Property="TextWrapping" Value="NoWrap"/>
+              <Setter TargetName="Caption" Property="MaxHeight" Value="21"/>
+              <Setter TargetName="Tile" Property="Width" Value="34"/>
+              <Setter TargetName="Tile" Property="Height" Value="34"/>
+              <Setter TargetName="Tile" Property="Margin" Value="0,0,10,0"/>
+              <Setter TargetName="Tile" Property="CornerRadius" Value="8"/>
+              <Setter TargetName="Tile" Property="MaxWidth" Value="56"/>
+              <Setter TargetName="Tile" Property="MaxHeight" Value="37"/>
               <Setter TargetName="Tile" Property="Visibility" Value="Collapsed"/>
             </Trigger>
             <DataTrigger Binding="{Binding Type}" Value="Link">
@@ -126,6 +136,7 @@
   </Style>
   <Style x:Key="CompactItem" TargetType="ListBoxItem" BasedOn="{StaticResource HistoryItem}">
     <Setter Property="Tag" Value="Compact"/>
+    <Setter Property="Margin" Value="0,0,0,6"/>
   </Style>
   <Style x:Key="GridItem" TargetType="ListBoxItem" BasedOn="{StaticResource HistoryItem}">
     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>

@@ -37,7 +37,9 @@
             <Border Style="{StaticResource SeparatorLine}"/>
             <CheckBox x:Name="NearPointer" Style="{StaticResource Switch}" Click="SwitchChanged" Content="在鼠标旁呼出浮窗"/>
             <CheckBox x:Name="Vim" Style="{StaticResource Switch}" Click="SwitchChanged"
-                      Content="使用 Vim 导航键" ToolTip="在结果区按 J、K 上下移动，H、L 左右移动。按 / 搜索。"/>
+                      Content="使用 Vim 导航键" ToolTip="在结果区按 J、K 上下移动，H、L 切换分组。按 / 搜索。"/>
+            <CheckBox x:Name="ShowFooter" Style="{StaticResource Switch}" Click="SwitchChanged"
+                      Content="显示底部状态栏" ToolTip="Ctrl + /"/>
             <CheckBox x:Name="FloatInTaskbar" Style="{StaticResource Switch}" Click="SwitchChanged"
                       Content="在任务栏显示浮窗" ToolTip="下次呼出浮窗时生效，便于使用 Alt + Tab 和辅助工具"/>
             <CheckBox x:Name="Paste" Style="{StaticResource Switch}" Click="SwitchChanged" Content="选取后自动粘贴"/>

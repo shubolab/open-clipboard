@@ -56,7 +56,7 @@
           <RowDefinition Height="43"/>
           <RowDefinition Height="55"/>
           <RowDefinition/>
-          <RowDefinition Height="44"/>
+          <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <Border x:Name="SearchFrame" Margin="16,0" Background="{DynamicResource Card}" CornerRadius="11"
                 BorderThickness="1" BorderBrush="{DynamicResource Edge}">
@@ -127,7 +127,7 @@
                     Click="EmptyClicked" HorizontalAlignment="Center"/>
           </StackPanel>
         </Grid>
-        <Border Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="10,0,16,0">
+        <Border x:Name="Footer" Grid.Row="3" Height="44" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="10,0,16,0">
           <DockPanel TextElement.FontSize="12" TextElement.Foreground="{DynamicResource Secondary}">
             <Button x:Name="LayoutButton" Style="{StaticResource Icon}" Click="LayoutClicked" DockPanel.Dock="Left"
                     Height="29" Width="28" AutomationProperties.Name="切换布局">

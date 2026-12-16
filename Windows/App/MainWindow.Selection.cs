@@ -44,7 +44,7 @@ public partial class MainWindow
         Count.ToolTip = Multiple ? "按显示顺序取用，文字以换行连接" : null;
     }
 
-    private void RestoreRows(Row[] rows, long? select, long[]? group)
+    private void RestoreRows(Row[] rows, long? select, long[]? group, bool reverse)
     {
         if (rows.Length == 0) return;
         if (group is { Length: > 1 })
@@ -60,6 +60,7 @@ public partial class MainWindow
             foreach (var member in members) List.SelectedItems.Add(member);
             anchor = Array.IndexOf(rows, members[0]);
             lead = Array.IndexOf(rows, members[members.Length - 1]);
+            if (reverse) (anchor, lead) = (lead, anchor);
         }
         else List.SelectedIndex = Math.Max(0, Array.FindIndex(rows, r => r.Clip.Id == select));
         if (List.SelectedItem != null) List.ScrollIntoView(List.SelectedItem);

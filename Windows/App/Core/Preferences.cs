@@ -18,6 +18,7 @@ internal sealed class Preferences
     [DataMember] public bool FloatInTaskbar { get; set; }
     [DataMember] public Dictionary<string, ViewMode>? Views { get; set; }
     [DataMember] public bool Vim { get; set; }
+    [DataMember] public bool HideFooter { get; set; }
     [DataMember] public ResumeMode Resume { get; set; }
     [DataMember] public bool Images { get; set; } = true;
     [DataMember] public bool Files { get; set; } = true;

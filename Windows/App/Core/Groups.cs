@@ -37,7 +37,8 @@ internal sealed class SmartRule
 
     private bool SpecificDate(out DateTime value) =>
         DateTime.TryParseExact(Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out value);
-    private string[] Values() => Value.Split([',', '，', ';', '；', '\n'], StringSplitOptions.RemoveEmptyEntries)
+    private string[]? values;
+    private string[] Values() => values ??= Value.Split([',', '，', ';', '；', '\n'], StringSplitOptions.RemoveEmptyEntries)
         .Select(s => s.Trim()).Where(s => s.Length > 0).ToArray();
 
     public void Validate()

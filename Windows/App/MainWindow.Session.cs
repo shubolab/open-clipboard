@@ -10,13 +10,14 @@ public partial class MainWindow
 {
     // Search text is intentionally session-only. No row, bitmap, window
     // handle or paste target is retained by the snapshot.
-    private sealed class ViewState(string filter, string search, long[] ids, double offset, long revision)
+    private sealed class ViewState(string filter, string search, long[] ids, double offset, long revision, bool reverse)
     {
         public string Section { get; } = filter;
         public string Search { get; } = search;
         public long[] Ids { get; } = ids;
         public double Offset { get; } = offset;
         public long Revision { get; } = revision;
+        public bool Reverse { get; } = reverse;
     }
 
     private ViewState? prior;
@@ -27,7 +28,7 @@ public partial class MainWindow
     private void RememberView(long[]? confirmed)
     {
         var ids = confirmed ?? (loading ? [] : OrderedSelection().Select(r => r.Clip.Id).ToArray());
-        prior = new ViewState(filter, Search.Text, ids, loading ? 0 : Scroller?.VerticalOffset ?? 0, revision);
+        prior = new ViewState(filter, Search.Text, ids, loading ? 0 : Scroller?.VerticalOffset ?? 0, revision, lead < anchor);
     }
 
     private void Reopen()
@@ -47,7 +48,7 @@ public partial class MainWindow
             Search.Text = saved.Search;
         }
         finally { restoring = false; }
-        Refresh(saved.Ids.Length == 0 ? null : saved.Ids[0], saved.Ids, saved.Offset);
+        Refresh(saved.Ids.Length == 0 ? null : saved.Ids[0], saved.Ids, saved.Offset, saved.Reverse);
     }
 
     private void RestoreOffset(double offset, int version)

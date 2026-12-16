@@ -10,19 +10,24 @@ namespace OpenClipboard.UI;
 
 public partial class SourcePicker : UserControl
 {
-    private sealed class Item(string process, bool chosen)
+    private sealed class Item(string process, bool chosen, int count)
     {
         public string Name => SmartRule.SourceName(process);
         public string Process => process;
+        public string Details => string.Equals(Name, process, StringComparison.OrdinalIgnoreCase) ?
+            count > 0 ? $"{count:N0} 条记录" : "已保存的条件" : process;
         public bool Checked => chosen;
     }
     private readonly string[] applications;
+    private readonly Dictionary<string, int> counts;
     private readonly HashSet<string> selected = new(StringComparer.OrdinalIgnoreCase);
     internal event Action<string?>? Closed;
 
     internal SourcePicker(Clip[] items, string current)
     {
         InitializeComponent();
+        counts = items.GroupBy(c => c.Source, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
         var known = items.Select(c => c.Source).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         foreach (string value in current.Split([',', '，', ';', '；', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()))
         {
@@ -45,7 +50,7 @@ public partial class SourcePicker : UserControl
         var previous = (List.SelectedItem as Item)?.Process;
         string text = Search.Text.Trim();
         var rows = applications.Where(s => Results.Index(s, text) >= 0 || Results.Index(SmartRule.SourceName(s), text) >= 0)
-            .Select(s => new Item(s, selected.Contains(s))).ToArray();
+            .Select(s => new Item(s, selected.Contains(s), counts.TryGetValue(s, out int count) ? count : 0)).ToArray();
         List.ItemsSource = rows;
         List.SelectedIndex = rows.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(rows, i => i.Process == previous));
         if (List.SelectedItem != null) List.ScrollIntoView(List.SelectedItem);

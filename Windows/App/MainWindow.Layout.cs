@@ -43,7 +43,7 @@ public partial class MainWindow
         var previous = preferences;
         preferences = next;
         Refresh();
-        if (!exiting) Search.Focus();
+        if (!exiting) FocusBrowser();
         try { await worker.Run(() => { history.Save(next); return true; }); }
         catch (Exception error)
         {
@@ -94,7 +94,35 @@ public partial class MainWindow
         filter = groups[0].Key;
         if (Search.Text.Length > 0) Search.Clear();
         else Refresh();
+        FocusBrowser();
+    }
+
+    private void FocusBrowser(bool selectSearch = false)
+    {
+        if (preferences.Vim && Search.Text.Length == 0) { List.Focus(); return; }
         Search.Focus();
+        if (selectSearch) Search.SelectAll();
+    }
+
+    private async void ToggleFooter()
+    {
+        var next = preferences.Clone();
+        next.HideFooter = !next.HideFooter;
+        if (await SavePreferences(next) && next.HideFooter) Notice("已隐藏状态栏，按 Ctrl + / 恢复");
+    }
+
+    private void BrowsePage(Key key)
+    {
+        if (Scroller == null || Busy) return;
+        pending?.Cancel();
+        CancelSelection();
+        switch (key)
+        {
+            case Key.PageDown: Scroller.PageDown(); break;
+            case Key.PageUp: Scroller.PageUp(); break;
+            case Key.Up: case Key.Home: Scroller.ScrollToTop(); break;
+            case Key.Down: case Key.End: Scroller.ScrollToBottom(); break;
+        }
     }
 
     private void NavigateKey(Key key, bool shift)

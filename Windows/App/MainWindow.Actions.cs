@@ -439,6 +439,7 @@ public partial class MainWindow
             if (!e.IsRepeat) SwitchView((ViewMode)(key - Key.D1));
         }
         else if (ctrl && key == Key.R) ResetView();
+        else if (ctrl && key == Key.OemQuestion) { if (!e.IsRepeat) ToggleFooter(); }
         else if (ctrl && key == Key.F || bare && key == Key.OemQuestion && !Search.IsFocused)
         { CancelSelection(); pending?.Cancel(); Search.Focus(); Search.SelectAll(); }
         else if (ctrl && key == Key.OemComma) Settings();
@@ -453,14 +454,20 @@ public partial class MainWindow
             ChangeFilter(groups[key == Key.Left ? 0 : groups.Length - 1].Key);
         else if (ctrlShift && key is Key.OemOpenBrackets or Key.OemCloseBrackets)
             CycleGroup(key == Key.OemOpenBrackets ? -1 : 1);
+        else if (bare && key is Key.PageUp or Key.PageDown ||
+                 (!Search.IsFocused || Search.Text.Length == 0) && (ctrl && key is Key.Up or Key.Down || bare && key is Key.Home or Key.End))
+            BrowsePage(key);
+        else if (ctrl && key == Key.A && List.IsKeyboardFocusWithin && !Busy) List.SelectAll();
         else if ((bare || shift && (!Search.IsFocused || Search.Text.Length == 0 || deferredMoves.Count > 0))
                  && (key is Key.Up or Key.Down || CurrentView == ViewMode.Grid && key is Key.Left or Key.Right &&
                      (!Search.IsFocused || deferredMoves.Count > 0 || Search.Text.Length == 0)))
         {
             NavigateKey(key, shift);
         }
-        else if (preferences.Vim && (bare || shift) && !Search.IsFocused && key is Key.J or Key.K or Key.H or Key.L)
-            NavigateKey(key switch { Key.J => Key.Down, Key.K => Key.Up, Key.H => Key.Left, _ => Key.Right }, shift);
+        else if (preferences.Vim && (bare || shift) && !Search.IsFocused && key is Key.J or Key.K)
+            NavigateKey(key == Key.J ? Key.Down : Key.Up, shift);
+        else if (preferences.Vim && bare && !Search.IsFocused && key is Key.H or Key.L)
+            CycleGroup(key == Key.H ? -1 : 1);
         else if (bare && key == Key.Enter && Keyboard.FocusedElement is Button) return;
         else if ((bare || shift) && key == Key.Enter)
         {

@@ -27,7 +27,7 @@
                         </Border>
                         <StackPanel>
                           <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{Binding Process}" Style="{StaticResource Small}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Details}" Style="{StaticResource Small}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>

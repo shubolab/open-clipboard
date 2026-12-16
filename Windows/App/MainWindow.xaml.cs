@@ -221,8 +221,7 @@ public partial class MainWindow : Window
             CancelSelection();
             if (resuming) Reopen();
             else Refresh(SelectedId);
-            Search.Focus();
-            Search.SelectAll();
+            FocusBrowser(selectSearch: true);
         }
         if (desktop != null && Shortcut != preferences.HotKey) desktop.Register(preferences.HotKey);
         UpdateStatus();
@@ -271,6 +270,7 @@ public partial class MainWindow : Window
 
     private void UpdateStatus()
     {
+        Footer.Visibility = preferences.HideFooter ? Visibility.Collapsed : Visibility.Visible;
         RecordDot.SetResourceReference(ShapeFill, preferences.Paused ? "Amber" : "Success");
         RecordStatus.Text = preferences.Paused ? "已暂停" : "记录中";
         RecordButton.ToolTip = preferences.Paused ? "继续记录剪贴板" : "暂停记录剪贴板";
@@ -285,7 +285,7 @@ public partial class MainWindow : Window
 
     private static readonly DependencyProperty ShapeFill = System.Windows.Shapes.Shape.FillProperty;
 
-    internal async void Refresh(long? select = null, long[]? confirmed = null, double? resumeOffset = null)
+    internal async void Refresh(long? select = null, long[]? confirmed = null, double? resumeOffset = null, bool? reverse = null)
     {
         searchToken?.Cancel();
         int version = ++request;
@@ -297,6 +297,7 @@ public partial class MainWindow : Window
         // WPF collapses an extended selection on the first click of a double
         // click. Restore what was actually delivered, including after reordering.
         var group = confirmed ?? (select != null && Multiple ? OrderedSelection().Select(r => r.Clip.Id).ToArray() : null);
+        bool reversed = reverse ?? (Multiple && lead < anchor);
         string query = Search.Text.Trim();
         foreach (Button tab in Tabs.Children)
         {
@@ -338,7 +339,7 @@ public partial class MainWindow : Window
             List.UnselectAll();
             Notice("上次选中的记录已变化，请重新选择。");
         }
-        else RestoreRows(rows, select, group);
+        else RestoreRows(rows, select, group, reversed);
         if (resumeOffset != null) RestoreOffset(resumeOffset.Value, version);
         UpdateCount();
         Empty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -380,7 +381,7 @@ public partial class MainWindow : Window
             Refresh();
         }
         else RevealGroup();
-        if (IsVisible && Page.Content == null) Search.Focus();
+        if (IsVisible && Page.Content == null) FocusBrowser();
     }
 
     private void SearchChanged(object sender, TextChangedEventArgs e)

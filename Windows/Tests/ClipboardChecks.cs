@@ -246,6 +246,15 @@ internal static partial class Program
         Pump();
         Check(panel.Search.Text == "note" && panel.List.Items.Count == 2 && panel.List.SelectedItems.Count == 2 &&
             panel.SelectionFor((UI.Row)panel.List.SelectedItem).SequenceEqual(ids), "reopen restores search and selection");
+        panel.MoveSelection(0, false);
+        panel.MoveSelection(-1, true);
+        Check(panel.List.SelectedItems.Count == 2, "bottom-up range before hiding");
+        panel.Close();
+        Pump();
+        panel.Open();
+        Pump();
+        panel.MoveSelection(1, true);
+        Check(panel.List.SelectedItems.Count == 1 && panel.List.SelectedIndex == 1, "reverse selection contracts after reopening");
         panel.Close();
         Clipboard.SetText("while hidden");
         Pump();

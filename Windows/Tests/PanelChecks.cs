@@ -129,6 +129,11 @@ internal static partial class Program
         Check(((Row)panel.List.Items[0]).Position == "1" && ((Row)panel.List.Items[1]).Position == "2", "row-major grid quick pick numbers");
         panel.SwitchView(ViewMode.Compact);
         Render("compact");
+        Check(((ListBoxItem)panel.List.ItemContainerGenerator.ContainerFromIndex(0)).ActualHeight < 62,
+            "compact list uses shorter rows");
+        var picture = (ListBoxItem)panel.List.ItemContainerGenerator.ContainerFromIndex(2);
+        var tile = (Border)picture.Template.FindName("Tile", picture);
+        Check(tile.IsVisible && tile.ActualHeight <= 37 && tile.ActualWidth > 40, "compact keeps scaled thumbnail");
         Check(panel.List.SelectedIndex == 0 && panel.LayoutIcon.Kind == "Compact", "compact resets selection");
         panel.SwitchView(ViewMode.Rich);
         worker.Run(() => true).Wait();
@@ -284,6 +289,13 @@ internal static partial class Program
         panel.Search.Clear();
         panel.SwitchView(ViewMode.Rich);
         WaitFor(() => panel.List.Items.Count == 298 && panel.List.IsHitTestVisible, "restore list virtualization");
+        panel.List.Focus();
+        KeyDown(panel, Key.End);
+        Pump();
+        Check(panel.List.SelectedIndex == 0, "end scrolls without moving selection");
+        KeyDown(panel, Key.Home);
+        Pump();
+        Check(panel.List.SelectedIndex == 0, "home does not reselect");
         panel.Search.Text = "设计稿第";
         panel.MoveOrDefer(1);
         panel.MoveOrDefer(1, true);

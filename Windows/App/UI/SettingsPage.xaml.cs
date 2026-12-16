@@ -57,6 +57,7 @@ public partial class SettingsPage : UserControl
             : "保留原格式。按 Shift + Enter 可临时使用纯文本。";
         NearPointer.IsChecked = prefs.NearPointer;
         Vim.IsChecked = prefs.Vim;
+        ShowFooter.IsChecked = !prefs.HideFooter;
         FloatInTaskbar.IsChecked = prefs.FloatInTaskbar;
         Record.IsChecked = !prefs.Paused;
         Images.IsChecked = prefs.Images;
@@ -89,6 +90,7 @@ public partial class SettingsPage : UserControl
         p.PlainText = Plain.IsChecked == true;
         p.NearPointer = NearPointer.IsChecked == true;
         p.Vim = Vim.IsChecked == true;
+        p.HideFooter = ShowFooter.IsChecked != true;
         p.FloatInTaskbar = FloatInTaskbar.IsChecked == true;
         p.Images = Images.IsChecked == true;
         p.Files = Files.IsChecked == true;
