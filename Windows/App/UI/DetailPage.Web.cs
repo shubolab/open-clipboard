@@ -14,6 +14,10 @@ public partial class DetailPage
 {
     private Uri? initialAddress, webAddress;
     private WebSession? web;
+    internal Row? WebRow { get; private set; }
+    private MainWindow? webPanel;
+    private Core.Clip? naming;
+    internal bool SingleLink => initialAddress != null;
     private DispatcherTimer? webTimeout;
     private bool webRequested, automatic;
     internal WebSession? Session => web;
@@ -23,6 +27,7 @@ public partial class DetailPage
     {
         if (WebAddress.Parse(CurrentTarget) is not Uri uri) return;
         initialAddress = uri;
+        webPanel = panel;
         Address.Visibility = Visibility.Collapsed;
         WebTools.Visibility = Visibility.Visible;
         ShowOrigin(uri);
@@ -97,9 +102,11 @@ public partial class DetailPage
                 ShowOrigin(address);
                 webTimeout?.Stop();
                 if (busy) webTimeout?.Start();
-                else WebSound.Visibility = Visibility.Visible;
+                WebSound.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+                UpdateWebTitle();
                 WebState.Text = busy ? "正在加载…" : "临时会话";
             };
+            session.TitleChanged += () => { if (web == session) UpdateWebTitle(); };
             session.Failed += reason => { if (web == session) StopWeb(reason); };
             session.Closed += () => { if (web == session) StopWeb(); };
             webTimeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(25) };
@@ -130,7 +137,9 @@ public partial class DetailPage
         webAddress = null;
         closing?.Dispose();
         WebSurface.Content = null;
-        WebCard.Visibility = WebSound.Visibility = Visibility.Collapsed;
+        EndNaming(false);
+        WebTitle.Visibility = WebCard.Visibility = WebSound.Visibility = Visibility.Collapsed;
+        WebTitle.ToolTip = null;
         AudioIcon.Kind = "Muted";
         WebSound.ToolTip = "取消网页静音";
         Body.Visibility = FindButton.Visibility = Visibility.Visible;
@@ -158,6 +167,26 @@ public partial class DetailPage
     private bool HandleWebKey(KeyEventArgs e, Key key, ModifierKeys mods)
     {
         if (initialAddress == null) return false;
+        if (naming != null)
+        {
+            if (key == Key.Escape) { CancelWebName(); e.Handled = true; }
+            else if (key == Key.Enter && WebInput.IsKeyboardFocusWithin && mods == ModifierKeys.None)
+            {
+                if (!e.IsRepeat && WebNaming.IsEnabled) SaveTitleClicked(this, e);
+                e.Handled = true;
+            }
+            return true;
+        }
+        if (key == Key.T && mods == ModifierKeys.Control && WebTitle.IsVisible)
+        {
+            if (!e.IsRepeat)
+            {
+                var session = web;
+                Dispatcher.BeginInvoke(new Action(() => { if (web == session && IsVisible) BeginNaming(); }));
+            }
+            e.Handled = true;
+            return true;
+        }
         if (key == Key.F4 && mods == ModifierKeys.None && !FindBar.IsVisible)
         {
             e.Handled = true;
@@ -187,6 +216,74 @@ public partial class DetailPage
     private bool FromBrowser(KeyEventArgs e) => web != null &&
         (ReferenceEquals(e.OriginalSource, web.View) || ReferenceEquals(e.Source, web.View) ||
          web.View.IsKeyboardFocusWithin);
+
+    private string? SuggestedTitle => WebSound.Visibility == Visibility.Visible && webAddress == initialAddress &&
+        web?.Title is string title && title != initialAddress?.AbsoluteUri ? title : null;
+
+    private void UpdateWebTitle()
+    {
+        var title = SuggestedTitle;
+        WebTitle.Visibility = title == null ? Visibility.Collapsed : Visibility.Visible;
+        WebTitle.ToolTip = title == null ? null : FileLabel.Tip("用网页标题命名  Ctrl+T\n" + title);
+    }
+
+    private void WebTitleClicked(object sender, RoutedEventArgs e) => BeginNaming();
+
+    private void BeginNaming()
+    {
+        if (webPanel == null || WebRow == null || naming != null || SuggestedTitle is not string proposed) return;
+        var item = naming = WebRow.Clip;
+        webPanel.CancelTitle(item.Id);
+        WebInput.Text = proposed;
+        NamingNote.Text = item.Title.Length == 0 ? "确认后保存到历史，原网址不变。" : "将替换当前标题「" + item.Title + "」";
+        NamingNote.ToolTip = FileLabel.Tip(NamingNote.Text);
+        WebNaming.Visibility = Visibility.Visible;
+        WebActions.Visibility = Visibility.Collapsed;
+        WebInput.Focus();
+        WebInput.SelectAll();
+    }
+
+    private void DiscardTitleClicked(object sender, RoutedEventArgs e) => EndNaming();
+    internal bool CancelWebName()
+    {
+        if (naming == null) return false;
+        if (WebNaming.IsEnabled) EndNaming();
+        return true;
+    }
+
+    private void EndNaming(bool focus = true)
+    {
+        naming = null;
+        WebInput.Clear();
+        NamingNote.Text = "";
+        NamingNote.ToolTip = null;
+        WebNaming.IsEnabled = true;
+        WebNaming.Visibility = Visibility.Collapsed;
+        WebActions.Visibility = Visibility.Visible;
+        if (focus) (WebTitle.IsVisible ? WebTitle : WebToggle).Focus();
+    }
+
+    private async void SaveTitleClicked(object sender, RoutedEventArgs e)
+    {
+        if (naming is not { } expected || webPanel == null || !WebNaming.IsEnabled) return;
+        string value = WebInput.Text.Trim();
+        if (value.Length == 0) { NamingNote.Text = "请填写标题，或按 Esc 取消。"; WebInput.Focus(); return; }
+        WebNaming.IsEnabled = false;
+        try
+        {
+            await webPanel.ModifyLibrary(store => { store.Rename(expected, value); return true; });
+            if (naming != expected || !IsVisible) return;
+            EndNaming();
+            WebState.Text = "标题已保存";
+        }
+        catch (Exception error)
+        {
+            if (naming != expected) return;
+            WebNaming.IsEnabled = true;
+            NamingNote.Text = MainWindow.FailureMessage(error);
+            NamingNote.ToolTip = FileLabel.Tip(NamingNote.Text);
+        }
+    }
 
     private void BrowserClicked(object sender, RoutedEventArgs e)
     {

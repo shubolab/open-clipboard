@@ -37,7 +37,8 @@ public partial class DetailPage : UserControl
 
     internal void UpdateInfo(Row? row)
     {
-        Summary.Visibility = row == null || (Local != null && ActualHeight < 376) ? Visibility.Collapsed : Visibility.Visible;
+        WebRow = row?.Clip.Kind == Kind.Link ? row : null;
+        Summary.Visibility = row == null || (Local != null && ActualHeight < 376) || (initialAddress != null && ActualHeight < 345) ? Visibility.Collapsed : Visibility.Visible;
         Info.Text = row == null ? "" : row.Clip.Title == "" ? row.Meta : row.Clip.Title + "  ·  " + row.Meta;
         Info.ToolTip = Info.Text;
         When.Text = row?.Date ?? "";

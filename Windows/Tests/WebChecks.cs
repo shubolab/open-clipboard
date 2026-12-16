@@ -189,12 +189,32 @@ internal static partial class Program
                 Check(!detail.Session.View.IsKeyboardFocusWithin && detail.HandleFindKey(forwarded) && !forwarded.Handled,
                     "native child owns forwarded " + key);
             }
+            AwaitWeb(() => detail.WebTitle.IsVisible, "editable title exposed for matching loaded page");
+            var opened = detail.Session;
+            detail.WebTitle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            Check(detail.WebInput.Text == "山海 · 本机预览" && detail.WebInput.ActualWidth > 85 &&
+                !detail.WebActions.IsVisible && detail.WebCard.IsVisible, "proposed title next to the loaded page at minimum width");
+            KeyDown(panel, Key.Escape);
+            Check(!detail.WebNaming.IsVisible && detail.Session == opened && store.Items.Single().Title == "",
+                "cancel title without closing or changing preview");
+            detail.WebTitle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            detail.WebInput.Text = "湖畔手记 · 夏天";
+            detail.SaveWebTitle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            AwaitWeb(() => !detail.WebNaming.IsVisible && detail.WebState.Text == "标题已保存", "commit custom page title");
+            Check(store.Items.Single().Title == "湖畔手记 · 夏天" && store.Items.Single().Text == link &&
+                detail.WebRow?.Clip.Title == "湖畔手记 · 夏天" && detail.Session == opened,
+                "name saved without another request or replacing the address");
+            detail.WebTitle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(detail.NamingNote.Text.Contains("湖畔手记"), "prior title visible before overwrite");
+            detail.DiscardWebTitle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             detail.WebSound.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(detail.Session!.Muted == false && detail.AudioIcon.Kind == "Sound", "sound toggle");
             var next = site.Page("display2");
             detail.Session!.View.CoreWebView2.Navigate(next.AbsoluteUri);
             AwaitWeb(() => site.Seen.ContainsKey("/display2") && detail.WebState.Text == "临时会话" &&
                 (detail.WebHost.ToolTip as TextBlock)?.Text == next.AbsoluteUri, "navigate within preview");
+            Check(!detail.WebTitle.IsVisible, "never propose a title from another destination");
             Check(!site.Seen["/display2"] && detail.CurrentTarget == link && detail.Body.Text == link,
                 "navigation never edits the saved URL");
             KeyDown(detail.Session.View, Key.F4);
@@ -213,8 +233,42 @@ internal static partial class Program
             Pump();
             Check(panel.Page.Content == null && detail.Session == null && detail.WebSurface.Content == null,
                 "cancel in-progress preview on close");
+            CheckWebDatabase(panel, root, site);
         }
         finally { panel.Disconnect(); panel.Close(); }
+    }
+
+    private static void CheckWebDatabase(MainWindow panel, string root, LocalPages site)
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var database = OffscreenDatabase(panel);
+        database.Table.SelectedIndex = 0;
+        Click(database.Eye);
+        Pump();
+        var detail = (DetailPage)database.PreviewContent.Content;
+        detail.WebDataFolder = root;
+        KeyDown(database, Key.F4);
+        AwaitWeb(() => detail.WebTitle.IsVisible, "live web title in the database");
+        var view = detail.Session;
+        int before = site.Count("/display");
+        Click(detail.WebTitle);
+        detail.WebInput.Text = "数据库中保存的标题";
+        Click(detail.SaveWebTitle);
+        AwaitWeb(() => detail.WebState.Text == "标题已保存" && !database.Searching &&
+            detail.WebRow?.Clip.Title == "数据库中保存的标题", "rebind database row after saving");
+        Check(database.PreviewContent.Content == detail && detail.Session == view, "renaming keeps browser alive");
+        Click(database.Pin);
+        AwaitWeb(() => !database.Working && !database.Searching && detail.WebRow?.Clip.Pinned == true, "updated pin on live record");
+        AwaitWeb(panel.ModifyLibrary(h => h.Add(Text("另一条内容"))), "unrelated copy");
+        AwaitWeb(() => !database.Searching && database.Table.Items.Count == 2, "preserve selection on unrelated copy");
+        Check(database.PreviewContent.Content == detail && detail.Session == view && site.Count("/display") == before,
+            "pinning and unrelated updates do not reload the live page");
+        database.Table.SelectedIndex = database.Table.SelectedIndex == 0 ? 1 : 0;
+        Pump();
+        Check(database.PreviewContent.Content != detail && detail.Session == null,
+            "selecting another record ends the prior web session");
+        database.Close();
+        Pump();
     }
 
     // Loopback only. No external requests or browser profile are needed.
@@ -223,6 +277,8 @@ internal static partial class Program
         private readonly TcpListener server = new(IPAddress.Loopback, 0);
         private readonly Task serving;
         internal ConcurrentDictionary<string, bool> Seen { get; } = new();
+        private readonly ConcurrentDictionary<string, int> requests = new();
+        internal int Count(string path) => requests.TryGetValue(path, out int count) ? count : 0;
         internal Uri Page(string path) => new($"http://127.0.0.1:{((IPEndPoint)server.LocalEndpoint).Port}/{path}");
 
         internal LocalPages()
@@ -256,6 +312,7 @@ internal static partial class Program
                 bool cookie = false;
                 for (int i = 0; i < 64 && input.ReadLine() is { Length: > 0 } field; i++)
                     if (field.StartsWith("Cookie:", StringComparison.OrdinalIgnoreCase) && field.Contains("oc_fixture=yes")) cookie = true;
+                requests.AddOrUpdate(path, 1, (_, old) => old + 1);
                 Seen[path] = cookie;
                 var html = Encoding.UTF8.GetBytes("<!doctype html><meta charset=utf-8><title>山海 · 本机预览</title><h1>湖畔手记</h1>");
                 var extra = path == "/download" ? "Content-Disposition: attachment; filename=cancel.txt\r\n" :

@@ -81,7 +81,7 @@
                      VerticalAlignment="Center" TextWrapping="NoWrap"/>
           <TextBlock x:Name="WebHost" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
-        <DockPanel Margin="0,8,0,0">
+        <DockPanel Margin="0,8,0,0" x:Name="WebActions">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
             <Button x:Name="OpenWeb" Content="浏览器打开" Click="OpenClicked" Style="{StaticResource Flat}" Height="31"
                     Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}" Padding="9,0" ToolTip="在默认浏览器中打开  Ctrl+O"/>
@@ -97,8 +97,25 @@
                     Click="SoundClicked" ToolTip="取消网页静音">
               <ui:Symbol x:Name="AudioIcon" Kind="Muted" Width="17" Height="17"/>
             </Button>
+            <Button x:Name="WebTitle" Style="{StaticResource Icon}" Visibility="Collapsed" Margin="3,0,0,0"
+                    Click="WebTitleClicked" ToolTip="用网页标题命名  Ctrl+T" AutomationProperties.Name="用网页标题命名">
+              <ui:Symbol Kind="Text" Width="16" Height="16"/>
+            </Button>
           </StackPanel>
         </DockPanel>
+        <StackPanel x:Name="WebNaming" Visibility="Collapsed" Margin="0,7,0,0">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" x:Name="DiscardWebTitle" ToolTip="取消  Esc"
+                    Click="DiscardTitleClicked" Margin="3,0,0,0"><ui:Symbol Kind="Close" Width="16" Height="16"/></Button>
+            <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" x:Name="SaveWebTitle" Content="保存标题"
+                    Click="SaveTitleClicked" Background="{DynamicResource AccentSoft}" Foreground="{DynamicResource Accent}"
+                    Height="31" Padding="9,0" Margin="6,0,0,0" ToolTip="保存标题  Enter"/>
+            <TextBox x:Name="WebInput" MaxLength="120" Padding="6,3" FontSize="13" VerticalContentAlignment="Center"
+                     AutomationProperties.Name="记录标题"/>
+          </DockPanel>
+          <TextBlock x:Name="NamingNote" Style="{StaticResource Small}" Margin="1,5,0,0" TextTrimming="CharacterEllipsis"
+                     TextWrapping="NoWrap"/>
+        </StackPanel>
         <TextBlock x:Name="WebError" Visibility="Collapsed" Style="{StaticResource Small}" Margin="1,7,0,0"/>
       </StackPanel>
     </Border>

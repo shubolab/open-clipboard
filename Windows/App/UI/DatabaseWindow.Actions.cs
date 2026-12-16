@@ -284,21 +284,34 @@ public partial class DatabaseWindow
     {
         if (Selected is not DatabaseRow current) return;
         InspectorTitle.Text = "记录 #" + current.Id;
+        // A title, pin or unrelated clipboard update rebuilds the table rows.
+        // Reuse the live browser for the same record and content so a form is
+        // not reset and automatic browsing does not send another request.
+        if (PreviewContent.Content is DetailPage { SingleLink: true } existing &&
+            existing.ItemId == current.Id && existing.Digest == current.Clip.Digest)
+        {
+            existing.UpdateInfo(current.Row);
+            return;
+        }
         var detail = new DetailPage(current.Row, false);
+        bool Current() => PreviewContent.Content == detail && Selected is { } actual &&
+            actual.Id == current.Id && actual.Clip.Digest == current.Clip.Digest;
         detail.BindContent(panel, current.Row);
         if (current.Clip.Kind == Kind.Image)
-            detail.EditRequested += () => { if (Ready && Selected == current) panel.EditImage(current.Row, this); };
+            detail.EditRequested += () => { if (Ready && Current()) panel.EditImage(current.Row, this); };
         else if (current.Clip.Editable)
-            detail.EditRequested += () => { if (Ready && Selected == current) panel.EditText(current.Row, this); };
+            detail.EditRequested += () => { if (Ready && Current()) panel.EditText(Selected!.Row, this); };
         else detail.Edit.Visibility = Visibility.Collapsed;
-        detail.TakeRequested += (plain, _) => { if (Selected == current) Copy(plain); };
-        detail.ConvertRequested += format => { if (Selected == current) Copy(true, format); };
-        detail.ExportRequested += () => { if (Selected == current) panel.ExportItem(current.Row, this); };
-        detail.ShareRequested += () => panel.ShareItems(this, [current.Clip],
-            () => Ready && Selected == current && PreviewContent.Content == detail);
+        detail.TakeRequested += (plain, _) => { if (Current()) Copy(plain); };
+        detail.ConvertRequested += format => { if (Current()) Copy(true, format); };
+        detail.ExportRequested += () => { if (Current()) panel.ExportItem(Selected!.Row, this); };
+        detail.ShareRequested += () =>
+        {
+            if (Current()) panel.ShareItems(this, [Selected!.Clip], () => Ready && Current());
+        };
         detail.OpenRequested += async (address, file, edge) =>
         {
-            if (Selected != current || !Ready) return;
+            if (!Current() || !Ready) return;
             try { await Task.Run(() => Exports.Reveal(address, file, edge)); }
             catch (Exception error) { Failure(error); }
         };

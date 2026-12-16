@@ -65,7 +65,7 @@ public partial class GuidePage
         var edit = Group("编辑和整理");
         Row(edit, "新建文本", "Ctrl + N");
         Row(edit, "编辑文字或标记图片", "Ctrl + E");
-        Row(edit, "修改标题", "Ctrl + T");
+        Row(edit, "修改标题或使用当前网页标题", "Ctrl + T");
         Row(edit, "置顶或取消置顶", "Ctrl + P");
         Row(edit, "整理到分组", "Ctrl + M");
         Row(edit, "撤销删除或创建示例", "Ctrl + Z");

@@ -30,6 +30,7 @@ public partial class MainWindow
 
     private void Back()
     {
+        if (Page.Content is DetailPage link && link.CancelWebName()) return;
         if (Page.Content is DetailPage { Picker: { } picker }) { picker.Dismiss(); return; }
         if (Page.Content is DiagnosticsPage or GuidePage { FromSettings: true }) { Settings(); return; }
         if (Page.Content is ExcludedAppsPage apps)
@@ -161,10 +162,10 @@ public partial class MainWindow
             };
             detail.OpenRequested += (address, file, edge) => OpenTarget(row, address, file, edge: edge);
             detail.ConvertRequested += style => TakeFormat(row, true, style);
-            detail.ExportRequested += () => ExportItem(row);
-            detail.ShareRequested += () => ShareItems(this, [row.Clip], () => Page.Content == detail);
+            detail.ExportRequested += () => ExportItem(detail.WebRow ?? row);
+            detail.ShareRequested += () => ShareItems(this, [(detail.WebRow ?? row).Clip], () => Page.Content == detail);
         }
-        detail.EditRequested += () => Detail(row, true);
+        detail.EditRequested += () => Detail(detail.WebRow ?? row, true);
         detail.TakeRequested += (plain, copy) =>
         {
             if (row != null) Confirm(row, copy, plain);

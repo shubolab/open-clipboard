@@ -21,6 +21,16 @@ internal sealed class WebSession : IDisposable
     internal event Action<string>? Failed;
     internal event Action<Uri, bool>? Progress;
     internal event Action? Closed;
+    internal event Action? TitleChanged;
+
+    internal string? Title
+    {
+        get
+        {
+            try { return core != null && !disposed ? TitleResponse.Clean(core.DocumentTitle) : null; }
+            catch (Exception) { return null; }
+        }
+    }
 
     internal WebSession(string? directory = null)
     {
@@ -110,6 +120,7 @@ internal sealed class WebSession : IDisposable
             e.Handled = true;
             Error("网页预览不下载文件，请在浏览器中打开。");
         };
+        page.DocumentTitleChanged += (_, _) => Later(() => TitleChanged?.Invoke());
         page.WindowCloseRequested += (_, _) => Later(() => Closed?.Invoke());
         page.ProcessFailed += (_, e) =>
         {
@@ -188,6 +199,7 @@ internal sealed class WebSession : IDisposable
         disposed = true;
         Progress = null;
         Closed = null;
+        TitleChanged = null;
         Failed = null;
         if (!initializing) Release();
     }
