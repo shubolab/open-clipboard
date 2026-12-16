@@ -183,6 +183,23 @@ internal static partial class Program
         Check(detail.Position.Text == "第 3 / 3 段", "right previews next segment");
         detail.Jump(true);
         Check(detail.Body.SelectedText == "设计" && detail.Position.Text == "第 1 / 3 段", "previous match crosses pages");
+        detail.OpenFind();
+        detail.FindBox.Text = "第二处";
+        WaitFor(() => detail.Position.Text == "第 3 / 3 段" && detail.Body.SelectedText == "第二处",
+            "local search crosses sections without changing history search");
+        Check(panel.Search.Text == "设计" && detail.FindBox.IsKeyboardFocused, "local search keeps focus and outer terms");
+        detail.FindBox.Text = "第二";
+        detail.FindBox.Text = "不存在";
+        WaitFor(() => detail.FindStatus.Text == "无匹配" && detail.Body.SelectionLength == 0, "stale matches cannot overwrite new search");
+        detail.FindBox.Text = "设计";
+        WaitFor(() => detail.Body.SelectedText == "设计" && detail.Position.Text == "第 1 / 3 段", "local match across segment boundary");
+        KeyDown(panel, Key.Enter);
+        WaitFor(() => detail.Position.Text == "第 3 / 3 段", "enter in local search advances without copying");
+        KeyDown(panel, Key.Escape);
+        Check(panel.Page.Content == detail && !detail.FindBar.IsVisible && panel.Search.Text == "设计",
+            "first Escape closes only local find");
+        detail.OpenFind();
+        Render("find");
         panel.Detail(new Row(Text(string.Concat(Enumerable.Repeat("先收集灵感，再整理设计笔记。\r\n", 1200))).Item, ["设计"], DateTime.Now), false);
         Render("long-preview");
         panel.ShowHistory();

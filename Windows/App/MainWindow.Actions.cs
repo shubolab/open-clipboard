@@ -450,6 +450,7 @@ public partial class MainWindow
         bool ctrl = mods == ModifierKeys.Control;
         bool shift = mods == ModifierKeys.Shift;
         bool ctrlShift = mods == (ModifierKeys.Control | ModifierKeys.Shift);
+        if (Page.Content is DetailPage page && page.HandleFindKey(e)) return;
         if (key == Key.Escape)
         {
             if (confirmingDelete != null) ClearNotice();

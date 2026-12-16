@@ -9,6 +9,27 @@
       <TextBlock x:Name="Info" Foreground="{DynamicResource Secondary}" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
     <StackPanel Grid.Row="1">
+    <Border x:Name="FindBar" Visibility="Collapsed" CornerRadius="9" Background="{DynamicResource Card}"
+            BorderBrush="{DynamicResource Edge}" BorderThickness="1" Padding="9,3,3,3" Margin="0,0,0,10">
+      <DockPanel>
+        <ui:Symbol Kind="Search" Width="17" Height="17" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="CloseFindClicked" ToolTip="结束查找  Esc" Focusable="False">
+          <ui:Symbol Kind="Close" Width="15" Height="15"/>
+        </Button>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" ToolTip="下一处  Enter" Click="Next" Focusable="False">
+          <ui:Symbol Kind="Down" Width="16" Height="16"/>
+        </Button>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" ToolTip="上一处  Shift+Enter" Click="Previous" Focusable="False">
+          <ui:Symbol Kind="Up" Width="16" Height="16"/>
+        </Button>
+        <TextBlock DockPanel.Dock="Right" x:Name="FindStatus" Style="{StaticResource Small}" Margin="5,0,5,0" VerticalAlignment="Center"/>
+        <Grid>
+          <TextBlock Text="在内容中查找" Foreground="{DynamicResource Muted}" x:Name="FindHint" VerticalAlignment="Center" IsHitTestVisible="False"/>
+          <TextBox x:Name="FindBox" MaxLength="160" VerticalContentAlignment="Center" Padding="0" Background="Transparent"
+                   BorderThickness="0" TextChanged="FindChanged" AutomationProperties.Name="在内容中查找"/>
+        </Grid>
+      </DockPanel>
+    </Border>
     <Border x:Name="Paging" Visibility="Collapsed" CornerRadius="9" Background="{DynamicResource Overlay}" Margin="0,0,0,10" Padding="4">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
         <Button Style="{StaticResource Icon}" Click="GoToStart" ToolTip="第一段" Focusable="False">
@@ -72,6 +93,9 @@
       <Button x:Name="Edit" DockPanel.Dock="Right" Content="编辑" Click="EditClicked" Margin="0,0,8,0"/>
       <Button x:Name="Export" DockPanel.Dock="Right" Click="ExportClicked" Margin="0,0,8,0" ToolTip="另存为  Ctrl+S" Padding="9,0">
         <ui:Symbol Kind="Save" Width="17" Height="17"/>
+      </Button>
+      <Button x:Name="FindButton" DockPanel.Dock="Right" Click="FindClicked" Margin="0,0,8,0" ToolTip="在内容中查找  Ctrl+F" Padding="9,0">
+        <ui:Symbol Kind="Search" Width="17" Height="17"/>
       </Button>
       <StackPanel x:Name="Matches" DockPanel.Dock="Left" Orientation="Horizontal" Margin="0,0,8,0" Visibility="Collapsed">
         <Button Style="{StaticResource Icon}" ToolTip="上一处  Shift+F3" Background="{DynamicResource Card}" Click="Previous">

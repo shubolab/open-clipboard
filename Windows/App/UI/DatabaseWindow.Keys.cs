@@ -19,6 +19,7 @@ public partial class DatabaseWindow
         bool shift = Keyboard.Modifiers == ModifierKeys.Shift;
         bool bare = Keyboard.Modifiers == ModifierKeys.None;
         var detail = PreviewContent.Content as DetailPage;
+        if (detail != null && detail.HandleFindKey(e)) return;
         if (key == Key.Escape)
         {
             if (confirming != null) CancelDelete(sender, e);

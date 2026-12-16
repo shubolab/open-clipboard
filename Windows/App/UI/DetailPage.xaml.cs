@@ -100,6 +100,14 @@ public partial class DetailPage : UserControl
             Picture.Source = row.Thumbnail;
             Body.Visibility = Visibility.Collapsed;
         }
+        FindButton.Visibility = !editing && Body.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        if (resume && from!.FindBar.IsVisible)
+        {
+            FindBox.Text = from.FindBox.Text;
+            FindBar.Visibility = Visibility.Visible;
+            FindStatus.Text = from.FindStatus.Text;
+        }
+        Unloaded += (_, _) => ++findVersion;
         Loaded += (_, _) =>
         {
             if (Body.IsVisible) Body.Focus();
@@ -122,15 +130,19 @@ public partial class DetailPage : UserControl
 
     internal void Jump(bool previous)
     {
+        if (FindBar.IsVisible) { FindLocal(previous, false); return; }
         if (terms.Length == 0 || !Body.IsVisible) return;
         int start = sections.Start(current) + (previous ? Body.SelectionStart - 1 : Body.SelectionStart + Body.SelectionLength);
-        var match = Results.Match(fullText, terms, start, previous);
+        ShowHit(Results.Match(fullText, terms, start, previous));
+    }
+
+    private void ShowHit((int Start, int Length) match)
+    {
         if (match.Start < 0) return;
         int page = sections.SectionAt(match.Start);
         if (page != current || match.Start + match.Length > sections.Start(current) + Body.Text.Length)
             Display(page, match.Start + match.Length);
-        Matches.Visibility = Visibility.Visible;
-        Body.Focus();
+        if (!FindBar.IsVisible) { Matches.Visibility = Visibility.Visible; Body.Focus(); }
         var local = match.Start - sections.Start(current);
         Body.Select(local, match.Length);
         autoSelected = true;

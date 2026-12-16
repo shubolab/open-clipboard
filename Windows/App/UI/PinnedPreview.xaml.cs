@@ -112,6 +112,7 @@ public partial class PinnedPreview : Window
     private void OnKey(object sender, KeyEventArgs e)
     {
         if (e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
+        if (Detail.HandleFindKey(e)) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var mods = Keyboard.Modifiers;
         bool ctrl = mods == ModifierKeys.Control;
