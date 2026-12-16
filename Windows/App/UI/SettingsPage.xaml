@@ -145,6 +145,7 @@
               <Border Style="{StaticResource SeparatorLine}"/>
               <DockPanel Margin="0,4,0,3">
                 <Button x:Name="Exclusions" DockPanel.Dock="Right" Click="RulesClicked" Style="{StaticResource Flat}"
+                        AutomationProperties.Name="内容排除规则" AutomationProperties.HelpText="{Binding Text, ElementName=RuleCount}"
                         Background="{DynamicResource AccentSoft}" Foreground="{DynamicResource Accent}" Padding="10,0">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="RuleCount"/>

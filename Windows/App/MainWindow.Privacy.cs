@@ -53,6 +53,21 @@ public partial class MainWindow
         finally { choosingFile = false; }
     }
 
+    internal string? PickExcludedFolder(ExclusionEditor editor)
+    {
+        if (choosingFile || exiting || writing || Page.Content != editor) return null;
+        pending?.Cancel();
+        CancelSelection();
+        choosingFile = true;
+        try
+        {
+            var directory = FolderPicker.Choose(this, "选择要排除的文件夹");
+            return !exiting && Page.Content == editor ? directory : null;
+        }
+        catch (Exception error) { ShowFailure(error); return null; }
+        finally { choosingFile = false; }
+    }
+
     internal void Privacy()
     {
         if (!choosingFile && MayDiscard()) ShowRules();

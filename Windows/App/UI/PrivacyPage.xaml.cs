@@ -63,10 +63,38 @@ public partial class PrivacyPage : UserControl
     }
 
     private void NewClicked(object sender, RoutedEventArgs e) => panel.EditExclusion();
-    private void ShowPresets(object sender, RoutedEventArgs e)
+    private void ShowPresets(object sender, RoutedEventArgs e) => PresetMenu().IsOpen = true;
+
+    internal ContextMenu PresetMenu()
     {
-        var options = Exclusion.Presets();
-        RuleEditor.Pick(Presets, options.Select(c => c.Name), name => panel.EditExclusion(options.Single(c => c.Name == name)));
+        var menu = new ContextMenu { PlacementTarget = Presets, Placement = PlacementMode.Bottom };
+        MenuItem Option(Exclusion rule)
+        {
+            var existing = entries.FirstOrDefault(r => r.SameAs(rule));
+            var option = new MenuItem
+            {
+                Header = rule.Name,
+                InputGestureText = existing != null ? "已添加" : rule.PresetId switch
+                {
+                    "builtin.netease-uuremote" => "Mac 路径",
+                    "builtin.xiaomi-interconnect" => "同名格式",
+                    _ => ""
+                },
+                ToolTip = existing != null ? "查看或修改已有规则，保留命中次数" : rule.Pattern
+            };
+            option.Click += (_, _) =>
+            {
+                if (panel.Page.Content == this)
+                    panel.EditExclusion(entries.FirstOrDefault(r => r.SameAs(rule)) ?? rule);
+            };
+            return option;
+        }
+        foreach (var option in Exclusion.Presets()) menu.Items.Add(Option(option));
+        menu.Items.Add(new Separator());
+        var portable = new MenuItem { Header = "兼容 PasteNow" };
+        foreach (var option in PasteNowCondition.Presets()) portable.Items.Add(Option(option));
+        menu.Items.Add(portable);
+        return menu;
     }
 
     private void ShowOptions(object sender, RoutedEventArgs e)

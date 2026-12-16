@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using OpenClipboard.Core;
@@ -29,7 +30,7 @@ internal static partial class Program
         Pump();
         var page = (ExclusionEditor)panel.Page.Content;
         Check(page.Portable.IsChecked == true && page.PortableHint.Text.Contains("64 KiB") && !page.Dirty, "show portable meaning");
-        page.Portable.IsChecked = false;
+        page.NativeMode.IsChecked = true;
         Check(page.Dirty && !page.PortableHint.IsVisible, "changing matching mode marks unsaved changes");
         page.Portable.IsChecked = true;
         page.TitleBox.Text = "内部资料";
@@ -48,13 +49,80 @@ internal static partial class Program
             "editing the pattern removes stale preset metadata");
         panel.EditExclusion(history.Settings.Rules[0]);
         page = (ExclusionEditor)panel.Page.Content;
-        page.Portable.IsChecked = false;
+        page.NativeMode.IsChecked = true;
         page.Submit();
         WaitFor(() => panel.Page.Content is PrivacyPage && history.Settings.Rules[0].PasteNowKind == null, "change back to Windows mode");
         panel.EditExclusion(new Exclusion(ExclusionField.Text, Comparison.Exact, "示例"));
         page = (ExclusionEditor)panel.Page.Content;
         Pump();
-        Check(!page.Portable.IsVisible && page.Commit.IsEnabled, "ordinary exact match has no portable equivalent");
+        Check(page.NativeMode.IsChecked == true && page.LocalCondition.IsVisible && page.Commit.IsEnabled &&
+            AutomationProperties.GetName(page.Field) == "匹配字段 · 文本" &&
+            AutomationProperties.GetName(page.Operation) == "匹配方式 · 完全等于", "announce current local field and comparison");
+        KeyDown(page.NativeMode, Key.Right);
+        Pump();
+        Check(page.Portable.IsChecked == true && !page.LocalCondition.IsVisible && page.Condition.IsVisible && page.Dirty &&
+            page.ConditionName.Text == "文本包含", "select compatibility even when native comparison has no equivalent");
+        static MenuItem Option(ItemsControl owner, string label) =>
+            owner.Items.OfType<MenuItem>().Single(x => Equals(x.Header, label));
+        static void Pick(ItemsControl owner, string label) =>
+            Option(owner, label).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(page.ConditionMenu().Items.Count == 7, "all seven portable comparisons are available directly");
+        Pick(page.ConditionMenu(), "剪贴板类型");
+        Pump();
+        Check(page.ChooseValue.IsVisible && AutomationProperties.GetName(page.Condition) == "PasteNow 条件 · 剪贴板类型",
+            "format chooser and accessible name follow selection");
+        KeyDown(page.Portable, Key.Left);
+        Pump();
+        Check(page.OperationName.Text == "完全等于" && !page.Dirty && !page.Condition.IsVisible,
+            "reverting mode preserves even an incompatible local operation");
+        KeyDown(page.NativeMode, Key.End);
+        foreach (MenuItem type in page.FormatMenu().Items)
+            Check(PasteNowCondition.SupportedType(type.InputGestureText, true), "picker emits a supported clipboard type");
+        Pick(page.FormatMenu(), "所有图片");
+        Check(page.Pattern.Text == "public.image" && page.ConditionName.Text == "剪贴板类型", "restore chosen portable mode and apply type");
+        page.TitleBox.Text = "不保存图片";
+        page.Enabled.IsChecked = false;
+        RenderExample(panel, "rule-format", screenshots);
+        page.Submit();
+        WaitFor(() => panel.Page.Content is PrivacyPage && history.Settings.Rules.Length == 2, "save the selected portable format");
+        var stored = history.Settings.Rules[1];
+        Check(stored is { PasteNowKind: "pasteboardType", Pattern: "public.image", Field: ExclusionField.Format,
+            Comparison: Comparison.Exact, Enabled: false }, "write effective field without losing the disabled state");
+        var privacy = (PrivacyPage)panel.Page.Content;
+        var menu = privacy.PresetMenu();
+        var portable = Option(menu, "兼容 PasteNow");
+        Check(menu.Items.OfType<MenuItem>().Count() == 9 && portable.Items.Count == 6 &&
+            AutomationProperties.GetName(privacy.Presets) == "排除规则预设", "name preset button and keep two families separate");
+        Check(Option(portable, "图片").InputGestureText == "已添加", "indicate a condition already exists even if renamed");
+        Pick(portable, "图片");
+        page = (ExclusionEditor)panel.Page.Content;
+        Check(page.TitleBox.Text == "不保存图片" && !page.Dirty && page.Enabled.IsChecked == false,
+            "reopening a preset never resets the existing name or enables a disabled rule");
+        KeyDown(panel, Key.Escape);
+        privacy = (PrivacyPage)panel.Page.Content;
+        Pick(Option(privacy.PresetMenu(), "兼容 PasteNow"), "网易 UU 远程");
+        page = (ExclusionEditor)panel.Page.Content;
+        RenderExample(panel, "rule-mac-folder", screenshots);
+        Check(page.PortableHint.Text.Contains("Mac 目录") && page.ChooseValue.IsVisible && !page.Dirty,
+            "warn before using the Mac-specific path on Windows");
+        page.Pattern.Text = @"D:\文档\私有";
+        Check(!page.PortableHint.Text.Contains("Mac 目录"), "warning follows edited path");
+        page.Submit();
+        WaitFor(() => panel.Page.Content is PrivacyPage && history.Settings.Rules.Length == 3, "add a folder preset with a local path");
+        Check(history.Settings.Rules[2] is { PasteNowKind: "filePathPrefix", PresetId: null }, "editing built-in path drops preset identity");
+        panel.EditExclusion();
+        page = (ExclusionEditor)panel.Page.Content;
+        page.Portable.IsChecked = true;
+        panel.Width = 366;
+        panel.Height = 418;
+        page.Pattern.Text = "    ";
+        RenderExample(panel, "rule-folder-small", screenshots);
+        Check(page.ConditionName.Text == "文件夹及子目录" && page.ChooseValue.IsVisible &&
+            page.ChooseValue.ActualWidth > 76 && page.Condition.ActualWidth > 125 && !page.Commit.IsEnabled,
+            "new compatible rule opens at folder choice, trimmed empty paths cannot be saved");
+        page.Pattern.Text = "";
+        page.NativeMode.IsChecked = true;
+        Check(!page.Dirty, "switching modes alone does not change the original draft when restored");
         panel.ShowHistory();
         panel.Hide();
         panel.Disconnect();

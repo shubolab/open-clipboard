@@ -482,8 +482,11 @@ internal static partial class Program
         KeyDown(panel, Key.Escape);
         settings = (SettingsPage)panel.Page.Content;
         Check(settings.Privacy.Visibility == Visibility.Visible, "return to privacy after editing a rule");
-        Check(settings.RuleCount.Text == "已启用 2 条", "rule summary in settings");
         Pump();
+        Check(settings.RuleCount.Text == "已启用 2 条" &&
+            System.Windows.Automation.AutomationProperties.GetName(settings.Exclusions) == "内容排除规则" &&
+            System.Windows.Automation.AutomationProperties.GetHelpText(settings.Exclusions) == "已启用 2 条",
+            "rule summary is accessible in settings");
         settings.SelectSection(SettingsSection.Data);
         Pump();
         settings.Scroll.ScrollToEnd();

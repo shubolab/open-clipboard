@@ -5,11 +5,13 @@
   <Grid Margin="16,2,16,15">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel>
-      <Button DockPanel.Dock="Right" x:Name="Options" Style="{StaticResource Icon}" ToolTip="导入或导出内容排除规则" Click="ShowOptions" Margin="4,0,-4,0">
+      <Button DockPanel.Dock="Right" x:Name="Options" Style="{StaticResource Icon}" ToolTip="导入或导出内容排除规则" Click="ShowOptions" Margin="4,0,-4,0"
+              AutomationProperties.Name="导入或导出内容排除规则">
         <ui:Symbol Kind="More" Width="18" Height="18"/>
       </Button>
       <Button DockPanel.Dock="Right" x:Name="Add" Style="{StaticResource Primary}" Content="添加规则" Click="NewClicked" Padding="12,0"/>
-      <Button DockPanel.Dock="Right" x:Name="Presets" Margin="0,0,8,0" Click="ShowPresets" Padding="10,0">
+      <Button DockPanel.Dock="Right" x:Name="Presets" Margin="0,0,8,0" Click="ShowPresets" Padding="10,0"
+              AutomationProperties.Name="排除规则预设" ToolTip="从本机或 PasteNow 预设开始，保存后生效">
         <StackPanel Orientation="Horizontal">
           <TextBlock Text="预设"/>
           <ui:Symbol Kind="Down" Width="13" Height="13" Margin="5,0,0,0"/>
@@ -56,12 +58,14 @@
       <ListBox.ItemTemplate>
         <DataTemplate>
           <DockPanel Background="Transparent" MouseRightButtonUp="RuleMenu">
-            <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="RuleOptions" Margin="5,0,0,0" ToolTip="规则操作">
+            <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="RuleOptions" Margin="5,0,0,0" ToolTip="规则操作"
+                    AutomationProperties.Name="{Binding Label, StringFormat='规则操作 · {0}'}">
               <ui:Symbol Kind="More" Width="18" Height="18"/>
             </Button>
             <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding Rule.Enabled, Mode=OneWay}"
                       Click="ToggleClicked" ToolTip="启用或停用这条规则" AutomationProperties.Name="{Binding Label}"/>
-            <Button Click="EditClicked" Style="{StaticResource Flat}" Height="Auto" HorizontalContentAlignment="Stretch" Padding="0" ToolTip="编辑规则">
+            <Button Click="EditClicked" Style="{StaticResource Flat}" Height="Auto" HorizontalContentAlignment="Stretch" Padding="0" ToolTip="编辑规则"
+                    AutomationProperties.Name="{Binding Label, StringFormat='编辑规则 · {0}'}">
               <StackPanel>
                 <TextBlock Text="{Binding Label}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Ink}"/>
                 <TextBlock Text="{Binding Rule.Summary}" Style="{StaticResource Small}" Margin="0,3,0,0"/>
@@ -85,7 +89,8 @@
         <DockPanel>
           <Button x:Name="Test" DockPanel.Dock="Right" Click="TestClicked" Height="31" Style="{StaticResource Flat}"
                   Content="测试剪贴板" Background="{DynamicResource AccentSoft}" Foreground="{DynamicResource Accent}" Padding="10,0"/>
-          <TextBlock x:Name="Outcome" Text="检查当前内容" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="42" Margin="0,0,9,0"/>
+          <TextBlock x:Name="Outcome" Text="检查当前内容" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap"
+                     MaxHeight="42" Margin="0,0,9,0" AutomationProperties.LiveSetting="Polite" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         </DockPanel>
         <TextBlock x:Name="Formats" Style="{StaticResource Small}" Margin="0,4,0,0" MaxHeight="40"
                    TextTrimming="CharacterEllipsis" Text="只读测试，不保存内容或增加命中次数。"/>
