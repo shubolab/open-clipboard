@@ -41,6 +41,7 @@ internal sealed class DragData : IDataObject, IDisposable
         var items = history.Items.ToDictionary(c => c.Id);
         if (selected.Any(c => !items.TryGetValue(c.Id, out var item) || c.Digest != item.Digest))
             throw new InvalidOperationException("选区已变化，请重新选择。");
+        if (plain && selected.Any(c => c.NeedsBookmarkIndex)) selected = selected.Select(history.PlainSource).ToArray();
         return FromSnapshot(selected, plain, valid, readAttachment, () => history.GetSelection(selected.Select(c => c.Id).ToArray()));
     }
 
@@ -62,7 +63,9 @@ internal sealed class DragData : IDataObject, IDisposable
         }
         else if (selected[0].Editable)
         {
-            var text = new Lazy<byte[]>(() => Encoding.Unicode.GetBytes(string.Join("\r\n", selected.Select(c => c.Text)) + "\0"));
+            string? group = plain && selected.Any(c => c.Bookmarks.Length > 1) ? TextOutput.CombinePlain(selected) : null;
+            var text = new Lazy<byte[]>(() => Encoding.Unicode.GetBytes(
+                (group ?? string.Join("\r\n", selected.Select(c => c.Text))) + "\0"));
             result.parts.Add((13, -1), () => text.Value);
         }
         else if (selected[0].Kind == Kind.Files)

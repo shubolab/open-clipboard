@@ -234,6 +234,12 @@ internal sealed partial class History : IDisposable
         return new Entry(clip, bytes);
     }
 
+    internal Clip PlainSource(Clip item)
+    {
+        if (!item.NeedsBookmarkIndex) return item;
+        return item.With(linkIndex: StyledText.ReadBookmarks(item.Text, LoadAttachment(item).Attachment!));
+    }
+
     // Callers supply display order, not click order. Prepare the entire batch
     // before opening the clipboard. No merged record is added to history.
     public Entry GetSelection(long[] ids, bool plain = false, CancellationToken token = default)
@@ -242,14 +248,24 @@ internal sealed partial class History : IDisposable
         if (ids.Length == 1)
         {
             var item = Find(items, ids[0]);
-            return plain && item.HasFormatting ? new Entry(Clip.FromText(item.Text, item.Source)) : LoadAttachment(item);
+            return plain && item.HasFormatting
+                ? new Entry(Clip.FromText(TextOutput.Plain(PlainSource(item)), item.Source)) : LoadAttachment(item);
         }
         var selected = Resolve(ids);
         if (selected.All(c => c.Editable))
         {
             if (selected.Sum(c => (long)c.Text.Length) + 2L * (ids.Length - 1) > Clip.MaxText)
                 throw new InvalidOperationException("合并文字超过 524,288 个字符，请减少选中的条目。");
-            if (!plain && selected.Any(c => c.HasFormatting))
+            if (plain)
+            {
+                for (int i = 0; i < selected.Length; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    selected[i] = PlainSource(selected[i]);
+                }
+                return new Entry(Clip.FromText(TextOutput.CombinePlain(selected, token), "Open Clipboard"));
+            }
+            if (selected.Any(c => c.HasFormatting))
             {
                 var content = new StyledText.Builder();
                 try

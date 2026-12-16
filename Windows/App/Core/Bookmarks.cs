@@ -9,10 +9,16 @@ using System.Text;
 namespace OpenClipboard.Core;
 
 [DataContract]
-internal sealed class Bookmark(string address, string title)
+internal sealed class Bookmark(string address, string title, string? description = "")
 {
     [DataMember] public string Address { get; private set; } = address;
     [DataMember] public string Title { get; private set; } = title;
+    // An absent field marks pre-description groups for one local reindex.
+    [DataMember(EmitDefaultValue = false)] private string? Note { get; set; } = description;
+    internal bool Indexed => Note != null;
+    internal string Description => Note ?? "";
+    internal string Plain => (Title != "" && Title != Address ? Title + "\r\n" : "") +
+        (Description != "" ? Description + "\r\n" : "") + Address;
     private const int MaxIndex = 32 * 1024;
 
     internal static bool ValidAddress(string value) => value.Length is > 0 and <= 8192 &&
@@ -27,12 +33,14 @@ internal sealed class Bookmark(string address, string title)
     {
         if (values.Length > 128) return [];
         int size = 0;
+        static bool Bad(string label) => label.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029' ||
+            char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
         foreach (var item in values)
         {
             if (item?.Address == null || item.Title == null || !ValidAddress(item.Address) ||
-                item.Title.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029' ||
-                    char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format)) return [];
-            size += Encoding.UTF8.GetByteCount(item.Address) + Encoding.UTF8.GetByteCount(item.Title);
+                Bad(item.Title) || Bad(item.Description)) return [];
+            size += Encoding.UTF8.GetByteCount(item.Address) + Encoding.UTF8.GetByteCount(item.Title) +
+                Encoding.UTF8.GetByteCount(item.Description);
             if (size > MaxIndex) return [];
         }
         return values;
@@ -115,7 +123,13 @@ internal sealed partial class StyledText
                     caption.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) && caption != anchor.Address) return [];
                 labels.Add(caption);
                 string label = caption == anchor.Address ? anchor.Title : caption;
-                links.Add(new Bookmark(anchor.Address, label));
+                // A browser tooltip can describe a group member independently of
+                // its visible caption. Never treat a conflicting URL as a comment.
+                var hint = anchor.Title;
+                var description = anchors.Count > 1 && hint != label && hint != anchor.Address &&
+                    !hint.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+                    !hint.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? hint : "";
+                links.Add(new Bookmark(anchor.Address, label, description));
                 cursor = anchor.End;
             }
             if (!string.IsNullOrWhiteSpace(text.Substring(cursor))) return [];

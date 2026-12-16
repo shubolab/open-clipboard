@@ -43,6 +43,10 @@ internal static partial class Program
         var multiple = Package([pair]).GetView();
         Check(Wait(multiple.GetTextAsync().AsTask()) == pair.Text && !multiple.Contains(StandardDataFormats.WebLink),
             "no truncation of multiple URLs");
+        var bookmarks = history.Add(LinkFixture(GroupLabels, DescribedAnchors));
+        var sharedGroup = Package([text, bookmarks]).GetView();
+        Check(Wait(sharedGroup.GetTextAsync().AsTask()) == text.Text + "\r\n" + DescribedGroup &&
+            !sharedGroup.Contains(StandardDataFormats.WebLink), "sharing preserves every group caption, description and URL");
         var reference = Package([text], true).GetView();
         var appUri = Wait(reference.GetApplicationLinkAsync().AsTask()).AbsoluteUri;
         Check(appUri == "openclipboard://demo/" + text.Id &&

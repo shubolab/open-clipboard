@@ -110,7 +110,8 @@ internal sealed class Exclusion
     };
 
     internal bool Matches(Bookmark link) => Enabled && Field == ExclusionField.Text &&
-        (Matches(link.Address) || link.Title.Length > 0 && Matches(link.Title));
+        (Matches(link.Address) || link.Title.Length > 0 && Matches(link.Title) ||
+            link.Description.Length > 0 && Matches(link.Description));
 
     public static Exclusion[] Presets() =>
     [

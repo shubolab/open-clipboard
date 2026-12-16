@@ -186,7 +186,7 @@ public partial class MainWindow : Window
             SaveCurrent, () => ConfirmClear(true), () => ShowDatabase(), () => ShowInspector(),
             section => { Open(); if (!inEditor) Guide(section); }, Exit);
         UpdateStatus();
-        if (items.Any(c => c.HasFormatting && c.LinkIndex == null)) IndexPreviousBookmarks();
+        if (items.Any(c => c.NeedsBookmarkIndex)) IndexPreviousBookmarks();
     }
 
     private async void IndexPreviousBookmarks()

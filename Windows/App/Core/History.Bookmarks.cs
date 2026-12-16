@@ -17,12 +17,12 @@ internal sealed partial class History
         for (int i = 0; i < items.Count; ++i)
         {
             var item = items[i];
-            if (!item.HasFormatting || item.LinkIndex != null) continue;
+            if (!item.NeedsBookmarkIndex) continue;
             if (changes.Count >= limit || bytes >= 2 * Capacity.MiB) { more = true; break; }
             var data = LoadAttachment(item).Attachment!;
             bytes += data.Length;
             var links = StyledText.ReadBookmarks(item.Text, data);
-            if (links.Length > 0) ++found;
+            if (links.Length > 0 || item.Bookmarks.Length > 0) ++found;
             changes.Add((i, item.With(linkIndex: links)));
         }
         if (changes.Count > 0)

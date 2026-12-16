@@ -34,6 +34,27 @@ internal static class TextOutput
         _ => throw new ArgumentOutOfRangeException(nameof(format))
     };
 
+    // Most browser CF_UNICODETEXT alternatives contain only the visible
+    // captions. Preserve destinations when flattening a verified group, while
+    // leaving the original Unicode, HTML and RTF formats entirely untouched.
+    internal static string Plain(Clip item) => item.Bookmarks.Length > 1
+        ? string.Join("\r\n", item.Bookmarks.Select(b => b.Plain)) : item.Text;
+
+    internal static string CombinePlain(Clip[] selected, CancellationToken token = default)
+    {
+        var text = new StringBuilder();
+        foreach (var item in selected)
+        {
+            token.ThrowIfCancellationRequested();
+            var part = Plain(item);
+            if (text.Length > 0) text.Append("\r\n");
+            if (part.Length > Clip.MaxText - text.Length)
+                throw new InvalidOperationException("合并文字超过 524,288 个字符，请减少选中的条目。");
+            text.Append(part);
+        }
+        return text.ToString();
+    }
+
     public static string[] Links(string text)
     {
         string value = text.Trim();

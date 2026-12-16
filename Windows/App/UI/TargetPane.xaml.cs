@@ -72,12 +72,14 @@ public partial class TargetPane : UserControl
         {
             Links.ItemsSource = indices.Select(i =>
             {
-                string name = targets.Names[i], path = targets.Values[i];
+                string name = targets.Label(i, terms), path = targets.Values[i];
+                string note = targets.Description(i);
                 string parent = targets.Files ? TargetList.Parent(path, name) : path;
                 return new TargetRow(
                     targets.Files || terms.Length != 0 ? FileLabel.Trim(name, terms, 78, false) : name,
                     targets.Files || terms.Length != 0 ? FileLabel.Trim(parent.Length == 0 ? path : parent, terms, 88, true) : parent,
-                    targets.Files ? $"{i + 1}. {path}" : $"{i + 1}. {name}  ·  {path}", i, terms);
+                    targets.Files ? $"{i + 1}. {path}" : $"{i + 1}. {targets.Names[i]}  ·  " +
+                        (note == "" ? "" : note + "  ·  ") + path, i, terms);
             }).ToArray();
         }
         finally { moving = false; }

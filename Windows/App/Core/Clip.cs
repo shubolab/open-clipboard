@@ -30,6 +30,8 @@ internal sealed class Clip
     // needs no more attachment reads during subsequent launches.
     internal Bookmark[]? LinkIndex { get; private set; }
     internal Bookmark[] Bookmarks => LinkIndex ?? [];
+    internal bool NeedsBookmarkIndex => HasFormatting && (LinkIndex == null ||
+        LinkIndex.Length > 1 && LinkIndex.Any(b => !b.Indexed));
     internal bool Annotated => Title.Length != 0 || Groups.Length != 0 || SuggestedFormats.Length != 0 || LinkIndex != null;
     public bool Protected => Pinned || Groups.Length > 0;
     public string Text { get; private set; } = "";

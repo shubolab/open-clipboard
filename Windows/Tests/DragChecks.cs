@@ -51,6 +51,11 @@ internal static partial class Program
         using var plain = Payload([second, first], true);
         var simple = SystemClipboard.ImportDrop(plain, "test", new Preferences());
         Check(simple.Text == "标题\r\nOC-634" && simple.Html == null && simple.Rtf == null, "explicitly plain drag in supplied order");
+        var bookmarks = history.Add(LinkFixture(GroupLabels, DescribedAnchors));
+        using var linkDrag = Payload([first, bookmarks], true);
+        var linkText = SystemClipboard.ImportDrop(linkDrag, "test", new Preferences());
+        Check(linkText.Text == "OC-634\r\n" + DescribedGroup && linkText.Html == null && linkText.Rtf == null,
+            "dragging grouped links as plain text keeps every destination");
         byte[] NoImageRead(Clip _, DragPart __) => throw new Exception("early database read");
         using var immediate = DragData.FromSnapshot([first, second], true, () => true, NoImageRead);
         Check(SystemClipboard.ImportDrop(immediate, "test", new Preferences()).Text == "OC-634\r\n标题",

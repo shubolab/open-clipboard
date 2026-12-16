@@ -110,7 +110,8 @@ public partial class MainWindow
                     bool plain = preferences.PlainText;
                     byte[] AttachmentBytes(Clip attachment, DragPart part) =>
                         worker.Run(() => DragData.ReadAttachment(history, attachment, part)).GetAwaiter().GetResult();
-                    bool needsRead = !plain && selected.All(c => c.Editable) && selected.Any(c => c.HasFormatting);
+                    bool needsRead = selected.All(c => c.Editable) &&
+                        selected.Any(c => plain ? c.NeedsBookmarkIndex : c.HasFormatting);
                     using var data = needsRead
                         ? await worker.Run(() => DragData.Prepare(history, selected, plain, Valid, AttachmentBytes))
                         : DragData.FromSnapshot(selected, plain, Valid, AttachmentBytes);

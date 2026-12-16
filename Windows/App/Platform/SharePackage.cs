@@ -55,9 +55,9 @@ internal static class SharePackage
             {
                 token.ThrowIfCancellationRequested();
                 if (text.Length > 0) text.Append("\r\n");
-                text.Append(clip.Kind == Kind.Link
+                text.Append(clip.Kind == Kind.Link && clip.Bookmarks.Length <= 1
                     ? TextOutput.Format([clip], OutputFormat.WebTitles, token)
-                    : clip.Text);
+                    : TextOutput.Plain(clip));
                 if (text.Length > Clip.MaxText)
                     throw new InvalidOperationException("分享的文字过长，请减少选中的条目。");
             }

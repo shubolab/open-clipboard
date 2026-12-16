@@ -63,7 +63,7 @@ internal static class Results
             if (c.Text.Length <= 1024 && Index(c.Text, term) >= 0) continue;
             if (Index(c.Source, term) >= 0 || Index(c.KindName, term) >= 0 || Index(c.Title, term) >= 0) continue;
             if (c.Bookmarks.Length != 0 && c.Bookmarks.Any(link =>
-                Index(link.Title, term) >= 0 || Index(link.Address, term) >= 0)) continue;
+                Index(link.Title, term) >= 0 || Index(link.Address, term) >= 0 || Index(link.Description, term) >= 0)) continue;
             source ??= Row.DisplaySource(c.Source);
             if (source != c.Source && Index(source, term) >= 0) continue;
             if (c.Text.Length <= 1024 || Index(c.Text, term) < 0) return false;

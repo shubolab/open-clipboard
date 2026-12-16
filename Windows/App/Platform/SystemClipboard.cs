@@ -251,7 +251,7 @@ internal static partial class SystemClipboard
                 if (html != null && Html != 0) formats[Html] = html;
                 if (rtf != null && Rtf != 0) formats[Rtf] = rtf;
             }
-            formats[UnicodeText] = Encoding.Unicode.GetBytes(item.Text + "\0");
+            formats[UnicodeText] = Encoding.Unicode.GetBytes((asText ? TextOutput.Plain(item) : item.Text) + "\0");
         }
         return formats;
     }

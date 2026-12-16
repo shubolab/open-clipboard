@@ -133,6 +133,10 @@ internal static partial class Program
         var capturedLinks = Read()!;
         Check(capturedLinks.Item.Bookmarks.Length == 2 && capturedLinks.Item.Kind == Kind.Link &&
             capturedLinks.Attachment!.SequenceEqual(browserLinks.Attachment!), "copied bookmark group retains native bytes");
+        Write(LinkFixture(GroupLabels, DescribedAnchors), true);
+        var plainLinks = Read()!;
+        Check(plainLinks.Item.Text == DescribedGroup && !plainLinks.Item.HasFormatting &&
+            Clipboard.GetText() == DescribedGroup, "native plain clipboard includes all group fields, no HTML");
         CheckInspectorClipboard(owner);
 
         foreach (string flag in new[] { "ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "Clipboard Viewer Ignore" })

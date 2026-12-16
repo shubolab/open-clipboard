@@ -45,6 +45,15 @@ public partial class MainWindow
         try
         {
             var demo = history.IsDemo;
+            if (!link && selected.Any(c => c.NeedsBookmarkIndex))
+            {
+                selected = await worker.Run(() => selected.Select(c =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    return history.PlainSource(c);
+                }).ToArray());
+                if (!Current()) return;
+            }
             var prepare = Task.Run(() => SharePackage.Build(selected, link, demo, clip => worker.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
