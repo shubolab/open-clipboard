@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using OpenClipboard.Core;
+using OpenClipboard.Platform;
 using OpenClipboard.UI;
 
 namespace OpenClipboard;
@@ -62,6 +63,7 @@ public partial class MainWindow
             if (draggedTab != null && group.Key != draggedTab) MoveGroup(draggedTab, Array.IndexOf(groups, group));
             else if (draggedRows != null && group.CanAdd) ApplyMembership(draggedRows, group.Key, true);
             else if (draggedTab == null && draggedRows == null) ExternalDrop(e, group, false);
+            if (draggedRows != null) e.Effects = group.CanAdd ? DragDropEffects.Copy : DragDropEffects.None;
             e.Handled = true;
         };
     }
@@ -77,27 +79,59 @@ public partial class MainWindow
         hoverTab = null;
     }
 
-    private void StartDrag(UIElement source)
+    private async void StartDrag(UIElement source, Row? row = null)
     {
         pending?.Cancel();
         CancelSelection();
         mouseDownId = null;
         doubleSelection = null;
-        // Keep clipboard text, paths and IDs out of the OLE payload. Only the
-        // panel which started a drag has the local selection to act on it.
         try
         {
+            if (row != null && draggedRows is { } ids)
+            {
+                var snapshot = items;
+                var lookup = snapshot.ToDictionary(c => c.Id);
+                if (ids.Any(id => !lookup.ContainsKey(id))) { Notice("选区已变化，请重新选择。"); return; }
+                var selected = ids.Select(id => lookup[id]).ToArray();
+                if (DragData.Supports(selected))
+                {
+                    bool Valid()
+                    {
+                        if (exiting || draggedRows != ids || !IsVisible || Page.Content != null) return false;
+                        if (snapshot == items) return true;
+                        var now = items.ToDictionary(c => c.Id);
+                        if (selected.Any(clip => !now.TryGetValue(clip.Id, out var item) || clip.Digest != item.Digest)) return false;
+                        snapshot = items;
+                        return true;
+                    }
+
+                    bool plain = preferences.PlainText;
+                    using var data = await worker.Run(() => DragData.Prepare(history, selected, plain, Valid,
+                        (image, dib) => worker.Run(() => DragData.ReadImage(history, image, dib)).GetAwaiter().GetResult()));
+                    if (!Valid() || Mouse.LeftButton != MouseButtonState.Pressed) return;
+                    using var cue = new DragCue(Surface, row, ids.Length, plain);
+                    NativeDrag.Copy(data, Valid, cue.Position);
+                    if (data.Invalidated || !Valid()) Notice("选区已变化或无法读取，请重试。");
+                    return;
+                }
+                Notice("此选区仅支持面板内拖动。可分批拖出同类记录。");
+            }
+
+            // Groups and mixed selections stay inside this panel. No record
+            // identifiers, text or file paths are published in the marker.
             var marker = new DataObject();
             marker.SetData("OpenClipboard.InternalMove", "1", false);
-            DragDrop.DoDragDrop(source, marker, draggedRows != null ? DragDropEffects.Copy | DragDropEffects.Move : DragDropEffects.Move);
+            DragDrop.DoDragDrop(source, marker, draggedRows != null ? DragDropEffects.Copy : DragDropEffects.Move);
         }
         catch (System.Runtime.InteropServices.COMException) { Notice("拖放未完成，请重试。"); }
+        catch (Exception error) { ShowFailure(error); }
         finally
         {
             ResetDrop();
             EndExternal();
             draggedTab = null;
             draggedRows = null;
+            if (transient && !Topmost && !IsActive && !exiting && IsVisible && Page.Content == null) Dismiss();
         }
     }
 
@@ -111,7 +145,7 @@ public partial class MainWindow
 
     private void RowDrag(object sender, MouseEventArgs e)
     {
-        if (Busy || writing || e.LeftButton != MouseButtonState.Pressed || mouseDownId == null || !Moved(e.GetPosition(this))) return;
+        if (Busy || writing || draggedRows != null || draggedTab != null || e.LeftButton != MouseButtonState.Pressed || mouseDownId == null || !Moved(e.GetPosition(this))) return;
         var row = List.Items.Cast<Row>().FirstOrDefault(r => r.Clip.Id == mouseDownId);
         if (row == null) return;
         draggedRows = doubleSelection ?? SelectionFor(row);
@@ -124,7 +158,7 @@ public partial class MainWindow
         // End WPF's mouse range selection before entering the OLE drag loop.
         // Otherwise the release can select the row underneath the pointer.
         if (List.IsMouseCaptureWithin) Mouse.Capture(null);
-        StartDrag(List);
+        StartDrag(List, row);
     }
 
     private void RowDragOver(object sender, DragEventArgs e)
@@ -132,7 +166,7 @@ public partial class MainWindow
         if (draggedTab != null) { e.Handled = true; e.Effects = DragDropEffects.None; return; }
         if (draggedRows == null) { ExternalHover(e, ActiveGroup, true); return; }
         e.Handled = true;
-        e.Effects = CanReorder ? DragDropEffects.Move : DragDropEffects.None;
+        e.Effects = CanReorder ? DragDropEffects.Copy : DragDropEffects.None;
         if (!CanReorder) return;
         DrawPosition(e);
         double y = e.GetPosition(List).Y;
@@ -154,6 +188,7 @@ public partial class MainWindow
         if (draggedRows == null && draggedTab == null) { ExternalDrop(e, ActiveGroup, true); return; }
         if (draggedRows == null || !CanReorder || Busy) return;
         e.Handled = true;
+        e.Effects = DragDropEffects.Copy;
         var (hit, after) = DropSide(e);
         var id = (hit?.DataContext as Row)?.Clip.Id;
         var original = List.Items.Cast<Row>().Select(r => r.Clip.Id).ToArray();

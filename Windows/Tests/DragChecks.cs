@@ -33,6 +33,17 @@ internal static partial class Program
             lindex = index, tymed = medium
         };
         using var rich = Payload([first, second]);
+        bool allowed = false;
+        var source = new NativeDrag.Source(() => current, value => allowed = value);
+        var oleObject = Marshal.GetComInterfaceForObject(rich, typeof(IDataObject));
+        var oleSource = Marshal.GetComInterfaceForObject(source, typeof(NativeDrag.IDropSource));
+        try { Check(oleObject != IntPtr.Zero && oleSource != IntPtr.Zero, "native OLE drop interfaces exposed"); }
+        finally { Marshal.Release(oleObject); Marshal.Release(oleSource); }
+        Check(source.QueryContinueDrag(false, 1) == 0 && source.QueryContinueDrag(false, 0) == 0x40100 &&
+            source.QueryContinueDrag(true, 1) == 0x40101 && source.QueryContinueDrag(false, 3) == 0x40101,
+            "left button release, Escape and right button cancel");
+        Check(source.GiveFeedback(2) == 0x40102 && !allowed && source.GiveFeedback(1) == 0x40102 && allowed,
+            "OLE cursor feedback only accepts copy");
         Check(SystemClipboard.CanImportDrop(rich), "outgoing Unicode and HTML readable by drop target");
         var incoming = SystemClipboard.ImportDrop(rich, "test", new Preferences());
         Check(incoming.Text == "OC-634\r\n标题" && incoming.Rtf != null &&
@@ -101,6 +112,7 @@ internal static partial class Program
         history.Delete(photo.Id);
         Fails<COMException>(() => pair.GetData(ref which, out _), "removed image invalidates pending transfer");
         current = false;
+        Check(source.QueryContinueDrag(false, 0) == 0x40101, "stale selection cancels on release");
         Fails<COMException>(() => rich.GetData(ref format, out _), "pending stale text invalidated");
         Check(rich.Invalidated && pair.Invalidated && SystemClipboard.Sequence == seq, "never replace clipboard to serve drag request");
     }

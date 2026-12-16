@@ -125,7 +125,7 @@ public partial class MainWindow : Window
             if (Page.Content is ShortcutPage keys) keys.StopRecording();
             List.Tag = null;
             if (Topmost && followTarget && IsVisible && !exiting) follow.Start();
-            if (handingOff || switchingMode) return;
+            if (handingOff || switchingMode || draggedRows != null || draggedTab != null) return;
             pending?.Cancel();
             if (transient && !Topmost && !menuOpen && !choosingFile && Page.Content == null && !exiting && IsVisible)
                 Dismiss();

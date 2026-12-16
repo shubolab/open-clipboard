@@ -15,10 +15,20 @@
   output{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:#505772}
   #status{font-weight:600;color:#117566}
   .sample{font-family:Georgia,'Microsoft YaHei UI',serif;font-size:18px;color:#5a3bcc}
+  #drag {display:flex;align-items:center;justify-content:space-between;gap:12px}
+  #dragSource,#receive{border:2px dashed #9c94ed;border-radius:10px;max-width:48%;min-width:134px;min-height:72px;padding:12px}
+  #dragSource{cursor:grab;color:#5047d3;user-select:none}
+  #receive{background:#f4f5fc;text-align:right}
+  #receive.hover{background:#e7e1ff}
   img{max-height:100px}
 </style>
 <h1>Open Clipboard · 本地粘贴测试</h1>
 <p>点下方按钮选中括号内的文字。呼出历史并确认，检查内容、格式和事件数。页面不会访问网络或自动读取剪贴板。</p>
+<section id="drag">
+  <div draggable="true" id="dragSource"><b>OC-WIN-621-Drop</b><br><i>跨应用拖放 🌿</i></div>
+  <div id="receive">拖放到这里<br>核对接收内容</div>
+</section>
+<output id="dragTrace" aria-live="polite">拖出 0 · 接收 0</output>
 <section>
   <label for="single">单行输入区</label>
   <input id="single" value="before[replace]after" autocomplete="off" spellcheck="false">
@@ -49,6 +59,39 @@
   const fields = ['single', 'multi', 'rich'];
   let count = 0;
   const initial = 'before[replace]after';
+  let starts = 0, drops = 0;
+  const marker = 'OC-WIN-621-Drop\n跨应用拖放 🌿';
+  function reportDrag(result) {
+    $('dragTrace').textContent = '拖出 ' + starts + ' · 接收 ' + drops + ' · ' + result;
+  }
+  $('dragSource').addEventListener('dragstart', e => {
+    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.setData('text/plain', marker);
+    e.dataTransfer.setData('text/html', $('dragSource').innerHTML);
+    ++starts;
+    reportDrag('拖动中');
+  });
+  $('dragSource').ondragend = e => reportDrag('结束 · ' + e.dataTransfer.dropEffect);
+  $('receive').ondragover = e => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    $('receive').classList.add('hover');
+  };
+  $('receive').ondragleave = () => $('receive').classList.remove('hover');
+  $('receive').ondrop = async e => {
+    e.preventDefault();
+    $('receive').classList.remove('hover');
+    ++drops;
+    const dt = e.dataTransfer;
+    const text = dt.getData('text/plain').replace(/\r\n?/g, '\n');
+    const types = Array.from(dt.types).join(', ');
+    const files = Array.from(dt.files);
+    const exact = text === marker;
+    const lines = text ? text.split('\n').length : 0;
+    reportDrag((e.isTrusted ? '原生事件' : '模拟事件') + ' · ' + types +
+      ' · ' + lines + ' 行 · 示例逐字一致 ' + exact + ' · 文件数 ' + files.length +
+      (files.length ? ' · 字节 ' + files.map(file => file.size).join(', ') : ''));
+  };
   function choose(id) {
     const target = $(id);
     if (target.isContentEditable) target.textContent = initial;
