@@ -23,7 +23,7 @@ internal static partial class Program
         Dispatcher.PushFrame(frame);
     }
 
-    private static void CheckUi(string path, bool screenshots, SerialWorker worker, bool richOnly, bool cardsOnly)
+    private static void CheckUi(string path, bool screenshots, SerialWorker worker, bool richOnly, bool cardsOnly, bool restartOnly)
     {
         var screen = new System.Drawing.Rectangle(-1920, -50, 1920, 1040);
         var size = new System.Drawing.Size(545, 920);
@@ -42,6 +42,11 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (restartOnly)
+        {
+            CheckRestartPanel(path, worker, screenshots);
+            return;
+        }
         if (cardsOnly)
         {
             if (screenshots) Directory.CreateDirectory(".build/previews");
@@ -472,6 +477,7 @@ internal static partial class Program
         Check(Results.Find(history.Items, Filter.Link, "github Edge", DateTime.Now).Length == 1, "multi-term search");
         CheckSourceIcons(worker, screenshots);
         CheckDemoLogin(worker);
+        CheckRestartPanel(Path.Combine(path, "restart"), worker, screenshots);
         CheckQuickRules(worker, screenshots);
         CheckCapacityPanel(worker, screenshots);
         CheckBookmarkPanel(worker, screenshots);

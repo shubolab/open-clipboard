@@ -333,12 +333,21 @@ public partial class MainWindow
             Notice("快捷键已被占用，请选择其他组合。");
             return false;
         }
+        bool changeRestart = old.OfferRestart != next.OfferRestart;
+        bool previousRegistration = restartActive;
+        if (changeRestart && !ApplyRestart(next.OfferRestart))
+        {
+            RegisterShortcuts(old);
+            Notice("Windows 暂时无法更改恢复设置，已保留原选项。");
+            return false;
+        }
         if (next.Paused || !next.FetchLinkTitles) CancelTitles();
         preferences = next;
         UpdateStatus();
         if (old.Theme != next.Theme) Theme.Apply(next.Theme);
         if (await Update(() => history.Save(next, reviewed)))
         {
+            if (changeRestart && next.OfferRestart) restartSuggestion = false;
             if (old.LoadWebPages && !next.LoadWebPages)
             {
                 foreach (var window in previews.Values) window.Detail.StopAutomaticWeb();
@@ -346,8 +355,11 @@ public partial class MainWindow
             }
             return true;
         }
-        if (preferences != next) return false;
+        // Update also stops when the app closes after a successful commit.
+        // Do not roll back system registrations during shutdown.
+        if (exiting || preferences != next) return false;
         preferences = old;
+        if (changeRestart) ApplyRestart(previousRegistration);
         RegisterShortcuts(old);
         UpdateStatus();
         Theme.Apply(old.Theme);
@@ -601,7 +613,7 @@ public partial class MainWindow
             images.HandleKey(e);
             return;
         }
-        if (TransferHost.Content is TransferSheet sheet)
+        if (TransferHost.Content is ISheet sheet)
         {
             if (key == Key.Escape) { e.Handled = true; sheet.RequestCancel(); }
             return;

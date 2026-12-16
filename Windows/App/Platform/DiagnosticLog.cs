@@ -11,7 +11,7 @@ namespace OpenClipboard.Platform;
 // user-controlled strings, exception messages, process names or clipboard data.
 internal sealed class DiagnosticLog
 {
-    internal enum Topic { Monitor, Interval, Capture, Shortcut, AutoPaste, Delivery }
+    internal enum Topic { Monitor, Interval, Capture, Shortcut, AutoPaste, Delivery, Restart }
     private readonly Dictionary<Topic, string> current = new();
     private readonly Queue<(long Id, string Text)> changes = new();
     private long serial;
@@ -23,6 +23,7 @@ internal sealed class DiagnosticLog
         Topic.Capture => "最近收录检查",
         Topic.Shortcut => "历史快捷键",
         Topic.AutoPaste => "自动粘贴",
+        Topic.Restart => "意外退出恢复",
         _ => "最近外部回贴"
     };
 
@@ -42,6 +43,16 @@ internal sealed class DiagnosticLog
     }
 
     internal void Capture(bool success) => Update(Topic.Capture, success ? "检查完成" : "检查失败");
+
+    internal void Restart(RestartStatus state) => Update(Topic.Restart, state switch
+    {
+        RestartStatus.Demo => "示例空间 · 停用",
+        RestartStatus.Failed => "系统注册失败",
+        RestartStatus.Ready => "已注册 · 由系统提示",
+        RestartStatus.Temporary => "仅本次运行开启",
+        RestartStatus.Suggest => "关闭 · 有恢复建议",
+        _ => "关闭"
+    });
 
     internal void Delivery(PasteOutcome result) => Update(Topic.Delivery, result switch
     {
@@ -71,7 +82,7 @@ internal sealed class DiagnosticLog
             ("Windows", Environment.OSVersion.Version.ToString()),
             ("工作集内存", (Environment.WorkingSet / 1048576d).ToString("0.0", CultureInfo.InvariantCulture) + " MiB")
         };
-        foreach (var key in new[] { Topic.Monitor, Topic.Interval, Topic.Capture, Topic.Shortcut, Topic.AutoPaste, Topic.Delivery })
+        foreach (var key in new[] { Topic.Monitor, Topic.Interval, Topic.Capture, Topic.Shortcut, Topic.AutoPaste, Topic.Delivery, Topic.Restart })
             rows.Add((Title(key), current.TryGetValue(key, out string result) ? result : "尚未尝试"));
         return new Snapshot(serial, rows.ToArray(), changes.Select(c => c.Text).Reverse().ToArray());
     }

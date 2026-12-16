@@ -111,8 +111,9 @@ public partial class MainWindow
     internal void Launch()
     {
         Open();
-        if (!preferences.WelcomePending || !IsVisible || Page.Content != null || choosingFile || history.IsDemo) return;
-        Guide(GuideSection.Welcome, true);
+        if (!IsVisible || Page.Content != null || choosingFile || history.IsDemo) return;
+        if (preferences.WelcomePending) Guide(GuideSection.Welcome, true);
+        else if (CanSuggestRestart) SuggestRestart();
     }
 
     internal void Guide(GuideSection section, bool first = false)

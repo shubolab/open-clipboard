@@ -18,6 +18,7 @@ public partial class App : Application
     private RegisteredWaitHandle? activation;
     private SerialWorker? worker;
     private History? history;
+    private RunMarker? run;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -61,7 +62,10 @@ public partial class App : Application
             var samples = demo ? Examples.Demo(DateTime.Now) : null;
             history = await worker.Run(() => samples == null ? new History(path) : History.Demo(samples));
             Theme.Apply(history.Settings.Theme);
-            var panel = new MainWindow(history, worker, login: demo ? null : LoginStartup.Installed());
+            if (!demo && link == null && !history.Settings.OfferRestart && !history.Settings.SkipRestartSuggestions)
+                run = await worker.Run(() => RunMarker.Begin(path));
+            var panel = new MainWindow(history, worker, login: demo ? null : LoginStartup.Installed(),
+                restart: demo ? null : new RestartRegistration(), interrupted: run?.Interrupted == true);
             MainWindow = panel;
             panel.Connect();
             try
@@ -94,10 +98,11 @@ public partial class App : Application
         activation?.Unregister(null);
         controls?.Dispose();
         links?.Dispose();
-        show?.Dispose();
         if (MainWindow is MainWindow panel) panel.Disconnect();
         worker?.Run(() => { history?.Dispose(); return true; });
         worker?.Dispose();
+        using (run) run?.Complete();
+        show?.Dispose();
         base.OnExit(e);
     }
 }

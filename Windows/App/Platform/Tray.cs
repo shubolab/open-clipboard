@@ -17,12 +17,13 @@ internal sealed class Tray : IDisposable
     private readonly ToolStripMenuItem clear = new("清空当前剪贴板…");
     private readonly ToolStripMenuItem interval = new("监视间隔");
     private readonly ToolStripMenuItem login = new("登录 Windows 时启动") { Enabled = false };
+    private readonly ToolStripMenuItem recovery = new("查看意外退出恢复建议…") { Visible = false };
     private readonly ToolStripMenuItem inspect = new("剪贴板查看器");
     internal Point? LastClick { get; private set; }
 
     public Tray(Dispatcher dispatcher, Action open, Action standalone, Action toggle, Action settings, Action record,
         Action saveCurrent, Action clearCurrent, Action database, Action inspector, Action<GuideSection> guide,
-        Action<WatchMode> monitor, Action refreshLogin, Action toggleLogin, Action exit)
+        Action<WatchMode> monitor, Action refreshLogin, Action toggleLogin, Action reviewRestart, Action exit)
     {
         icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         show.Click += (_, _) => dispatcher.BeginInvoke(open);
@@ -49,6 +50,8 @@ internal sealed class Tray : IDisposable
         menu.Items.Add(interval);
         login.Click += (_, _) => dispatcher.BeginInvoke(toggleLogin);
         menu.Items.Add(login);
+        recovery.Click += (_, _) => dispatcher.BeginInvoke(reviewRestart);
+        menu.Items.Add(recovery);
         menu.Items.Add("设置", null, (_, _) => dispatcher.BeginInvoke(settings));
         menu.Items.Add("欢迎使用 Open Clipboard", null, (_, _) => dispatcher.BeginInvoke(guide, GuideSection.Welcome));
         menu.Items.Add("常用操作", null, (_, _) => dispatcher.BeginInvoke(guide, GuideSection.Keys));
@@ -73,6 +76,8 @@ internal sealed class Tray : IDisposable
         pause.Text = paused ? "继续记录" : "暂停记录";
         tray.Text = "Open Clipboard" + (paused ? " · 已暂停" : " · " + shortcut);
     }
+
+    internal void SuggestRestart(bool show) => recovery.Visible = show;
 
     internal void UpdateLogin(LoginState state, bool busy)
     {

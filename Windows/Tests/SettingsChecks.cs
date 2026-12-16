@@ -130,6 +130,7 @@ internal static partial class Program
         var report = (DiagnosticsPage)panel.Page.Content;
         Check(!report.Clear.IsEnabled && report.Count.Text == "0 / 100" && report.Save.IsEnabled, "empty diagnostic snapshot");
         var log = new DiagnosticLog();
+        log.Restart(RestartStatus.Off);
         log.Settings(true, false, true, true, true);
         log.Capture(true);
         log.Settings(true, true, true, true, true);

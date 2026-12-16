@@ -62,7 +62,7 @@ public partial class MainWindow : Window
     internal TargetOpener Targets { get; }
 
     internal MainWindow(History history, SerialWorker worker, TargetOpener? targets = null, ILoginStartup? login = null,
-        SourceIcons? icons = null)
+        SourceIcons? icons = null, IRestartRegistration? restart = null, bool interrupted = false)
     {
         Targets = targets ?? new TargetOpener();
         this.history = history;
@@ -71,6 +71,9 @@ public partial class MainWindow : Window
         loginState = new(history.IsDemo ? LoginStatus.Demo : login == null ? LoginStatus.Portable : LoginStatus.Loading);
         this.worker = worker;
         preferences = history.Settings.Clone();
+        this.restart = history.IsDemo ? null : restart;
+        restartSuggestion = interrupted;
+        if (preferences.OfferRestart) ApplyRestart(true);
         items = history.Items;
         groups = history.Groups;
         visibleGroups = NavigationGroups();
@@ -190,7 +193,7 @@ public partial class MainWindow : Window
         tray = new Tray(Dispatcher, () => Open(fromTray: true), () => Open(), () => Toggle(false),
             () => { Open(); if (!inEditor) Settings(); }, TogglePause,
             SaveCurrent, () => ConfirmClear(true), () => ShowDatabase(), () => ShowInspector(),
-            section => { Open(); if (!inEditor) Guide(section); }, SetWatch, RefreshLogin, ToggleLogin, Exit);
+            section => { Open(); if (!inEditor) Guide(section); }, SetWatch, RefreshLogin, ToggleLogin, ReviewRestart, Exit);
         RefreshLogin();
         UpdateStatus();
         if (items.Any(c => c.NeedsBookmarkIndex)) IndexPreviousBookmarks();
@@ -462,6 +465,8 @@ public partial class MainWindow : Window
             diagnostics.Settings(true, preferences.Paused, Shortcut.Length > 0, Shortcut == preferences.HotKey,
                 preferences.AutoPaste, desktop.Watch);
         }
+        diagnostics.Restart(RestartState);
+        tray?.SuggestRestart(CanSuggestRestart);
         UpdateGroupKeys();
         Footer.Visibility = preferences.HideFooter ? Visibility.Collapsed : Visibility.Visible;
         RecordDot.SetResourceReference(ShapeFill, preferences.Paused ? "Amber" : "Success");

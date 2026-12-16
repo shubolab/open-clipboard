@@ -17,6 +17,8 @@ internal sealed class Preferences
     [DataMember(EmitDefaultValue = false)] public bool PlayCaptureSound { get; set; }
     [DataMember(EmitDefaultValue = false)] public CaptureTone Tone { get; set; }
     [DataMember] public bool Paused { get; set; }
+    [DataMember(EmitDefaultValue = false)] public bool OfferRestart { get; set; }
+    [DataMember(EmitDefaultValue = false)] public bool SkipRestartSuggestions { get; set; }
     // Absent means an upgrade. Only a brand-new interactive profile needs this.
     [DataMember] public bool WelcomePending { get; set; }
     [DataMember] public bool AutoPaste { get; set; } = true;

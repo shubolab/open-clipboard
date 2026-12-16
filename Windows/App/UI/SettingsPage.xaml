@@ -61,6 +61,14 @@
               <TextBlock x:Name="LoginNote" Style="{StaticResource Small}" Margin="0,0,0,6"
                          AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
               <Border Style="{StaticResource SeparatorLine}"/>
+              <CheckBox x:Name="Restart" Style="{StaticResource Switch}" Content="意外退出后提示重新打开"
+                        ToolTipService.ShowOnDisabled="True"/>
+              <TextBlock x:Name="RestartNote" Style="{StaticResource Small}" Margin="0,0,0,6"
+                         AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
+              <Button x:Name="RetryRestart" HorizontalAlignment="Left" Margin="0,0,0,6" Content="重试" Visibility="Collapsed"/>
+              <Button x:Name="RestoreSuggestions" HorizontalAlignment="Left" Margin="0,0,0,6"
+                      Content="恢复异常退出建议" Visibility="Collapsed"/>
+              <Border Style="{StaticResource SeparatorLine}"/>
               <DockPanel Margin="0,4">
                 <Button x:Name="Resume" DockPanel.Dock="Right" Style="{StaticResource Flat}" Background="{DynamicResource Overlay}"
                         Foreground="{DynamicResource Accent}" Click="ChooseResume" Padding="10,0">

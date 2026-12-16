@@ -3,6 +3,8 @@ using System.Runtime.InteropServices;
 
 namespace OpenClipboard.Platform;
 
+internal enum RestartStatus { Off, Suggest, Ready, Failed, Temporary, Demo }
+
 internal interface IRestartRegistration
 {
     bool Set(bool enabled);

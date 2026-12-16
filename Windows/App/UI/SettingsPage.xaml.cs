@@ -33,6 +33,9 @@ public partial class SettingsPage : UserControl
         Keys.Click += (_, _) => panel.Guide(GuideSection.Keys);
         Diagnostics.Click += (_, _) => panel.ShowDiagnostics();
         Login.Click += (_, _) => panel.ToggleLogin();
+        Restart.Click += (_, _) => Change(p => p.OfferRestart = Restart.IsChecked == true);
+        RetryRestart.Click += (_, _) => panel.RetryRestart();
+        RestoreSuggestions.Click += (_, _) => Change(p => p.SkipRestartSuggestions = false);
         Updates.Click += (_, _) => panel.Guide(GuideSection.Changes);
         Version.Text = "Windows 探索版   " + typeof(App).Assembly.GetName().Version.ToString(3);
         foreach (var (name, label) in new[] { ("System", "跟随系统"), ("Light", "浅色"), ("Dark", "深色") })
@@ -71,12 +74,37 @@ public partial class SettingsPage : UserControl
         AutomationProperties.SetItemStatus(Login, LoginNote.Text);
     }
 
+    private void ShowRestart()
+    {
+        var state = panel.RestartState;
+        bool failed = state is RestartStatus.Failed or RestartStatus.Temporary;
+        Restart.IsChecked = prefs.OfferRestart;
+        Restart.IsEnabled = state != RestartStatus.Demo;
+        Restart.Opacity = Restart.IsEnabled ? 1 : .64;
+        RestartNote.SetResourceReference(ForegroundProperty, failed ? "Danger" : "Secondary");
+        RetryRestart.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
+        RestoreSuggestions.Visibility = prefs.SkipRestartSuggestions && !prefs.OfferRestart && Restart.IsEnabled
+            ? Visibility.Visible : Visibility.Collapsed;
+        RestartNote.Text = state switch
+        {
+            RestartStatus.Demo => "示例空间不注册系统恢复，也不记录退出状态。",
+            RestartStatus.Failed => "未能注册到 Windows。可重试或关闭此项。",
+            RestartStatus.Temporary => "本次运行仍已注册。请重试关闭，或手动退出应用。",
+            RestartStatus.Ready => "已向 Windows 注册。运行满 1 分钟后，系统可能提示重新打开。确认后回到托盘。",
+            RestartStatus.Suggest => "上次可能未正常退出。可开启系统提示，确认后回到托盘。",
+            _ => "开启后，Windows 可在应用崩溃或无响应时询问是否重新打开。无法恢复未保存的编辑。"
+        };
+        Restart.ToolTip = RestartNote.Text;
+        AutomationProperties.SetItemStatus(Restart, RestartNote.Text);
+    }
+
     private void FormatClicked(object sender, RoutedEventArgs e) =>
         Change(p => p.FormatKey = (TextModifier)FormatChoices.Children.IndexOf((Button)sender));
 
     private void Render()
     {
         foreach (Button button in Themes.Children) Highlight(button, (string)button.Tag == prefs.Theme);
+        ShowRestart();
         AdaptRich.IsChecked = !prefs.OriginalRichColors;
         for (int i = 0; i < FormatChoices.Children.Count; ++i)
             Highlight((Button)FormatChoices.Children[i], (int)prefs.FormatKey == i);

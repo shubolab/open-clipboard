@@ -17,16 +17,20 @@ internal static partial class Program
         void Ready() => log.Settings(true, false, true, true, true);
         Ready();
         Ready();
+        log.Restart(RestartStatus.Off);
         var empty = log.Take();
-        Check(empty.Rows.Count == 9 && empty.Events.Count == 0 && empty.Text.Contains("系统通知") &&
+        Check(empty.Rows.Count == 10 && empty.Events.Count == 0 && empty.Text.Contains("系统通知") &&
             empty.Text.Contains("已注册") && empty.Text.Contains("尚未尝试"), "diagnostic baseline is not a user event");
         log.Settings(true, true, true, false, false);
         log.Capture(true);
         log.Capture(true);
         log.Delivery(PasteOutcome.FocusChanged);
         log.Delivery(PasteOutcome.FocusChanged);
+        log.Restart(RestartStatus.Ready);
+        log.Restart(RestartStatus.Ready);
         var displayed = log.Take();
-        Check(displayed.Events.Count == 5 && displayed.Events[0].Contains("焦点已改变") &&
+        Check(displayed.Events.Count == 6 && displayed.Events[1].Contains("焦点已改变") &&
+            displayed.Events[0].Contains("由系统提示") && displayed.Text.Contains("意外退出恢复") &&
             displayed.Text.Contains("备用组合") && displayed.Text.Contains("手动粘贴"),
             "suppress duplicate status and order most recent first");
         string text = displayed.Text;
