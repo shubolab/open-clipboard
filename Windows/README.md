@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.16.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.16.0-preview/Open-Clipboard-0.16.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.16.0-preview/Open-Clipboard-0.16.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.16.0-preview)
+[下载 0.17.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.17.0-preview/Open-Clipboard-0.17.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.17.0-preview/Open-Clipboard-0.17.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.17.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -97,6 +97,13 @@
 - 独立窗口里，从已聚焦的丰富或简洁列表按 **←** 进入分组侧栏，**↑ / ↓** 逐组切换，**Home / End** 跳到首尾，**→** 返回候选区。网格保留原来的左右浏览。
 - 新录制的组合被占用时原来的键位保持可用。启动时首选呼出键不可用，会尝试备用组合。有键位被外部占用时，每 30 秒重试，成功后停止。可在托盘右键菜单查看当前呼出键。
 
+## [条目链接](Docs/clip-link.png)
+
+- 右键一条文字、图片或文件，点「复制为 → 条目链接」。在数据库中右键选「复制条目链接」。形如 `openclipboard://clip/12`，其中 12 是本机记录 ID。链接不含剪贴内容、来源或文件路径。
+- MSI 安装版为当前用户注册打开方式，已有其他程序处理该协议时跳过。可以在支持自定义链接的笔记或浏览器中点开。应用已在托盘运行时会直接定位。只打开独立窗口选中原记录，不会自动复制或粘贴。编辑中请先完成当前操作，再打开链接。
+- ZIP 版和安装版均可在「全部」搜索框粘贴完整链接或键入 `id:12` 精确查找。数据库的「记录 ID」搜索也支持完整链接。手动输入时遵循当前分组。外部链接会切到「全部」，切换分组或关闭面板时会自动清除链接生成的编号筛选。
+- **链接只对原数据库有意义。** 编辑内容后仍指向同一条记录。[原记录被删](Docs/clip-link-missing.png)后无法通过链接还原。导入归档、更换电脑或从 Mac 迁移后，编号可能不同。不要将编号当成跨库标识或分享内容的方式。示例空间使用独立的 `openclipboard://demo/12`，不会打开正式库的同编号条目。
+
 ## 预览和转换
 
 - 在历史列表、详情页或数据库中按 **Ctrl + Shift + P**，把选中的一条记录放进[独立预览](Docs/detached.png)。收起历史后还能继续查看。每条记录只开一个窗口，可以单独取消窗口置顶。窗口置顶不影响历史保留。修改标题会同步显示，删除记录或修改正文会关闭旧窗口。
@@ -167,7 +174,7 @@
 [数据库视图](Docs/database.png) · [多选和删除](Docs/database-dark.png) · [侧边预览](Docs/database-preview.png) · [数据管理](Docs/storage.png)
 
 - 在历史面板按 **Ctrl + D**，或从托盘菜单、设置页、分组右键菜单打开独立窗口。点分组菜单可查看「全部记录」或「首页已隐藏」。点击表头按记录 ID、正文、时间、文本长度或分组排序，再点一次反向。悬停 ID 可查看来源与内容大小。
-- 默认按记录 ID 搜索，`12` 匹配编号中含 12 的条目，`#12` 和 `id:12` 只查编号 12。「文本」按连续短语检索正文，忽略大小写、全半角和变音符号。「内容或来源」支持空格分隔的多个关键词，还会查标题、类型和应用名。
+- 默认按记录 ID 搜索，`12` 匹配编号中含 12 的条目，`#12`、`id:12` 和 `openclipboard://clip/12` 只查编号 12。「文本」按连续短语检索正文，忽略大小写、全半角和变音符号。「内容或来源」支持空格分隔的多个关键词，还会查标题、类型和应用名。
 - 单选后按 **空格** 或双击查看，按 **Esc** 收起。支持 Ctrl 或 Shift 跨屏多选，右键调整分组，**Ctrl + C** 只复制。这里删除会从数据库和所有分组移除，每次最多 10,000 条，确认后有 12 秒可以撤销。关闭数据库窗口会结束该窗口的撤销机会。
 - **设置 → 数据管理** 可以刷新数据库占用、在资源管理器中定位数据库文件。内容用量与 SQLite 实际占用分别计算。重置数据库会清空所有记录、自建分组和累计统计，恢复默认分组，保留偏好设置、排除项和系统剪贴板。此操作无法撤销，建议先导出本机归档。
 - 数据库窗口和设置页都可导出或合并 **.ocwin 本机归档**。包含全库记录、标题、成员关系、隐藏和置顶、智能条件与手动排序，忽略当前选区和搜索词。文件记录仅有路径。导入时同内容合并分组与置顶，保留本机标题，采用较新的来源与时间。容量不足或文件损坏会取消整批操作。导入后按本机保留规则清理。

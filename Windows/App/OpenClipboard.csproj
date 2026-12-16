@@ -11,7 +11,7 @@
     <Product>Open Clipboard</Product>
     <Title>Open Clipboard</Title>
     <Description>Open Clipboard for Windows</Description>
-    <Version>0.16.0</Version>
+    <Version>0.17.0</Version>
     <Prefer32Bit>false</Prefer32Bit>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>

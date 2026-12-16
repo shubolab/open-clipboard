@@ -14,6 +14,8 @@
   button{font:inherit;color:white;background:#5047d3;border:0;border-radius:7px;padding:6px 13px;margin:5px 6px 0 0;cursor:pointer}
   output{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:#505772}
   #status{font-weight:600;color:#117566}
+  #demoLink{display:inline-block;margin-top:7px;color:#5047d3}
+  #demoLink[hidden]{display:none}
   .sample{font-family:Georgia,'Microsoft YaHei UI',serif;font-size:18px;color:#5a3bcc}
   #drag {display:flex;align-items:center;justify-content:space-between;gap:12px}
   #dragSource,#receive{border:2px dashed #9c94ed;border-radius:10px;max-width:48%;min-width:134px;min-height:72px;padding:12px}
@@ -33,6 +35,7 @@
   <label for="single">单行输入区</label>
   <input id="single" value="before[replace]after" autocomplete="off" spellcheck="false">
   <button data-target="single">选中单行占位符</button>
+  <a id="demoLink" hidden>打开刚粘贴的示例条目</a>
 </section>
 <section>
   <label for="multi">多行输入区</label>
@@ -94,6 +97,7 @@
   };
   function choose(id) {
     const target = $(id);
+    if (id === 'single') { $('demoLink').hidden = true; $('demoLink').removeAttribute('href'); }
     if (target.isContentEditable) target.textContent = initial;
     else target.value = initial;
     target.focus();
@@ -111,6 +115,14 @@
   }
   $('selectSample').onclick = () => getSelection().selectAllChildren($('sample'));
   $('selectLines').onclick = () => getSelection().selectAllChildren($('lines'));
+  // Only expose explicit demo-space navigation. No script navigates,
+  // and actual clipboard content never becomes an arbitrary href.
+  $('single').addEventListener('input', () => {
+    const match = /^(?:before\[)?(openclipboard:\/\/demo\/[1-9][0-9]{0,18})(?:\]after)?$/.exec($('single').value);
+    $('demoLink').hidden = !match;
+    if (match) $('demoLink').setAttribute('href', match[1]);
+    else $('demoLink').removeAttribute('href');
+  });
   for (const id of fields) {
     $(id).addEventListener('paste', event => {
       count++;

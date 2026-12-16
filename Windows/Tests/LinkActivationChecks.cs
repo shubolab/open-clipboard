@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -14,9 +15,14 @@ namespace OpenClipboard.Tests;
 
 internal static partial class Program
 {
+    private static string TestEndpoint(Guid test) => @"Local\OpenClipboard.Tests." + test.ToString("N");
+    private static int SendLinkFromPeer(Guid test) =>
+        LinkChannel.Send(new ClipLink(45762837, false), TestEndpoint(test)) ? 0 : 1;
+
     private static void CheckLinkChannel()
     {
-        var scope = @"Local\OpenClipboard.Tests." + Guid.NewGuid().ToString("N");
+        var test = Guid.NewGuid();
+        string scope = TestEndpoint(test);
         var link = new ClipLink(0x12345678abcdefL, false);
         Check(!LinkChannel.Send(link, scope), "no recipient never opens an unrelated history");
         using var received = new AutoResetEvent(false);
@@ -30,6 +36,12 @@ internal static partial class Program
             Check(!LinkChannel.Send(new ClipLink(1, true), scope), "a demo cannot signal the real instance");
             Check(LinkChannel.Send(new ClipLink(9, false), scope) && received.WaitOne(2000) && actual?.Id == 9,
                 "second activation while listening");
+            using var peer = Process.Start(new ProcessStartInfo(typeof(Program).Assembly.Location, "--link-peer " + test.ToString("N"))
+            {
+                UseShellExecute = false, CreateNoWindow = true
+            });
+            Check(peer != null && peer.WaitForExit(8000) && peer.ExitCode == 0 && received.WaitOne(2000) &&
+                actual is { Id: 45762837, Demo: false }, "independent Windows process activates the received record");
         }
         Check(!LinkChannel.Send(link, scope), "disposal clears transient activation resources");
         using var demo = new LinkChannel(true, scope);

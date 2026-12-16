@@ -10,6 +10,13 @@
     <Property Id="ARPPRODUCTICON" Value="OpenClipboard.ico"/>
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/shubolab/open-clipboard/tree/dev-windows/Windows"/>
     <Property Id="ARPNOMODIFY" Value="1"/>
+    <!-- Never claim a URI scheme already assigned to another application. -->
+    <Property Id="CURRENT_CLIP_HANDLER">
+      <RegistrySearch Id="ClipHandler" Root="HKCR" Key="openclipboard\shell\open\command" Type="raw" Bitness="always64"/>
+    </Property>
+    <Property Id="MANAGED_CLIP_HANDLER">
+      <RegistrySearch Id="ManagedClipHandler" Root="HKCU" Key="Software\shubolab\OpenClipboard" Name="LinkCommand" Type="raw" Bitness="always64"/>
+    </Property>
     <Property Id="NET_RELEASE">
       <RegistrySearch Id="NetFramework" Root="HKLM" Key="SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full"
                       Name="Release" Type="raw" Bitness="always64"/>
@@ -23,6 +30,18 @@
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="Programs" Name="Programs">
         <Directory Id="INSTALLFOLDER" Name="Open Clipboard">
+          <Component Id="LocalLinks" Guid="{5C28D07F-971A-4085-A674-57540007577C}"
+                     Condition="NOT CURRENT_CLIP_HANDLER OR (MANAGED_CLIP_HANDLER AND CURRENT_CLIP_HANDLER = MANAGED_CLIP_HANDLER)">
+            <RegistryKey Root="HKCU" Key="Software\Classes\openclipboard">
+              <RegistryValue Type="string" Value="URL:Open Clipboard"/>
+              <RegistryValue Name="URL Protocol" Type="string" Value=""/>
+              <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[#Exe]&quot;,0"/>
+              <RegistryValue Key="shell\open\command" Type="string" KeyPath="yes"
+                             Value="&quot;[#Exe]&quot; --open-link &quot;%1&quot;"/>
+            </RegistryKey>
+            <RegistryValue Root="HKCU" Key="Software\shubolab\OpenClipboard" Name="LinkCommand" Type="string"
+                           Value="&quot;[#Exe]&quot; --open-link &quot;%1&quot;"/>
+          </Component>
           <Component Id="Application" Guid="{8979AC9A-4505-453F-B730-A5D3802594C5}">
             <File Id="Exe" Source="App/bin/Release/net48/OpenClipboard.exe"/>
             <File Id="Config" Source="App/bin/Release/net48/OpenClipboard.exe.config"/>
@@ -42,6 +61,7 @@
     </StandardDirectory>
     <Feature Id="Complete" Title="Open Clipboard" Level="1">
       <ComponentRef Id="Application"/>
+      <ComponentRef Id="LocalLinks"/>
       <ComponentRef Id="Menu"/>
     </Feature>
     <Property Id="DefaultUIFont" Value="Normal"/>
@@ -54,7 +74,7 @@
         <Control Id="Title" Type="Text" X="20" Y="17" Width="300" Height="24" Text="{\Title}安装 Open Clipboard"/>
         <Control Id="Version" Type="Text" X="20" Y="46" Width="300" Height="15" Text="Windows 探索版  [ProductVersion]"/>
         <Control Id="Message" Type="Text" X="20" Y="72" Width="300" Height="32"
-                 Text="仅为当前用户安装，并添加到开始菜单。历史内容加密保存在本机。升级前，请从托盘退出正在运行的版本。"/>
+                 Text="仅为当前用户安装，添加开始菜单快捷方式，支持打开本机条目链接。升级前，请从托盘退出正在运行的版本。"/>
         <Control Id="Open" Type="CheckBox" X="20" Y="110" Width="290" Height="16" Property="OPEN_AFTER_INSTALL" CheckBoxValue="1" Text="安装完成后打开 Open Clipboard"/>
         <Control Id="Rule" Type="Line" X="0" Y="137" Width="340" Height="1"/>
         <Control Id="Install" Type="PushButton" X="182" Y="147" Width="64" Height="22" Text="安装" Default="yes">
