@@ -72,6 +72,9 @@ public partial class MainWindow
             return store.Add(entry, group);
         });
         if (exiting) return;
+        // In the default resume mode, a new clip saved while browsing from
+        // the editor should be visible on the next invocation, just like a copy.
+        if (source == null) ++revision;
         if (Page.Content is DetailPage { Editing: false } preview && preview.ItemId == saved.Id)
             Detail(new Row(saved, Results.Terms(Search.Text), DateTime.Now), false);
         if (IsVisible)

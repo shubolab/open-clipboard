@@ -58,6 +58,13 @@ internal static partial class Program
         Check(!view.Rich && !view.ContentValue.Styled && view.ContentValue.Text == initial.Text, "convert without losing text");
         view.Editor.Undo();
         Check(view.Rich && view.ContentValue.SameAs(before), "undo restores rich editing after conversion");
+        view.Editor.Redo();
+        Check(!view.Rich && !view.ContentValue.Styled && !view.Editor.CanRedo, "redo restores plain toolbar as well as the text");
+        view.Editor.Undo();
+        view.Editor.Undo();
+        Check(view.Rich && !view.ContentValue.SameAs(before), "another undo removes just the last rich style");
+        view.Editor.Redo();
+        Check(view.Rich && view.ContentValue.SameAs(before), "redoing an ordinary style retains the rich toolbar");
         view.Layout.Select(view.Editor, 0, 2);
         view.OpenFind(true);
         Check(view.Query.Text == "草稿" && view.ReplaceBar.IsVisible, "selected rich find term");

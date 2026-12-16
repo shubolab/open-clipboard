@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,7 +25,9 @@ public partial class TextEditorWindow : Window
     private readonly CancellationTokenSource lifetime = new();
     private TaskCompletionSource<bool>? closing;
     private RichFlow.Layout? layout;
-    private bool rich, closed, approved, changed, restoring, transferring;
+    private bool rich, closed, approved, changed, restoring, transferring, clearing;
+    // Mirror only mode switches, never duplicate the editor's text/undo data.
+    private readonly List<bool> undoModes = [], redoModes = [];
     private int zoom = 100, plainSize = 12;
     internal bool Saving { get; private set; }
     internal bool Rich => rich;
@@ -96,15 +99,46 @@ public partial class TextEditorWindow : Window
         ++Revision;
         changed = true;
         if (Message.IsVisible) Message.Visibility = Visibility.Collapsed;
-        if (!rich && e.UndoAction == UndoAction.Undo && !restoring)
-        {
-            try { if (Layout.Value.Styled) SetMode(true); }
-            catch (InvalidDataException) { }
-        }
+        TrackMode(e.UndoAction);
         Modified.Visibility = Visibility.Visible;
         refresh.Stop();
         refresh.Start();
         UpdateTools();
+    }
+
+    private void TrackMode(UndoAction action)
+    {
+        static bool Pop(List<bool> stack)
+        {
+            if (stack.Count == 0) return false;
+            bool last = stack[stack.Count - 1];
+            stack.RemoveAt(stack.Count - 1);
+            return last;
+        }
+        switch (action)
+        {
+            case UndoAction.Create:
+                if (undoModes.Count >= Editor.UndoLimit) undoModes.RemoveAt(0);
+                undoModes.Add(clearing);
+                redoModes.Clear();
+                break;
+            case UndoAction.Undo:
+                bool conversion = Pop(undoModes);
+                redoModes.Add(conversion);
+                if (conversion) ShowMode(true);
+                break;
+            case UndoAction.Redo:
+                bool redo = Pop(redoModes);
+                undoModes.Add(redo);
+                // WPF has already cleared the formatting. Replaying the
+                // clear command here would introduce another undo unit.
+                if (redo) ShowMode(false);
+                break;
+            case UndoAction.Clear:
+                undoModes.Clear();
+                redoModes.Clear();
+                break;
+        }
     }
 
     private void UpdateStatus()
@@ -138,10 +172,20 @@ public partial class TextEditorWindow : Window
         if (rich && !value)
         {
             // One native undo unit restores the styling and the selection.
-            using (Editor.DeclareChangeBlock())
-                new TextRange(Editor.Document.ContentStart, Editor.Document.ContentEnd).ClearAllProperties();
+            clearing = true;
+            try
+            {
+                using (Editor.DeclareChangeBlock())
+                    new TextRange(Editor.Document.ContentStart, Editor.Document.ContentEnd).ClearAllProperties();
+            }
+            finally { clearing = false; }
             if (source?.HasFormatting == true) changed = true;
         }
+        ShowMode(value);
+    }
+
+    private void ShowMode(bool value)
+    {
         rich = value;
         Editor.FontSize = (rich ? 12 : plainSize) * 4.0 / 3;
         Editor.Document.FontSize = Editor.FontSize;
@@ -279,6 +323,7 @@ public partial class TextEditorWindow : Window
         else if (key == Key.Escape && FindBar.IsVisible) EndFind(this, e);
         else if (key == Key.Escape || key == Key.W && ctrl) { if (!e.IsRepeat) Close(); }
         else if (ctrl && key is Key.F or Key.H) OpenFind(key == Key.H);
+        else if (ctrl && key == Key.N) { if (!e.IsRepeat) panel.EditText(null, this); }
         else if ((key == Key.F3 && (mods == ModifierKeys.None || shift)) || (ctrl || both) && key == Key.G ||
                  key == Key.Enter && Query.IsKeyboardFocusWithin && (mods == ModifierKeys.None || shift)) Find(shift || both);
         else if (key == Key.Enter && Replacement.IsKeyboardFocusWithin) Replace(false);

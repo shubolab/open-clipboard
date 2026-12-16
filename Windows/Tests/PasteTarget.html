@@ -82,13 +82,18 @@
         const value = id === 'rich' ? $('rich').innerText : $(id).value;
         const match = value.startsWith('before[') && value.endsWith(']after') && value !== initial;
         const exact = value === 'before[' + expected + ']after';
+        // Browsers may preserve CSS without spaces, normalize it to CSSOM
+        // or replace spans with equivalent semantic elements. Test rendering.
+        const styles = id === 'rich' ? [...$('rich').querySelectorAll('*')]
+          .filter(element => element.textContent.length)
+          .map(element => getComputedStyle(element)) : [];
         $('status').textContent = '粘贴次数 ' + count + ' · ' + id + ' · ' + (trusted ? '原生事件' : '模拟事件') + ' · ' + (match ? '两侧保留' : '请核对');
         $('trace').textContent = '格式 ' + formats + ' · 焦点 ' + document.activeElement.id +
           ' · 剪贴板 ' + raw.split('\n').length + ' 行 · 输入框 ' + value.split(/\r\n|\r|\n/).length + ' 行' +
           ' · ' + (exact ? '逐字一致' : '请复核目标格式') +
-          ' · 加粗 ' + (id === 'rich' && !!$('rich').querySelector('b,strong,[style*="font-weight: 700"],[style*="font-weight: bold"]')) +
-          ' · 斜体 ' + (id === 'rich' && !!$('rich').querySelector('i,em,[style*="font-style: italic"]')) +
-          ' · 下划线 ' + (id === 'rich' && !!$('rich').querySelector('u,[style*="underline"]'));
+          ' · 加粗 ' + styles.some(style => Number(style.fontWeight) >= 600) +
+          ' · 斜体 ' + styles.some(style => style.fontStyle === 'italic' || style.fontStyle === 'oblique') +
+          ' · 下划线 ' + styles.some(style => style.textDecorationLine.includes('underline'));
       });
     });
   }
