@@ -402,6 +402,11 @@ public partial class MainWindow
     {
         if (e.Key is Key.ImeProcessed or Key.DeadCharProcessed || menuOpen) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (TransferHost.Content is TransferSheet sheet)
+        {
+            if (key == Key.Escape) { e.Handled = true; sheet.RequestCancel(); }
+            return;
+        }
         var mods = Keyboard.Modifiers;
         bool ctrl = mods == ModifierKeys.Control;
         bool shift = mods == ModifierKeys.Shift;
@@ -477,7 +482,7 @@ public partial class MainWindow
         { CancelSelection(); pending?.Cancel(); Search.Focus(); Search.SelectAll(); }
         else if (ctrl && key == Key.OemComma) Settings();
         else if (ctrl && key == Key.N) Detail(null, true);
-        else if (ctrl && key == Key.I) { if (!e.IsRepeat) ImportText(this, ActiveGroup); }
+        else if (ctrl && key == Key.I) { if (!e.IsRepeat) _ = ImportText(this, ActiveGroup); }
         else if (ctrlShift && key == Key.N) EditGroup(null, false);
         else if (ctrl && key == Key.J) PickGroup();
         else if (bare && key == Key.Apps || shift && key == Key.F10) KeyboardMenu();

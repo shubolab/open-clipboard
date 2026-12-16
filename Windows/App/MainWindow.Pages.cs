@@ -75,6 +75,7 @@ public partial class MainWindow
 
     internal void Settings()
     {
+        if (choosingFile) return;
         if (Page.Content != null && !MayDiscard()) return;
         ShowPage(new SettingsPage(this, preferences, SavePreferences), "设置");
     }

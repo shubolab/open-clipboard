@@ -78,6 +78,7 @@ internal static partial class Program
         panel.ShowHistory();
         Render("history");
         Check(panel.List.Items.Count == 8, "sample count");
+        CheckTransfer(panel, Render);
         var first = (Row)panel.List.Items[0];
         Check(first.Clip.Pinned, "pinned sample");
         panel.MoveSelection(1, true);

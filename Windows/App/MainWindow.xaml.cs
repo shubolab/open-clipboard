@@ -211,7 +211,8 @@ public partial class MainWindow : Window
 
     internal void Open(bool rememberTarget = false, bool fromTray = false)
     {
-        if (exiting || choosingFile) return;
+        if (exiting) return;
+        if (choosingFile) { if (TransferHost.Content != null) Activate(); return; }
         pending?.Cancel();
         transient = rememberTarget || fromTray;
         var previous = Desktop.Foreground;
@@ -248,6 +249,7 @@ public partial class MainWindow : Window
 
     private void Dismiss(long[]? confirmed = null)
     {
+        if (TransferHost.Content is TransferSheet sheet) { sheet.RequestCancel(); return; }
         if (!MayDiscard()) return;
         if (IsVisible) RememberView(confirmed);
         pending?.Cancel();
@@ -279,6 +281,7 @@ public partial class MainWindow : Window
 
     internal void Exit()
     {
+        if (TransferHost.Content is TransferSheet sheet) { sheet.RequestCancel(); return; }
         if (!MayDiscard()) return;
         exiting = true;
         Application.Current.Shutdown();

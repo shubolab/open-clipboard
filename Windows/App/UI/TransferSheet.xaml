@@ -1,19 +1,17 @@
-<Window x:Class="OpenClipboard.UI.TransferWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+<UserControl x:Class="OpenClipboard.UI.TransferSheet" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:OpenClipboard.UI"
-        Width="424" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False" Foreground="{DynamicResource Ink}" Background="{DynamicResource Surface}"
-        FontSize="13" FontFamily="{StaticResource Interface}" UseLayoutRounding="True"
-        PreviewKeyDown="OnKey">
-  <Border x:Name="Surface" BorderThickness="1" BorderBrush="{DynamicResource Edge}">
-    <Grid>
-      <Rectangle Fill="{DynamicResource Wash}" Height="186" VerticalAlignment="Top" IsHitTestVisible="False"/>
-      <StackPanel Margin="22,0,22,18">
-        <DockPanel Height="72" Background="Transparent" MouseLeftButtonDown="MoveTitle">
+        Foreground="{DynamicResource Ink}" Background="#850E1121" KeyboardNavigation.TabNavigation="Cycle"
+        FontSize="13" FontFamily="{StaticResource Interface}" UseLayoutRounding="True">
+  <Border MaxWidth="424" Margin="16" VerticalAlignment="Center" CornerRadius="16" Padding="0,0,0,1"
+          Background="{DynamicResource Surface}" BorderThickness="1" BorderBrush="{DynamicResource Edge}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="18,0,18,17">
+        <DockPanel Height="72">
           <Border Width="38" Height="38" Margin="0,0,12,0" Background="{DynamicResource AccentSoft}" CornerRadius="10">
             <ui:Symbol x:Name="Glyph" Kind="Save" Width="22" Height="22" Foreground="{DynamicResource Accent}"/>
           </Border>
           <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" FontSize="17" FontWeight="SemiBold"/>
+            <TextBlock x:Name="Heading" FontSize="17" FontWeight="SemiBold"/>
             <TextBlock x:Name="FileLabel" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{DynamicResource Secondary}" Margin="0,2,0,0"/>
           </StackPanel>
         </DockPanel>
@@ -31,6 +29,6 @@
           <Button x:Name="Apply" MinWidth="100" Margin="8,0,0,0" Style="{StaticResource Primary}" Click="ApplyClicked" Visibility="Collapsed"/>
         </StackPanel>
       </StackPanel>
-    </Grid>
+    </ScrollViewer>
   </Border>
-</Window>
+</UserControl>

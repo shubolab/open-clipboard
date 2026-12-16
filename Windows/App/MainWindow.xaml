@@ -13,7 +13,7 @@
   </WindowChrome.WindowChrome>
   <Grid x:Name="Surface" Background="{DynamicResource Surface}">
     <Rectangle Fill="{DynamicResource Wash}" Height="204" VerticalAlignment="Top" IsHitTestVisible="False"/>
-    <Grid>
+    <Grid x:Name="Workspace">
       <Grid.RowDefinitions>
         <RowDefinition Height="59"/>
         <RowDefinition/>
@@ -167,5 +167,6 @@
         </DockPanel>
       </Border>
     </Grid>
+    <ContentControl x:Name="TransferHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
   </Grid>
 </Window>

@@ -3,7 +3,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Input;
+using System.Windows.Controls;
 
 namespace OpenClipboard.UI;
 
@@ -17,19 +17,20 @@ internal sealed class TransferPlan(string summary, string detail, string hint, s
     public Func<CancellationToken, Task<string>> Commit { get; } = commit;
 }
 
-public partial class TransferWindow : Window
+public partial class TransferSheet : UserControl
 {
     private readonly CancellationTokenSource cancellation = new();
+    private readonly TaskCompletionSource<string?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TransferPlan? plan;
-    private bool running, finishing;
-    internal string? Result { get; private set; }
+    private bool running, started;
+    private string? result;
+    internal Task<string?> Completion => completion.Task;
 
-    internal TransferWindow(Window owner, string title, string path, string icon,
+    internal TransferSheet(string title, string path, string icon,
         Func<CancellationToken, Task<TransferPlan>> prepare)
     {
         InitializeComponent();
-        Owner = owner;
-        Title = title;
+        Heading.Text = title;
         FileLabel.Text = Path.GetFileName(path);
         FileLabel.ToolTip = path;
         Glyph.Kind = icon;
@@ -37,6 +38,8 @@ public partial class TransferWindow : Window
         Hint.Text = "检查期间不会更改历史。";
         Loaded += async (_, _) =>
         {
+            if (started || completion.Task.IsCompleted) return;
+            started = true;
             Cancel.Focus();
             running = true;
             try
@@ -53,27 +56,33 @@ public partial class TransferWindow : Window
             catch (Exception error) { Failed(error); }
             finally { FinishStep(); }
         };
-        Closing += (_, e) =>
-        {
-            if (!running || finishing || Dispatcher.HasShutdownStarted) return;
-            e.Cancel = true;
-            cancellation.Cancel();
-            Cancel.IsEnabled = false;
-            Summary.Text = "正在取消…";
-        };
-        Closed += (_, _) => { finishing = true; cancellation.Cancel(); cancellation.Dispose(); };
+        Unloaded += (_, _) => RequestCancel();
+    }
+
+    internal void RequestCancel()
+    {
+        if (completion.Task.IsCompleted) return;
+        cancellation.Cancel();
+        Cancel.IsEnabled = false;
+        Summary.Text = "正在取消…";
+        if (!running) Complete();
+    }
+
+    private void Complete()
+    {
+        if (completion.TrySetResult(result)) cancellation.Dispose();
     }
 
     private void FinishStep()
     {
         running = false;
         Progress.Visibility = Visibility.Collapsed;
-        if (!finishing && (Result != null || cancellation.IsCancellationRequested)) Close();
+        if (result != null || cancellation.IsCancellationRequested) Complete();
     }
 
     private void Failed(Exception error)
     {
-        if (finishing || error is OperationCanceledException) return;
+        if (cancellation.IsCancellationRequested) return;
         Summary.Text = "操作未完成";
         Summary.SetResourceReference(ForegroundProperty, "Danger");
         Detail.Text = error switch
@@ -90,27 +99,16 @@ public partial class TransferWindow : Window
 
     private async void ApplyClicked(object sender, RoutedEventArgs e)
     {
-        if (running || plan == null) return;
+        if (running || plan == null || completion.Task.IsCompleted) return;
         running = true;
         Apply.IsEnabled = false;
         Progress.Visibility = Visibility.Visible;
         Summary.Text = "正在处理…";
         Cancel.Focus();
-        try { Result = await plan.Commit(cancellation.Token); }
+        try { result = await plan.Commit(cancellation.Token); }
         catch (Exception error) { Failed(error); }
         finally { FinishStep(); }
     }
 
-    private void OnKey(object sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Escape) return;
-        e.Handled = true;
-        Close();
-    }
-
-    private void CancelClicked(object sender, RoutedEventArgs e) => Close();
-    private void MoveTitle(object sender, MouseButtonEventArgs e)
-    {
-        if (e.LeftButton == MouseButtonState.Pressed) DragMove();
-    }
+    private void CancelClicked(object sender, RoutedEventArgs e) => RequestCancel();
 }

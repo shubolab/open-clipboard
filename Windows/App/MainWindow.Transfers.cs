@@ -3,6 +3,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using Microsoft.Win32;
 using OpenClipboard.Core;
 using OpenClipboard.UI;
@@ -26,7 +28,24 @@ public partial class MainWindow
         return result.counts.ToString();
     }
 
-    private string? Transfer(Window owner, FileDialog dialog, string icon,
+    internal static async Task<string?> Present(FrameworkElement workspace, ContentControl host, TransferSheet sheet)
+    {
+        if (host.Content != null) throw new InvalidOperationException("请先完成当前操作。");
+        var focus = Keyboard.FocusedElement;
+        workspace.IsEnabled = false;
+        host.Content = sheet;
+        host.Visibility = Visibility.Visible;
+        try { return await sheet.Completion; }
+        finally
+        {
+            host.Visibility = Visibility.Collapsed;
+            host.Content = null;
+            workspace.IsEnabled = true;
+            if (focus is UIElement { IsVisible: true, IsEnabled: true } element) element.Focus();
+        }
+    }
+
+    private async Task<string?> Transfer(Window owner, FileDialog dialog, string icon,
         Func<string, CancellationToken, Task<TransferPlan>> prepare)
     {
         if (choosingFile || writing || exiting) return null;
@@ -38,23 +57,22 @@ public partial class MainWindow
             dialog.RestoreDirectory = true;
             dialog.ValidateNames = true;
             if (dialog.ShowDialog(owner) != true || exiting) return null;
-            var window = new TransferWindow(owner, dialog.Title, dialog.FileName, icon,
+            var sheet = new TransferSheet(dialog.Title, dialog.FileName, icon,
                 token => prepare(dialog.FileName, token));
-            window.ShowDialog();
-            return window.Result;
+            return await Present(Workspace, TransferHost, sheet);
         }
         catch (Exception error) { ShowFailure(error); return null; }
         finally { choosingFile = false; }
     }
 
-    internal string? ImportText(Window owner, ClipGroup group)
+    internal async Task<string?> ImportText(Window owner, ClipGroup group)
     {
         var dialog = new OpenFileDialog
         {
             Title = "逐行导入文本", Filter = "UTF-8 文本 (*.txt)|*.txt|所有文件 (*.*)|*.*",
             CheckFileExists = true, Multiselect = false
         };
-        var result = Transfer(owner, dialog, "Text", async (path, token) =>
+        var result = await Transfer(owner, dialog, "Text", async (path, token) =>
         {
             var batch = await Task.Run(() => TextLines.Read(path, token), token);
             var known = new System.Collections.Generic.HashSet<string>(items.Select(c => c.Digest));
