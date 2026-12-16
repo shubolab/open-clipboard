@@ -604,7 +604,7 @@ public partial class MainWindow
                     detail.Jump(shift || ctrlShift);
                 else if (ctrl && key == Key.E) detail.EditItem();
                 else if (ctrlShift && key == Key.P) { if (!e.IsRepeat) DetachDetail(); }
-                else if (ctrl && key == Key.O) { if (!e.IsRepeat) detail.OpenTarget(); }
+                else if (ctrl && key == Key.O) { if (!e.IsRepeat) detail.ChooseTarget(open: true); }
                 else if (ctrl && key == Key.S) { if (!e.IsRepeat) detail.ExportItem(); }
                 else if (mods != ModifierKeys.None) return;
                 else if (key == Key.Space && Keyboard.FocusedElement is not Button)

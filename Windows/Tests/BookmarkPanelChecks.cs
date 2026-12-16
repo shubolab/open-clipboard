@@ -40,6 +40,15 @@ internal static partial class Program
         Check(links.Items.Count == 6 && links.SelectedIndex == 2 && detail.CurrentTarget!.EndsWith("/route") &&
             detail.Body.SelectedText == "路线" && detail.ResourceName.Text == "guide.example.org", "land on matching card with visible host");
         RenderExample(panel, "bookmark-group", screenshots);
+        CheckTargetRows(detail.Overview, "bookmark addresses");
+        detail.ChooseTarget(open: true);
+        Pump();
+        var picker = detail.Picker!;
+        Check(picker.Index == 2 && picker.Choose.Content.ToString() == "打开链接", "open chooser starts on best title");
+        picker.Query.Text = "白鹭 notes";
+        Check(picker.Index == 1 && picker.List.Links.Items.Count == 1, "combine title and URL filters");
+        KeyDown(panel, Key.Escape);
+        Check(detail.Picker == null && detail.CurrentTarget!.EndsWith("/route"), "escape leaves the original URL in place");
         KeyDown(panel, Key.Right);
         Check(links.SelectedIndex == 3 && detail.Body.Text.EndsWith("/pier"), "paging highlights associated title");
         links.SelectedIndex = 0;

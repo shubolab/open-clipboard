@@ -50,6 +50,11 @@ public partial class DetailPage
 
     internal bool HandleFindKey(KeyEventArgs e)
     {
+        if (Picker != null)
+        {
+            Picker.HandleKey(e);
+            return true;
+        }
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var mods = Keyboard.Modifiers;
         if (!Editing && key == Key.K && mods == ModifierKeys.Alt && !FindBar.IsVisible)

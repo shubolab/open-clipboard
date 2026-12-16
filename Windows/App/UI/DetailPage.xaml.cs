@@ -1,7 +1,6 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using OpenClipboard.Core;
 
@@ -17,7 +16,8 @@ public partial class DetailPage : UserControl
     private int current;
     private bool autoSelected;
     internal FilePane? Local => FileHost.Content as FilePane;
-    internal LinkPane? Overview => FileHost.Content as LinkPane;
+    internal TargetPane? Overview => FileHost.Content as TargetPane;
+    internal TargetPicker? Picker => Chooser.Content as TargetPicker;
     internal bool HasManualSelection => Local is { Document.IsKeyboardFocusWithin: true } pane
         ? pane.Document.SelectionLength > 0 : FormattedView ? !RichBody.Selection.IsEmpty : !autoSelected && Body.SelectionLength > 0;
     internal long? ItemId { get; }
@@ -59,6 +59,12 @@ public partial class DetailPage : UserControl
         if (targets != null)
         {
             Address.Visibility = Visibility.Visible;
+            FirstPage.ToolTip = "第一项";
+            PrevPage.ToolTip = "上一项  ←";
+            NextPage.ToolTip = "下一项  →";
+            LastPage.ToolTip = "最后一项";
+            PageChoice.ToolTip = targets.Files ? "选择组内文件" : "选择组内链接";
+            if (targets.Count > 1) Open.ToolTip = targets.Files ? "定位当前文件" : "在浏览器中打开当前链接";
             AddressIcon.Kind = targets.Files ? "Files" : "Link";
             Open.Content = targets.Files ? "定位文件" : "浏览器打开";
         }
@@ -74,7 +80,7 @@ public partial class DetailPage : UserControl
         {
             FileHost.Content = targets.Files ? new FilePane(resume && from!.Local?.EnabledForGroup == true,
                 resume && from!.Local?.SnapshotOnly == true, resume ? from!.Local?.Pdf.Position ?? 0 : 0) :
-                new LinkPane(targets, index => Display(index));
+                new TargetPane(targets, index => Display(index));
             FileHost.Visibility = Visibility.Visible;
             FileRow.Height = new GridLength(1, GridUnitType.Star);
             PathRow.Height = GridLength.Auto;
@@ -263,6 +269,8 @@ public partial class DetailPage : UserControl
     private void Display(int page, int through = 0)
     {
         current = Math.Max(0, Math.Min(page, sections.Count - 1));
+        FirstPage.IsEnabled = PrevPage.IsEnabled = current > 0;
+        LastPage.IsEnabled = NextPage.IsEnabled = current + 1 < sections.Count;
         Position.Text = $"第 {current + 1} / {sections.Count} " + (targets == null ? "段" : "项");
         if (targets != null)
         {
@@ -286,40 +294,24 @@ public partial class DetailPage : UserControl
     private void GoToEnd(object sender, RoutedEventArgs e) => Display(sections.Count - 1);
 
     private void ChoosePage(object sender, RoutedEventArgs e) => ChooseTarget();
-    internal void ChooseTarget(bool open = false, int? page = null)
+    internal void ChooseTarget(bool open = false, Action? cancel = null)
     {
-        if (targets == null) return;
+        if (targets == null || Picker != null) return;
         if (targets.Count == 1) { if (open) OpenTarget(); return; }
-        int start = page ?? current / 50 * 50;
-        var menu = new ContextMenu { PlacementTarget = PageChoice, Placement = PlacementMode.Bottom };
-        void More(string label, int offset)
+        ++findVersion;
+        Preview.Visibility = Visibility.Hidden;
+        Chooser.Content = new TargetPicker(targets, current, open, index =>
         {
-            var item = new MenuItem { Header = label };
-            item.Click += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
-            {
-                if (IsVisible) ChooseTarget(open, offset);
-            }));
-            menu.Items.Add(item);
-        }
-        if (start > 0) More("上一页", start - 50);
-        for (int i = start; i < Math.Min(start + 50, targets.Count); ++i)
-        {
-            int index = i;
-            var block = new StackPanel { Width = 254 };
-            block.Children.Add(new TextBlock { Text = $"{i + 1}.   {targets.Names[i]}", TextTrimming = TextTrimming.CharacterEllipsis });
-            var context = targets.Files ? FileLabel.Trim(TargetList.Parent(targets.Values[i], targets.Names[i]), terms, 32, tail: true)
-                : targets.Values[i];
-            var sub = new TextBlock { Text = context, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
-            sub.SetResourceReference(ForegroundProperty, "Muted");
-            block.Children.Add(sub);
-            var item = new MenuItem { Header = block, InputGestureText = i == current ? "✓" : "", ToolTip = FileLabel.Tip(targets.Values[i]) };
-            item.Click += (_, _) => { Display(index); if (open) OpenTarget(); };
-            if (current == i || (current < start || current >= start + 50) && i == start)
-                menu.Opened += (_, _) => item.Focus();
-            menu.Items.Add(item);
-        }
-        if (start + 50 < targets.Count) More("下一页", start + 50);
-        menu.IsOpen = true;
+            Chooser.Visibility = Visibility.Collapsed;
+            Chooser.Content = null;
+            Preview.Visibility = Visibility.Visible;
+            if (index == null && cancel != null) { cancel(); return; }
+            if (index != null && index != current) Display(index.Value);
+            if (FindBar.IsVisible) FindBox.Focus();
+            else Body.Focus();
+            if (index != null && open) OpenTarget();
+        });
+        Chooser.Visibility = Visibility.Visible;
     }
 
     internal void OpenTarget()

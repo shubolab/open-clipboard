@@ -259,14 +259,17 @@ public sealed partial class CaptionBlock : TextBlock
         AppendMatches(row.Caption, row.Terms);
     }
 
-    private void AppendMatches(string text, string[] terms, bool secondary = false)
+    private void AppendMatches(string text, string[] terms, bool secondary = false) =>
+        HighlightText(this, text, terms, secondary);
+
+    internal static void HighlightText(TextBlock target, string text, string[] terms, bool secondary = false)
     {
         void Part(string label, bool highlighted = false)
         {
             var run = new Run(label);
             if (secondary && !highlighted) run.SetResourceReference(ForegroundProperty, "Secondary");
             if (highlighted) run.SetResourceReference(BackgroundProperty, "Highlight");
-            Inlines.Add(run);
+            target.Inlines.Add(run);
         }
         while (text.Length > 0)
         {

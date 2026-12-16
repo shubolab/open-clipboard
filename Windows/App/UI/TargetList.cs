@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using OpenClipboard.Core;
 
 namespace OpenClipboard.UI;
@@ -25,12 +27,40 @@ internal sealed class TargetList
         Names = Files ? Values.Select(FileName).ToArray() : links.Select(link =>
             link.Title.Length == 0 ? new Uri(link.Address).Host : link.Title).ToArray();
         if (links.Length > 0) captions = links.Select(link => link.Title).ToArray();
-        if (Count > 1 && terms.Length > 0)
-            Best = Enumerable.Range(0, Count)
-                .OrderByDescending(i => terms.Count(t => Results.Index(Values[i], t) >= 0 ||
-                    !Files && Results.Index(Names[i], t) >= 0))
-                .ThenByDescending(i => terms.Count(t => Results.Index(Names[i], t) >= 0)).First();
+        if (Count > 1 && terms.Length > 0) Best = MostRelevant(terms);
         if (Files && Count > 0) Folder = Parent(Path, Name);
+    }
+
+    // Prefer the most terms, then the most filename/title hits. Keeping
+    // the first tie preserves source order without allocating a sorted list.
+    private int MostRelevant(string[] terms)
+    {
+        int best = 0, bestTotal = 0, bestNames = 0;
+        for (int i = 0; i < Count; i++)
+        {
+            int names = 0, total = 0;
+            foreach (string term in terms)
+            {
+                if (Results.Index(Names[i], term) >= 0) { names++; total++; }
+                else if (Results.Index(Values[i], term) >= 0) total++;
+            }
+            if (names == terms.Length) return i;
+            if (total > bestTotal || total == bestTotal && names > bestNames)
+                (best, bestTotal, bestNames) = (i, total, names);
+        }
+        return best;
+    }
+
+    internal int[] Filter(string[] terms, CancellationToken token)
+    {
+        var result = new List<int>();
+        for (int i = 0; i < Count; ++i)
+        {
+            token.ThrowIfCancellationRequested();
+            if (terms.All(t => Results.Index(Values[i], t) >= 0 || !Files && Results.Index(Names[i], t) >= 0))
+                result.Add(i);
+        }
+        return result.ToArray();
     }
 
     public static string FileName(string path)

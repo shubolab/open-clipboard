@@ -30,6 +30,7 @@ public partial class MainWindow
 
     private void Back()
     {
+        if (Page.Content is DetailPage { Picker: { } picker }) { picker.Dismiss(); return; }
         if (Page.Content is DiagnosticsPage or GuidePage { FromSettings: true }) { Settings(); return; }
         if (Page.Content is ExcludedAppsPage apps)
         {

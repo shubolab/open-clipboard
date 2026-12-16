@@ -144,7 +144,7 @@ public partial class MainWindow
         if (targets.Count == 1) { OpenTarget(row, targets.Values[0], targets.Files); return; }
         Detail(row, false);
         if (Page.Content is DetailPage detail)
-            detail.Loaded += (_, _) => { if (Page.Content == detail) detail.ChooseTarget(open: true); };
+            detail.Loaded += (_, _) => { if (Page.Content == detail) detail.ChooseTarget(open: true, cancel: ShowHistory); };
     }
 
     internal async void OpenTarget(Row row, string value, bool file, Window? owner = null)

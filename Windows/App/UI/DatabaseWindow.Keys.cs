@@ -58,7 +58,7 @@ public partial class DatabaseWindow
         else if (ctrl && key == Key.M && SelectedOrMany()) { if (!e.IsRepeat) MembersClicked(sender, e); }
         else if (key == Key.C && (!ctrl || detail?.HasManualSelection != true) && panel.PasteKeys.Copy(Keyboard.Modifiers, out var plain))
         { if (!e.IsRepeat) Copy(plain); }
-        else if (ctrl && key == Key.O && detail?.CurrentTarget != null) { if (!e.IsRepeat) detail.OpenTarget(); }
+        else if (ctrl && key == Key.O && detail?.CurrentTarget != null) { if (!e.IsRepeat) detail.ChooseTarget(open: true); }
         else if (ctrl && key == Key.S && SelectedOrMany())
         {
             if (!e.IsRepeat)
