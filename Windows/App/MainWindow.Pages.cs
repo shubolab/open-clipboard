@@ -106,7 +106,7 @@ public partial class MainWindow
     internal async void Detail(Row? row, bool edit)
     {
         if (edit && row?.Clip.Kind == Kind.Image) { EditImage(row); return; }
-        if (edit && row != null && !row.Clip.Editable) return;
+        if (edit && row != null) { EditText(row); return; }
         var destination = ActiveGroup;
         var detail = new DetailPage(row, edit);
         if (row != null && !edit)
@@ -128,8 +128,7 @@ public partial class MainWindow
             detail.IsEnabled = false;
             bool ok = await Update(() =>
             {
-                if (row == null) history.Add(new Entry(Core.Clip.FromText(text, "Open Clipboard")), destination.Key);
-                else history.Edit(row.Clip.Id, text);
+                history.Add(new Entry(Core.Clip.FromText(text, "Open Clipboard")), destination.Key);
             }, first: true);
             detail.IsEnabled = true;
             if (!ok || Page.Content != detail) return;

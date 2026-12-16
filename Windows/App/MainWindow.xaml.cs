@@ -33,8 +33,8 @@ public partial class MainWindow : Window
     private Row? Selected => List.SelectedItem as Row;
     private long? SelectedId => Selected?.Clip.Id;
     private string Shortcut => desktop?.Shortcut ?? preferences.HotKey;
-    private bool CanPaste => target?.Available == true && preferences.AutoPaste;
-    private string TargetName => Row.DisplaySource(SystemClipboard.ProcessName(target?.Handle ?? IntPtr.Zero)) is { Length: > 0 } name ? name : "上一个应用";
+    private bool CanPaste => (editorTarget?.CanInsert == true || target?.Available == true) && preferences.AutoPaste;
+    private string TargetName => editorTarget != null ? "文本编辑器" : Row.DisplaySource(SystemClipboard.ProcessName(target?.Handle ?? IntPtr.Zero)) is { Length: > 0 } name ? name : "上一个应用";
     private Tray? tray;
     private Desktop? desktop;
     private IntPtr handle;
@@ -111,9 +111,8 @@ public partial class MainWindow : Window
             if (writing || menuOpen) return;
             IntPtr previous = Desktop.Foreground;
             if (previous == handle || previous == IntPtr.Zero || previous == target?.Handle && target.Available) return;
-            var next = Desktop.Destination.Capture(previous, handle);
-            if (next == null && target == null) return;
-            target = next;
+            if (editorTarget != null && new WindowInteropHelper(editorTarget).Handle == previous) return;
+            CaptureDestination(previous, true);
             UpdateStatus();
         };
         Activated += (_, _) => follow.Stop();
@@ -182,7 +181,7 @@ public partial class MainWindow : Window
             if (!Topmost || !followTarget || !IsVisible || exiting || menuOpen || previous == handle) return;
             if (handingOff) pending?.Cancel();
             if (target?.Handle == previous && target.Available && Desktop.Foreground != previous) return;
-            target = Desktop.Destination.Capture(previous, handle);
+            CaptureDestination(previous, true);
             UpdateStatus();
         };
         return desktop;
@@ -265,7 +264,7 @@ public partial class MainWindow : Window
         var previous = Desktop.Foreground;
         followTarget = rememberTarget;
         if (!rememberTarget || !Topmost || previous != handle)
-            target = rememberTarget ? Desktop.Destination.Capture(previous, handle) : null;
+            CaptureDestination(previous, rememberTarget);
         bool resuming = !IsVisible;
         bool changing = standalone == transient;
         switchingMode = true;
@@ -313,6 +312,7 @@ public partial class MainWindow : Window
         countedItems = null;
         pending?.Cancel();
         target = null;
+        editorTarget = null;
         followTarget = false;
         mouseDownId = null;
         doubleSelection = null;
@@ -338,7 +338,7 @@ public partial class MainWindow : Window
         }
     }
 
-    internal void Exit()
+    internal async void Exit()
     {
         if (markup != null)
         {
@@ -347,7 +347,15 @@ public partial class MainWindow : Window
             if (editor.IsVisible) return;
         }
         if (TransferHost.Content is TransferSheet sheet) { sheet.RequestCancel(); return; }
-        if (!MayDiscard()) return;
+        if (requestingExit || !MayDiscard()) return;
+        requestingExit = true;
+        try
+        {
+            ++opening;
+            foreach (var draft in editors.ToArray())
+                if (!await draft.RequestClose()) return;
+        }
+        finally { requestingExit = false; }
         exiting = true;
         Application.Current.Shutdown();
     }

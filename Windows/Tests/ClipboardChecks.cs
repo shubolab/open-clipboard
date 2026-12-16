@@ -560,9 +560,28 @@ internal static partial class Program
             Pick("CopyOriginal", true);
             Switch(false);
             panel.ShowHistory();
-            panel.Detail(row, true);
-            ((UI.DetailPage)panel.Page.Content).Submit();
-            Check(panel.Page.Content == null && history.Get(row.Clip.Id).Item.HasFormatting, "unchanged edit retains formatting");
+            var edit = panel.CreateTextEditor(row.Clip, StyledText.Read(history.Get(row.Clip.Id)));
+            edit.Left = edit.Top = -24000;
+            edit.ShowActivated = edit.ShowInTaskbar = false;
+            edit.Show();
+            Pump();
+            edit.Layout.Select(edit.Editor, 10, 6);
+            var copied = edit.Copy(false);
+            WaitFor(() => copied.IsCompleted && Clipboard.GetText() == "Chrome", "copy a rich selection");
+            Check(Clipboard.ContainsData(DataFormats.Html) && Clipboard.ContainsData(DataFormats.Rtf), "inline copy renders HTML and RTF");
+            var partial = io.Run(() => SystemClipboard.ReadDraft(SystemClipboard.Sequence, true)).Result;
+            Check(partial.Text == "Chrome" && partial.Pieces.Single().Style.Bold, "bounded draft reader preserves styles");
+            var simple = io.Run(() => SystemClipboard.ReadDraft(SystemClipboard.Sequence, false)).Result;
+            Check(simple.Text == "Chrome" && !simple.Styled, "plain draft reader ignores styles");
+            edit.Layout.Select(edit.Editor, 0, 4);
+            var paste = edit.Paste(false);
+            WaitFor(() => paste.IsCompleted && edit.ContentValue.Text == "Chrome from Chrome", "native paste replaces draft selection");
+            edit.Editor.Undo();
+            Check(!edit.Dirty, "unchanged after native paste undo");
+            var submitted = edit.Save();
+            WaitFor(() => submitted.IsCompleted && submitted.Result && !edit.IsVisible, "unchanged editor closes");
+            Check(panel.Page.Content == null && history.Get(row.Clip.Id).Attachment!.SequenceEqual(formatted.Attachment!),
+                "unchanged edit retains exact original formatting");
             panel.HandleAction("Delete", row);
             WaitFor(() => panel.List.Items.Count == 4, "clean up test record");
         }

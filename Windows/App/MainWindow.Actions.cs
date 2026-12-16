@@ -123,6 +123,8 @@ public partial class MainWindow
         var cancellation = pending = new CancellationTokenSource();
         var token = cancellation.Token;
         bool automatic = preferences.AutoPaste;
+        var draft = !direct && !copyOnly && destination == null ? editorTarget : null;
+        int revisionAtOpen = editorRevision;
         bool Cancelled() => token.IsCancellationRequested || interrupted?.Invoke() == true;
         bool wrote = false, pasted = false;
         writing = true;
@@ -141,7 +143,20 @@ public partial class MainWindow
             if (exiting) return;
             ApplySnapshot(result.Items, groups);
             if (token.IsCancellationRequested) return;
-            if (!copyOnly && (destination != null || !Topmost))
+            if (draft != null)
+            {
+                handingOff = true;
+                var insert = ReturnToEditor(draft, revisionAtOpen, result.written, automatic);
+                if (!Topmost)
+                {
+                    pending = null;
+                    Dismiss(ids);
+                    pending = cancellation;
+                }
+                pasted = await insert;
+                if (!exiting && IsVisible) Refresh(ids[0], ids);
+            }
+            else if (!copyOnly && (destination != null || !Topmost))
             {
                 // Hand off while the panel still has permission to return focus.
                 // Detach only for our own Hide. Reopening cancels pending input.
@@ -546,7 +561,7 @@ public partial class MainWindow
         else if (ctrl && key == Key.F || bare && key == Key.OemQuestion && !Search.IsFocused)
         { CancelSelection(); pending?.Cancel(); Search.Focus(); Search.SelectAll(); }
         else if (ctrl && key == Key.OemComma) Settings();
-        else if (ctrl && key == Key.N) Detail(null, true);
+        else if (ctrl && key == Key.N) { if (!e.IsRepeat) EditText(null); }
         else if (ctrl && key == Key.D) { if (!e.IsRepeat) ShowDatabase(ActiveGroup.Key); }
         else if (ctrlShift && key == Key.I) { if (!e.IsRepeat) ShowInspector(); }
         else if (ctrl && key == Key.I) { if (!e.IsRepeat) _ = ImportText(this, ActiveGroup); }
@@ -598,7 +613,7 @@ public partial class MainWindow
         else if (ctrlShift && key == Key.P && Selected != null && !Multiple) { if (!e.IsRepeat) HandleAction("Detach", Selected); }
         else if (ctrl && key == Key.P && Selected != null && !e.IsRepeat) HandleAction("Pin", Selected);
         else if (ctrl && key == Key.T && Selected != null) HandleAction("Title", Selected);
-        else if (ctrl && key == Key.E && Selected != null) HandleAction("Edit", Selected);
+        else if (ctrl && key == Key.E && Selected != null) { if (!e.IsRepeat) HandleAction("Edit", Selected); }
         else if (bare && key == Key.Delete && !e.IsRepeat && Selected != null && (!Search.IsFocused || Search.Text.Length == 0))
             HandleAction("Delete", Selected);
         else return;

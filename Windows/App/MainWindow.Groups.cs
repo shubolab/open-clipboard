@@ -95,7 +95,9 @@ public partial class MainWindow
     private void NewMenu()
     {
         var menu = new ContextMenu { PlacementTarget = NewButton, Placement = PlacementMode.Bottom };
-        Command(menu, "新建文本", () => Detail(null, true), "Ctrl+N");
+        Command(menu, "新建文本", () => EditText(null), "Ctrl+N");
+        Command(menu, "新建富文本", () => EditText(null, rich: true));
+        Command(menu, "在面板内速记", () => Detail(null, true));
         Command(menu, "新建普通分组", () => EditGroup(null, false), "Ctrl+Shift+N");
         Command(menu, "新建智能分组", () => EditGroup(null, true));
         Command(menu, "逐行导入文本…", async () => await ImportText(this, ActiveGroup), "Ctrl+I");
@@ -143,7 +145,7 @@ public partial class MainWindow
                 {
                     if (await Update(() => history.SetOrder(group.Key, []))) Notice("已按时间排序");
                 });
-            Command(menu, "在此新建文本", () => { ChangeFilter(group.Key); Detail(null, true); });
+            Command(menu, "在此新建文本", () => { ChangeFilter(group.Key); EditText(null); });
             Command(menu, "逐行导入到此分组…", async () => await ImportText(this, group));
             Command(menu, "导出分组为 PasteNow 格式…", async () => await ExportPortable(this, group));
         }

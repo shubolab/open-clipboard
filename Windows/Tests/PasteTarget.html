@@ -86,7 +86,9 @@
         $('trace').textContent = '格式 ' + formats + ' · 焦点 ' + document.activeElement.id +
           ' · 剪贴板 ' + raw.split('\n').length + ' 行 · 输入框 ' + value.split(/\r\n|\r|\n/).length + ' 行' +
           ' · ' + (exact ? '逐字一致' : '请复核目标格式') +
-          ' · 加粗 ' + (id === 'rich' && !!$('rich').querySelector('b,strong,[style*="font-weight: 700"],[style*="font-weight: bold"]'));
+          ' · 加粗 ' + (id === 'rich' && !!$('rich').querySelector('b,strong,[style*="font-weight: 700"],[style*="font-weight: bold"]')) +
+          ' · 斜体 ' + (id === 'rich' && !!$('rich').querySelector('i,em,[style*="font-style: italic"]')) +
+          ' · 下划线 ' + (id === 'rich' && !!$('rich').querySelector('u,[style*="underline"]'));
       });
     });
   }

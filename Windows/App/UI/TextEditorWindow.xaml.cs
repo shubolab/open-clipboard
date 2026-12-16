@@ -1,0 +1,310 @@
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using OpenClipboard.Core;
+using OpenClipboard.Platform;
+
+namespace OpenClipboard.UI;
+
+public partial class TextEditorWindow : Window
+{
+    private readonly MainWindow panel;
+    private readonly Clip? source;
+    private readonly string? destination;
+    private readonly StyledText initial;
+    private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromMilliseconds(155) };
+    private readonly CancellationTokenSource lifetime = new();
+    private TaskCompletionSource<bool>? closing;
+    private RichFlow.Layout? layout;
+    private bool rich, closed, approved, changed, restoring, transferring;
+    private int zoom = 100, plainSize = 12;
+    internal bool Saving { get; private set; }
+    internal bool Rich => rich;
+    internal bool CanInsert => !closed && !Saving && !transferring && IsVisible && Workspace.IsEnabled &&
+        !Query.IsKeyboardFocusWithin && !Replacement.IsKeyboardFocusWithin;
+    internal int Revision { get; private set; }
+    internal long? ItemId => source?.Id;
+    internal RichFlow.Layout Layout => layout ??= new RichFlow.Layout(Editor);
+    internal StyledText ContentValue => rich ? Layout.Value : StyledText.Plain(Layout.Value.Text);
+    internal bool Dirty => changed && (!ContentValue.SameAs(initial) || !rich && source?.HasFormatting == true);
+    private bool ClosedOrBusy => closed || Saving || transferring || !Workspace.IsEnabled;
+
+    internal TextEditorWindow(MainWindow panel, Clip? source, StyledText content, bool useStyles, ClipGroup? group, bool demo)
+    {
+        this.panel = panel;
+        this.source = source;
+        destination = group?.CanAdd == true ? group.Key : null;
+        rich = useStyles || source?.HasFormatting == true;
+        InitializeComponent();
+        Heading.Text = source == null ? "新建文本" : "编辑文本";
+        Title = Heading.Text + (source == null ? "" : " #" + source.Id) + " · Open Clipboard";
+        Subtitle.Text = (demo ? "示例空间  ·  " : "") + (source != null
+            ? "#" + source.Id + "  ·  " + (source.Title.Length != 0 ? source.Title : Row.DisplaySource(source.Source))
+            : "保存到  ·  " + (group?.CanAdd == true ? group.Name : "全部"));
+        Subtitle.ToolTip = Subtitle.Text;
+        initial = content.WindowsLines();
+        RichFlow.Show(Editor, initial);
+        Editor.CaretPosition = Editor.Document.ContentEnd.GetInsertionPosition(LogicalDirection.Backward);
+        Editor.TextChanged += Edited;
+        Editor.SelectionChanged += (_, _) =>
+        {
+            ++Revision;
+            if (!restoring) UpdateTools();
+        };
+        WireClipboard();
+        SizeChanged += (_, _) =>
+        {
+            bool stacked = ActualWidth < 630;
+            FamilyRule.Visibility = stacked ? Visibility.Collapsed : Visibility.Visible;
+            Family.MaxWidth = stacked ? 82 : 90;
+            Tools.MaxWidth = Math.Max(340, ActualWidth - 114);
+        };
+        StateChanged += (_, _) => SizeIcon.Kind = WindowState == WindowState.Maximized ? "Restore" : "Maximize";
+        Closing += OnClosing;
+        Closed += (_, _) =>
+        {
+            closed = true;
+            refresh.Stop();
+            lifetime.Cancel();
+            lifetime.Dispose();
+            closing?.TrySetResult(true);
+        };
+        refresh.Tick += (_, _) => UpdateStatus();
+        Loaded += (_, _) =>
+        {
+            Editor.Focus();
+            Editor.ScrollToHome();
+            if (source?.HasFormatting == true && !initial.Styled)
+                Notice("这条记录的格式无法预览。修改后将只保留文字，直接关闭可保留原始格式。");
+        };
+        SetMode(rich);
+        UpdateStatus();
+        SetZoom(100);
+    }
+
+    private void Edited(object sender, TextChangedEventArgs e)
+    {
+        layout = null;
+        ++Revision;
+        changed = true;
+        if (Message.IsVisible) Message.Visibility = Visibility.Collapsed;
+        if (!rich && e.UndoAction == UndoAction.Undo && !restoring)
+        {
+            try { if (Layout.Value.Styled) SetMode(true); }
+            catch (InvalidDataException) { }
+        }
+        Modified.Visibility = Visibility.Visible;
+        refresh.Stop();
+        refresh.Start();
+        UpdateTools();
+    }
+
+    private void UpdateStatus()
+    {
+        refresh.Stop();
+        if (closed) return;
+        try
+        {
+            var text = Layout.Value.Text;
+            bool dirty = Dirty;
+            Modified.Visibility = dirty ? Visibility.Visible : Visibility.Collapsed;
+            Hint.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            Status.Text = (rich ? "富文本" : "纯文本") + $"   ·   {text.Length:N0} 字符" +
+                (dirty ? "   ·   未保存" : "   ·   Ctrl + S 保存");
+            Commit.IsEnabled = !string.IsNullOrWhiteSpace(text);
+            if (FindBar.IsVisible) CountMatches(text);
+        }
+        catch (InvalidDataException error) { Notice(error.Message); Commit.IsEnabled = false; }
+        UpdateTools();
+    }
+
+    private void Notice(string text, bool offerCopy = false)
+    {
+        Feedback.Text = text;
+        SaveCopy.Visibility = offerCopy && source != null ? Visibility.Visible : Visibility.Collapsed;
+        Message.Visibility = Visibility.Visible;
+    }
+
+    internal void SetMode(bool value)
+    {
+        if (rich && !value)
+        {
+            // One native undo unit restores the styling and the selection.
+            using (Editor.DeclareChangeBlock())
+                new TextRange(Editor.Document.ContentStart, Editor.Document.ContentEnd).ClearAllProperties();
+            if (source?.HasFormatting == true) changed = true;
+        }
+        rich = value;
+        Editor.FontSize = (rich ? 12 : plainSize) * 4.0 / 3;
+        Editor.Document.FontSize = Editor.FontSize;
+        Mode.Content = rich ? "使用纯文本" : "使用富文本";
+        Mode.ToolTip = rich ? "移除全部文字样式  ·  Ctrl+Z 可撤销" : "启用字体、字号、颜色和文字样式";
+        Tools.Visibility = rich ? Visibility.Visible : Visibility.Collapsed;
+        PlainTools.Visibility = rich ? Visibility.Collapsed : Visibility.Visible;
+        layout = null;
+        UpdateStatus();
+    }
+
+    private void ChangeMode(object sender, RoutedEventArgs e) { Editor.Focus(); SetMode(!rich); }
+    private void SaveClicked(object sender, RoutedEventArgs e) => _ = Save();
+    private void SaveCopyClicked(object sender, RoutedEventArgs e) => _ = Save(true);
+
+    internal async Task<bool> Save(bool copy = false)
+    {
+        if (closed || Saving || transferring) return false;
+        Prompt.Visibility = Visibility.Collapsed;
+        bool saved = false;
+        try
+        {
+            if (!copy && source != null && !Dirty) { saved = true; return true; }
+            var draft = ContentValue;
+            if (string.IsNullOrWhiteSpace(draft.Text)) throw new InvalidDataException("请输入要保存的内容。");
+            Saving = true;
+            Workspace.IsEnabled = false;
+            Status.Text = "正在保存…";
+            await panel.SaveDraft(copy ? null : source, draft, copy ? null : destination);
+            saved = true;
+            return true;
+        }
+        catch (Exception error)
+        {
+            Notice(MainWindow.FailureMessage(error), true);
+            return false;
+        }
+        finally
+        {
+            Saving = false;
+            if (saved) Finish();
+            else
+            {
+                Resume();
+                UpdateStatus();
+            }
+        }
+    }
+
+    private void OnClosing(object? sender, CancelEventArgs e)
+    {
+        if (approved || Dispatcher.HasShutdownStarted) return;
+        if (!Saving && !transferring)
+        {
+            try { if (!Dirty) return; }
+            catch (InvalidDataException) { }
+        }
+        e.Cancel = true;
+        if (Saving || transferring) return;
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        Workspace.IsEnabled = false;
+        Prompt.Visibility = Visibility.Visible;
+        Stay.Focus();
+    }
+
+    // An app exit visits each open draft, including saves already in flight.
+    // Completing a save closes this window. Cancel or failure aborts the exit.
+    internal Task<bool> RequestClose()
+    {
+        if (closed) return Task.FromResult(true);
+        if (transferring) { Activate(); return Task.FromResult(false); }
+        if (closing != null) return closing.Task;
+        var request = closing = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Close();
+        return request.Task;
+    }
+
+    private void Resume()
+    {
+        Prompt.Visibility = Visibility.Collapsed;
+        Workspace.IsEnabled = true;
+        Editor.Focus();
+        closing?.TrySetResult(false);
+        closing = null;
+    }
+
+    private void Finish()
+    {
+        approved = true;
+        Close();
+    }
+
+    private void StayClicked(object sender, RoutedEventArgs e) => Resume();
+    private void DiscardClicked(object sender, RoutedEventArgs e) => Finish();
+    private void MinimizeClicked(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void MaximizeClicked(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    private void CloseClicked(object sender, RoutedEventArgs e) => Close();
+    private void UndoClicked(object sender, RoutedEventArgs e) { Editor.Focus(); if (Editor.CanUndo) Editor.Undo(); }
+    private void RedoClicked(object sender, RoutedEventArgs e) { Editor.Focus(); if (Editor.CanRedo) Editor.Redo(); }
+
+    private void SetZoom(int percent)
+    {
+        zoom = Math.Max(25, Math.Min(400, percent));
+        Scale.Content = zoom + "%";
+        Editor.LayoutTransform = new ScaleTransform(zoom / 100.0, zoom / 100.0);
+    }
+
+    private void ZoomOut(object sender, RoutedEventArgs e) => SetZoom(zoom - 25);
+    private void ZoomIn(object sender, RoutedEventArgs e) => SetZoom(zoom + 25);
+    private void ResetZoom(object sender, RoutedEventArgs e)
+    {
+        SetZoom(100);
+        plainSize = 12;
+        if (!rich) Editor.Document.FontSize = Editor.FontSize = 16;
+    }
+
+    private void OnKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var mods = Keyboard.Modifiers;
+        bool ctrl = mods == ModifierKeys.Control, shift = mods == ModifierKeys.Shift;
+        bool both = mods == (ModifierKeys.Control | ModifierKeys.Shift);
+        if (Prompt.IsVisible)
+        {
+            if (key == Key.Escape) { Resume(); e.Handled = true; }
+            else if (key == Key.S && ctrl) { if (!e.IsRepeat) _ = Save(); e.Handled = true; }
+            return;
+        }
+        if (Saving) { e.Handled = true; return; }
+        if (ctrl && key is Key.S or Key.Enter || both && key == Key.S)
+        { if (!e.IsRepeat) _ = Save(both); }
+        else if (key == Key.Escape && FindBar.IsVisible) EndFind(this, e);
+        else if (key == Key.Escape || key == Key.W && ctrl) { if (!e.IsRepeat) Close(); }
+        else if (ctrl && key is Key.F or Key.H) OpenFind(key == Key.H);
+        else if ((key == Key.F3 && (mods == ModifierKeys.None || shift)) || (ctrl || both) && key == Key.G ||
+                 key == Key.Enter && Query.IsKeyboardFocusWithin && (mods == ModifierKeys.None || shift)) Find(shift || both);
+        else if (key == Key.Enter && Replacement.IsKeyboardFocusWithin) Replace(false);
+        else if (Query.IsKeyboardFocusWithin || Replacement.IsKeyboardFocusWithin) return;
+        else if (ctrl && key is Key.D0 or Key.NumPad0) ResetZoom(this, e);
+        else if ((ctrl || both) && key is Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract)
+            ChangeSize(key is Key.OemPlus or Key.Add ? 1 : -1);
+        else if (ctrl && key is Key.B or Key.I or Key.U)
+        {
+            if (!e.IsRepeat)
+            {
+                if (!rich) SetMode(true);
+                Toggle(key == Key.B ? "bold" : key == Key.I ? "italic" : "under");
+            }
+        }
+        else if (both && key == Key.V) { if (!e.IsRepeat) _ = Paste(true); }
+        else if (ctrl && key == Key.V || shift && key == Key.Insert) { if (!e.IsRepeat) _ = Paste(false); }
+        else if (ctrl && key is Key.X or Key.C && !Editor.Selection.IsEmpty) { if (!e.IsRepeat) _ = Copy(key == Key.X); }
+        else if (ctrl && key == Key.Z && Editor.CanUndo) Editor.Undo();
+        else if ((ctrl && key == Key.Y || both && key == Key.Z) && Editor.CanRedo) Editor.Redo();
+        else if (both && key is Key.L or Key.N or Key.OemComma or Key.OemPeriod ||
+                 ctrl && key is Key.L or Key.E or Key.R or Key.J or Key.OemOpenBrackets or Key.OemCloseBrackets)
+        {
+            // Block WPF's paragraph/list commands: this editor stores text runs.
+        }
+        else return;
+        e.Handled = true;
+    }
+}

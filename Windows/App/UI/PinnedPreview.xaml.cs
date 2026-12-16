@@ -30,6 +30,7 @@ public partial class PinnedPreview : Window
         Detail = new DetailPage(row, false, from);
         Detail.BindStyles(panel, row);
         if (row.Clip.Kind == Kind.Image) Detail.EditRequested += () => panel.EditImage(this.row, this);
+        else if (row.Clip.Editable) Detail.EditRequested += () => panel.EditText(this.row, this);
         else Detail.Edit.Visibility = Visibility.Collapsed;
         Detail.TakeRequested += (plain, _) => Copy(plain);
         Detail.ConvertRequested += format => Copy(true, format);

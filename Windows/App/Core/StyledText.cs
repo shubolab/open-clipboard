@@ -71,6 +71,38 @@ internal sealed partial class StyledText
         return result.Build();
     }
 
+    // Replace against the original string once. A match may cross several
+    // runs. Its first character supplies the style for the replacement.
+    internal (StyledText Value, int Count) ReplaceAll(string find, string replacement)
+    {
+        if (find.Length == 0 || find == replacement) return (this, 0);
+        var output = new Builder();
+        int pos = 0, run = 0, start = 0, hits = 0;
+        void Advance(int end, bool include)
+        {
+            while (pos < end)
+            {
+                var piece = Pieces[run];
+                int next = Math.Min(end, start + piece.Text.Length);
+                if (include) output.Add(piece.Text.Substring(pos - start, next - pos), piece.Style);
+                pos = next;
+                if (pos == start + piece.Text.Length) { run++; start = pos; }
+            }
+        }
+        while (pos < Text.Length)
+        {
+            int index = Text.IndexOf(find, pos, StringComparison.Ordinal);
+            if (index < 0) break;
+            Advance(index, true);
+            output.Add(replacement, Pieces[run].Style);
+            ++hits;
+            Advance(index + find.Length, false);
+        }
+        if (hits == 0) return (this, 0);
+        Advance(Text.Length, true);
+        return (output.Build(), hits);
+    }
+
     internal StyledText WindowsLines()
     {
         var result = new Builder();
