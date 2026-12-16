@@ -13,9 +13,10 @@ internal sealed class Tray : IDisposable
     private readonly ToolStripMenuItem show = new("打开历史");
     private readonly ToolStripMenuItem pause = new("暂停记录");
     private readonly ToolStripMenuItem clear = new("清空当前剪贴板…");
+    private readonly ToolStripMenuItem inspect = new("剪贴板查看器");
 
     public Tray(Dispatcher dispatcher, Action open, Action standalone, Action toggle, Action settings, Action record,
-        Action saveCurrent, Action clearCurrent, Action database, Action exit)
+        Action saveCurrent, Action clearCurrent, Action database, Action inspector, Action exit)
     {
         icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         show.Click += (_, _) => dispatcher.BeginInvoke(open);
@@ -24,6 +25,8 @@ internal sealed class Tray : IDisposable
         menu.Items.Add(show);
         menu.Items.Add("打开独立窗口", null, (_, _) => dispatcher.BeginInvoke(standalone));
         menu.Items.Add("数据库视图", null, (_, _) => dispatcher.BeginInvoke(database));
+        inspect.Click += (_, _) => dispatcher.BeginInvoke(inspector);
+        menu.Items.Add(inspect);
         menu.Items.Add("保存当前剪贴板", null, (_, _) => dispatcher.BeginInvoke(saveCurrent));
         clear.Click += (_, _) => dispatcher.BeginInvoke(clearCurrent);
         menu.Items.Add(clear);
@@ -39,11 +42,12 @@ internal sealed class Tray : IDisposable
         };
     }
 
-    public void Update(string shortcut, bool paused, string pauseKey, string clearKey)
+    public void Update(string shortcut, bool paused, string pauseKey, string clearKey, string inspectKey)
     {
         show.ShortcutKeyDisplayString = shortcut;
         pause.ShortcutKeyDisplayString = pauseKey;
         clear.ShortcutKeyDisplayString = clearKey;
+        inspect.ShortcutKeyDisplayString = inspectKey;
         pause.Text = paused ? "继续记录" : "暂停记录";
         tray.Text = "Open Clipboard" + (paused ? " · 已暂停" : " · " + shortcut);
     }

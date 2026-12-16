@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using OpenClipboard.Core;
@@ -59,6 +60,33 @@ internal static class PanelPlacement
     {
         var monitor = MonitorFromPoint(new Point(area.Left, area.Top), 2);
         return GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1;
+    }
+
+    public static WindowLayout InspectorFrame(IntPtr hwnd, WindowLayout layout)
+    {
+        if (!GetWindowRect(hwnd, out var rect)) return layout;
+        var screen = Screen.FromHandle(hwnd);
+        var area = screen.WorkingArea;
+        double scale = Scale(area);
+        return layout.WithInspector(screen.DeviceName, (rect.Left - area.Left) / scale, (rect.Top - area.Top) / scale,
+            (rect.Right - rect.Left) / scale, (rect.Bottom - rect.Top) / scale);
+    }
+
+    public static void PlaceInspector(IntPtr hwnd, WindowLayout layout)
+    {
+        var saved = Screen.AllScreens.FirstOrDefault(s => s.DeviceName == layout.InspectorDevice);
+        var area = (saved ?? Screen.FromPoint(Cursor.Position)).WorkingArea;
+        double scale = Scale(area);
+        int Pixels(double value) => (int)Math.Round(value * scale);
+        var bounds = layout.InspectorBounds;
+        var size = new Size(Pixels(bounds?.Width ?? 1000), Pixels(bounds?.Height ?? 622));
+        var rect = Calculate(area, size, Point.Empty, false);
+        if (saved != null && bounds is { } frame)
+        {
+            rect.X = Math.Max(area.Left + Gap, Math.Min(area.Left + Pixels(frame.X), area.Right - rect.Width - Gap));
+            rect.Y = Math.Max(area.Top + Gap, Math.Min(area.Top + Pixels(frame.Y), area.Bottom - rect.Height - Gap));
+        }
+        SetWindowPos(hwnd, IntPtr.Zero, rect.X, rect.Y, rect.Width, rect.Height, 0x14);
     }
 
     public static void PlacePreview(IntPtr window, IntPtr origin, WindowLayout layout, int index)

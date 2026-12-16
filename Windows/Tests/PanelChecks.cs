@@ -80,6 +80,7 @@ internal static partial class Program
         Check(panel.List.Items.Count == 8, "sample count");
         CheckSidebar(panel, history, worker, Render);
         CheckTransfer(panel, Render);
+        CheckInspectorWindow(panel, history, screenshots);
         var first = (Row)panel.List.Items[0];
         Check(first.Clip.Pinned, "pinned sample");
         panel.MoveSelection(1, true);

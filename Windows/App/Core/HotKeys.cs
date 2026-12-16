@@ -6,7 +6,7 @@ using System.Windows.Input;
 namespace OpenClipboard.Core;
 
 internal enum NumberModifier { Alt, Control, ControlAlt }
-internal enum GlobalAction { History, Plain, Pause, Pointer, ClearClipboard, ClearHistory }
+internal enum GlobalAction { History, Plain, Pause, Pointer, ClearClipboard, ClearHistory, Inspector }
 
 // WPF ModifierKeys and the Win32 MOD_* flags have the same low four bits.
 // Persist canonical names, never a localized keyboard name or WPF enum number.
@@ -15,7 +15,7 @@ internal static class HotKeys
     public const string Default = "Ctrl + Alt + V";
     public static readonly string[] Options = [Default, "Ctrl + Alt + C", "Ctrl + Alt + Space", "Alt + Shift + V"];
     public static readonly GlobalAction[] Actions = [GlobalAction.History, GlobalAction.Plain, GlobalAction.Pause, GlobalAction.Pointer,
-        GlobalAction.ClearClipboard, GlobalAction.ClearHistory];
+        GlobalAction.ClearClipboard, GlobalAction.ClearHistory, GlobalAction.Inspector];
     private const ModifierKeys CtrlAlt = ModifierKeys.Control | ModifierKeys.Alt;
     private const ModifierKeys AllMods = CtrlAlt | ModifierKeys.Shift;
     private const ModifierKeys CtrlShift = ModifierKeys.Control | ModifierKeys.Shift;
@@ -28,6 +28,7 @@ internal static class HotKeys
         GlobalAction.Pause => "暂停或继续记录",
         GlobalAction.Pointer => "在鼠标旁显示",
         GlobalAction.ClearClipboard => "清空当前剪贴板",
+        GlobalAction.Inspector => "打开剪贴板查看器",
         _ => "清空普通历史"
     };
 
@@ -38,6 +39,7 @@ internal static class HotKeys
         GlobalAction.Pause => p.PauseKey,
         GlobalAction.Pointer => p.PointerKey,
         GlobalAction.ClearClipboard => p.ClearClipboardKey,
+        GlobalAction.Inspector => p.InspectorKey,
         _ => p.ClearHistoryKey
     };
 
@@ -51,6 +53,7 @@ internal static class HotKeys
             case GlobalAction.Pointer: p.PointerKey = key; break;
             case GlobalAction.ClearClipboard: p.ClearClipboardKey = key; break;
             case GlobalAction.ClearHistory: p.ClearHistoryKey = key; break;
+            case GlobalAction.Inspector: p.InspectorKey = key; break;
         }
     }
 

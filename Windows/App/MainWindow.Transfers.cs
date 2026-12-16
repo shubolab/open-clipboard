@@ -62,6 +62,7 @@ public partial class MainWindow
             if (dialog.ShowDialog(owner) != true || exiting) return null;
             var sheet = new TransferSheet(dialog.Title, dialog.FileName, icon,
                 token => prepare(dialog.FileName, token));
+            if (owner is InspectorWindow viewer) return await Present(viewer.Workspace, viewer.TransferHost, sheet);
             return owner is DatabaseWindow data
                 ? await Present(data.Workspace, data.TransferHost, sheet)
                 : await Present(Workspace, TransferHost, sheet);

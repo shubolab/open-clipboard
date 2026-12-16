@@ -164,7 +164,7 @@ public partial class MainWindow : Window
         };
         tray = new Tray(Dispatcher, () => Open(fromTray: true), () => Open(), () => Toggle(false),
             () => { Open(); if (!inEditor) Settings(); }, TogglePause,
-            SaveCurrent, () => ConfirmClear(true), () => ShowDatabase(), Exit);
+            SaveCurrent, () => ConfirmClear(true), () => ShowDatabase(), () => ShowInspector(), Exit);
         UpdateStatus();
     }
 
@@ -193,6 +193,7 @@ public partial class MainWindow : Window
         exiting = true;
         foreach (var preview in previews.Values.ToArray()) preview.Close();
         database?.Stop();
+        inspector?.Stop();
         pending?.Cancel();
         searchToken?.Cancel();
         countWork?.Cancel();
@@ -233,6 +234,7 @@ public partial class MainWindow : Window
             case GlobalAction.Pointer: Open(true, forcePointer: true); break;
             case GlobalAction.ClearClipboard: ConfirmClear(true); break;
             case GlobalAction.ClearHistory: ConfirmClear(false); break;
+            case GlobalAction.Inspector: ShowInspector(); break;
         }
     }
 
@@ -251,7 +253,13 @@ public partial class MainWindow : Window
     internal void Open(bool rememberTarget = false, bool fromTray = false, bool forcePointer = false)
     {
         if (exiting || ActivateEditor()) return;
-        if (choosingFile) { if (TransferHost.Content != null) Activate(); else database?.ActivateTransfer(); return; }
+        if (choosingFile)
+        {
+            if (TransferHost.Content != null) Activate();
+            else if (inspector?.TransferHost.Content != null) inspector.Activate();
+            else database?.ActivateTransfer();
+            return;
+        }
         pending?.Cancel();
         transient = rememberTarget || fromTray;
         var previous = Desktop.Foreground;
@@ -298,6 +306,7 @@ public partial class MainWindow : Window
     private void Dismiss(long[]? confirmed = null)
     {
         if (TransferHost.Content is TransferSheet sheet) { sheet.RequestCancel(); return; }
+        if (inspector?.TransferHost.Content is TransferSheet raw) { raw.RequestCancel(); return; }
         if (!MayDiscard()) return;
         if (IsVisible) RememberView(confirmed);
         countWork?.Cancel();
@@ -349,7 +358,8 @@ public partial class MainWindow : Window
         RecordDot.SetResourceReference(ShapeFill, preferences.Paused ? "Amber" : "Success");
         RecordStatus.Text = preferences.Paused ? "已暂停" : "记录中";
         RecordButton.ToolTip = preferences.Paused ? "继续记录剪贴板" : "暂停记录剪贴板";
-        tray?.Update(Shortcut, preferences.Paused, ActiveBinding(GlobalAction.Pause), ActiveBinding(GlobalAction.ClearClipboard));
+        tray?.Update(Shortcut, preferences.Paused, ActiveBinding(GlobalAction.Pause), ActiveBinding(GlobalAction.ClearClipboard),
+            ActiveBinding(GlobalAction.Inspector));
         if (Page.Content is SettingsPage settings) settings.Sync(preferences);
         if (Page.Content is ShortcutPage shortcuts) shortcuts.Sync(preferences);
         if (Page.Content is PrivacyPage rules) rules.Sync(preferences);

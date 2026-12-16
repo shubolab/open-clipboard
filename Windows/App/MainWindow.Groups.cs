@@ -103,6 +103,7 @@ public partial class MainWindow
         menu.Items.Add(new Separator());
         Command(menu, "查找分组…", () => PickGroup(), "Ctrl+J");
         Command(menu, "数据库视图", () => ShowDatabase(ActiveGroup.Key), "Ctrl+D");
+        Command(menu, "剪贴板查看器", () => ShowInspector(), "Ctrl+Shift+I");
         if (ClipGroup.Defaults().Any(d => groups.All(g => g.Key != d.Key)))
             Command(menu, "恢复缺少的默认分组", async () =>
             {

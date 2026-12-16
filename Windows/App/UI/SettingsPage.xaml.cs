@@ -190,6 +190,7 @@ public partial class SettingsPage : UserControl
     private void ClearClicked(object sender, RoutedEventArgs e) => panel.ConfirmClear(false);
     private async void BackupClicked(object sender, RoutedEventArgs e) => await panel.ExportArchive(panel);
     private void DatabaseClicked(object sender, RoutedEventArgs e) => panel.ShowDatabase();
+    private void InspectClicked(object sender, RoutedEventArgs e) => panel.ShowInspector();
     private void RefreshClicked(object sender, RoutedEventArgs e) => panel.InspectStorage(this);
     private void LocateClicked(object sender, RoutedEventArgs e) => panel.LocateStore();
     private void ResetClicked(object sender, RoutedEventArgs e) => panel.ResetStore(this);

@@ -41,6 +41,7 @@ public partial class MainWindow
     {
         items = currentItems;
         database?.Update(currentItems, currentGroups);
+        inspector?.CheckHistory(currentItems);
         RefreshPreviews();
         if (groups == currentGroups) return;
         groups = currentGroups;
@@ -264,6 +265,7 @@ public partial class MainWindow
             case "CopyOriginal": Confirm(row, true, false); break;
             case "Preview": Detail(row, false); break;
             case "Detach": PinPreview(row); break;
+            case "Inspect": ShowInspector(row.Clip); break;
             case "Open": ChooseTarget(row); break;
             case "Save": ExportItem(row); break;
             case "Title": Rename(row); break;
@@ -385,6 +387,7 @@ public partial class MainWindow
             menu.Items.Add(new Separator());
             Add("查看详情", "Preview", "Space");
             Add("在独立窗口预览", "Detach", "Ctrl+Shift+P");
+            Add("检查数据格式…", "Inspect");
             if (row.Targets is { Count: > 0 } targets)
                 Add((targets.Files ? "定位文件" : "浏览器打开") + (targets.Count > 1 ? "…" : ""), "Open", "Ctrl+O");
             Add(row.Clip.Kind == Kind.Image ? "保存图片…" : "保存文本…", "Save", "Ctrl+S");
@@ -533,6 +536,7 @@ public partial class MainWindow
         else if (ctrl && key == Key.OemComma) Settings();
         else if (ctrl && key == Key.N) Detail(null, true);
         else if (ctrl && key == Key.D) { if (!e.IsRepeat) ShowDatabase(ActiveGroup.Key); }
+        else if (ctrlShift && key == Key.I) { if (!e.IsRepeat) ShowInspector(); }
         else if (ctrl && key == Key.I) { if (!e.IsRepeat) _ = ImportText(this, ActiveGroup); }
         else if (ctrlShift && key == Key.N) EditGroup(null, false);
         else if (ctrl && key == Key.J) PickGroup();

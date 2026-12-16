@@ -123,7 +123,9 @@ internal static partial class Program
         Check(layout.Resized(first, true, double.NaN, 444) == layout &&
             layout.Resized(first, true, 684, 380) == layout &&
             layout.Resized(other, false, 18000, 700) == layout, "do not save invalid or minimized sizes");
-        var sized = layout.Resized(first, true, 720, 679).Resized(first, false, 426, 603)
+        Check(layout.InspectorBounds == null && layout.WithInspector(first, double.NaN, 40, 850, 492) == layout &&
+            layout.WithInspector(first, 10, 10, 400, 300) == layout, "reject invalid inspector placement");
+        var sized = layout.WithInspector(other, -3, 42, 907, 513).Resized(first, true, 720, 679).Resized(first, false, 426, 603)
             .WithPreview(459, 402).Resized(other, true, 968.5, 739).Resized(first, true, 769, 542).With("Image", true);
         Check(layout.PreviewSize == (490, 496) && layout.WithPreview(10, 10) == layout, "independent preview limits");
         var area = new System.Drawing.Rectangle(-2000, -200, 2000, 1000);
@@ -149,6 +151,8 @@ internal static partial class Program
         using (var history = new History(path))
         {
             var restored = history.Layout;
+            Check(restored.InspectorDevice == other && restored.InspectorBounds == (-3, 42, 907, 513),
+                "inspector remembers position relative to display work area");
             Check(restored.PreviewSize == (459, 402), "keep preview size when browser dimensions change");
             Check(restored.Desired(first, true, 980) == (769, 542) && restored.Desired(first, false, 980) == (426, 603) &&
                 restored.Desired(other, true, 980) == (968.5, 739) && restored.HideSidebar, "separate monitor and panel sizes");

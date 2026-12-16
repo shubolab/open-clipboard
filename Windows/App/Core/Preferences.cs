@@ -45,6 +45,7 @@ internal sealed class Preferences
     [DataMember] public string PointerKey { get; set; } = "";
     [DataMember] public string ClearClipboardKey { get; set; } = "";
     [DataMember] public string ClearHistoryKey { get; set; } = "";
+    [DataMember] public string InspectorKey { get; set; } = "";
     [DataMember] public NumberModifier Numbers { get; set; }
     [DataMember] public bool QuickFromView { get; set; }
     [DataMember] public string Exclusions { get; set; } = "1Password, KeePass, KeePassXC, Bitwarden, Enpass, LastPass";

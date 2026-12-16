@@ -27,7 +27,7 @@ public partial class MainWindow
     // clipboard monitor, then search runs independently of the storage queue.
     internal async Task QuickPaste()
     {
-        if (exiting || writing || choosingFile || menuOpen || Page.Content != null || database?.IsActive == true) return;
+        if (exiting || writing || choosingFile || menuOpen || Page.Content != null || database?.IsActive == true || inspector?.IsActive == true) return;
         uint sequence = SystemClipboard.Sequence;
         IntPtr foreground = Desktop.Foreground;
         bool standalone = IsVisible && !transient;

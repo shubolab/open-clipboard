@@ -24,11 +24,26 @@ internal sealed class WindowLayout
     [DataMember] public bool HideSidebar { get; private set; }
     [DataMember] private double previewWidth;
     [DataMember] private double previewHeight;
+    [DataMember] public string? InspectorDevice { get; private set; }
+    [DataMember] private double inspectLeft, inspectTop, inspectWidth, inspectHeight;
+    public (double X, double Y, double Width, double Height)? InspectorBounds =>
+        InspectorDevice?.Length > 0 && inspectWidth is >= 610 and <= 16384 && inspectHeight is >= 414 and <= 16384 &&
+        inspectLeft is >= -16384 and <= 65536 && inspectTop is >= -16384 and <= 65536
+            ? (inspectLeft, inspectTop, inspectWidth, inspectHeight) : null;
+
+    public WindowLayout WithInspector(string device, double x, double y, double width, double height)
+    {
+        var next = With();
+        next.InspectorDevice = device;
+        (next.inspectLeft, next.inspectTop, next.inspectWidth, next.inspectHeight) = (x, y, width, height);
+        return next.InspectorBounds == null || next.InspectorBounds == InspectorBounds && device == InspectorDevice ? this : next;
+    }
 
     public WindowLayout With(string? group = null, bool? hideSidebar = null) => new()
     {
         LastGroup = group ?? LastGroup, HideSidebar = hideSidebar ?? HideSidebar, sizes = sizes ?? [],
-        previewWidth = previewWidth, previewHeight = previewHeight
+        previewWidth = previewWidth, previewHeight = previewHeight, InspectorDevice = InspectorDevice,
+        inspectLeft = inspectLeft, inspectTop = inspectTop, inspectWidth = inspectWidth, inspectHeight = inspectHeight
     };
 
     public (double Width, double Height) PreviewSize =>
