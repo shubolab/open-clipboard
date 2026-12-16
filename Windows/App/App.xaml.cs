@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using OpenClipboard.Core;
 using OpenClipboard.Platform;
@@ -13,6 +14,7 @@ public partial class App : Application
 {
     private EventWaitHandle? show;
     private LinkChannel? links;
+    private CaptureControl? controls;
     private RegisteredWaitHandle? activation;
     private SerialWorker? worker;
     private History? history;
@@ -20,6 +22,12 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (CaptureControl.TryParse(e.Args, out var request, out bool sample))
+        {
+            // A control request never reserves the app slot or opens a history.
+            Shutdown((int)await CaptureControl.Send(request, sample));
+            return;
+        }
         if (e.Args.Length == 1 && e.Args[0] == "--pdf-page") { Shutdown(PdfWorker.Run()); return; }
         var link = ClipLink.FromArguments(e.Args);
         if (e.Args.Contains("--open-link") && link == null) { Shutdown(2); return; }
@@ -56,6 +64,17 @@ public partial class App : Application
             var panel = new MainWindow(history, worker);
             MainWindow = panel;
             panel.Connect();
+            try
+            {
+                controls = new CaptureControl(demo, command =>
+                {
+                    var timer = System.Diagnostics.Stopwatch.StartNew();
+                    return Dispatcher.InvokeAsync(async () => timer.ElapsedMilliseconds > 4000
+                        ? CaptureReply.Failed : await panel.CaptureRequest(command)).Task.Unwrap();
+                });
+            }
+            catch (Exception fault) when (fault is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            { /* Tray controls remain available without the local command channel. */ }
             activation = ThreadPool.RegisterWaitForSingleObject(show,
                 (_, _) => Dispatcher.BeginInvoke(new Action(panel.Launch)), null, Timeout.Infinite, false);
             if (link != null) panel.OpenLink(link);
@@ -73,6 +92,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         activation?.Unregister(null);
+        controls?.Dispose();
         links?.Dispose();
         show?.Dispose();
         if (MainWindow is MainWindow panel) panel.Disconnect();

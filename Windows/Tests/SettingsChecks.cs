@@ -60,6 +60,7 @@ internal static partial class Program
         Check(page.HandleKey(Key.Tab, ModifierKeys.Control), "settings next section");
         render("settings-privacy");
         Check(page.ManageApps.IsVisible && page.Record.IsVisible && !page.Limit.IsVisible, "together on privacy page");
+        CheckCommandUi(panel, history, page);
         page.HandleKey(Key.D3, ModifierKeys.Control);
         render("storage");
         Check(page.Limit.IsVisible && page.Backup.IsVisible && page.ResetData.IsVisible && page.Scroll.VerticalOffset == 0,

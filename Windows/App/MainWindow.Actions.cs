@@ -280,11 +280,20 @@ public partial class MainWindow
         Notice("已移除未使用的示例");
     }
 
-    private async void TogglePause()
+    private async void TogglePause() => await CaptureRequest(preferences.Paused ? CaptureCommand.Resume : CaptureCommand.Pause);
+
+    internal async Task<CaptureReply> CaptureRequest(CaptureCommand command)
     {
+        if (exiting) return CaptureReply.Unavailable;
+        if (command == CaptureCommand.Status) return preferences.Paused ? CaptureReply.Paused : CaptureReply.Ok;
+        if (command is not (CaptureCommand.Pause or CaptureCommand.Resume)) return CaptureReply.Usage;
+        bool stop = command == CaptureCommand.Pause;
+        if (preferences.Paused == stop) return CaptureReply.Ok;
         var next = preferences.Clone();
-        next.Paused = !next.Paused;
-        if (await SavePreferences(next)) Notice(preferences.Paused ? "已暂停记录" : "已继续记录");
+        next.Paused = stop;
+        if (!await SavePreferences(next) || preferences.Paused != stop) return CaptureReply.Failed;
+        Notice(stop ? "已暂停记录" : "已继续记录");
+        return CaptureReply.Ok;
     }
 
     internal async Task<bool> SavePreferences(Preferences next)

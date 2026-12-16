@@ -114,7 +114,11 @@
           <TextBlock Style="{StaticResource Label}" Text="记录与隐私"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
-              <CheckBox x:Name="Record" Style="{StaticResource Switch}" Click="SwitchChanged" Content="记录剪贴板"/>
+              <CheckBox x:Name="Record" Style="{StaticResource Switch}" Click="SwitchChanged" Content="记录剪贴板"
+                        ToolTip="可从托盘暂停或继续，也可为此操作设置快捷键。"/>
+              <TextBlock x:Name="PauseNote" Style="{StaticResource Small}" Margin="0,0,0,6" TextWrapping="Wrap"
+                         Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
+                         Text="已暂停记录。恢复后只收录新复制的内容。"/>
               <CheckBox x:Name="Images" Style="{StaticResource Switch}" Click="SwitchChanged" Content="记录图片"/>
               <CheckBox x:Name="Files" Style="{StaticResource Switch}" Click="SwitchChanged" Content="记录文件路径与原生 PDF"
                         ToolTip="文件按路径记录。仅当来源直接提供 PDF 数据且没有文件路径和文本时，才保存原始 PDF，最多 12 MiB。"/>

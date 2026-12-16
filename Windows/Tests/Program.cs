@@ -21,6 +21,15 @@ internal static partial class Program
         {
             if (args.Length == 2 && args[0] == "--link-peer")
                 return SendLinkFromPeer(Guid.ParseExact(args[1], "N"));
+            if (args.Length == 2 && args[0] == "--control-peer")
+                return (int)Platform.CaptureControl.Send(Platform.CaptureCommand.Pause, false,
+                    Guid.ParseExact(args[1], "N")).GetAwaiter().GetResult();
+            if (args.Contains("--controls"))
+            {
+                CheckCommands();
+                Console.WriteLine($"PASS capture commands ({checks} assertions)");
+                return 0;
+            }
             if (args.Length == 3 && args[0] == "--drag-peer")
             {
                 ReadFromProvider(Guid.ParseExact(args[1], "N"), args[2]);
@@ -125,6 +134,7 @@ internal static partial class Program
             CheckBookmarks(Path.Combine(temp, "bookmarks"));
             CheckClipLinks(Path.Combine(temp, "links"));
             CheckLinkChannel();
+            CheckCommands();
             CheckFormatPreview();
             CheckFilePreviews(Path.Combine(temp, "preview"));
             CheckSnapshots(Path.Combine(temp, "snapshots"));

@@ -24,6 +24,24 @@
 
 想用示例试用而不影响自己的历史时，退出运行中的应用，再用 `OpenClipboard.exe --demo` 打开「示例空间」。它默认暂停记录，历史和设置只放在内存里，完全退出后丢弃。复制和粘贴仍会写入系统剪贴板。
 
+## 从 Windows 快捷方式或脚本暂停记录
+
+在已安装的应用路径后加下面的参数，可以从快捷方式或 PowerShell 控制当前登录会话中正在运行的 Open Clipboard。默认只连接正式历史。要操作示例空间，再加 `--demo`。命令不会启动记录器、打开面板或取用剪贴板。
+
+| 参数 | 成功时的退出码 |
+| --- | --- |
+| `--pause` | 0，已暂停或本来就暂停 |
+| `--resume` | 0，已恢复或本来就在记录 |
+| `--capture-status` | 0 表示记录开关已打开，1 表示已暂停 |
+
+退出码 2 表示参数不正确，3 表示没有可连接的实例，4 表示结果未确认或保存失败。请在应用里核对状态。查询只返回应用的记录开关状态，排除规则和来源程序的保密标记仍然有效。恢复后只收录新复制的内容。正式历史会保存记录开关，退出示例空间后会丢弃本次状态。
+
+```powershell
+$program = Join-Path $env:LOCALAPPDATA 'Programs\Open Clipboard\OpenClipboard.exe'
+$check = Start-Process -FilePath $program -ArgumentList '--capture-status' -WindowStyle Hidden -Wait -PassThru
+$check.ExitCode
+```
+
 ## 帮助、示例和更新
 
 - 在历史面板按 **F1** 查看[常用操作](Docs/help.png)。显示的呼出键、数字快选和粘贴动作跟随实际设置。托盘图标右键菜单和设置页的「关于」也有入口。

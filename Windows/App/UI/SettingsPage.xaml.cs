@@ -103,6 +103,8 @@ public partial class SettingsPage : UserControl
         ShowFooter.IsChecked = !prefs.HideFooter;
         FloatInTaskbar.IsChecked = prefs.FloatInTaskbar;
         Record.IsChecked = !prefs.Paused;
+        PauseNote.Visibility = prefs.Paused ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetItemStatus(Record, prefs.Paused ? "已暂停" : "记录中");
         PlayCaptureSound.IsChecked = prefs.PlayCaptureSound;
         ToneLabel.Text = CaptureFeedback.Label(prefs.Tone);
         AutomationProperties.SetItemStatus(Tone, ToneLabel.Text);
