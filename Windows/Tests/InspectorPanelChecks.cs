@@ -157,9 +157,13 @@ internal static partial class Program
         File.WriteAllText(second, "山谷 • 01\r\n\r\n清晨的小路。");
         var paths = new DroppedFormats();
         byte[] files = SystemClipboard.NativeFormats(new Entry(Clip.FromFiles([first, second], "explorer")))[15];
+        paths.Add(new ClipFormat(0xcabb, "Shell IDList Array"), (4UL, new byte[4]));
         paths.Add(new ClipFormat(15, "CF_HDROP"), ((ulong)files.Length, files));
         paths.Add(new ClipFormat(13, "CF_UNICODETEXT"), ((ulong)note.Length, note));
         view.DroppedSource(paths);
+        Check(view.FormatName.Text == "CF_HDROP" && view.Formats.SelectedIndex == 1 &&
+            view.Position.Text == "2 / 3" && view.DataSize.Text == "尚未读取" && !view.Actions.IsVisible,
+            "skip unpreviewable shell metadata without reordering or reading");
         KeyDown(view, Key.Return);
         WaitFor(() => view.QuickToggle.IsVisible && view.Body.Text.Contains(second), "quick action for native paths");
         Check(view.QuickFile == null && !view.Visit.IsVisible, "file contents not loaded with the path list");

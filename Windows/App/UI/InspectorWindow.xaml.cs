@@ -149,7 +149,10 @@ public partial class InspectorWindow : Window
             Message("没有可用格式", "复制新内容后按 F5 刷新，或将文件拖到左侧。", "Inspect");
             return;
         }
-        Formats.SelectedIndex = Math.Max(0, Array.FindIndex(formats, f => f.Memory));
+        // Explorer publishes shell bookkeeping before CF_HDROP. Keep the
+        // native order and numbers but start on a previewable representation.
+        int first = Array.FindIndex(formats, f => f.Files || f.Pdf || f.Text || f.Image);
+        Formats.SelectedIndex = first >= 0 ? first : Math.Max(0, Array.FindIndex(formats, f => f.Memory));
         Formats.ScrollIntoView(Formats.SelectedItem);
         if (IsActive) Formats.Focus();
     }
