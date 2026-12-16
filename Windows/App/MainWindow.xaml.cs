@@ -42,7 +42,7 @@ public partial class MainWindow : Window
     private bool followTarget, handingOff;
     private long? mouseDownId;
     private bool exiting, writing, loading, menuOpen, transient;
-    private bool inEditor => Page.Content is DetailPage { Editing: true } or TitlePage or GroupEditor;
+    private bool inEditor => Page.Content is DetailPage { Editing: true } or TitlePage or GroupEditor or ExclusionEditor;
     private CancellationTokenSource? pending;
     private CancellationTokenSource? searchToken;
     private int reading;
@@ -327,6 +327,7 @@ public partial class MainWindow : Window
         tray?.Update(Shortcut, preferences.Paused, desktop?.Bindings[GlobalAction.Pause] ?? "");
         if (Page.Content is SettingsPage settings) settings.Sync(preferences);
         if (Page.Content is ShortcutPage shortcuts) shortcuts.Sync(preferences);
+        if (Page.Content is PrivacyPage rules) rules.Sync(preferences);
         ConfirmVerb.Text = CanPaste ? "粘贴至 " + TargetName : "复制";
         ConfirmVerb.ToolTip = CanPaste ? ConfirmVerb.Text : "复制到剪贴板";
         if (Topmost) StayButton.SetResourceReference(BackgroundProperty, "AccentSoft"); else StayButton.ClearValue(BackgroundProperty);

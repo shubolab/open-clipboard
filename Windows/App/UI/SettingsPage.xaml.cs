@@ -70,6 +70,11 @@ public partial class SettingsPage : UserControl
         Record.IsChecked = !prefs.Paused;
         Images.IsChecked = prefs.Images;
         Files.IsChecked = prefs.Files;
+        Split.IsChecked = prefs.SplitFiles;
+        Split.IsEnabled = prefs.Files;
+        Excel.IsChecked = !prefs.KeepLargeExcel;
+        ItemLimitLabel.Text = prefs.ItemMiB == 0 ? "按格式限制" : prefs.ItemMiB + " MiB";
+        RuleCount.Text = prefs.Rules.Length == 0 ? "添加与测试" : $"已启用 {prefs.Rules.Count(r => r.Enabled)} 条";
         ApplyIgnore.IsEnabled = Dirty;
     }
 
@@ -102,6 +107,8 @@ public partial class SettingsPage : UserControl
         p.FloatInTaskbar = FloatInTaskbar.IsChecked == true;
         p.Images = Images.IsChecked == true;
         p.Files = Files.IsChecked == true;
+        p.SplitFiles = Split.IsChecked == true;
+        p.KeepLargeExcel = Excel.IsChecked != true;
     });
 
     private static void Choose(Button owner, IEnumerable<string> values, Action<string> selected)
@@ -121,6 +128,11 @@ public partial class SettingsPage : UserControl
     private static readonly string[] ResumeChoices = ["有新复制时重置", "始终恢复上次位置", "始终回到全部"];
     private void ChooseResume(object sender, RoutedEventArgs e) =>
         Choose(Resume, ResumeChoices, choice => Change(p => p.Resume = (ResumeMode)Array.IndexOf(ResumeChoices, choice)));
+
+    private void RulesClicked(object sender, RoutedEventArgs e) => panel.Privacy();
+    private void ChooseItemLimit(object sender, RoutedEventArgs e) =>
+        Choose(ItemLimit, ["1 MiB", "2 MiB", "4 MiB", "8 MiB", "12 MiB", "16 MiB", "按格式限制"],
+            value => Change(p => p.ItemMiB = value.StartsWith("按", StringComparison.Ordinal) ? 0 : int.Parse(value.Split(' ')[0])));
 
     private void ChooseLimit(object sender, RoutedEventArgs e) =>
         Choose(Limit, ["100", "300", "500", "1000", "2000", "5000", "10000"], value =>

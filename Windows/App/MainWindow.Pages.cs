@@ -18,6 +18,7 @@ public partial class MainWindow
     {
         DetailPage { Dirty: true } => Ask("放弃尚未保存的文本吗？"),
         TitlePage { Dirty: true } => Ask("放弃尚未保存的标题吗？"),
+        ExclusionEditor { Dirty: true } => Ask("放弃尚未保存的排除规则吗？"),
         GroupEditor { Dirty: true } => Ask("放弃尚未保存的分组改动吗？"),
         SettingsPage { Dirty: true } => Ask("放弃尚未应用的排除列表吗？"),
         _ => true
@@ -25,6 +26,14 @@ public partial class MainWindow
 
     private void Back()
     {
+        if (Page.Content is ExclusionEditor rule)
+        {
+            if (!MayDiscard()) return;
+            if (rule.FromHistory) ShowHistory();
+            else ShowRules();
+            return;
+        }
+        if (Page.Content is PrivacyPage) { Settings(); return; }
         if (Page.Content is ShortcutPage shortcuts)
         {
             if (!shortcuts.StopRecording()) Settings();

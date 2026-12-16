@@ -209,6 +209,7 @@ internal static partial class Program
             CheckPanelBatch(panel, history, io);
             CheckSession(panel, history, io);
             CheckLongPreview(panel, history, io);
+            CheckNativeRules(panel, history, io);
             Check(Desktop.Destination.Capture(IntPtr.Zero, IntPtr.Zero) == null, "never paste without a valid target");
             panel.RecordButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             WaitFor(() => history.Settings.Paused, "pause saved");
@@ -221,6 +222,32 @@ internal static partial class Program
             panel.Close();
         }
         finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
+    }
+
+    private static void CheckNativeRules(MainWindow panel, History history, SerialWorker io)
+    {
+        var prefs = history.Settings.Clone();
+        prefs.Rules = [new Exclusion(ExclusionField.Text, Comparison.Contains, "内部草稿", "草稿")];
+        var change = panel.SavePreferences(prefs);
+        WaitFor(() => change.IsCompleted && change.Result, "enable privacy rule");
+        panel.Settings();
+        panel.Privacy();
+        var page = (UI.PrivacyPage)panel.Page.Content;
+        Clipboard.SetText("内部草稿 A");
+        uint current = SystemClipboard.Sequence;
+        WaitFor(() => history.Usage.Hits.Length == 1 &&
+            page.Rules.Items.Cast<UI.PrivacyRow>().First().HitLabel.Contains("命中 1 次"), "live rule hit in open privacy page");
+        Check(history.Items.All(c => !c.Text.Contains("内部草稿")) && history.Items.Length == 4, "no sensitive history");
+        page.Test.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        WaitFor(() => page.Outcome.Text.Contains("草稿") && page.Formats.Text.Contains("CF_UNICODETEXT"), "inspect first hit and formats");
+        Check(SystemClipboard.Sequence == current && Clipboard.GetText() == "内部草稿 A" && history.Usage.Hits[0].Count == 1,
+            "read-only probe changes neither clipboard nor counts");
+        panel.ShowHistory();
+        var quick = panel.QuickPaste();
+        WaitFor(() => quick.IsCompleted, "quick paste after ignored content");
+        Check(current == SystemClipboard.Sequence, "no implicit overwrite of rejected clipboard");
+        io.Run(() => true).Wait();
+        Pump();
     }
 
     private static void CheckLongPreview(MainWindow panel, History history, SerialWorker io)

@@ -74,6 +74,7 @@ public partial class MainWindow
                 return (accepted.Length == 0 ? null : history.Items, accepted.Length, capture.Reason, capture.Skipped);
             });
             if (exiting) return;
+            if (Page.Content is PrivacyPage privacy) InspectHits(privacy);
             if (snapshot == null)
             {
                 if (manual) Notice(reason == "" ? "未记录当前内容。" : reason);
@@ -387,6 +388,7 @@ public partial class MainWindow
             Add(row.Clip.Pinned ? "取消置顶" : "置顶", "Pin", "Ctrl+P");
             Add("修改标题", "Title", "Ctrl+T");
             if (row.Clip.Editable) Add("编辑文本", "Edit", "Ctrl+E");
+            AddExclusions(menu, row, Run);
             if (row.Clip.Hidden) Add("在首页显示", "Reveal");
             Add(OnHome && row.Clip.Groups.Length > 0 ? "从首页隐藏" : "删除", "Delete", "Del");
         }
@@ -455,6 +457,11 @@ public partial class MainWindow
         }
         if (Page.Content != null)
         {
+            if (Page.Content is ExclusionEditor rule && ctrl && key is Key.Enter or Key.S)
+            {
+                if (!e.IsRepeat) rule.Submit();
+                e.Handled = true;
+            }
             if (Page.Content is TitlePage title && key == Key.Enter)
             {
                 title.Submit();
