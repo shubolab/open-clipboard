@@ -138,5 +138,6 @@ public partial class MainWindow
     {
         var narrow = ResultsSurface.ActualWidth < 410;
         ChooseHint.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        ChooseImage.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
     }
 }

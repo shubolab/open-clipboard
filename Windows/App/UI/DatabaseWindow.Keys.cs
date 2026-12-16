@@ -56,6 +56,8 @@ public partial class DatabaseWindow
         }
         else if (ctrl && key == Key.E && Selected?.Clip.Editable == true) { if (!e.IsRepeat) panel.EditText(Selected.Row, this); }
         else if (ctrl && key == Key.E && Selected?.Clip.Kind == Core.Kind.Image) { if (!e.IsRepeat) panel.EditImage(Selected.Row, this); }
+        else if (ctrl && key == Key.E && Table.SelectedItems.Count > 1)
+        { if (!e.IsRepeat) panel.ChoosePicture(Chosen().Select(r => r.Row).ToArray(), this); }
         else if (bare && key == Key.Delete && SelectedOrMany()) { if (!e.IsRepeat) RequestDelete(); }
         else if (bare && key == Key.Apps || shift && key == Key.F10) OpenRowMenu();
         else if (bare && key is Key.Space or Key.Enter && Keyboard.FocusedElement is not Button)

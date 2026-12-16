@@ -107,6 +107,13 @@ internal static partial class Program
         panel.MoveSelection(1, false);
         panel.MoveSelection(-1, true);
         Check(panel.SelectionFor(first).SequenceEqual(pair), "bottom-up selection retains display order");
+        if (((Row)panel.List.Items[2]).Clip.Kind == Kind.Image)
+        {
+            panel.MoveSelection(2, true);
+            Check(panel.MixedTools.IsVisible && !panel.ImageTools.IsVisible && !panel.TakeTools.IsVisible, "mixed selection offers organization");
+            panel.MoveSelection(-2, true);
+            Check(panel.TakeTools.IsVisible && !panel.MixedTools.IsVisible, "text range restores normal footer");
+        }
         Check(panel.SelectionFor((Row)panel.List.Items[2]).Length == 1, "unselected quick action targets one item");
         panel.Refresh(first.Clip.Id);
         Check(panel.SelectionFor((Row)panel.List.Items[0]).SequenceEqual(pair), "restore group on refresh");

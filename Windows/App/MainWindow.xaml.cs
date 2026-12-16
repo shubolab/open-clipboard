@@ -222,7 +222,7 @@ public partial class MainWindow : Window
 
     private void OnShortcut(GlobalAction action)
     {
-        if (markup != null && action == GlobalAction.History) { ActivateEditor(); return; }
+        if ((markup != null || imageChoice != null) && action == GlobalAction.History) { ActivateEditor(); return; }
         if (exiting || choosingFile || menuOpen) return;
         if (Page.Content is ShortcutPage { Recording: true } listener && IsActive)
         {
@@ -345,6 +345,7 @@ public partial class MainWindow : Window
 
     internal async void Exit()
     {
+        imageChoice?.Close();
         if (markup != null)
         {
             var editor = markup;

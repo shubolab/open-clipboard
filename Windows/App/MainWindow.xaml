@@ -203,7 +203,23 @@
                   <TextBlock x:Name="RecordStatus" FontSize="12" Text="记录中"/>
                 </StackPanel>
               </Button>
-              <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+              <StackPanel x:Name="ImageTools" Orientation="Horizontal" DockPanel.Dock="Right" Visibility="Collapsed">
+                <Button x:Name="ChooseImage" Style="{StaticResource Flat}" Click="ChooseImageClicked" Height="30" ToolTip="选择一张图片标记  Ctrl+E">
+                  <StackPanel Orientation="Horizontal">
+                    <Border Style="{StaticResource Key}"><TextBlock Text="Ctrl+E" VerticalAlignment="Center"/></Border>
+                    <TextBlock Text="标记" VerticalAlignment="Center" Margin="5,0,0,0" FontSize="12"/>
+                  </StackPanel>
+                </Button>
+                <Button x:Name="SavePictures" Style="{StaticResource Flat}" Click="SavePicturesClicked" Height="30" ToolTip="按显示顺序保存所有选中图片  Ctrl+S">
+                  <StackPanel Orientation="Horizontal">
+                    <Border Style="{StaticResource Key}"><TextBlock Text="Ctrl+S" VerticalAlignment="Center"/></Border>
+                    <TextBlock Text="保存图片" VerticalAlignment="Center" Margin="5,0,0,0" FontSize="12"/>
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+              <Button x:Name="MixedTools" Style="{StaticResource Flat}" Click="OrganizeClicked" Height="30" DockPanel.Dock="Right" Visibility="Collapsed"
+                      Content="整理到分组  Ctrl+M" FontSize="12"/>
+              <StackPanel x:Name="TakeTools" Orientation="Horizontal" DockPanel.Dock="Right">
                 <StackPanel Orientation="Horizontal" x:Name="ChooseHint">
                   <Border Style="{StaticResource Key}" Padding="2,0"><ui:Symbol Kind="Up" Width="14" Height="14"/></Border>
                   <Border Style="{StaticResource Key}" Padding="2,0" Margin="3,0,0,0"><ui:Symbol Kind="Down" Width="14" Height="14"/></Border>

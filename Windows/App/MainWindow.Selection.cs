@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Windows;
 using System.Windows.Controls;
+using OpenClipboard.Core;
 using OpenClipboard.UI;
 
 namespace OpenClipboard;
@@ -10,6 +12,7 @@ public partial class MainWindow
 {
     private int anchor = -1, lead = -1;
     private bool adjustingRange;
+    private int selectedImages, selectedFiles;
     private long[]? doubleSelection;
     private bool Multiple => List.SelectedItems.Count > 1;
 
@@ -35,13 +38,47 @@ public partial class MainWindow
             if (e.AddedItems.Count > 0 && Multiple)
                 lead = List.Items.IndexOf(e.AddedItems[e.AddedItems.Count - 1]);
         }
+        // Update the footer in O(changed rows), including when a range is
+        // restored one item at a time after a background refresh.
+        foreach (Row row in e.RemovedItems)
+        {
+            if (row.Clip.Kind == Kind.Image) --selectedImages;
+            if (row.Clip.Kind == Kind.Files) --selectedFiles;
+        }
+        foreach (Row row in e.AddedItems)
+        {
+            if (row.Clip.Kind == Kind.Image) ++selectedImages;
+            if (row.Clip.Kind == Kind.Files) ++selectedFiles;
+        }
+        if (List.SelectedItems.Count == 0) selectedImages = selectedFiles = 0;
         if (Count != null) UpdateCount();
     }
 
     private void UpdateCount()
     {
         Count.Text = Multiple ? $"已选 {List.SelectedItems.Count:N0}" : $"{List.Items.Count:N0} 条";
-        Count.ToolTip = Multiple ? "按显示顺序取用，文字以换行连接" : null;
+        bool images = Multiple && selectedImages == List.SelectedItems.Count;
+        bool mixed = Multiple && !images && (selectedImages > 0 || selectedFiles > 0 && selectedFiles != List.SelectedItems.Count);
+        Count.ToolTip = images ? "按显示顺序保存或拖出" : mixed ? "多种类型的记录可以一起整理" :
+            Multiple ? "按显示顺序取用，文字以换行连接" : null;
+        ImageTools.Visibility = images ? Visibility.Visible : Visibility.Collapsed;
+        MixedTools.Visibility = mixed ? Visibility.Visible : Visibility.Collapsed;
+        TakeTools.Visibility = images || mixed ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void ChooseImageClicked(object sender, RoutedEventArgs e)
+    {
+        if (Multiple) ChoosePicture(OrderedSelection(), this);
+    }
+
+    private void SavePicturesClicked(object sender, RoutedEventArgs e)
+    {
+        if (Multiple) ExportPictures(OrderedSelection(), this);
+    }
+
+    private void OrganizeClicked(object sender, RoutedEventArgs e)
+    {
+        if (Multiple && Selected != null) HandleAction("Groups", Selected);
     }
 
     private void RestoreRows(Row[] rows, long? select, long[]? group, bool reverse)

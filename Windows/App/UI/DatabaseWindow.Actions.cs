@@ -192,11 +192,13 @@ public partial class DatabaseWindow
             Add("在独立窗口预览", () => DetachClicked(this, new RoutedEventArgs()), "Ctrl+Shift+P");
             if (selected[0].Clip.Editable) Add("编辑文本", () => panel.EditText(selected[0].Row, this), "Ctrl+E");
             if (selected[0].Clip.Kind == Kind.Image) Add("标记图片", () => panel.EditImage(selected[0].Row, this), "Ctrl+E");
-        }
-        if (selected.Length == 1)
             Add(selected[0].Clip.Kind == Kind.Image ? "保存图片…" : "保存文本…", () => panel.ExportItem(selected[0].Row, this), "Ctrl+S");
+        }
         else if (selected.All(r => r.Clip.Kind == Kind.Image))
+        {
+            Add("选择图片标记…", () => panel.ChoosePicture(selected.Select(r => r.Row).ToArray(), this), "Ctrl+E");
             Add($"保存 {selected.Length:N0} 张图片…", () => panel.ExportPictures(selected.Select(r => r.Row).ToArray(), this), "Ctrl+S");
+        }
         if (selected.Length == 1 || selected.All(r => r.Clip.Editable) || selected.All(r => r.Clip.Kind == Kind.Files))
             Add("复制", () => Copy(false), "Ctrl+C");
         Add(selected.All(r => r.Clip.Pinned) ? "取消置顶" : "置顶", () => SetMembership(Filter.Pinned), "Ctrl+P");

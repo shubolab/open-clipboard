@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Windows;
 using OpenClipboard.Core;
 using OpenClipboard.UI;
@@ -8,6 +9,33 @@ namespace OpenClipboard;
 public partial class MainWindow
 {
     private MarkupWindow? markup;
+    private ImageChoiceWindow? imageChoice;
+
+    internal void ChoosePicture(Row[] rows, Window owner)
+    {
+        if (exiting || choosingFile || Busy || writing || rows.Length < 2) return;
+        if (rows.Any(r => r.Clip.Kind != Kind.Image))
+        {
+            ReportExport(owner, "请选择多张图片，或单独选中要编辑的记录。");
+            return;
+        }
+        pending?.Cancel();
+        CancelSelection();
+        choosingFile = true;
+        Row? choice = null;
+        try
+        {
+            var view = imageChoice = new ImageChoiceWindow(rows, LoadPicture)
+            {
+                Owner = owner, Topmost = Topmost || owner.Topmost || previews.Count > 0
+            };
+            view.ShowDialog();
+            choice = view.Choice;
+        }
+        catch (Exception error) { ReportExport(owner, FailureMessage(error)); }
+        finally { imageChoice = null; choosingFile = false; }
+        if (choice != null && owner.IsVisible) EditImage(choice, owner);
+    }
 
     internal MarkupWindow CreateMarkup(Row row)
     {
@@ -41,9 +69,10 @@ public partial class MainWindow
 
     private bool ActivateEditor()
     {
-        if (markup == null) return false;
-        if (markup.WindowState == WindowState.Minimized) markup.WindowState = WindowState.Normal;
-        markup.Activate();
+        Window? active = (Window?)imageChoice ?? markup;
+        if (active == null) return false;
+        if (active.WindowState == WindowState.Minimized) active.WindowState = WindowState.Normal;
+        active.Activate();
         return true;
     }
 }

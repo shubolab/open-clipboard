@@ -293,7 +293,8 @@ public partial class MainWindow
         long id = row.Clip.Id;
         if (Multiple && List.SelectedItems.Contains(row) && action is "Edit" or "Title")
         {
-            Notice("请先单独选中要操作的记录。");
+            if (action == "Edit") ChoosePicture(OrderedSelection(), this);
+            else Notice("请先单独选中要操作的记录。");
             return;
         }
         switch (action)
@@ -406,7 +407,11 @@ public partial class MainWindow
             bool text = rows.All(r => r.Clip.Editable);
             bool take = text || rows.All(r => r.Clip.Kind == Kind.Files);
             bool images = rows.All(r => r.Clip.Kind == Kind.Image);
-            if (images) Add($"保存 {rows.Length:N0} 张图片…", "Save", "Ctrl+S");
+            if (images)
+            {
+                Add("选择图片标记…", "Edit", "Ctrl+E");
+                Add($"保存 {rows.Length:N0} 张图片…", "Save", "Ctrl+S");
+            }
             if (take && CanPaste) Add("粘贴至 " + TargetName + suffix, "Confirm", "Enter");
             bool rich = text && rows.Any(r => r.Clip.HasFormatting);
             if (CanPaste && rich)
