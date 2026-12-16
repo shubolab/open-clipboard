@@ -93,11 +93,12 @@ public partial class MainWindow
             .Where(item => item.IsVisible && item.DataContext is Row)
             .Select(item => (Item: item, Top: item.TranslatePoint(new Point(), List).Y))
             .Where(pair => pair.Top + pair.Item.ActualHeight >= 32 && pair.Top + 32 <= List.ActualHeight)
-            .OrderBy(pair => pair.Top).Take(9);
+            .OrderBy(pair => pair.Top).ThenBy(pair => pair.Item.TranslatePoint(new Point(), List).X).Take(9);
         foreach (var pair in visible)
         {
             var row = (Row)pair.Item.DataContext;
             numbered.Add(row);
+            row.NumberOffset = Math.Max(0, -pair.Top);
             row.Position = numbered.Count.ToString();
         }
     }

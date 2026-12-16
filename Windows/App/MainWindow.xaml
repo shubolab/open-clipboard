@@ -111,6 +111,10 @@
         </Grid>
         <Border Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="10,0,16,0">
           <DockPanel TextElement.FontSize="12" TextElement.Foreground="{DynamicResource Secondary}">
+            <Button x:Name="LayoutButton" Style="{StaticResource Icon}" Click="LayoutClicked" DockPanel.Dock="Left"
+                    Height="29" Width="28" AutomationProperties.Name="切换布局">
+              <ui:Symbol x:Name="LayoutIcon" Kind="Rich" Width="17" Height="17"/>
+            </Button>
             <Button x:Name="RecordButton" Style="{StaticResource Flat}" Click="PauseClicked" Height="29" DockPanel.Dock="Left">
               <StackPanel Orientation="Horizontal">
                 <Ellipse x:Name="RecordDot" Fill="{DynamicResource Success}" Width="7" Height="7" Margin="1,0,7,0"/>
@@ -118,9 +122,11 @@
               </StackPanel>
             </Button>
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-              <Border Style="{StaticResource Key}" Padding="2,0"><ui:Symbol Kind="Up" Width="14" Height="14"/></Border>
-              <Border Style="{StaticResource Key}" Padding="2,0" Margin="3,0,0,0"><ui:Symbol Kind="Down" Width="14" Height="14"/></Border>
-              <TextBlock Text="选择" VerticalAlignment="Center" Margin="6,0,14,0"/>
+              <StackPanel Orientation="Horizontal" x:Name="ChooseHint">
+                <Border Style="{StaticResource Key}" Padding="2,0"><ui:Symbol Kind="Up" Width="14" Height="14"/></Border>
+                <Border Style="{StaticResource Key}" Padding="2,0" Margin="3,0,0,0"><ui:Symbol Kind="Down" Width="14" Height="14"/></Border>
+                <TextBlock Text="选择" VerticalAlignment="Center" Margin="6,0,14,0"/>
+              </StackPanel>
               <Border Style="{StaticResource Key}" Padding="4,0"><ui:Symbol Kind="Return" Width="15" Height="15"/></Border>
               <TextBlock x:Name="ConfirmVerb" Text="复制" VerticalAlignment="Center" Margin="6,0,0,0"
                          MaxWidth="110" TextTrimming="CharacterEllipsis"/>

@@ -103,6 +103,24 @@ internal static partial class Program
         Render("scrolled");
         Check(first.Position == "" && ((Row)panel.List.Items[7]).Position != "", "quick picks after scroll");
         panel.List.Tag = null;
+        panel.SwitchView(ViewMode.Grid);
+        Render("grid");
+        Check(panel.List.SelectedIndex == 0 && panel.CurrentView == ViewMode.Grid, "grid starts on first result");
+        KeyDown(panel, Key.Down);
+        Check(panel.List.SelectedIndex == 2, "grid down advances a visual row");
+        KeyDown(panel, Key.Right);
+        Check(panel.List.SelectedIndex == 3, "grid right advances a single cell");
+        panel.NumberVisibleRows();
+        Render("grid-quick");
+        Check(((Row)panel.List.Items[0]).Position == "1" && ((Row)panel.List.Items[1]).Position == "2", "row-major grid quick pick numbers");
+        panel.SwitchView(ViewMode.Compact);
+        Render("compact");
+        Check(panel.List.SelectedIndex == 0 && panel.LayoutIcon.Kind == "Compact", "compact resets selection");
+        panel.SwitchView(ViewMode.Rich);
+        worker.Run(() => true).Wait();
+        Pump();
+        Check(history.Settings.ViewFor("All") == ViewMode.Rich && history.Settings.ViewFor("Image") == ViewMode.Grid &&
+            history.Settings.ViewFor("Text") == ViewMode.Compact, "group-specific view choices");
         panel.Search.Text = "设计";
         Render("search");
         Check(panel.List.Items.Count == 1 && ((Row)panel.List.SelectedItem).Caption.Contains("设计"), "search");
@@ -186,6 +204,24 @@ internal static partial class Program
         };
         panel.Show();
         WaitFor(() => panel.List.Items.Count == 298, "load history asynchronously");
+        panel.SwitchView(ViewMode.Grid);
+        WaitFor(() => panel.List.IsHitTestVisible && panel.List.Items.Count == 298, "large virtualized grid");
+        panel.UpdateLayout();
+        Check(panel.List.ItemContainerGenerator.ContainerFromIndex(0) != null &&
+            panel.List.ItemContainerGenerator.ContainerFromIndex(250) == null, "only materialize nearby tiles");
+        panel.MoveSelection(250, false);
+        WaitFor(() => panel.List.ItemContainerGenerator.ContainerFromIndex(250) != null, "scroll far down grid");
+        panel.Width = 815;
+        Pump();
+        Check(panel.List.SelectedIndex == 250 && panel.List.ItemContainerGenerator.ContainerFromIndex(250) != null,
+            "resizing grid keeps selection visible");
+        panel.NumberVisibleRows();
+        Check(((Row)panel.List.Items[0]).Position == "", "offscreen grid item never gets a quick pick");
+        panel.Search.Text = "github";
+        WaitFor(() => panel.List.Items.Count == 1, "reduce virtualized grid to one");
+        panel.Search.Clear();
+        panel.SwitchView(ViewMode.Rich);
+        WaitFor(() => panel.List.Items.Count == 298 && panel.List.IsHitTestVisible, "restore list virtualization");
         panel.Search.Text = "设计稿第";
         panel.MoveOrDefer(1);
         panel.MoveOrDefer(1, true);

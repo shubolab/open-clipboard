@@ -84,6 +84,17 @@ internal sealed class Row : INotifyPropertyChanged
     public string When { get; }
     public string Date => Clip.CopiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
     private string position = "";
+    private double numberOffset;
+    public double NumberOffset
+    {
+        get => numberOffset;
+        set
+        {
+            if (numberOffset == value) return;
+            numberOffset = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NumberOffset)));
+        }
+    }
     public string Position
     {
         get => position;

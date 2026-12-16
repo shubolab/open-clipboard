@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.Serialization;
 
 namespace OpenClipboard.Core;
+
+internal enum ViewMode { Rich, Compact, Grid }
 
 [DataContract]
 internal sealed class Preferences
@@ -12,6 +15,8 @@ internal sealed class Preferences
     [DataMember] public bool PlainText { get; set; }
     [DataMember] public bool NearPointer { get; set; }
     [DataMember] public bool FloatInTaskbar { get; set; }
+    [DataMember] public Dictionary<string, ViewMode>? Views { get; set; }
+    [DataMember] public bool Vim { get; set; }
     [DataMember] public bool Images { get; set; } = true;
     [DataMember] public bool Files { get; set; } = true;
     [DataMember] public string Theme { get; set; } = "System";
@@ -19,7 +24,16 @@ internal sealed class Preferences
     [DataMember] public string HotKey { get; set; } = HotKeys.Default;
     [DataMember] public string Exclusions { get; set; } = "1Password, KeePass, KeePassXC, Bitwarden, Enpass, LastPass";
 
-    public Preferences Clone() => (Preferences)MemberwiseClone();
+    public Preferences Clone()
+    {
+        var copy = (Preferences)MemberwiseClone();
+        if (Views != null) copy.Views = new Dictionary<string, ViewMode>(Views);
+        return copy;
+    }
+
+    public ViewMode ViewFor(string key) =>
+        Views != null && Views.TryGetValue(key, out var view) && Enum.IsDefined(typeof(ViewMode), view)
+            ? view : key switch { "Text" => ViewMode.Compact, "Image" => ViewMode.Grid, _ => ViewMode.Rich };
 
     public bool IsExcluded(string process)
     {

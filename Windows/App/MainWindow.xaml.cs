@@ -110,7 +110,7 @@ public partial class MainWindow : Window
             UpdateStatus();
         };
         Activated += (_, _) => follow.Stop();
-        SizeChanged += (_, _) => AdjustEmpty();
+        SizeChanged += (_, _) => { AdjustEmpty(); FitFooter(); };
         Deactivated += (_, _) =>
         {
             CancelSelection();
@@ -285,6 +285,7 @@ public partial class MainWindow : Window
         var now = DateTime.Now;
         var entries = items;
         var category = filter;
+        ApplyLayout();
         // WPF collapses an extended selection on the first click of a double
         // click. Restore what was actually delivered, including after reordering.
         var group = confirmed ?? (select != null && Multiple ? OrderedSelection().Select(r => r.Clip.Id).ToArray() : null);

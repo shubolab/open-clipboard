@@ -291,9 +291,7 @@ public partial class MainWindow
             if (row.Clip.Editable) Add("编辑文本", "Edit", "Ctrl+E");
             Add("删除", "Delete", "Del");
         }
-        menuOpen = true;
-        menu.Closed += (_, _) => menuOpen = false;
-        menu.IsOpen = true;
+        OpenPopup(menu);
     }
 
     private void BeforeListMenu(object sender, MouseButtonEventArgs e)
@@ -375,17 +373,26 @@ public partial class MainWindow
             int index = key >= Key.NumPad1 ? key - Key.NumPad1 : key - Key.D1;
             if (!e.IsRepeat) SelectOrDefer(Pick.Take, index);
         }
-        else if (ctrl && key == Key.F) { CancelSelection(); Search.Focus(); Search.SelectAll(); }
+        else if (ctrl && key is >= Key.D1 and <= Key.D3)
+        {
+            if (!e.IsRepeat) SwitchView((ViewMode)(key - Key.D1));
+        }
+        else if (ctrl && key == Key.R) ResetView();
+        else if (ctrl && key == Key.F || bare && key == Key.OemQuestion && !Search.IsFocused)
+        { CancelSelection(); pending?.Cancel(); Search.Focus(); Search.SelectAll(); }
         else if (ctrl && key == Key.OemComma) Settings();
         else if (ctrl && key == Key.N) Detail(null, true);
         else if (ctrl && key == Key.Z && undo != null && (!Search.IsFocused || Search.Text == "")) undo.Invoke();
         else if (key == Key.Tab && (ctrl || mods == (ModifierKeys.Control | ModifierKeys.Shift)))
             ChangeFilter((Filter)(((int)filter + (ctrl ? 1 : 5)) % 6));
         else if ((bare || shift && (!Search.IsFocused || Search.Text.Length == 0 || deferredMoves.Count > 0))
-                 && key is Key.Up or Key.Down)
+                 && (key is Key.Up or Key.Down || CurrentView == ViewMode.Grid && key is Key.Left or Key.Right &&
+                     (!Search.IsFocused || deferredMoves.Count > 0 || Search.Text.Length == 0)))
         {
-            MoveOrDefer(key == Key.Down ? 1 : -1, shift);
+            NavigateKey(key, shift);
         }
+        else if (preferences.Vim && (bare || shift) && !Search.IsFocused && key is Key.J or Key.K or Key.H or Key.L)
+            NavigateKey(key switch { Key.J => Key.Down, Key.K => Key.Up, Key.H => Key.Left, _ => Key.Right }, shift);
         else if (bare && key == Key.Enter && Keyboard.FocusedElement is Button) return;
         else if ((bare || shift) && key == Key.Enter)
         {
