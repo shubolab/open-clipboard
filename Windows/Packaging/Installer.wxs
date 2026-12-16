@@ -3,7 +3,7 @@
            Codepage="936" Scope="perUser" InstallerVersion="500"
            UpgradeCode="{2B5A52AD-6AA0-4EE6-8869-78B9542A8312}">
     <SummaryInformation Description="Open Clipboard for Windows" Codepage="936"/>
-    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" MigrateFeatures="yes"
                   DowngradeErrorMessage="本机已安装更新版本的 Open Clipboard。"/>
     <MediaTemplate EmbedCab="yes"/>
     <Icon Id="OpenClipboard.ico" SourceFile="App/Art/OpenClipboard.ico"/>
@@ -53,9 +53,19 @@
             <RemoveFolder Id="AppDir" On="uninstall"/>
             <RemoveFolder Id="ProgramsDir" Directory="Programs" On="uninstall"/>
             <RegistryValue Root="HKCU" Key="Software\shubolab\OpenClipboard" Name="Version" Type="string" Value="[ProductVersion]" KeyPath="yes"/>
+            <RegistryValue Root="HKCU" Key="Software\shubolab\OpenClipboard" Name="InstalledApp" Type="string" Value="[#Exe]"/>
           </Component>
         </Directory>
       </Directory>
+    </StandardDirectory>
+    <!-- Optional, user-visible sign-in shortcut. Its feature state belongs
+         to Windows Installer and is migrated by MajorUpgrade. -->
+    <StandardDirectory Id="StartupFolder">
+      <Component Id="LoginShortcut" Guid="{244751F5-3656-48C8-BEDD-7DC2C75D404C}">
+        <Shortcut Id="LoginEntry" Name="Open Clipboard (shubolab)" Target="[#Exe]" Arguments="--background"
+                  WorkingDirectory="INSTALLFOLDER" Description="登录后在系统托盘启动 Open Clipboard" Icon="OpenClipboard.ico"/>
+        <RegistryValue Root="HKCU" Key="Software\shubolab\OpenClipboard" Name="LoginShortcut" Type="integer" Value="1" KeyPath="yes"/>
+      </Component>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
       <Component Id="Menu" Guid="{398ABC7E-6F09-4091-A7AF-B4059CD6A34A}">
@@ -68,6 +78,10 @@
       <ComponentRef Id="Application"/>
       <ComponentRef Id="LocalLinks"/>
       <ComponentRef Id="Menu"/>
+    </Feature>
+    <Property Id="INSTALLLEVEL" Value="1"/>
+    <Feature Id="StartOnSignIn" Title="登录时启动" Level="2" Display="hidden" AllowAdvertise="no">
+      <ComponentRef Id="LoginShortcut"/>
     </Feature>
     <Property Id="DefaultUIFont" Value="Normal"/>
     <Property Id="OPEN_AFTER_INSTALL" Value="1"/>

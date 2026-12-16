@@ -21,6 +21,8 @@ internal static partial class Program
         {
             if (args.Length == 2 && args[0] == "--link-peer")
                 return SendLinkFromPeer(Guid.ParseExact(args[1], "N"));
+            if (args.Length == 3 && args[0] == "--test-sign-in")
+                return InspectTestStartup(Guid.ParseExact(args[1], "N"), args[2]);
             if (args.Length == 2 && args[0] == "--control-peer")
                 return (int)Platform.CaptureControl.Send(Platform.CaptureCommand.Pause, false,
                     Guid.ParseExact(args[1], "N")).GetAwaiter().GetResult();
