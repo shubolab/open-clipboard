@@ -113,6 +113,13 @@ internal static partial class Program
         panel.SwitchView(ViewMode.Grid);
         Render("grid");
         Check(panel.List.SelectedIndex == 0 && panel.CurrentView == ViewMode.Grid, "grid starts on first result");
+        panel.Search.Focus();
+        KeyDown(panel, Key.Down);
+        Check(panel.List.SelectedIndex == 1, "first down enters the next item from search");
+        KeyDown(panel, Key.Right);
+        Check(panel.List.SelectedIndex == 2, "enter grid and advance right");
+        KeyDown(panel, Key.Up);
+        Check(panel.List.SelectedIndex == 0, "grid up advances a visual row");
         KeyDown(panel, Key.Down);
         Check(panel.List.SelectedIndex == 2, "grid down advances a visual row");
         KeyDown(panel, Key.Right);
@@ -217,6 +224,7 @@ internal static partial class Program
         Check(panel.List.Items.Count == 1 && ((Row)panel.List.SelectedItem).Clip.Text == original.Text,
             "title search leaves body unchanged");
         panel.Search.Clear();
+        CheckGroupUi(panel, history, Render);
         panel.Hide();
         panel.Disconnect();
         panel.Close();
@@ -238,7 +246,7 @@ internal static partial class Program
         Check(condition(), label);
     }
 
-    private static void KeyDown(MainWindow panel, Key key)
+    private static void KeyDown(UIElement panel, Key key)
     {
         var e = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(panel), 0, key)
         {

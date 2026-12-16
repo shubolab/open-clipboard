@@ -17,12 +17,14 @@ public partial class MainWindow
     {
         DetailPage { Dirty: true } => Ask("放弃尚未保存的文本吗？"),
         TitlePage { Dirty: true } => Ask("放弃尚未保存的标题吗？"),
+        GroupEditor { Dirty: true } => Ask("放弃尚未保存的分组改动吗？"),
         SettingsPage { Dirty: true } => Ask("放弃尚未应用的排除列表吗？"),
         _ => true
     };
 
     private void Back()
     {
+        if (Page.Content is GroupEditor editor && editor.CloseSources()) return;
         if (Page.Content is TitlePage || MayDiscard()) ShowHistory();
     }
 
@@ -80,6 +82,7 @@ public partial class MainWindow
     internal async void Detail(Row? row, bool edit)
     {
         if (edit && row != null && !row.Clip.Editable) return;
+        var destination = ActiveGroup;
         var detail = new DetailPage(row, edit);
         detail.EditRequested += () => Detail(row, true);
         detail.TakeRequested += (plain, copy) =>
@@ -93,14 +96,14 @@ public partial class MainWindow
             detail.IsEnabled = false;
             bool ok = await Update(() =>
             {
-                if (row == null) history.Add(new Entry(Core.Clip.FromText(text, "Open Clipboard")));
+                if (row == null) history.Add(new Entry(Core.Clip.FromText(text, "Open Clipboard")), destination.Key);
                 else history.Edit(row.Clip.Id, text);
             }, first: true);
             detail.IsEnabled = true;
             if (!ok || Page.Content != detail) return;
             ShowHistory();
             Search.Clear();
-            ChangeFilter(Filter.All);
+            ChangeFilter(destination.Key, reset: true);
             Notice("已保存文本");
         };
         ShowPage(detail, edit ? row == null ? "新建文本" : "编辑文本" : "记录详情");

@@ -1,0 +1,91 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using OpenClipboard.Core;
+
+namespace OpenClipboard.UI;
+
+public partial class GroupPicker : UserControl
+{
+    private sealed class Option(ClipGroup? group, string state, int count)
+    {
+        public string Label => group?.Name ?? "无";
+        public string Key => group?.Key ?? "";
+        public int Members => count;
+        public string State => state;
+        public string Icon => Key switch { "" => "Close", "Pinned" => "Pin", "All" => "Rich", _ => group!.Smart ? "Smart" : "Files" };
+    }
+
+    private readonly Option[] choices;
+    private readonly int count;
+    internal event Action<string>? Chosen;
+    internal event Action<string>? CreateRequested;
+
+    internal GroupPicker(ClipGroup[] groups, string current, Clip[] selection)
+    {
+        InitializeComponent();
+        count = selection.Length;
+        var list = groups.Where(g => count == 0 || g.CanAdd).Select(group =>
+        {
+            int members = selection.Count(c => group.Matches(c, DateTime.Now));
+            string state = count > 0 ? members == count ? "✓  已加入" : members > 0 ? "−  部分加入" : ""
+                : group.Key == current ? "当前" : group.Smart ? "智能" : "";
+            return new Option(group, state, members);
+        }).ToList();
+        if (count != 0) list.Add(new Option(null, "取消置顶并移出分组", 0));
+        choices = list.ToArray();
+        Refresh(count == 0 ? current : null);
+        Loaded += (_, _) => Query.Focus();
+    }
+
+    private void SearchChanged(object sender, TextChangedEventArgs e)
+    {
+        if (choices != null) Refresh((Options.SelectedItem as Option)?.Key);
+    }
+
+    private void Refresh(string? retain)
+    {
+        string text = Query.Text.Trim();
+        Prompt.Visibility = Query.Text == "" ? Visibility.Visible : Visibility.Collapsed;
+        var filtered = choices.Where(g => Results.Index(g.Label, text) >= 0 || text == "📌" && g.Key == "Pinned").ToArray();
+        Options.ItemsSource = filtered;
+        Empty.Visibility = filtered.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Options.SelectedIndex = filtered.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(filtered, g => g.Key == retain));
+        if (Options.SelectedItem != null) Options.ScrollIntoView(Options.SelectedItem);
+    }
+
+    private void Selected(object sender, SelectionChangedEventArgs e)
+    {
+        if (Options.SelectedItem is not Option option) { Status.Text = "可新建普通分组"; return; }
+        Status.Text = count == 0 ? "↑ ↓ 选择   ·   Enter 切换" : option.Key == "" ? "保留所选记录" :
+            $"已加入 {option.Members} / {count} 条   ·   Enter " + (option.Members == count ? "移出" : "加入");
+    }
+
+    private void OnKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Up or Key.Down && Options.Items.Count > 0)
+        {
+            Options.SelectedIndex = Math.Min(Options.Items.Count - 1, Math.Max(0, Options.SelectedIndex + (e.Key == Key.Up ? -1 : 1)));
+            Options.ScrollIntoView(Options.SelectedItem);
+        }
+        else if (e.Key == Key.Enter && !Create.IsKeyboardFocused)
+        {
+            if (!e.IsRepeat && Options.SelectedItem is Option current) Chosen?.Invoke(current.Key);
+        }
+        else return;
+        e.Handled = true;
+    }
+
+    private void PickClicked(object sender, MouseButtonEventArgs e)
+    {
+        if (ItemsControl.ContainerFromElement(Options, (DependencyObject)e.OriginalSource) is ListBoxItem { DataContext: Option option })
+        {
+            e.Handled = true;
+            Chosen?.Invoke(option.Key);
+        }
+    }
+
+    private void CreateClicked(object sender, RoutedEventArgs e) => CreateRequested?.Invoke(Query.Text.Trim());
+}

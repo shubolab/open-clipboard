@@ -28,7 +28,7 @@
               <ui:Symbol Kind="Down"/>
             </Button>
           </StackPanel>
-          <Button x:Name="NewButton" Style="{StaticResource Icon}" Click="NewClicked" ToolTip="新建文本  Ctrl+N">
+          <Button x:Name="NewButton" Style="{StaticResource Icon}" Click="NewClicked" ToolTip="新建文本或分组">
             <ui:Symbol Kind="Add" Width="20" Height="20"/>
           </Button>
           <Button x:Name="StayButton" Style="{StaticResource Icon}" Click="StayClicked" ToolTip="固定窗口">
@@ -80,13 +80,23 @@
             </Grid>
           </DockPanel>
         </Border>
-        <UniformGrid Grid.Row="1" x:Name="Tabs" Rows="1" Margin="16,0" VerticalAlignment="Center"/>
+        <DockPanel Grid.Row="1" x:Name="TabBar" Margin="15,0,13,0" VerticalAlignment="Center" LastChildFill="True">
+          <Button x:Name="GroupButton" Style="{StaticResource Icon}" DockPanel.Dock="Right" Click="GroupsClicked" Margin="3,0,0,0"
+                  ToolTip="切换分组  Ctrl+J" AutomationProperties.Name="切换分组">
+            <ui:Symbol Kind="Down" Width="17" Height="17"/>
+          </Button>
+          <ScrollViewer x:Name="TabStrip" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Hidden"
+                        ScrollChanged="TabScrollChanged" PreviewMouseWheel="TabWheel" Focusable="False" PanningMode="HorizontalOnly">
+            <StackPanel x:Name="Tabs" Orientation="Horizontal" VerticalAlignment="Center"/>
+          </ScrollViewer>
+        </DockPanel>
         <ListBox x:Name="List" Grid.Row="2" ItemContainerStyle="{StaticResource HistoryItem}" Background="Transparent"
                  BorderThickness="0" SelectionMode="Extended" SelectionChanged="SelectionChanged"
                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                  VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  ScrollViewer.VerticalScrollBarVisibility="Auto" KeyboardNavigation.TabNavigation="Once"
                  PreviewMouseRightButtonDown="BeforeListMenu" PreviewMouseRightButtonUp="ListMenu"
+                 PreviewMouseMove="RowDrag" AllowDrop="True" DragOver="RowDragOver" Drop="RowDrop"
                  PreviewMouseDoubleClick="DoubleClick" AutomationProperties.Name="历史记录">
           <ListBox.Template>
             <ControlTemplate TargetType="ListBox">

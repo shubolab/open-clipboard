@@ -1,0 +1,180 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using OpenClipboard.Core;
+using OpenClipboard.UI;
+
+namespace OpenClipboard;
+
+public partial class MainWindow
+{
+    private void BuildTabs()
+    {
+        Tabs.Children.Clear();
+        foreach (var group in groups)
+        {
+            var tab = new Button
+            {
+                Style = (Style)FindResource("Flat"), Tag = group.Key, Height = 30,
+                MinWidth = 54, MaxWidth = 138, Padding = new Thickness(11, 0, 11, 0), Margin = new Thickness(1, 0, 1, 0),
+                Content = new TextBlock { Text = group.Name, TextTrimming = TextTrimming.CharacterEllipsis },
+                ToolTip = group.Name + (group.Smart ? "  ·  智能分组" : group.CanAdd ? "  ·  可拖入记录" : "")
+            };
+            AutomationProperties.SetName(tab, group.Name);
+            tab.Click += (_, _) => ChangeFilter(group.Key);
+            tab.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; TabMenu(tab, group); };
+            BindTabDrag(tab, group);
+            Tabs.Children.Add(tab);
+        }
+    }
+
+    private void TabScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (TabBar.ActualWidth <= 0) return;
+        bool overflow = TabStrip.ExtentWidth > TabBar.ActualWidth + .5;
+        GroupButton.Visibility = overflow ? Visibility.Visible : Visibility.Collapsed;
+        if (e.ExtentWidthChange != 0 || e.ViewportWidthChange != 0) RevealGroup();
+    }
+
+    private void RevealGroup()
+    {
+        if (TabStrip.ViewportWidth < 1 || !TabStrip.IsVisible) return;
+        var active = Tabs.Children.OfType<Button>().FirstOrDefault(b => (string)b.Tag == filter);
+        if (active == null || active.ActualWidth < 1) return;
+        double left = active.TranslatePoint(new Point(), Tabs).X;
+        double end = left + active.ActualWidth;
+        if (left < TabStrip.HorizontalOffset) TabStrip.ScrollToHorizontalOffset(Math.Max(0, left - 4));
+        else if (end > TabStrip.HorizontalOffset + TabStrip.ViewportWidth)
+            TabStrip.ScrollToHorizontalOffset(end + 4 - TabStrip.ViewportWidth);
+    }
+
+    private void TabWheel(object sender, MouseWheelEventArgs e)
+    {
+        TabStrip.ScrollToHorizontalOffset(TabStrip.HorizontalOffset - e.Delta * .85);
+        e.Handled = true;
+    }
+
+    private void CycleGroup(int delta)
+    {
+        int index = Array.FindIndex(groups, g => g.Key == filter);
+        ChangeFilter(groups[(index + delta + groups.Length) % groups.Length].Key);
+    }
+
+    private static void Command(ContextMenu menu, string title, Action action, string key = "", bool danger = false)
+    {
+        var option = new MenuItem { Header = new TextBlock { Text = title, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis }, InputGestureText = key };
+        if (danger) option.SetResourceReference(ForegroundProperty, "Danger");
+        option.Click += (_, _) => action();
+        menu.Items.Add(option);
+    }
+
+    private void NewMenu()
+    {
+        var menu = new ContextMenu { PlacementTarget = NewButton, Placement = PlacementMode.Bottom };
+        Command(menu, "新建文本", () => Detail(null, true), "Ctrl+N");
+        Command(menu, "新建普通分组", () => EditGroup(null, false), "Ctrl+Shift+N");
+        Command(menu, "新建智能分组", () => EditGroup(null, true));
+        menu.Items.Add(new Separator());
+        Command(menu, "查找分组…", () => PickGroup(), "Ctrl+J");
+        if (ClipGroup.Defaults().Any(d => groups.All(g => g.Key != d.Key)))
+            Command(menu, "恢复缺少的默认分组", async () =>
+            {
+                if (await Update(history.RestoreDefaults)) Notice("已恢复缺少的分组");
+            });
+        OpenPopup(menu);
+    }
+
+    private void GroupsClicked(object sender, RoutedEventArgs e) => QuickGroups(GroupButton);
+
+    private void QuickGroups(Button anchor)
+    {
+        if (groups.Length > 20) { PickGroup(); return; }
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+        Command(menu, "查找分组…", () => PickGroup(), "Ctrl+J");
+        menu.Items.Add(new Separator());
+        foreach (var item in groups)
+            Command(menu, item.Name, () => ChangeFilter(item.Key), item.Key == filter ? "✓" : item.Smart ? "智能" : "");
+        OpenPopup(menu);
+    }
+
+    private void TabMenu(Button anchor, ClipGroup group)
+    {
+        if (group.Key == Filter.All) { QuickGroups(anchor); return; }
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+        Command(menu, group.SystemGroup ? "修改名称" : "编辑分组", () => EditGroup(group, group.Smart));
+        if (group.CanAdd)
+        {
+            if (group.Order.Length > 0)
+                Command(menu, "按时间排序", async () =>
+                {
+                    if (await Update(() => history.SetOrder(group.Key, []))) Notice("已按时间排序");
+                });
+            Command(menu, "在此新建文本", () => { ChangeFilter(group.Key); Detail(null, true); });
+        }
+        int index = Array.IndexOf(groups, group);
+        if (index > 0) Command(menu, "向左移动", () => MoveGroup(group.Key, index - 1));
+        if (index + 1 < groups.Length) Command(menu, "向右移动", () => MoveGroup(group.Key, index + 1));
+        if (!group.SystemGroup)
+        {
+            menu.Items.Add(new Separator());
+            Command(menu, "删除分组…", () => DeleteGroup(group), danger: true);
+        }
+        OpenPopup(menu);
+    }
+
+    private async void MoveGroup(string key, int index) =>
+        await Update(() => history.MoveGroup(key, index), offset: Scroller?.VerticalOffset);
+
+    private async void DeleteGroup(ClipGroup group)
+    {
+        if (!Ask($"删除分组「{group.Name}」吗？\n记录会保留，未被其他分组或置顶保护的条目将遵循普通清理规则。")) return;
+        if (await Update(() => history.DeleteGroup(group.Key), first: filter == group.Key)) Notice("已删除分组，记录已保留");
+    }
+
+    internal void PickGroup(long[]? ids = null)
+    {
+        if (ids != null && Busy) return;
+        var selection = ids == null ? [] : items.Where(c => ids.Contains(c.Id)).ToArray();
+        if (ids != null && (ids.Length == 0 || selection.Length != ids.Length)) { Notice("请重新选择记录。"); return; }
+        var picker = new GroupPicker(groups, filter, selection);
+        picker.Chosen += key =>
+        {
+            ShowHistory();
+            if (ids == null) ChangeFilter(key);
+            else ApplyMembership(ids, key == "" ? null : key);
+        };
+        picker.CreateRequested += name => EditGroup(null, false, name, ids);
+        ShowPage(picker, ids == null ? "查找分组" : "添加到分组");
+    }
+
+    private async void ApplyMembership(long[] ids, string? key, bool? include = null)
+    {
+        bool added = false;
+        bool leaving = filter == key || key == null && ActiveGroup.CanAdd;
+        string name = groups.FirstOrDefault(g => g.Key == key)?.Name ?? "";
+        if (!await Update(() => added = history.SetMembership(ids, key, include), ids[0], first: leaving)) return;
+        Notice(key == null ? $"已移出所有分组并取消置顶，共 {ids.Length} 条" :
+            $"{ids.Length} 条记录已{(added ? "加入" : "移出")}「{name}」");
+    }
+
+    internal void EditGroup(ClipGroup? old, bool smart, string initial = "", long[]? add = null)
+    {
+        var editor = new GroupEditor(old, smart, initial, items);
+        editor.Save += async group =>
+        {
+            if (!editor.IsEnabled) return;
+            editor.IsEnabled = false;
+            bool ok = await Update(() => history.SaveGroup(group, add));
+            editor.IsEnabled = true;
+            if (!ok || Page.Content != editor) return;
+            ShowHistory();
+            if (add == null) ChangeFilter(group.Key);
+            Notice(add == null ? $"已保存「{group.Name}」" : $"已将 {add.Length} 条记录加入「{group.Name}」");
+        };
+        ShowPage(editor, (old == null ? "新建" : "编辑") + (smart ? "智能分组" : "分组"));
+    }
+}

@@ -93,12 +93,17 @@ internal sealed partial class History
     private ClipGroup RequireGroup(string key) => Groups.FirstOrDefault(g => g.Key == key)
         ?? throw new InvalidOperationException("分组已被移除。");
 
-    public void SaveGroup(ClipGroup group)
+    public void SaveGroup(ClipGroup group, long[]? add = null)
     {
         var old = Groups.FirstOrDefault(g => g.Key == group.Key);
         if (old != null && old.Smart != group.Smart)
             throw new InvalidOperationException("不能将普通分组与智能分组互换。");
-        SaveGroups(old == null ? [.. Groups, group] : Groups.Select(g => g == old ? group : g).ToArray());
+        var members = add == null ? [] : Resolve(add);
+        if (add != null && !group.Regular) throw new InvalidOperationException("请选择普通分组。");
+        SaveGroups(old == null ? [.. Groups, group] : Groups.Select(g => g == old ? group : g).ToArray(), list =>
+        {
+            foreach (var member in members) Replace(list, member, Membership(member, group, true));
+        });
     }
 
     public void DeleteGroup(string key)

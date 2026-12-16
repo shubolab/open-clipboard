@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -14,15 +13,14 @@ using OpenClipboard.Core;
 
 namespace OpenClipboard.UI;
 
-internal enum Filter { All, Pinned, Text, Image, Link, Files }
+internal static class Filter
+{
+    internal const string All = "All", Pinned = "Pinned", Text = "Text", Link = "Link";
+}
 
 internal static class Results
 {
-    internal static readonly string[] Labels = ["全部", "置顶", "文本", "图片", "链接", "文件"];
-    private static readonly CompareInfo Compare = CultureInfo.GetCultureInfo("zh-CN").CompareInfo;
-    private const CompareOptions Flags = CompareOptions.IgnoreCase | CompareOptions.IgnoreWidth | CompareOptions.IgnoreNonSpace;
-
-    internal static int Index(string text, string term, int start = 0) => Compare.IndexOf(text, term, start, Flags);
+    internal static int Index(string text, string term, int start = 0) => SmartRule.Index(text, term, start);
 
     // Return the closest occurrence across all query terms, wrapping once.
     internal static (int Start, int Length) Match(string text, string[] terms, int origin, bool previous)
@@ -37,7 +35,7 @@ internal static class Results
                 {
                     if (term.Length == 0) continue;
                     int match = previous
-                        ? Compare.LastIndexOf(text, term, origin, Flags)
+                        ? SmartRule.LastIndex(text, term, origin)
                         : Index(text, term, origin);
                     if (match < 0 || match >= text.Length || (best >= 0 && (previous ? match < best : match > best)))
                         continue;
@@ -51,26 +49,21 @@ internal static class Results
         return (best, length);
     }
 
-    public static Row[] Find(IEnumerable<Clip> items, Filter filter, string query, DateTime now, CancellationToken token = default)
+    public static Row[] Find(IEnumerable<Clip> items, string key, string query, DateTime now) =>
+        Find(items, ClipGroup.Defaults().Single(g => g.Key == key), query, now);
+
+    public static Row[] Find(IEnumerable<Clip> items, ClipGroup group, string query, DateTime now, CancellationToken token = default)
     {
         var terms = query.Split([' ', '\t', '\r', '\n', '\u3000'], StringSplitOptions.RemoveEmptyEntries).Distinct().ToArray();
-        return items.Where(c => filter switch
-            {
-                Filter.Pinned => c.Pinned,
-                Filter.Text => c.Kind is Kind.Text or Kind.Color,
-                Filter.Image => c.Kind == Kind.Image,
-                Filter.Link => c.Kind == Kind.Link,
-                Filter.Files => c.Kind == Kind.Files,
-                _ => true
-            })
-            .Where(c =>
-            {
-                token.ThrowIfCancellationRequested();
-                return terms.All(term => Index(c.Source, term) >= 0 || Index(Row.DisplaySource(c.Source), term) >= 0 ||
-                    Index(c.KindName, term) >= 0 || Index(c.Title, term) >= 0 || Index(c.Text, term) >= 0);
-            })
-            .Select(c => new Row(c, terms, now))
-            .ToArray();
+        var matches = items.Where(c =>
+        {
+            token.ThrowIfCancellationRequested();
+            return group.Matches(c, now) && terms.All(term => Index(c.Source, term) >= 0 ||
+                Index(Row.DisplaySource(c.Source), term) >= 0 || Index(c.KindName, term) >= 0 ||
+                Index(c.Title, term) >= 0 || Index(c.Text, term) >= 0);
+        });
+        if (terms.Length == 0) matches = group.Arrange(matches);
+        return matches.Select(c => new Row(c, terms, now)).ToArray();
     }
 }
 
@@ -82,6 +75,7 @@ internal sealed class Row : INotifyPropertyChanged
     public string[] Terms { get; }
     public string Type => Clip.Kind.ToString();
     public string Meta { get; }
+    public string TileInfo => Clip.Title.Length > 0 && Clip.Kind is Kind.Color or Kind.Image ? Clip.Title : Meta;
     public string When { get; }
     public string Date => Clip.CopiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
     private string position = "";
@@ -136,13 +130,7 @@ internal sealed class Row : INotifyPropertyChanged
         Meta = string.IsNullOrEmpty(source) ? kind : $"{source}  ·  {kind}";
     }
 
-    public static string DisplaySource(string process) => process.ToLowerInvariant() switch
-    {
-        "explorer" => "文件资源管理器", "msedge" => "Edge", "chrome" => "Chrome", "code" => "VS Code",
-        "firefox" => "Firefox", "notepad" => "记事本", "mspaint" => "画图", "winword" => "Word",
-        "excel" => "Excel", "powerpnt" => "PowerPoint", "wechat" or "weixin" => "微信",
-        "windowsterminal" => "终端", "snippingtool" or "screenclippinghost" => "截图工具", _ => process
-    };
+    public static string DisplaySource(string process) => SmartRule.SourceName(process);
 
     private static string Snippet(string value, string[] terms)
     {

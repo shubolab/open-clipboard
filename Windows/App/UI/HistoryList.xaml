@@ -149,7 +149,7 @@
               <ui:CaptionBlock Grid.Row="1" x:Name="Caption" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" FontSize="14"
                                LineHeight="19" LineStackingStrategy="BlockLineHeight" MaxHeight="76" VerticalAlignment="Center"/>
               <Border x:Name="Media" Grid.Row="1" Margin="0,3,0,6" CornerRadius="7" Visibility="Collapsed"/>
-              <TextBlock Grid.Row="2" x:Name="Meta" Text="{Binding Meta}" Foreground="{DynamicResource Muted}" FontSize="12"
+              <TextBlock Grid.Row="2" x:Name="Meta" Text="{Binding TileInfo}" Foreground="{DynamicResource Muted}" FontSize="12"
                          VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </Grid>
             <Border x:Name="Tools" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Right"

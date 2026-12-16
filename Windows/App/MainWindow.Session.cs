@@ -10,9 +10,9 @@ public partial class MainWindow
 {
     // Search text is intentionally session-only. No row, bitmap, window
     // handle or paste target is retained by the snapshot.
-    private sealed class ViewState(Filter filter, string search, long[] ids, double offset, long revision)
+    private sealed class ViewState(string filter, string search, long[] ids, double offset, long revision)
     {
-        public Filter Section { get; } = filter;
+        public string Section { get; } = filter;
         public string Search { get; } = search;
         public long[] Ids { get; } = ids;
         public double Offset { get; } = offset;

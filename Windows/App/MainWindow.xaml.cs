@@ -25,7 +25,9 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer follow = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private Preferences preferences;
     private Clip[] items;
-    private Filter filter;
+    private string filter = Filter.All;
+    private ClipGroup[] groups;
+    private ClipGroup ActiveGroup => groups.FirstOrDefault(g => g.Key == filter) ?? groups[0];
     private Row? Selected => List.SelectedItem as Row;
     private long? SelectedId => Selected?.Clip.Id;
     private string Shortcut => desktop?.Shortcut ?? preferences.HotKey;
@@ -38,7 +40,7 @@ public partial class MainWindow : Window
     private bool followTarget, handingOff;
     private long? mouseDownId;
     private bool exiting, writing, loading, menuOpen, transient;
-    private bool inEditor => Page.Content is DetailPage { Editing: true } or TitlePage;
+    private bool inEditor => Page.Content is DetailPage { Editing: true } or TitlePage or GroupEditor;
     private CancellationTokenSource? pending;
     private CancellationTokenSource? searchToken;
     private int reading;
@@ -56,6 +58,8 @@ public partial class MainWindow : Window
         this.worker = worker;
         preferences = history.Settings.Clone();
         items = history.Items;
+        groups = history.Groups;
+        filter = groups[0].Key;
         InitializeComponent();
         if (history.IsDemo)
         {
@@ -72,6 +76,7 @@ public partial class MainWindow : Window
             if (e.ChangedButton != MouseButton.Left) return;
             if (e.ClickCount == 1)
             {
+                dragStart = e.GetPosition(this);
                 var row = Ancestor<Button>(e.OriginalSource) == null
                     ? Ancestor<ListBoxItem>(e.OriginalSource)?.DataContext as Row : null;
                 mouseDownId = row?.Clip.Id;
@@ -83,17 +88,7 @@ public partial class MainWindow : Window
         TextCompositionManager.AddPreviewTextInputStartHandler(Search, (_, _) => { CancelSelection(); pending?.Cancel(); });
         Brand.Source = Examples.Art("Brand");
         Illustration.Source = Examples.Art("Welcome");
-        for (int i = 0; i < Results.Labels.Length; i++)
-        {
-            var button = new Button
-            {
-                Style = (Style)FindResource("Flat"), Content = Results.Labels[i],
-                Height = 30, Margin = new Thickness(1, 0, 1, 0), Tag = (Filter)i
-            };
-            button.Click += (_, _) => ChangeFilter((Filter)button.Tag);
-            Tabs.Children.Add(button);
-        }
-
+        BuildTabs();
         toastTimer.Tick += (_, _) => ClearNotice();
         undoTimer.Tick += (_, _) => ForgetUndo();
         clock.Tick += (_, _) =>
@@ -297,7 +292,7 @@ public partial class MainWindow : Window
         today = DateTime.Today;
         var now = DateTime.Now;
         var entries = items;
-        var category = filter;
+        var category = ActiveGroup;
         ApplyLayout();
         // WPF collapses an extended selection on the first click of a double
         // click. Restore what was actually delivered, including after reordering.
@@ -305,12 +300,13 @@ public partial class MainWindow : Window
         string query = Search.Text.Trim();
         foreach (Button tab in Tabs.Children)
         {
-            bool active = (Filter)tab.Tag == category;
+            bool active = (string)tab.Tag == category.Key;
             tab.SetResourceReference(ForegroundProperty, active ? "Accent" : "Secondary");
             if (active) tab.SetResourceReference(BackgroundProperty, "AccentSoft");
             else tab.ClearValue(BackgroundProperty);
             tab.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         }
+        RevealGroup();
         Row[] rows;
         if (entries.Length > 50 || entries.Any(c => c.Text.Length > 32768))
         {
@@ -356,10 +352,10 @@ public partial class MainWindow : Window
         bool help = query.Length == 0 && filter == Filter.All;
         string key = Shortcut.Length == 0 ? "点击托盘图标" : "按 " + Shortcut;
         EmptyTitle.Text = query.Length > 0 ? "没有匹配的记录"
-            : !help ? filter == Filter.Pinned ? "还没有置顶内容" : "暂时没有" + Results.Labels[(int)filter]
+            : !help ? filter == Filter.Pinned ? "还没有置顶内容" : "「" + ActiveGroup.Name + "」暂无记录"
             : preferences.Paused ? "已暂停记录" : "剪贴板还是空的";
         EmptyText.Text = query.Length > 0 ? "试试更短的关键词，或清除当前搜索。"
-            : !help ? filter == Filter.Pinned ? "选中常用内容按 Ctrl + P，就能在这里快速找到。" : "复制对应类型的内容后，会在这里显示。"
+            : !help ? filter == Filter.Pinned ? "选中常用内容按 Ctrl + P，就能在这里快速找到。" : ActiveGroup.Regular ? "将记录拖到分组，或在这里按 Ctrl + N 新建文本。" : "符合筛选条件的记录会自动出现在这里。"
             : preferences.Paused ? "继续记录后，新的复制内容会保存在本机。"
             : "复制文字、图片或文件后，\n" + key + " 随时找回。";
         EmptyButton.Content = query.Length > 0 ? "清除搜索" : !help ? "查看全部"
@@ -373,12 +369,17 @@ public partial class MainWindow : Window
         Illustration.Height = ActualHeight < 570 ? 72 : 124;
     }
 
-    private void ChangeFilter(Filter next)
+    internal void ChangeFilter(string next, bool reset = false)
     {
-        filter = next;
         CancelSelection();
         pending?.Cancel();
-        Refresh();
+        if (!groups.Any(g => g.Key == next)) next = groups[0].Key;
+        if (filter != next || reset)
+        {
+            filter = next;
+            Refresh();
+        }
+        else RevealGroup();
         if (IsVisible && Page.Content == null) Search.Focus();
     }
 
@@ -405,7 +406,7 @@ public partial class MainWindow : Window
     }
     private void BackClicked(object sender, RoutedEventArgs e) => Back();
     private void PauseClicked(object sender, RoutedEventArgs e) => TogglePause();
-    private void NewClicked(object sender, RoutedEventArgs e) => Detail(null, true);
+    private void NewClicked(object sender, RoutedEventArgs e) => NewMenu();
     private void SettingsClicked(object sender, RoutedEventArgs e) => Settings();
     private void UndoClicked(object sender, RoutedEventArgs e)
     {

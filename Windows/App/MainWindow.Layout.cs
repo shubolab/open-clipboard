@@ -11,7 +11,7 @@ namespace OpenClipboard;
 public partial class MainWindow
 {
     private ViewMode? appliedView;
-    private string ViewKey => filter.ToString();
+    private string ViewKey => filter;
     internal ViewMode CurrentView => preferences.ViewFor(ViewKey);
     private int GridColumns => TilePanel.ColumnsFor(Math.Max(0, List.ActualWidth - 32));
     private static readonly string[] ViewTitles = ["丰富列表", "简洁列表", "网格视图"];
@@ -91,7 +91,7 @@ public partial class MainWindow
     {
         CancelSelection();
         pending?.Cancel();
-        filter = Filter.All;
+        filter = groups[0].Key;
         if (Search.Text.Length > 0) Search.Clear();
         else Refresh();
         Search.Focus();
@@ -100,7 +100,8 @@ public partial class MainWindow
     private void NavigateKey(Key key, bool shift)
     {
         int step = key is Key.Up or Key.Left ? -1 : 1;
-        if (CurrentView == ViewMode.Grid && key is Key.Up or Key.Down) step *= GridColumns;
+        if (CurrentView == ViewMode.Grid && key is Key.Up or Key.Down &&
+            (!Search.IsKeyboardFocused || deferredMoves.Count > 0)) step *= GridColumns;
         MoveOrDefer(step, shift);
     }
 

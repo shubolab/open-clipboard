@@ -22,10 +22,16 @@ public partial class MainWindow
             var snapshot = await worker.Run(() =>
             {
                 action();
-                return history.Items;
+                return (history.Items, history.Groups);
             });
             if (exiting) return false;
-            items = snapshot;
+            items = snapshot.Items;
+            if (groups != snapshot.Groups)
+            {
+                groups = snapshot.Groups;
+                filter = ActiveGroup.Key;
+                BuildTabs();
+            }
             Refresh(first ? null : select ?? SelectedId, resumeOffset: offset);
             return true;
         }
@@ -167,7 +173,7 @@ public partial class MainWindow
         if (!await Update(() => count = history.AddSamples(examples), first: true)) return;
         ShowHistory();
         Search.Clear();
-        ChangeFilter(Filter.All);
+        ChangeFilter(Filter.All, reset: true);
         Notice(count > 0 ? $"已添加 {count} 条示例" : "示例已经存在", count > 0 ? RemoveSamples : null);
     }
 
@@ -222,6 +228,7 @@ public partial class MainWindow
             case "CopyOriginal": Confirm(row, true, false); break;
             case "Preview": Detail(row, false); break;
             case "Title": Rename(row); break;
+            case "Groups": PickGroup(SelectionFor(row)); break;
             case "Edit": if (row.Clip.Editable) Detail(row, true); break;
             case "More": ShowMenu(row, anchor); break;
             case "Pin":
@@ -296,6 +303,7 @@ public partial class MainWindow
             Add("复制" + suffix, "Copy", "Ctrl+C");
             if (rows.All(r => r.Clip.Kind == Kind.Files)) Add("复制完整路径", "Path");
             menu.Items.Add(new Separator());
+            Add("添加到分组…", "Groups", "Ctrl+M");
             Add((rows.All(r => r.Clip.Pinned) ? "取消置顶" : "置顶") + suffix, "Pin", "Ctrl+P");
             Add("删除" + suffix, "Delete", "Del");
         }
@@ -319,6 +327,7 @@ public partial class MainWindow
             if (row.Clip.Kind == Kind.Files) Add("复制完整路径", "Path");
             menu.Items.Add(new Separator());
             Add("查看详情", "Preview", "Space");
+            Add("添加到分组…", "Groups", "Ctrl+M");
             Add(row.Clip.Pinned ? "取消置顶" : "置顶", "Pin", "Ctrl+P");
             Add("修改标题", "Title", "Ctrl+T");
             if (row.Clip.Editable) Add("编辑文本", "Edit", "Ctrl+E");
@@ -434,9 +443,16 @@ public partial class MainWindow
         { CancelSelection(); pending?.Cancel(); Search.Focus(); Search.SelectAll(); }
         else if (ctrl && key == Key.OemComma) Settings();
         else if (ctrl && key == Key.N) Detail(null, true);
+        else if (ctrlShift && key == Key.N) EditGroup(null, false);
+        else if (ctrl && key == Key.J) PickGroup();
+        else if (ctrl && key == Key.M && Selected != null) HandleAction("Groups", Selected);
         else if (ctrl && key == Key.Z && (removed != null || undo != null && confirmingDelete == null) && (!Search.IsFocused || Search.Text == "")) UndoLast();
         else if (key == Key.Tab && (ctrl || mods == (ModifierKeys.Control | ModifierKeys.Shift)))
-            ChangeFilter((Filter)(((int)filter + (ctrl ? 1 : 5)) % 6));
+            CycleGroup(ctrl ? 1 : -1);
+        else if (ctrl && key is Key.Left or Key.Right && (!Search.IsFocused || Search.Text.Length == 0))
+            ChangeFilter(groups[key == Key.Left ? 0 : groups.Length - 1].Key);
+        else if (ctrlShift && key is Key.OemOpenBrackets or Key.OemCloseBrackets)
+            CycleGroup(key == Key.OemOpenBrackets ? -1 : 1);
         else if ((bare || shift && (!Search.IsFocused || Search.Text.Length == 0 || deferredMoves.Count > 0))
                  && (key is Key.Up or Key.Down || CurrentView == ViewMode.Grid && key is Key.Left or Key.Right &&
                      (!Search.IsFocused || deferredMoves.Count > 0 || Search.Text.Length == 0)))
