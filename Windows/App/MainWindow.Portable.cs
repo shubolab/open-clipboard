@@ -59,6 +59,8 @@ public partial class MainWindow
         {
             lines.Add($"预计新增 {count - merged:N0} 条，合并本地 {merged:N0} 条。");
             lines.Add($"文件内重复 {batch.Repeated:N0} 条，转为文本 {batch.TextFallbacks:N0} 条。");
+            int extra = batch.Entries.Count(e => e.Item.Portable?.Alternate is { Length: > 0 });
+            if (extra > 0) lines.Add($"其中 {extra:N0} 条另存 PasteNow 匹配文本，供智能分组使用。");
         }
         else lines.Add("此次不会更改历史记录或分组。");
         if (batch.Skipped + batch.SkippedGroups > 0)
@@ -123,6 +125,7 @@ public partial class MainWindow
         if (batch.Rows > batch.Count) lines.Add($"多重分组会生成 {batch.Rows - batch.Count:N0} 个副本。");
         if (batch.SkippedGroups > 0) lines.Add($"不兼容的 {batch.SkippedGroups:N0} 个智能分组将跳过。");
         if (batch.Paths + batch.PlainFallbacks > 0) lines.Add($"转为文本的文件路径 {batch.Paths:N0} 条，富文本 {batch.PlainFallbacks:N0} 条。");
+        if (batch.AlternateBodies > 0) lines.Add($"另含 {batch.AlternateBodies:N0} 条 PasteNow 匹配文本，可能与可见正文不同。");
         string Title(int bytes)
         {
             string count = batch.Count == 0 ? "仅导出排除规则" : $"导出 {batch.Count:N0} 条记录";

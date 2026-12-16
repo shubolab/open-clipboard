@@ -72,7 +72,9 @@ internal static partial class Program
             Check(PasteNowFields.Body(Named(db.Items)) == body && PasteNowFields.Types(Named(db.Items)).Secondary == type,
                 "annotations read back from disk");
             using var stream = new MemoryStream();
-            PasteNow.Export(db.Groups, db.Items, null, c => db.Get(c.Id)).Write(stream);
+            var export = PasteNow.Export(db.Groups, db.Items, null, c => db.Get(c.Id));
+            Check(export.AlternateBodies == 1, "disclose distinct native subjects once per record on export");
+            export.Write(stream);
             stream.Position = 0;
             var again = PasteNow.Read(stream);
             var output = Named(again.Entries.Select(e => e.Item).ToArray());

@@ -10,7 +10,7 @@ namespace OpenClipboard.Core;
 internal static partial class PasteNow
 {
     internal sealed class Outgoing(byte[] data, byte[]? withRules, int clips, int records, int groups, int skippedGroups,
-        int paths, int hidden, int plainFallbacks)
+        int paths, int hidden, int plainFallbacks, int alternateBodies)
     {
         public int Count { get; } = clips;
         public int Rows { get; } = records;
@@ -19,6 +19,7 @@ internal static partial class PasteNow
         public int Paths { get; } = paths;
         public int Hidden { get; } = hidden;
         public int PlainFallbacks { get; } = plainFallbacks;
+        public int AlternateBodies { get; } = alternateBodies;
         public int Bytes => data.Length;
         internal int? BytesWithRules => withRules?.Length;
 
@@ -218,6 +219,7 @@ internal static partial class PasteNow
             catch (InvalidDataException) when (history.Length != 0) { }
         }
         return new Outgoing(history, alternative, clips.Length, rows.Count, lists.Count, skipped,
-            clips.Count(c => c.Kind == Kind.Files), clips.Count(c => c.Hidden), fallbacks);
+            clips.Count(c => c.Kind == Kind.Files), clips.Count(c => c.Hidden), fallbacks,
+            clips.Count(c => c.Portable?.Alternate is { Length: > 0 }));
     }
 }
