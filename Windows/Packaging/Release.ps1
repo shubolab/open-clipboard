@@ -17,6 +17,8 @@ try {
     }
 
     $prefix = "dist/Open-Clipboard-$version-Windows-x64"
+    . (Join-Path $PSScriptRoot 'Layout.ps1')
+    Test-OpenClipboardPayload -Files @(Get-OpenClipboardPayload) -Zip "$prefix.zip" -Directory 'dist'
     $assets = @("$prefix.msi", "$prefix.msi.sha256", "$prefix.zip", "$prefix.zip.sha256")
     foreach ($file in "$prefix.msi", "$prefix.zip") {
         $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
