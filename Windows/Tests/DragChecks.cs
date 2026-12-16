@@ -51,6 +51,14 @@ internal static partial class Program
         using var plain = Payload([second, first], true);
         var simple = SystemClipboard.ImportDrop(plain, "test", new Preferences());
         Check(simple.Text == "标题\r\nOC-634" && simple.Html == null && simple.Rtf == null, "explicitly plain drag in supplied order");
+        byte[] NoImageRead(Clip _, bool __) => throw new Exception("early database read");
+        using var immediate = DragData.FromSnapshot([first, second], true, () => true, NoImageRead);
+        Check(SystemClipboard.ImportDrop(immediate, "test", new Preferences()).Text == "OC-634\r\n标题",
+            "plain snapshot drags before worker read");
+        using var initial = DragData.FromSnapshot([photo], false, () => true, NoImageRead);
+        Check(SystemClipboard.CanImportDrop(initial), "native image drag starts without decoding");
+        Fails<InvalidOperationException>(() => DragData.FromSnapshot([second], false, () => true, NoImageRead),
+            "missing rich attachment can't silently lose style");
         using var paths = Payload([more, file]);
         Check(SystemClipboard.ImportDrop(paths, "test", new Preferences()).Paths.SequenceEqual(new[] { @"C:\b.txt", @"C:\a.txt", @"D:\图.png" }),
             "flatten grouped file drag without accessing files");

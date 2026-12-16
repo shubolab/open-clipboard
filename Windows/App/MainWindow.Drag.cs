@@ -14,6 +14,7 @@ public partial class MainWindow
     private Point dragStart;
     private string? draggedTab;
     private long[]? draggedRows;
+    private int mouseGesture;
     private Button? hoverTab;
     private DateTime lastDragScroll;
     private bool CanReorder => ActiveGroup.CanAdd && Search.Text.Trim() == "";
@@ -90,14 +91,15 @@ public partial class MainWindow
             if (row != null && draggedRows is { } ids)
             {
                 var snapshot = items;
-                var lookup = snapshot.ToDictionary(c => c.Id);
-                if (ids.Any(id => !lookup.ContainsKey(id))) { Notice("选区已变化，请重新选择。"); return; }
-                var selected = ids.Select(id => lookup[id]).ToArray();
+                var wanted = new System.Collections.Generic.HashSet<long>(ids);
+                var selected = List.Items.Cast<Row>().Where(r => wanted.Contains(r.Clip.Id)).Select(r => r.Clip).ToArray();
+                if (!selected.Select(c => c.Id).SequenceEqual(ids)) { Notice("选区已变化，请重新选择。"); return; }
                 if (DragData.Supports(selected))
                 {
+                    int gesture = mouseGesture;
                     bool Valid()
                     {
-                        if (exiting || draggedRows != ids || !IsVisible || Page.Content != null) return false;
+                        if (exiting || gesture != mouseGesture || draggedRows != ids || !IsVisible || Page.Content != null) return false;
                         if (snapshot == items) return true;
                         var now = items.ToDictionary(c => c.Id);
                         if (selected.Any(clip => !now.TryGetValue(clip.Id, out var item) || clip.Digest != item.Digest)) return false;
@@ -106,9 +108,13 @@ public partial class MainWindow
                     }
 
                     bool plain = preferences.PlainText;
-                    using var data = await worker.Run(() => DragData.Prepare(history, selected, plain, Valid,
-                        (image, dib) => worker.Run(() => DragData.ReadImage(history, image, dib)).GetAwaiter().GetResult()));
-                    if (!Valid() || Mouse.LeftButton != MouseButtonState.Pressed) return;
+                    byte[] ImageBytes(Clip image, bool dib) =>
+                        worker.Run(() => DragData.ReadImage(history, image, dib)).GetAwaiter().GetResult();
+                    bool needsRead = !plain && selected.All(c => c.Editable) && selected.Any(c => c.HasFormatting);
+                    using var data = needsRead
+                        ? await worker.Run(() => DragData.Prepare(history, selected, plain, Valid, ImageBytes))
+                        : DragData.FromSnapshot(selected, plain, Valid, ImageBytes);
+                    if (!Valid() || needsRead && Mouse.LeftButton != MouseButtonState.Pressed) return;
                     using var cue = new DragCue(Surface, row, ids.Length, plain);
                     NativeDrag.Copy(data, Valid, cue.Position);
                     if (data.Invalidated || !Valid()) Notice("选区已变化或无法读取，请重试。");

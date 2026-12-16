@@ -77,6 +77,7 @@ public partial class MainWindow : Window
         PreviewMouseDown += (_, e) =>
         {
             if (e.ChangedButton != MouseButton.Left) return;
+            ++mouseGesture;
             if (e.ClickCount == 1)
             {
                 dragStart = e.GetPosition(this);

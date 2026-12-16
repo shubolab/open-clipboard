@@ -36,17 +36,32 @@ internal sealed class DragData : IDataObject, IDisposable
     internal static DragData Prepare(History history, Clip[] selected, bool plain, Func<bool> valid,
         Func<Clip, bool, byte[]> loadImage)
     {
-        if (!Supports(selected)) throw new InvalidOperationException("请选择同一类型的文字、图片或文件。");
         var items = history.Items.ToDictionary(c => c.Id);
-        if (selected.Any(c => !items.TryGetValue(c.Id, out var item) || c.Digest != item.Digest) ||
-            selected.Select(c => c.Id).Distinct().Count() != selected.Length)
+        if (selected.Any(c => !items.TryGetValue(c.Id, out var item) || c.Digest != item.Digest))
+            throw new InvalidOperationException("选区已变化，请重新选择。");
+        return FromSnapshot(selected, plain, valid, loadImage, () => history.GetSelection(selected.Select(c => c.Id).ToArray()));
+    }
+
+    // A first drag can cross the entire list before the I/O queue runs.
+    // Enter OLE immediately for formats known from immutable row metadata.
+    // Only the original rich formats have to be discovered on the worker.
+    internal static DragData FromSnapshot(Clip[] selected, bool plain, Func<bool> valid,
+        Func<Clip, bool, byte[]> loadImage, Func<Entry>? rich = null)
+    {
+        if (!Supports(selected)) throw new InvalidOperationException("请选择同一类型的文字、图片或文件。");
+        if (selected.Select(c => c.Id).Distinct().Count() != selected.Length)
             throw new InvalidOperationException("选区已变化，请重新选择。");
         var result = new DragData(valid);
-        if (selected[0].Editable)
+        if (selected[0].Editable && !plain && selected.Any(c => c.HasFormatting))
         {
-            var entry = history.GetSelection(selected.Select(c => c.Id).ToArray(), plain);
-            foreach (var pair in SystemClipboard.NativeFormats(entry, plain))
+            var entry = rich?.Invoke() ?? throw new InvalidOperationException("无法读取原格式。");
+            foreach (var pair in SystemClipboard.NativeFormats(entry))
                 result.parts.Add((pair.Key, -1), () => pair.Value);
+        }
+        else if (selected[0].Editable)
+        {
+            var text = new Lazy<byte[]>(() => Encoding.Unicode.GetBytes(string.Join("\r\n", selected.Select(c => c.Text)) + "\0"));
+            result.parts.Add((13, -1), () => text.Value);
         }
         else if (selected[0].Kind == Kind.Files)
         {
@@ -57,8 +72,8 @@ internal sealed class DragData : IDataObject, IDisposable
         }
         else
         {
-            var descriptors = ImageDescriptors(selected);
-            result.parts.Add((Descriptor, -1), () => descriptors);
+            var descriptors = new Lazy<byte[]>(() => ImageDescriptors(selected));
+            result.parts.Add((Descriptor, -1), () => descriptors.Value);
             for (int i = 0; i < selected.Length; i++)
             {
                 var image = selected[i];
