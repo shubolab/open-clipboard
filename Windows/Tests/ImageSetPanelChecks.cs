@@ -44,6 +44,8 @@ internal static partial class Program
 
         Check(host.ImageTools.IsVisible && !host.TakeTools.IsVisible && !host.MixedTools.IsVisible,
             "image-only footer offers valid actions");
+        Check(host.PastePictures.IsVisible && host.PicturesVerb.Text == "合并复制图片",
+            "no external target offers a picture document");
         host.Refresh(images[0].Id, images.Select(c => c.Id).ToArray());
         WaitFor(() => host.ImageTools.IsVisible && host.List.SelectedItems.Count == 3, "image footer survives selection reload");
         host.UpdateLayout();

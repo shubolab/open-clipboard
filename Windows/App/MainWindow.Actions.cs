@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -138,6 +139,11 @@ public partial class MainWindow
         if (writing || loading || exiting) return;
         copyOnly |= standalone;
         ids ??= SelectionFor(row);
+        if (!copyOnly && ids.Length > 1 && format == null && editorTarget != null)
+        {
+            var selected = new HashSet<long>(ids);
+            copyOnly = List.Items.Cast<Row>().Any(r => selected.Contains(r.Clip.Id) && r.Clip.Kind == Kind.Image);
+        }
         if (!copyOnly && ids.Length > 1 && format == null && CanPastePictures && target != null && row.Clip.Kind == Kind.Image)
         {
             // Keep the exact versions the user saw, including the ordered
@@ -469,11 +475,18 @@ public partial class MainWindow
             bool text = rows.All(r => r.Clip.Editable);
             bool take = text || rows.All(r => r.Clip.Kind == Kind.Files);
             bool images = rows.All(r => r.Clip.Kind == Kind.Image);
+            bool illustrated = !take && !images && PictureDocument.Supports(rows.Select(r => r.Clip).ToArray());
             if (images)
             {
                 if (CanPastePictures) Add($"逐张粘贴至 {TargetName} · {rows.Length:N0} 张", "Confirm", "Enter");
+                Add("合并复制图片", "Copy", "Ctrl+C");
                 Add("选择图片标记…", "Edit", "Ctrl+E");
                 Add($"保存 {rows.Length:N0} 张图片…", "Save", "Ctrl+S");
+            }
+            if (illustrated)
+            {
+                if (CanPastePictures) Add("图文粘贴至 " + TargetName, "Confirm", "Enter");
+                Add("合并复制图文", "Copy", "Ctrl+C");
             }
             if (take && CanPaste) Add("粘贴至 " + TargetName + suffix, "Confirm", "Enter");
             bool rich = text && rows.Any(r => r.Clip.HasFormatting);
@@ -491,7 +504,7 @@ public partial class MainWindow
             AddFormats(menu, row, Run);
             if (SharePackage.Supports(rows.Select(r => r.Clip).ToArray()))
                 Add("共享" + suffix + "…", "Share", ShareHint);
-            if (take || images || rows.All(r => r.Clip.Binary || r.Clip.Kind == Kind.Files)) menu.Items.Add(new Separator());
+            if (take || images || illustrated || rows.All(r => r.Clip.Binary || r.Clip.Kind == Kind.Files)) menu.Items.Add(new Separator());
             menu.Items.Add(MembershipChoices(rows.Select(r => r.Clip).ToArray(), Run));
             Add((rows.All(r => r.Clip.Pinned) ? "取消置顶" : "置顶") + suffix, "Pin", "Ctrl+P");
             if (rows.Any(r => r.Clip.Hidden)) Add("在首页显示", "Reveal");

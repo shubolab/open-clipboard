@@ -231,6 +231,8 @@ public partial class DatabaseWindow
             Add("共享…", () => ShareRecords(), "Alt+K");
         if (selected.Length == 1 || selected.All(r => r.Clip.Editable) || selected.All(r => r.Clip.Kind == Kind.Files))
             Add("复制", () => Copy(null), "Ctrl+C");
+        else if (PictureDocument.Supports(selected.Select(r => r.Clip).ToArray()))
+            Add(selected.All(r => r.Clip.Kind == Kind.Image) ? "合并复制图片" : "合并复制图文", () => Copy(null), "Ctrl+C");
         if (selected.All(r => r.Clip.Editable) && selected.Any(r => r.Clip.HasFormatting))
         {
             var keys = panel.PasteKeys;

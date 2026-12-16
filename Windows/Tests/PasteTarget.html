@@ -54,6 +54,8 @@
   <output id="trace"></output>
 </section>
 <section>
+  <p id="story"><b>OC-WIN-621-图文</b> · <i>春日 🌿</i></p>
+  <button id="selectStory">选中图文标题</button>
   <p id="sample" class="sample"><b>OC-WIN-FMT</b> · <i>彩色样式</i> 🌿</p>
   <button id="selectSample">选中带格式的示例</button>
   <p id="lines">OC-WIN-ML 中文 🌱<br>Second line</p>
@@ -126,6 +128,7 @@
   for (const button of document.querySelectorAll('[data-target]')) {
     button.onclick = () => choose(button.dataset.target);
   }
+  $('selectStory').onclick = () => getSelection().selectAllChildren($('story'));
   $('selectSample').onclick = () => getSelection().selectAllChildren($('sample'));
   $('selectLines').onclick = () => getSelection().selectAllChildren($('lines'));
   $('selectBookmarks').onclick = () => getSelection().selectAllChildren($('bookmarks'));
@@ -211,6 +214,15 @@
         const styles = id === 'rich' ? [...$('rich').querySelectorAll('*')]
           .filter(element => element.textContent.length)
           .map(element => getComputedStyle(element)) : [];
+        // Reconstruct the actual document, including positions of inline images.
+        // Only compare to the fixture. Never display pasted text in the report.
+        let documentCheck = '';
+        if (images.length && formats.includes('text/html')) {
+          const layout = $('rich').cloneNode(true);
+          layout.querySelectorAll('img,br').forEach(node => node.replaceWith(
+            node.tagName === 'BR' ? '\n' : '[图片 ' + node.getAttribute('width') + ' × ' + node.getAttribute('height') + ']'));
+          documentCheck = ' · 图文顺序与换行' + (layout.textContent === 'before[' + raw + ']after' ? '一致' : '请复核');
+        }
         $('status').textContent = '粘贴次数 ' + count + ' · ' + id + ' · ' + (trusted ? '原生事件' : '模拟事件') + ' · ' + (match ? '两侧保留' : '请核对');
         $('trace').textContent = '格式 ' + formats + ' · 焦点 ' + document.activeElement.id +
           ' · 剪贴板 ' + raw.split('\n').length + ' 行 · 输入框 ' + value.split(/\r\n|\r|\n/).length + ' 行' +
@@ -221,7 +233,7 @@
               Math.round(step.time - pictureTimes[i].time)).join(' / ') + ' ms' : '') :
             ' · ' + (exact ? '逐字一致' : '请复核目标格式')) +
           (raw === bookmarkLines ? ' · 书签标题、说明及地址全部一致' : '') +
-          large +
+          documentCheck + large +
           ' · 加粗 ' + styles.some(style => Number(style.fontWeight) >= 600) +
           ' · 斜体 ' + styles.some(style => style.fontStyle === 'italic' || style.fontStyle === 'oblique') +
           ' · 下划线 ' + styles.some(style => style.textDecorationLine.includes('underline')) +

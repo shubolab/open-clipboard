@@ -221,7 +221,7 @@
                 </Button>
                 <Button x:Name="PastePictures" Style="{StaticResource Flat}" Click="PastePicturesClicked" Height="30"
                         Margin="4,0,0,0" Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}"
-                        Padding="8,0" Visibility="Collapsed" AutomationProperties.AcceleratorKey="Enter">
+                        Padding="8,0" AutomationProperties.AcceleratorKey="Enter">
                   <StackPanel Orientation="Horizontal">
                     <ui:Symbol Kind="Return" Width="15" Height="15" Margin="0,0,6,0"/>
                     <TextBlock x:Name="PicturesVerb" Text="逐张粘贴" MaxWidth="118" TextTrimming="CharacterEllipsis"

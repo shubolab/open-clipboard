@@ -12,11 +12,11 @@ namespace OpenClipboard;
 public partial class MainWindow
 {
     private string? pasteProgress;
-    private bool CanPastePictures => !standalone && target?.Available == true && preferences.AutoPaste;
+    private bool CanPastePictures => !standalone && editorTarget == null && target?.Available == true && preferences.AutoPaste;
 
     private void PastePicturesClicked(object sender, RoutedEventArgs e)
     {
-        if (CanPastePictures && Multiple && Selected is Row row) Confirm(row);
+        if (Multiple && Selected is Row row) Confirm(row);
     }
 
     // Start foreground handoff before hiding the panel. Ignore only the

@@ -118,7 +118,10 @@ internal static partial class Program
         if (((Row)panel.List.Items[2]).Clip.Kind == Kind.Image)
         {
             panel.MoveSelection(2, true);
-            Check(panel.MixedTools.IsVisible && !panel.ImageTools.IsVisible && !panel.TakeTools.IsVisible, "mixed selection offers organization");
+            Render("picture-document");
+            Check(!panel.MixedTools.IsVisible && panel.ImageTools.IsVisible && !panel.TakeTools.IsVisible &&
+                panel.PastePictures.IsVisible && panel.PicturesVerb.Text == "合并复制图文" &&
+                !panel.SavePictures.IsVisible && !panel.ChooseImage.IsVisible, "mixed selection offers document only");
             panel.MoveSelection(-2, true);
             Check(panel.TakeTools.IsVisible && !panel.MixedTools.IsVisible, "text range restores normal footer");
         }

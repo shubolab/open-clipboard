@@ -138,14 +138,17 @@ public partial class MainWindow
     {
         var narrow = ResultsSurface.ActualWidth < 410;
         ChooseHint.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
-        bool series = ImageTools.Visibility == Visibility.Visible && CanPastePictures;
-        ChooseImage.Visibility = narrow || series && ResultsSurface.ActualWidth < 586 ? Visibility.Collapsed : Visibility.Visible;
-        SavePictures.Visibility = series && ResultsSurface.ActualWidth < 500 ? Visibility.Collapsed : Visibility.Visible;
-        PastePictures.Visibility = series ? Visibility.Visible : Visibility.Collapsed;
-        if (!series) return;
-        string label = "逐张粘贴至 " + TargetName;
+        if (ImageTools.Visibility != Visibility.Visible) return;
+        bool images = selectedImages == List.SelectedItems.Count;
+        bool series = images && CanPastePictures;
+        ChooseImage.Visibility = images && ResultsSurface.ActualWidth >= 586 ? Visibility.Visible : Visibility.Collapsed;
+        SavePictures.Visibility = images && ResultsSurface.ActualWidth >= 500 ? Visibility.Visible : Visibility.Collapsed;
+        string label = CanPastePictures ? (series ? "逐张粘贴至 " : "图文粘贴至 ") + TargetName :
+            images ? "合并复制图片" : "合并复制图文";
         PicturesVerb.Text = label;
-        PastePictures.ToolTip = label + "  Enter\n每张间隔约一秒。重新呼出历史、复制或操作鼠标键盘会停止。";
+        PastePictures.ToolTip = label + "  Enter\n" + (series ?
+            "每张间隔约一秒。重新呼出历史、复制或操作鼠标键盘会停止。\nCtrl+C 合并复制图片。" :
+            "按显示顺序合成一份文档。纯文本应用将显示图片尺寸标记。");
         System.Windows.Automation.AutomationProperties.SetName(PastePictures, label);
     }
 }
