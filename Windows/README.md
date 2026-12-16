@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.9.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.9.0-preview/Open-Clipboard-0.9.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.9.0-preview/Open-Clipboard-0.9.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.9.0-preview)
+[下载 0.10.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.10.0-preview/Open-Clipboard-0.10.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.10.0-preview/Open-Clipboard-0.10.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.10.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -108,6 +108,13 @@
 - **Ctrl + 滚轮** 调整显示比例。Ctrl + 1 显示原始尺寸，Ctrl + 0 适应窗口。Ctrl + Z 撤销，Ctrl + Y 重做，最多连续编辑 128 步。
 - **Ctrl + S** 将编辑结果保存到原历史记录，保留原时间、标题、分组和置顶状态。预览和列表同步更新，系统剪贴板保持不变。重新取用记录即可粘贴修改后的图。需要保留原图时请先在历史或预览中按 Ctrl + S 另存 PNG。
 - 保存会将可见像素合成为单张 PNG。请在原始尺寸下检查遮挡范围。已有的剪贴板内容、外部文件和旧备份仍可能保留原图。图片最长边不能超过 8,192 像素，总像素上限 8,388,608，保存结果不超过 12 MiB 和设置中的单条上限。
+
+## 在应用之间拖放
+
+- 固定窗口后，把浏览器里选中的文字、链接、图片或资源管理器的文件拖到历史区，也可以直接拖到「置顶」或普通分组。清空搜索后，组内的指示线标出插入位置。智能分组按规则匹配，不能直接指定成员。
+- 暂停监控时可以手动拖入，不会恢复监控。来源排除、私密标记、内容规则、图片与文件的采集设置、大小限制仍然生效。如果来源应用不提供可读数据，或不能确认来源，提示后停止导入。
+- 从列表、网格向外拖出时，不会改写系统剪贴板。文字按显示顺序以换行连接，格式遵循默认纯文本选项。多组文件按顺序展开，只请求复制。不同类型混选或超出上限时，仍可在面板内拖动整理。
+- 图片按需提供 PNG 文件，单张另提供 PNG 和 DIB。接收应用需支持相应的 [Windows Shell 拖放格式](https://learn.microsoft.com/en-us/windows/win32/shell/clipboard)。按 **Esc** 取消拖动。
 
 ## 分组和整理
 
