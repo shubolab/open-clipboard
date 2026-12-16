@@ -57,6 +57,7 @@ public partial class GuidePage
         if (!format.Shared && format.Switch != 0)
             Row(paste, "快选使用" + format.Alternate, HotKeys.ModifierName(format.Digits | format.Switch) + " + 数字");
         Row(paste, "多选相邻记录", "Shift + ↑  /  ↓");
+        if (settings.AutoPaste) Row(paste, "向外部应用逐张粘贴图片", "Enter");
         Row(paste, "预览或收起", "空格");
         Row(paste, "本机文件内容预览、刷新", "F4、F5");
         Row(paste, "单条链接加载网页、显示网址", "F4");

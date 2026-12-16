@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.39.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.39.0-preview/Open-Clipboard-0.39.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.39.0-preview/Open-Clipboard-0.39.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.39.0-preview)
+[下载 0.40.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.40.0-preview/Open-Clipboard-0.40.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.40.0-preview/Open-Clipboard-0.40.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.40.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -84,7 +84,7 @@
 - 列表里的 Ctrl + A 一次最多全选 10,000 条。搜索框里的 Ctrl + A 仍选择文字。确认前会检查选中项是否仍然存在。
 - 收起后默认恢复分组、查询、滚动位置与选区，期间有新复制则返回全部历史。设置中可改为始终恢复或每次重置。搜索词和选区只在当前运行期间保留。
 - 搜索支持标题、正文、文件路径和来源应用，空格分隔的多个词都要匹配。文件默认只记录路径。需要保留本机图片时，可在「设置 → 记录与隐私」开启快照。
-- 多条文字、链接和颜色按列表从上到下的顺序合并，用换行分隔，合并常见行内样式，一次粘贴，总量最多 524,288 个 UTF-16 单元。多组文件按同样顺序合并，最多 10,000 个路径，合计不超过 32 MiB。重复项保留，超限会整批取消，原剪贴板不变。格式过大或无法识别时仍会保留文字。历史中各条原格式不变。多选时按回车、双击选区或用右键操作，数字快选仍只取一条。图片可多选后保存或拖出。粘贴图片时请单独选取。
+- 多条文字、链接和颜色按列表从上到下的顺序合并，用换行分隔，合并常见行内样式，一次粘贴，总量最多 524,288 个 UTF-16 单元。多组文件按同样顺序合并，最多 10,000 个路径，合计不超过 32 MiB。重复项保留，超限会整批取消，原剪贴板不变。格式过大或无法识别时仍会保留文字。历史中各条原格式不变。多选时按回车、双击选区或用右键操作，数字快选仍只取一条。图片可多选后逐张粘贴、保存或拖出。
 - 默认保留带有 Unicode 文本副本的 HTML、RTF 格式。设置可改为默认使用纯文本，也可以从右键菜单临时选择另一种格式。搜索框和编辑器中的 **Ctrl + V** 仍用于输入文字。预览中按 **Enter** 取用整条记录，选中文字后按 **Ctrl + C** 只复制选区。
 - 在[格式切换键](Docs/format-keys.png)里选择 Shift、Alt、Ctrl 或关闭。选取时按住该键双击或加 Enter，临时切换到另一种格式。切换键选 Shift 时，Shift + Enter 和 Ctrl + Shift + C 都会切换。选其他键或关闭时，这两个组合固定为纯文本。
 - Ctrl + C 始终按默认格式复制。格式切换键选 Alt 时按 Ctrl + Alt + C 复制另一种格式。设为 Ctrl 时，Ctrl + Enter 仍能切换，复制另一种格式可用右键菜单。数据库和独立预览也遵循这些复制规则。
@@ -171,6 +171,10 @@
 - 系统可用的共享应用取决于 Windows 版本和本机配置。接收方可能保留副本，选择前请核对内容。打开共享面板不会替换系统剪贴板。
 
 ## 图片记录和粘贴
+
+- **多图自动粘贴**。先在目标应用点好插入位置，按 **Ctrl + Alt + V** 呼出历史。用 **Shift + 方向键** 或 **Ctrl + 点击** 选中多张图片，确认底栏显示「逐张粘贴至…」，再按 **Enter**、双击选区或使用右键菜单。按面板显示顺序发送，每张间隔约一秒，不插入换行。粘贴期间请暂时放开鼠标和键盘。
+- 再次呼出历史、切换窗口、操作鼠标键盘或复制新内容会终止后续发送。系统能确认按键已发送，实际是否插入图片取决于目标应用。请在目标中检查已插入的张数。结束后剪贴板保留最后写入的一张或你新复制的内容。
+- 仅对多条纯图片记录启用，文件路径仍按文件列表一次交给系统。在独立窗口、关闭自动粘贴或没有外部目标时，可批量保存、拖出或逐张复制图片。
 
 - 复制或拖入单张图片时支持 PNG、JPEG、BMP、GIF、TIFF 及兼容的 DIB / DIBV5。读取动画和多页图片的第一帧，JPEG 和 TIFF 会按相机方向调整。历史保存 PNG，其他格式的原始编码和动画不会随之保留。复制文件仍按文件路径处理。
 - 复制图片会提供 PNG 和 `image/png`，带透明通道的图片还提供带透明度的 `CF_DIBV5`。只支持传统位图的应用可能会丢失透明度。原有「图片格式」快捷排除规则会覆盖新增类型。修改过名称或匹配条件的规则保留原样。

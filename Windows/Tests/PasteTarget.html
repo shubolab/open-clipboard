@@ -23,7 +23,7 @@
   #receive{background:#f4f5fc;text-align:right}
   #receive.hover{background:#e7e1ff}
   img{max-height:100px}
-  #alphaSource{display:block;background:repeating-conic-gradient(#edeef6 0 25%,#fff 0 50%) 0/14px 14px;
+  #alphaSource,#secondSource{display:inline-block;vertical-align:top;background:repeating-conic-gradient(#edeef6 0 25%,#fff 0 50%) 0/14px 14px;
     border:1px solid #d8daeb;border-radius:9px}
 </style>
 <h1>Open Clipboard · 本地粘贴测试</h1>
@@ -65,11 +65,14 @@
   <button id="selectHex">选中六位色值</button>
   <p>右键复制测试图片。粘贴到富文本区后核对三处透明度。</p>
   <img id="alphaSource" width="192" height="72" alt="透明度测试图 0、128、255">
+  <img id="secondSource" width="216" height="84" alt="顺序测试图 216 × 84">
+  <p>依次复制两张图。回到富文本区，按列表顺序逐张粘贴，核对下方事件间隔和图片顺序。</p>
 </section>
 <script>
   const $ = id => document.getElementById(id);
   const fields = ['single', 'multi', 'rich'];
   let count = 0;
+  const pictureTimes = [];
   const initial = 'before[replace]after';
   let starts = 0, drops = 0;
   const marker = 'OC-WIN-621-Drop\n跨应用拖放 🌿';
@@ -105,6 +108,7 @@
       (files.length ? ' · 字节 ' + files.map(file => file.size).join(', ') : ''));
   };
   function choose(id) {
+    pictureTimes.length = 0;
     const target = $(id);
     if (id === 'single') { $('demoLink').hidden = true; $('demoLink').removeAttribute('href'); }
     if (target.isContentEditable) target.textContent = initial;
@@ -137,6 +141,20 @@
   draw.fillStyle = 'rgb(105, 67, 221)';
   draw.fillRect(128, 0, 64, 72);
   $('alphaSource').src = sample.toDataURL('image/png');
+  const second = document.createElement('canvas');
+  second.width = 216;
+  second.height = 84;
+  const brushes = second.getContext('2d');
+  brushes.fillStyle = '#0c8c85';
+  brushes.fillRect(0, 0, second.width, second.height);
+  brushes.fillStyle = '#ffd580';
+  brushes.beginPath();
+  brushes.arc(44, 42, 25, 0, Math.PI * 2);
+  brushes.fill();
+  brushes.fillStyle = '#ffffff';
+  brushes.font = '600 19px Segoe UI';
+  brushes.fillText('216 × 84', 92, 49);
+  $('secondSource').src = second.toDataURL('image/png');
   function reportImage(image) {
     const size = image.naturalWidth + ' × ' + image.naturalHeight;
     if (size !== '192 × 72') return size;
@@ -164,6 +182,8 @@
     $(id).addEventListener('paste', event => {
       const eventId = ++count;
       const trusted = event.isTrusted;
+      if (id === 'rich' && [...event.clipboardData.files].some(file => file.type.startsWith('image/')))
+        pictureTimes.push({ time: performance.now(), trusted });
       const formats = Array.from(event.clipboardData.types).join(', ');
       // Compare with this event's text. Markdown starts with "[" and list
       // conversions add markers before the test ID. Never display a copy of
@@ -188,7 +208,10 @@
         $('trace').textContent = '格式 ' + formats + ' · 焦点 ' + document.activeElement.id +
           ' · 剪贴板 ' + raw.split('\n').length + ' 行 · 输入框 ' + value.split(/\r\n|\r|\n/).length + ' 行' +
           (images.length ? ' · 图片 ' + images.length + ' 张 · ' +
-            images.map(reportImage).join(', ') :
+            images.map(reportImage).join(', ') + ' · 原生图片事件 ' +
+            pictureTimes.filter(step => step.trusted).length +
+            (pictureTimes.length > 1 ? ' · 间隔 ' + pictureTimes.slice(1).map((step, i) =>
+              Math.round(step.time - pictureTimes[i].time)).join(' / ') + ' ms' : '') :
             ' · ' + (exact ? '逐字一致' : '请复核目标格式')) +
           (raw === bookmarkLines ? ' · 书签标题、说明及地址全部一致' : '') +
           ' · 加粗 ' + styles.some(style => Number(style.fontWeight) >= 600) +
