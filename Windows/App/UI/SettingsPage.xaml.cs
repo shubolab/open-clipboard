@@ -185,7 +185,9 @@ public partial class SettingsPage : UserControl
     private void ExclusionsChanged(object sender, TextChangedEventArgs e) => ApplyIgnore.IsEnabled = Dirty;
     private void SamplesClicked(object sender, RoutedEventArgs e) => panel.AddSamples();
     private void RemoveClicked(object sender, RoutedEventArgs e) => panel.RemoveSamples();
-    private void ClearClicked(object sender, RoutedEventArgs e) => panel.ClearOrdinary();
+    private void SaveBoardClicked(object sender, RoutedEventArgs e) => panel.SaveCurrent();
+    private void ClearBoardClicked(object sender, RoutedEventArgs e) => panel.ConfirmClear(true);
+    private void ClearClicked(object sender, RoutedEventArgs e) => panel.ConfirmClear(false);
     private async void BackupClicked(object sender, RoutedEventArgs e) => await panel.ExportArchive(panel);
     private void DatabaseClicked(object sender, RoutedEventArgs e) => panel.ShowDatabase();
     private void RefreshClicked(object sender, RoutedEventArgs e) => panel.InspectStorage(this);

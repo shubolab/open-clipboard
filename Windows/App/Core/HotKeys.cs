@@ -6,7 +6,7 @@ using System.Windows.Input;
 namespace OpenClipboard.Core;
 
 internal enum NumberModifier { Alt, Control, ControlAlt }
-internal enum GlobalAction { History, Plain, Pause, Pointer }
+internal enum GlobalAction { History, Plain, Pause, Pointer, ClearClipboard, ClearHistory }
 
 // WPF ModifierKeys and the Win32 MOD_* flags have the same low four bits.
 // Persist canonical names, never a localized keyboard name or WPF enum number.
@@ -14,7 +14,8 @@ internal static class HotKeys
 {
     public const string Default = "Ctrl + Alt + V";
     public static readonly string[] Options = [Default, "Ctrl + Alt + C", "Ctrl + Alt + Space", "Alt + Shift + V"];
-    public static readonly GlobalAction[] Actions = [GlobalAction.History, GlobalAction.Plain, GlobalAction.Pause, GlobalAction.Pointer];
+    public static readonly GlobalAction[] Actions = [GlobalAction.History, GlobalAction.Plain, GlobalAction.Pause, GlobalAction.Pointer,
+        GlobalAction.ClearClipboard, GlobalAction.ClearHistory];
     private const ModifierKeys CtrlAlt = ModifierKeys.Control | ModifierKeys.Alt;
     private const ModifierKeys AllMods = CtrlAlt | ModifierKeys.Shift;
     private const ModifierKeys CtrlShift = ModifierKeys.Control | ModifierKeys.Shift;
@@ -25,7 +26,9 @@ internal static class HotKeys
         GlobalAction.History => "显示剪贴板历史",
         GlobalAction.Plain => "快速粘贴为纯文本",
         GlobalAction.Pause => "暂停或继续记录",
-        _ => "在鼠标旁显示"
+        GlobalAction.Pointer => "在鼠标旁显示",
+        GlobalAction.ClearClipboard => "清空当前剪贴板",
+        _ => "清空普通历史"
     };
 
     public static string Get(Preferences p, GlobalAction action) => action switch
@@ -33,7 +36,9 @@ internal static class HotKeys
         GlobalAction.History => p.HotKey,
         GlobalAction.Plain => p.QuickKey,
         GlobalAction.Pause => p.PauseKey,
-        _ => p.PointerKey
+        GlobalAction.Pointer => p.PointerKey,
+        GlobalAction.ClearClipboard => p.ClearClipboardKey,
+        _ => p.ClearHistoryKey
     };
 
     public static void Set(Preferences p, GlobalAction action, string key)
@@ -44,6 +49,8 @@ internal static class HotKeys
             case GlobalAction.Plain: p.QuickKey = key; break;
             case GlobalAction.Pause: p.PauseKey = key; break;
             case GlobalAction.Pointer: p.PointerKey = key; break;
+            case GlobalAction.ClearClipboard: p.ClearClipboardKey = key; break;
+            case GlobalAction.ClearHistory: p.ClearHistoryKey = key; break;
         }
     }
 

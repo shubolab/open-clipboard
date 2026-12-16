@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.3.1 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.3.1-preview/Open-Clipboard-0.3.1-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.3.1-preview/Open-Clipboard-0.3.1-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.3.1-preview)
+[下载 0.4.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.4.0-preview/Open-Clipboard-0.4.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.4.0-preview/Open-Clipboard-0.4.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.4.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -64,7 +64,7 @@
 
 - 在「设置 → 快捷键与快贴」中点击键位，再按下组合键。用 Ctrl、Alt、Shift 中至少两个修饰键配合字母、数字、空格或功能键。Esc 取消，退格键恢复默认或清除绑定。常用编辑组合不能录制。全局动作只有呼出面板默认启用。
 - 「快速粘贴为纯文本」可绑定为 **Ctrl + Alt + Shift + V** 等组合。在目标输入框中直接使用，默认取「全部」中最新一条，保留图片和文件类型。也能选「当前分组或搜索」，始终取该视图排在第一位的记录。面板关闭时遵循「再次呼出时」设置，搜索词只在本次运行中保留。没有匹配、拒绝记录的敏感内容、等待期间产生新复制或编辑搜索时，原剪贴板会保留。
-- 打开独立面板或关闭自动粘贴时快贴键只复制。还可单独绑定暂停或继续记录、在鼠标旁呼出。数字快选可改用 Ctrl 或 Ctrl + Alt，选 Ctrl 时布局切换改用 Alt + 1–3。数字快选及其 Shift 组合优先，冲突的全局键会暂停，换键后自动恢复。
+- 打开独立面板或关闭自动粘贴时快贴键只复制。还可单独绑定暂停或继续记录、鼠标旁呼出、清空当前剪贴板、清空普通历史。数字快选可改用 Ctrl 或 Ctrl + Alt，选 Ctrl 时布局切换改用 Alt + 1–3。数字快选及其 Shift 组合优先，冲突的全局键会暂停，换键后自动恢复。
 - 新录制的组合被占用时原来的键位保持可用。启动时首选呼出键不可用，会尝试备用组合。有键位被外部占用时，每 30 秒重试，成功后停止。可在托盘右键菜单查看当前呼出键。
 
 ## 预览和转换
@@ -111,6 +111,7 @@
 
 - 数据库位于 `%LOCALAPPDATA%\OpenClipboard\Windows\history.sqlite`。正文、来源、图片、缩略图、标题、分组规则、成员关系和设置通过当前 Windows 账户的 DPAPI 加密。数据库仍可看到记录编号、时间、置顶状态、是否有附加信息和数据大小。能以同一账户运行的软件可能访问这些数据。
 - 托盘和面板底部可暂停记录。默认排除部分密码管理器，跳过明确要求不记录的剪贴板格式。可在设置中追加进程名。排除列表非空时，来源不明的内容也会跳过。普通应用复制的敏感内容未必带有隐私标记，必要时请先暂停。
+- 在设置的「当前剪贴板」或托盘菜单可以手动保存当前内容，也可以单独清空系统剪贴板，历史记录保留。「清空历史」只处理应用历史，当前系统剪贴板保持不变。两项清空操作均需确认，确认期间目标内容变化时会取消。
 - 原始格式可能包含来源网址或链接，和正文一样以加密形式保存在本机。每条附加格式最多 2 MiB，优先保留 HTML。无法读取或过大的格式会跳过，有可用文本时仍保留正文。
 - 新数据库默认按 30 天和 2,000 条普通记录清理，可调至 10,000 条。旧版升级保留原条数上限和不按时间清理的行为。设置可选按天、周、自然月、年或自定义天数。天按 24 小时计算，月末取目标月的最后一天。启动及运行期间每小时检查到期内容，缩短保留时间会先提示本次清理数量。清空历史或按时间清理会删除普通记录、隐藏未置顶的已分组记录，置顶内容保留。
 - 置顶和普通分组中的记录不占普通条数，仍占容量。文本、附加格式和路径合计上限 24 MiB，图片合计 128 MiB。单条文本最多 524,288 个 UTF-16 单元，图片最多 12 MiB、2400 万像素，一组最多 512 条文件路径。容量按内容计算，数据库文件还包括加密和索引等开销。

@@ -165,16 +165,6 @@ public partial class MainWindow
         ShowPage(page, "修改标题");
     }
 
-    internal async void ClearOrdinary()
-    {
-        int count = items.Count(c => !c.Protected);
-        int hide = items.Count(c => !c.Pinned && !c.Hidden && c.Groups.Length > 0);
-        if (count + hide == 0) { Notice("没有可清理的普通记录"); return; }
-        if (!Ask($"删除 {count} 条普通记录，从首页隐藏 {hide} 条已分组记录？\n置顶内容会保留。清空无法撤销。")) return;
-        ForgetUndo();
-        if (await Update(history.Clear)) Notice("已清空普通历史");
-    }
-
     internal bool ConfirmRetention(Preferences proposed)
     {
         DateTime cutoff = proposed.Cutoff(DateTime.UtcNow);

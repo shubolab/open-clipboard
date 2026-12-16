@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Controls;
 using OpenClipboard.Platform;
@@ -44,6 +45,58 @@ public partial class MainWindow
             if (path != null && !exiting) await Task.Run(() => Exports.Reveal(path, true));
         }
         catch (Exception error) { ShowFailure(error); }
+    }
+
+    internal void SaveCurrent()
+    {
+        if (!writing && !exiting && !choosingFile) Capture(SystemClipboard.Sequence, true);
+    }
+
+    internal async void ConfirmClear(bool clipboard)
+    {
+        if (choosingFile || inEditor || writing || exiting) return;
+        uint sequence = SystemClipboard.Sequence;
+        var snapshot = items;
+        int count = snapshot.Count(c => !c.Protected);
+        int hide = snapshot.Count(c => !c.Pinned && !c.Hidden && c.Groups.Length > 0);
+        if (!clipboard && count + hide == 0) { Notice("没有可清理的普通记录"); return; }
+        bool reopen = !IsVisible;
+        if (reopen || !IsActive) Open();
+        pending?.Cancel();
+        CancelSelection();
+        choosingFile = true;
+        try
+        {
+            var clear = clipboard ? new TransferPlan("清空当前系统剪贴板？",
+                "只移除现在可粘贴的内容，应用内历史记录和分组都将保留。",
+                "无法撤销。如果确认前又复制了新内容，本次清空会取消。", "清空剪贴板", async token =>
+                {
+                    await worker.Run(() => { SystemClipboard.Clear(handle, sequence, token); return true; });
+                    return "已清空当前剪贴板";
+                }) : new TransferPlan($"删除 {count:N0} 条普通历史？", $"另有 {hide:N0} 条已分组记录只从首页隐藏。置顶内容保留。",
+                    "无法撤销。系统剪贴板保持原样。", "清空普通历史", async token =>
+                    {
+                        await ModifyLibrary(h =>
+                        {
+                            token.ThrowIfCancellationRequested();
+                            if (!snapshot.SequenceEqual(h.Items)) throw new InvalidOperationException("历史已变化，请重新核对后再清理。");
+                            h.Clear();
+                            return true;
+                        });
+                        ForgetUndo();
+                        return "已清空普通历史";
+                    });
+            var sheet = new TransferSheet(clipboard ? "清空当前剪贴板" : "清空普通历史", "Open Clipboard", "Trash",
+                _ => Task.FromResult(clear));
+            sheet.Apply.SetResourceReference(Control.BackgroundProperty, "DangerBg");
+            sheet.Apply.SetResourceReference(Control.ForegroundProperty, "Danger");
+            var message = await Present(Workspace, TransferHost, sheet);
+            if (exiting) return;
+            if (reopen) Dismiss();
+            if (message != null) Notice(message);
+        }
+        catch (Exception error) { ShowFailure(error); }
+        finally { choosingFile = false; }
     }
 
     internal async void ResetStore(SettingsPage settings)

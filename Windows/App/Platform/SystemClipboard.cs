@@ -254,6 +254,19 @@ internal static class SystemClipboard
         }
     }
 
+    internal static void Clear(IntPtr owner, uint sequence, System.Threading.CancellationToken token)
+    {
+        if (owner == IntPtr.Zero) throw new ArgumentException();
+        Open(owner);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (sequence != Sequence) throw new InvalidOperationException("剪贴板已更新，已保留新内容。");
+            if (!EmptyClipboard()) throw new InvalidOperationException("无法清空剪贴板，请稍后重试。");
+        }
+        finally { CloseClipboard(); }
+    }
+
     private static void Open(IntPtr owner)
     {
         for (int delay = 5; delay <= 80; delay *= 2)

@@ -162,7 +162,7 @@ public partial class MainWindow : Window
         };
         tray = new Tray(Dispatcher, () => Open(fromTray: true), () => Toggle(false),
             () => { Open(); if (!inEditor) Settings(); }, TogglePause,
-            () => Capture(SystemClipboard.Sequence, true), () => ShowDatabase(), Exit);
+            SaveCurrent, () => ConfirmClear(true), () => ShowDatabase(), Exit);
         UpdateStatus();
     }
 
@@ -225,6 +225,8 @@ public partial class MainWindow : Window
             case GlobalAction.Plain: _ = QuickPaste(); break;
             case GlobalAction.Pause: TogglePause(); break;
             case GlobalAction.Pointer: Open(true, forcePointer: true); break;
+            case GlobalAction.ClearClipboard: ConfirmClear(true); break;
+            case GlobalAction.ClearHistory: ConfirmClear(false); break;
         }
     }
 
@@ -324,7 +326,7 @@ public partial class MainWindow : Window
         RecordDot.SetResourceReference(ShapeFill, preferences.Paused ? "Amber" : "Success");
         RecordStatus.Text = preferences.Paused ? "已暂停" : "记录中";
         RecordButton.ToolTip = preferences.Paused ? "继续记录剪贴板" : "暂停记录剪贴板";
-        tray?.Update(Shortcut, preferences.Paused, desktop?.Bindings[GlobalAction.Pause] ?? "");
+        tray?.Update(Shortcut, preferences.Paused, ActiveBinding(GlobalAction.Pause), ActiveBinding(GlobalAction.ClearClipboard));
         if (Page.Content is SettingsPage settings) settings.Sync(preferences);
         if (Page.Content is ShortcutPage shortcuts) shortcuts.Sync(preferences);
         if (Page.Content is PrivacyPage rules) rules.Sync(preferences);

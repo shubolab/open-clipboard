@@ -218,10 +218,57 @@ internal static partial class Program
             io.Run(() => true).Wait();
             Pump();
             Check(history.Items.Length == 4, "pause prevents background capture");
+            CheckClearing(panel, history, io);
             panel.Disconnect();
             panel.Close();
         }
         finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
+    }
+
+    private static void CheckClearing(MainWindow panel, History history, SerialWorker io)
+    {
+        panel.Settings();
+        var settings = (UI.SettingsPage)panel.Page.Content;
+        UI.TransferSheet Ask(bool board)
+        {
+            (board ? settings.ClearCurrent : settings.Clear).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            WaitFor(() => panel.TransferHost.Content is UI.TransferSheet { Apply.IsVisible: true }, "clear confirmation");
+            return (UI.TransferSheet)panel.TransferHost.Content;
+        }
+        void Confirm(UI.TransferSheet sheet) => sheet.Apply.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        void Cancel()
+        {
+            KeyDown(panel, System.Windows.Input.Key.Escape);
+            WaitFor(() => panel.TransferHost.Content == null, "close clear dialog");
+        }
+        uint sequence = SystemClipboard.Sequence;
+        Ask(true);
+        Cancel();
+        Check(sequence == SystemClipboard.Sequence && history.Items.Length == 4, "cancel leaves clipboard and history");
+        var stale = Ask(true);
+        Clipboard.SetText("newer content");
+        Pump();
+        Confirm(stale);
+        WaitFor(() => stale.Detail.Text.Contains("已更新"), "stale clear rejected");
+        Cancel();
+        Check(Clipboard.GetText() == "newer content", "new content protected");
+        Confirm(Ask(true));
+        WaitFor(() => panel.TransferHost.Content == null, "clear current clipboard only");
+        Check(!Clipboard.ContainsText() && history.Items.Length == 4, "no history loss from clear clipboard");
+        Clipboard.SetText("unchanged clipboard");
+        sequence = SystemClipboard.Sequence;
+        stale = Ask(false);
+        io.Run(() => history.Add(Text("meanwhile"))).Wait();
+        Confirm(stale);
+        WaitFor(() => stale.Detail.Text.Contains("历史已变化"), "new history protected");
+        Cancel();
+        Check(sequence == SystemClipboard.Sequence && history.Items.Length == 5, "clear mismatch protects both");
+        var update = panel.SavePreferences(history.Settings.Clone());
+        WaitFor(() => update.IsCompleted, "refresh before clear history");
+        Confirm(Ask(false));
+        WaitFor(() => panel.TransferHost.Content == null, "clear history only");
+        Check(history.Items.Length == 0 && sequence == SystemClipboard.Sequence && Clipboard.GetText() == "unchanged clipboard",
+            "clear ordinary history preserves clipboard");
     }
 
     private static void CheckNativeRules(MainWindow panel, History history, SerialWorker io)
