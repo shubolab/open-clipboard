@@ -32,6 +32,13 @@ internal static partial class Program
                 Console.WriteLine($"PASS capture commands ({checks} assertions)");
                 return 0;
             }
+            if (args.Contains("--portable"))
+            {
+                CheckPasteNow(Path.Combine(temp, "pastenow"));
+                CheckPortableConditions(Path.Combine(temp, "portable-conditions"));
+                Console.WriteLine($"PASS portable migration ({checks} assertions)");
+                return 0;
+            }
             if (args.Length == 3 && args[0] == "--drag-peer")
             {
                 ReadFromProvider(Guid.ParseExact(args[1], "N"), args[2]);
@@ -134,6 +141,7 @@ internal static partial class Program
             CheckTextImports(Path.Combine(temp, "lines"));
             CheckArchive(Path.Combine(temp, "archives"));
             CheckPasteNow(Path.Combine(temp, "pastenow"));
+            CheckPortableConditions(Path.Combine(temp, "portable-conditions"));
             CheckDatabaseSearch();
             CheckStorage(Path.Combine(temp, "storage"));
             CheckShare(Path.Combine(temp, "share"));

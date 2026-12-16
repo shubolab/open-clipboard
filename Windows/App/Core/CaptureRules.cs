@@ -25,22 +25,28 @@ internal sealed class Exclusion
     [DataMember] public Comparison Comparison { get; private set; }
     [DataMember] public bool CaseSensitive { get; private set; }
     [DataMember] public bool Enabled { get; private set; }
+    [DataMember(EmitDefaultValue = false)] public string? PasteNowKind { get; private set; }
+    [DataMember(EmitDefaultValue = false)] public string? PresetId { get; private set; }
 
     public Exclusion(ExclusionField field, Comparison comparison, string pattern, string name = "",
-        bool sensitive = false, bool enabled = true, string? id = null)
+        bool sensitive = false, bool enabled = true, string? id = null, string? pasteNowKind = null, string? presetId = null)
     {
         Id = id ?? Guid.NewGuid().ToString("N");
         Name = name.Trim();
-        Pattern = pattern;
+        Pattern = pasteNowKind == null || field == ExclusionField.Text ? pattern : pattern?.Trim() ?? "";
         Field = field;
         Comparison = comparison;
         CaseSensitive = sensitive;
         Enabled = enabled;
+        PasteNowKind = pasteNowKind;
+        PresetId = presetId;
     }
 
-    public Exclusion Toggle() => new(Field, Comparison, Pattern, Name, CaseSensitive, !Enabled, Id);
+    public Exclusion Toggle() => new(Field, Comparison, Pattern, Name, CaseSensitive, !Enabled, Id, PasteNowKind, PresetId);
+    internal Exclusion NewId() => new(Field, Comparison, Pattern, Name, CaseSensitive, Enabled, null, PasteNowKind, PresetId);
     public string Label => Name.Length > 0 ? Name : Fields[(int)Field] + " · " + Comparisons[(int)Comparison];
-    public string Summary => Fields[(int)Field] + " · " + Comparisons[(int)Comparison] + (CaseSensitive ? " · 区分大小写" : "");
+    public string Summary => (PasteNowKind == null ? "" : "PasteNow · ") + Fields[(int)Field] + " · " +
+        Comparisons[(int)Comparison] + (CaseSensitive ? " · 区分大小写" : "");
 
     private Regex? expression;
     private Regex Expression => expression ??= new Regex(Comparison == Comparison.Glob ?
@@ -57,6 +63,14 @@ internal sealed class Exclusion
             throw new InvalidDataException("匹配内容不能为空，最多 1,024 个 UTF-8 字节。");
         if (Comparison == Comparison.Glob && Field != ExclusionField.FileName)
             throw new InvalidDataException("通配符仅支持文件名，请选择其他匹配方式。");
+        if (PasteNowKind != null)
+        {
+            if (PasteNowCondition.Kind(Field, Comparison) != PasteNowKind ||
+                PresetId != null && Encoding.UTF8.GetByteCount(PresetId) > PatternLimit)
+                throw new InvalidDataException("请检查 PasteNow 规则类型和条件。");
+            if (Field == ExclusionField.Format && !PasteNowCondition.SupportedType(Pattern, CaseSensitive))
+                throw new InvalidDataException("无法对应此类型，请使用 public.image、public.html 等支持的标识。");
+        }
         if (Comparison is Comparison.Regex or Comparison.Glob)
         {
             try { _ = Expression; }
@@ -75,9 +89,9 @@ internal sealed class Exclusion
         }
     }
 
-    public bool SameAs(Exclusion other) => other.Field == Field && other.Comparison == Comparison &&
+    public bool SameAs(Exclusion other) => other.Field == Field && other.Comparison == Comparison && other.PasteNowKind == PasteNowKind &&
         other.CaseSensitive == CaseSensitive && string.Equals(other.Pattern, Pattern,
-            CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+            CaseSensitive || Comparison == Comparison.Regex ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
     private bool Matches(string value)
     {
@@ -99,7 +113,8 @@ internal sealed class Exclusion
     }
 
     // Evaluate file rules per path, never by concatenating two paths.
-    public bool Matches(CaptureInput input, string[] paths) => Enabled && Field switch
+    public bool Matches(CaptureInput input, string[] paths) => Enabled && (PasteNowKind != null
+        ? PasteNowCondition.Matches(this, input, paths, Matches) : Field switch
     {
         ExclusionField.Text => input.Text != null && Matches(input.Text),
         ExclusionField.FileName => paths.Any(p => Matches(FileName(p))),
@@ -107,9 +122,9 @@ internal sealed class Exclusion
         ExclusionField.Format => input.Formats.Any(Matches),
         ExclusionField.Application => input.Source == "" || Matches(input.Source) || Matches(input.Source + ".exe"),
         _ => false
-    };
+    });
 
-    internal bool Matches(Bookmark link) => Enabled && Field == ExclusionField.Text &&
+    internal bool Matches(Bookmark link) => Enabled && Field == ExclusionField.Text && PasteNowKind == null &&
         (Matches(link.Address) || link.Title.Length > 0 && Matches(link.Title) ||
             link.Description.Length > 0 && Matches(link.Description));
 
@@ -130,7 +145,15 @@ internal sealed class CaptureInput(string source, string[] formats)
     public string Source { get; } = source;
     public string[] Formats { get; } = formats;
     public string[] Paths { get; set; } = [];
-    public string? Text { get; set; }
+    private string? text, portableText;
+    private string[]? portablePaths;
+    public string? Text
+    {
+        get => text;
+        set { text = value; portableText = null; portablePaths = null; }
+    }
+    internal string? PortableText => text == null ? null : portableText ??= PasteNowCondition.Prefix(text);
+    internal string[] PortablePaths => portablePaths ??= PasteNowCondition.TextPaths(PortableText);
     public byte[]? Html { get; set; }
     public byte[]? Rtf { get; set; }
     public (string Name, byte[] Bytes)? Pdf { get; set; }

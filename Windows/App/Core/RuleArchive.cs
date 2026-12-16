@@ -34,6 +34,8 @@ internal static class RuleArchive
         [DataMember(IsRequired = true)] public string pattern = "";
         [DataMember(IsRequired = true)] public bool caseSensitive;
         [DataMember(EmitDefaultValue = false)] public string? name;
+        [DataMember(EmitDefaultValue = false)] public string? pasteNowKind;
+        [DataMember(EmitDefaultValue = false)] public string? presetID;
 
         public Item(Exclusion rule)
         {
@@ -44,13 +46,16 @@ internal static class RuleArchive
             caseSensitive = rule.CaseSensitive;
             pattern = rule.Pattern;
             name = rule.Name == "" ? null : rule.Name;
+            pasteNowKind = rule.PasteNowKind;
+            presetID = rule.PresetId;
         }
 
         internal Exclusion ToRule()
         {
             if (!Guid.TryParseExact(id, "D", out Guid uuid)) throw new InvalidDataException("规则标识无效。");
             return new Exclusion((ExclusionField)Array.IndexOf(Fields, field),
-                (Comparison)Array.IndexOf(Operations, operation), pattern, name ?? "", caseSensitive, isEnabled, uuid.ToString("N"));
+                (Comparison)Array.IndexOf(Operations, operation), pattern, name ?? "", caseSensitive, isEnabled,
+                uuid.ToString("N"), pasteNowKind, pasteNowKind == null ? null : presetID);
         }
     }
 
@@ -101,8 +106,7 @@ internal static class RuleArchive
         foreach (var rule in incoming)
         {
             if (merged.Any(r => r.SameAs(rule))) continue;
-            merged.Add(merged.Any(r => r.Id == rule.Id)
-                ? new Exclusion(rule.Field, rule.Comparison, rule.Pattern, rule.Name, rule.CaseSensitive, rule.Enabled) : rule);
+            merged.Add(merged.Any(r => r.Id == rule.Id) ? rule.NewId() : rule);
         }
         Exclusion.CheckAll(merged.ToArray());
         return merged.ToArray();
