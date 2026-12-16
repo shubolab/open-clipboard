@@ -199,6 +199,7 @@ public partial class MainWindow : Window
 
     private void Toggle(bool fromKeyboard)
     {
+        if (choosingFile) return;
         if (IsVisible && IsActive && !inEditor && !Topmost)
         {
             Dismiss();
@@ -210,7 +211,7 @@ public partial class MainWindow : Window
 
     internal void Open(bool rememberTarget = false, bool fromTray = false)
     {
-        if (exiting) return;
+        if (exiting || choosingFile) return;
         pending?.Cancel();
         transient = rememberTarget || fromTray;
         var previous = Desktop.Foreground;

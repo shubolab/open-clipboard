@@ -29,6 +29,7 @@ internal static partial class Program
             CheckBatch(Path.Combine(temp, "batch"));
             CheckGroups(Path.Combine(temp, "groups"));
             CheckVisibility(Path.Combine(temp, "visibility"));
+            CheckTextImports(Path.Combine(temp, "lines"));
             CheckOutputs();
             CheckExports(temp);
             CheckDelivery();

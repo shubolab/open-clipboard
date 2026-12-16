@@ -286,21 +286,26 @@ internal sealed partial class History : IDisposable
             return clip;
         }
 
+        return Insert(list, clip, entry.Attachment);
+    }
+
+    private Clip Insert(List<Clip> list, Clip clip, byte[]? attachment)
+    {
         db.Execute("INSERT INTO history (copied, pinned, info, image) VALUES (?, ?, ?, ?)",
             clip.CopiedUtc.Ticks, clip.Pinned ? 1 : 0, Protect(clip.Serialize()),
-            entry.Attachment == null ? null! : Protect(entry.Attachment));
+            attachment == null ? null! : Protect(attachment));
         clip = clip.With(id: db.LastId);
         if (clip.Title.Length > 0 || clip.Groups.Length > 0) WriteAnnotation(clip);
         list.Add(clip);
         return clip;
     }
 
-    private void Replace(List<Clip> list, Clip old, Clip next)
+    private void Replace(List<Clip> list, Clip old, Clip next, int? at = null)
     {
         db.Execute("UPDATE history SET copied=?, pinned=?, info=? WHERE id=?",
             next.CopiedUtc.Ticks, next.Pinned ? 1 : 0, Protect(next.Serialize()), old.Id);
         if (old.Title != next.Title || old.Hidden != next.Hidden || !old.Groups.SequenceEqual(next.Groups)) WriteAnnotation(next);
-        list[list.IndexOf(old)] = next;
+        list[at ?? list.IndexOf(old)] = next;
     }
 
     private void DeleteRow(long id) => db.Execute("DELETE FROM history WHERE id=?", id);

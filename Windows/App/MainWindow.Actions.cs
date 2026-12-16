@@ -26,13 +26,7 @@ public partial class MainWindow
                 return (history.Items, history.Groups);
             });
             if (exiting) return false;
-            items = snapshot.Items;
-            if (groups != snapshot.Groups)
-            {
-                groups = snapshot.Groups;
-                filter = ActiveGroup.Key;
-                BuildTabs();
-            }
+            ApplySnapshot(snapshot.Items, snapshot.Groups);
             Refresh(first ? null : select ?? SelectedId, reselect, offset);
             return true;
         }
@@ -41,6 +35,15 @@ public partial class MainWindow
             ShowFailure(error);
             return false;
         }
+    }
+
+    private void ApplySnapshot(Clip[] currentItems, ClipGroup[] currentGroups)
+    {
+        items = currentItems;
+        if (groups == currentGroups) return;
+        groups = currentGroups;
+        filter = ActiveGroup.Key;
+        BuildTabs();
     }
 
     private void ShowFailure(Exception error)
@@ -474,6 +477,7 @@ public partial class MainWindow
         { CancelSelection(); pending?.Cancel(); Search.Focus(); Search.SelectAll(); }
         else if (ctrl && key == Key.OemComma) Settings();
         else if (ctrl && key == Key.N) Detail(null, true);
+        else if (ctrl && key == Key.I) { if (!e.IsRepeat) ImportText(this, ActiveGroup); }
         else if (ctrlShift && key == Key.N) EditGroup(null, false);
         else if (ctrl && key == Key.J) PickGroup();
         else if (bare && key == Key.Apps || shift && key == Key.F10) KeyboardMenu();

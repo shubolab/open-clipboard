@@ -78,6 +78,7 @@ public partial class MainWindow
         Command(menu, "新建文本", () => Detail(null, true), "Ctrl+N");
         Command(menu, "新建普通分组", () => EditGroup(null, false), "Ctrl+Shift+N");
         Command(menu, "新建智能分组", () => EditGroup(null, true));
+        Command(menu, "逐行导入文本…", () => ImportText(this, ActiveGroup), "Ctrl+I");
         menu.Items.Add(new Separator());
         Command(menu, "查找分组…", () => PickGroup(), "Ctrl+J");
         if (ClipGroup.Defaults().Any(d => groups.All(g => g.Key != d.Key)))
@@ -114,6 +115,7 @@ public partial class MainWindow
                     if (await Update(() => history.SetOrder(group.Key, []))) Notice("已按时间排序");
                 });
             Command(menu, "在此新建文本", () => { ChangeFilter(group.Key); Detail(null, true); });
+            Command(menu, "逐行导入到此分组…", () => ImportText(this, group));
         }
         int index = Array.IndexOf(groups, group);
         if (index > 0) Command(menu, "向左移动", () => MoveGroup(group.Key, index - 1));

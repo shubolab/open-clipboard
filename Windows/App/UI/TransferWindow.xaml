@@ -1,0 +1,36 @@
+<Window x:Class="OpenClipboard.UI.TransferWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:OpenClipboard.UI"
+        Width="424" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False" Foreground="{DynamicResource Ink}" Background="{DynamicResource Surface}"
+        FontSize="13" FontFamily="{StaticResource Interface}" UseLayoutRounding="True"
+        PreviewKeyDown="OnKey">
+  <Border x:Name="Surface" BorderThickness="1" BorderBrush="{DynamicResource Edge}">
+    <Grid>
+      <Rectangle Fill="{DynamicResource Wash}" Height="186" VerticalAlignment="Top" IsHitTestVisible="False"/>
+      <StackPanel Margin="22,0,22,18">
+        <DockPanel Height="72" Background="Transparent" MouseLeftButtonDown="MoveTitle">
+          <Border Width="38" Height="38" Margin="0,0,12,0" Background="{DynamicResource AccentSoft}" CornerRadius="10">
+            <ui:Symbol x:Name="Glyph" Kind="Save" Width="22" Height="22" Foreground="{DynamicResource Accent}"/>
+          </Border>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" FontSize="17" FontWeight="SemiBold"/>
+            <TextBlock x:Name="FileLabel" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{DynamicResource Secondary}" Margin="0,2,0,0"/>
+          </StackPanel>
+        </DockPanel>
+        <Border Style="{StaticResource Group}" Padding="16,15" Margin="0,0,0,12">
+          <StackPanel>
+            <TextBlock x:Name="Summary" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Text="正在检查文件…"/>
+            <TextBlock x:Name="Detail" Foreground="{DynamicResource Secondary}" Margin="0,7,0,0" TextWrapping="Wrap" LineHeight="21"/>
+            <ProgressBar x:Name="Progress" Height="3" Margin="0,14,0,0" IsIndeterminate="True" Background="{DynamicResource Overlay}"
+                         Foreground="{DynamicResource Accent}" BorderThickness="0"/>
+          </StackPanel>
+        </Border>
+        <TextBlock x:Name="Hint" Style="{StaticResource Small}" Margin="2,0,2,17"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button x:Name="Cancel" MinWidth="82" Click="CancelClicked" Content="取消"/>
+          <Button x:Name="Apply" MinWidth="100" Margin="8,0,0,0" Style="{StaticResource Primary}" Click="ApplyClicked" Visibility="Collapsed"/>
+        </StackPanel>
+      </StackPanel>
+    </Grid>
+  </Border>
+</Window>
