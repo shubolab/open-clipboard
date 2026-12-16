@@ -206,6 +206,17 @@ internal static partial class Program
         Render("editor");
         Check(panel.Page.Content is DetailPage { Editing: true }, "new text");
         panel.ShowHistory();
+        var original = ((Row)panel.List.Items[0]).Clip;
+        panel.HandleAction("Title", (Row)panel.List.Items[0]);
+        var titlePage = panel.Page.Content as TitlePage ?? throw new Exception("Title editor did not open");
+        titlePage.Input.Text = "湖边见面时间";
+        Render("title");
+        KeyDown(panel, Key.Enter);
+        WaitFor(() => panel.Page.Content == null && history.Get(original.Id).Item.Title == "湖边见面时间", "rename from keyboard");
+        panel.Search.Text = "见面时间";
+        Check(panel.List.Items.Count == 1 && ((Row)panel.List.SelectedItem).Clip.Text == original.Text,
+            "title search leaves body unchanged");
+        panel.Search.Clear();
         panel.Hide();
         panel.Disconnect();
         panel.Close();

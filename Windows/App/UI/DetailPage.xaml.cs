@@ -28,7 +28,8 @@ public partial class DetailPage : UserControl
         ItemId = row?.Clip.Id;
         Editing = editing;
         Summary.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
-        Info.Text = row?.Meta ?? "";
+        Info.Text = row == null ? "" : row.Clip.Title == "" ? row.Meta : row.Clip.Title + "  ·  " + row.Meta;
+        Info.ToolTip = Info.Text;
         When.Text = row?.Date ?? "";
         Body.IsReadOnly = !editing;
         fullText = row?.Clip.Text ?? "";

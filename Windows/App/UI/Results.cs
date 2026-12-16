@@ -67,7 +67,7 @@ internal static class Results
             {
                 token.ThrowIfCancellationRequested();
                 return terms.All(term => Index(c.Source, term) >= 0 || Index(Row.DisplaySource(c.Source), term) >= 0 ||
-                    Index(c.KindName, term) >= 0 || Index(c.Text, term) >= 0);
+                    Index(c.KindName, term) >= 0 || Index(c.Title, term) >= 0 || Index(c.Text, term) >= 0);
             })
             .Select(c => new Row(c, terms, now))
             .ToArray();
@@ -78,6 +78,7 @@ internal sealed class Row : INotifyPropertyChanged
 {
     public Clip Clip { get; }
     public string Caption { get; }
+    public string Original { get; }
     public string[] Terms { get; }
     public string Type => Clip.Kind.ToString();
     public string Meta { get; }
@@ -122,13 +123,14 @@ internal sealed class Row : INotifyPropertyChanged
         When = date.Date == now.Date ? date.ToString("HH:mm")
             : date.Date == now.Date.AddDays(-1) ? "昨天 " + date.ToString("HH:mm")
             : date.ToString(date.Year == now.Year ? "M 月 d 日" : "yyyy/MM/dd");
-        Caption = clip.Kind switch
+        Original = clip.Kind switch
         {
             Kind.Image => $"{clip.Width} × {clip.Height} 像素",
             Kind.Files when !terms.Any(t => Results.Index(clip.Text, t) >= 0) =>
                 string.Join("、", clip.Paths.Take(3).Select(p => p.Substring(p.LastIndexOf('\\') + 1))),
             _ => Snippet(clip.Text, terms)
         };
+        Caption = clip.Title.Length == 0 ? Original : clip.Title + "  ·  " + Original;
         string kind = clip.Kind == Kind.Files && clip.Paths.Length > 1 ? $"{clip.Paths.Length} 个文件" : clip.KindName;
         if (clip.HasFormatting && clip.Kind != Kind.Text) kind += " · 富文本";
         Meta = string.IsNullOrEmpty(source) ? kind : $"{source}  ·  {kind}";

@@ -276,6 +276,24 @@ internal static partial class Program
         panel.HandleAction("Delete", (UI.Row)panel.List.SelectedItem);
         Pump();
         Check(history.Items.Length == 4 && SystemClipboard.Sequence == before, "never delete arbitrary member of a batch");
+        Check((string)panel.UndoButton.Content == "确认删除" && panel.UndoButton.IsVisible, "batch deletion asks first");
+        panel.MoveSelection(0, false);
+        Check(!panel.UndoButton.IsVisible, "change selection cancels destructive confirmation");
+        panel.Refresh();
+        panel.MoveSelection(2, true);
+        panel.HandleAction("Pin", (UI.Row)panel.List.SelectedItem);
+        WaitFor(() => panel.List.SelectedItems.Count == 3 && panel.List.SelectedItems.Cast<UI.Row>().All(r => r.Clip.Pinned),
+            "batch pin from visible selection");
+        panel.HandleAction("Pin", (UI.Row)panel.List.SelectedItem);
+        WaitFor(() => panel.List.SelectedItems.Count == 3 && panel.List.SelectedItems.Cast<UI.Row>().All(r => !r.Clip.Pinned),
+            "batch unpin");
+        panel.HandleAction("Delete", (UI.Row)panel.List.SelectedItem);
+        panel.UndoButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        WaitFor(() => panel.List.Items.Count == 1 && (string)panel.UndoButton.Content == "撤销", "batch deletion committed");
+        panel.UndoButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        WaitFor(() => panel.List.Items.Count == 4, "batch deletion undone");
+        Check(string.Join("\r\n", panel.List.Items.Cast<UI.Row>().Take(3).Select(r => r.Clip.Text)) == expected &&
+            SystemClipboard.Sequence == before, "undo restores order without changing clipboard");
     }
 
     private static void CheckTrayModes(MainWindow panel, History history, SerialWorker io)

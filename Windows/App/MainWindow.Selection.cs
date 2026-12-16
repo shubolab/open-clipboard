@@ -27,6 +27,7 @@ public partial class MainWindow
 
     private void SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (confirmingDelete != null) ClearNotice();
         if (writing) pending?.Cancel();
         if (!adjustingRange)
         {

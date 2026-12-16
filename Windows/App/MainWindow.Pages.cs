@@ -16,13 +16,14 @@ public partial class MainWindow
     private bool MayDiscard() => Page.Content switch
     {
         DetailPage { Dirty: true } => Ask("放弃尚未保存的文本吗？"),
+        TitlePage { Dirty: true } => Ask("放弃尚未保存的标题吗？"),
         SettingsPage { Dirty: true } => Ask("放弃尚未应用的排除列表吗？"),
         _ => true
     };
 
     private void Back()
     {
-        if (MayDiscard()) ShowHistory();
+        if (Page.Content is TitlePage || MayDiscard()) ShowHistory();
     }
 
     private void ShowPage(UserControl? content, string heading)
@@ -114,12 +115,31 @@ public partial class MainWindow
         }
     }
 
+    internal void Rename(Row row)
+    {
+        var page = new TitlePage(row);
+        double? offset = Scroller?.VerticalOffset;
+        page.Save += async title =>
+        {
+            if (!page.IsEnabled) return;
+            if (!page.Dirty) { ShowHistory(); return; }
+            page.IsEnabled = false;
+            var id = row.Clip.Id;
+            var ok = await Update(() => history.Rename(id, title), id, offset: offset);
+            page.IsEnabled = true;
+            if (!ok || Page.Content != page) return;
+            ShowHistory();
+            Notice(string.IsNullOrWhiteSpace(title) ? "已移除标题" : "已保存标题");
+        };
+        ShowPage(page, "修改标题");
+    }
+
     internal async void ClearOrdinary()
     {
-        int count = items.Count(c => !c.Pinned);
+        int count = items.Count(c => !c.Protected);
         if (count == 0) { Notice("没有可清理的普通记录"); return; }
-        if (!Ask($"清空 {count} 条普通记录吗？\n置顶内容会保留，此操作无法撤销。")) return;
-        removed = null;
+        if (!Ask($"清空 {count} 条普通记录吗？\n置顶和普通分组的内容会保留，此操作无法撤销。")) return;
+        ForgetUndo();
         if (await Update(history.Clear)) Notice("已清空普通历史");
     }
 }

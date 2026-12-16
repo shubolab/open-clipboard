@@ -15,7 +15,7 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
-    private async Task<bool> Update(Action action, long? select = null, bool first = false)
+    private async Task<bool> Update(Action action, long? select = null, bool first = false, double? offset = null)
     {
         try
         {
@@ -26,7 +26,7 @@ public partial class MainWindow
             });
             if (exiting) return false;
             items = snapshot;
-            Refresh(first ? null : select ?? SelectedId);
+            Refresh(first ? null : select ?? SelectedId, resumeOffset: offset);
             return true;
         }
         catch (Exception error)
@@ -206,7 +206,7 @@ public partial class MainWindow
     {
         if (loading || writing) return;
         long id = row.Clip.Id;
-        if (Multiple && List.SelectedItems.Contains(row) && action is "Pin" or "Delete" or "Edit")
+        if (Multiple && List.SelectedItems.Contains(row) && action is "Edit" or "Title")
         {
             Notice("请先单独选中要操作的记录。");
             return;
@@ -221,29 +221,56 @@ public partial class MainWindow
             case "CopyPlain": Confirm(row, true, true); break;
             case "CopyOriginal": Confirm(row, true, false); break;
             case "Preview": Detail(row, false); break;
+            case "Title": Rename(row); break;
             case "Edit": if (row.Clip.Editable) Detail(row, true); break;
             case "More": ShowMenu(row, anchor); break;
             case "Pin":
-                if (await Update(() => history.Pin(id), id)) Notice(row.Clip.Pinned ? "已取消置顶" : "已置顶");
+                var selected = SelectionFor(row);
+                bool added = false;
+                if (await Update(() => added = history.SetMembership(selected, "Pinned"), id))
+                    Notice((added ? "已置顶" : "已取消置顶") + (selected.Length > 1 ? $" {selected.Length} 条" : ""));
                 break;
             case "Delete":
-                Entry? deleted = null;
-                if (await Update(() => deleted = history.Delete(id)))
+                var ids = SelectionFor(row);
+                if (ids.Length == 1) DeleteRecords(ids);
+                else
                 {
-                    ShowHistory();
-                    Notice("已删除 1 条记录", Restore);
-                    removed = deleted;
+                    Notice($"删除选中的 {ids.Length} 条记录？", ConfirmDeletion);
+                    UndoButton.Content = "确认删除";
+                    confirmingDelete = ids;
                 }
                 break;
         }
     }
 
+    private void ConfirmDeletion()
+    {
+        var ids = confirmingDelete;
+        ClearNotice();
+        if (Busy || ids == null || !ids.SequenceEqual(OrderedSelection().Select(r => r.Clip.Id))) return;
+        DeleteRecords(ids);
+    }
+
+    private async void DeleteRecords(long[] ids)
+    {
+        Entry[]? deleted = null;
+        if (!await Update(() => deleted = history.DeleteMany(ids), first: true)) return;
+        if (Page.Content == null && IsVisible) Search.Focus();
+        ForgetUndo();
+        removed = deleted;
+        undoTimer.Start();
+        Notice($"已删除 {ids.Length} 条记录", Restore);
+    }
+
     private async void Restore()
     {
-        var entry = removed;
-        removed = null;
+        var entries = removed;
+        ForgetUndo();
         ClearNotice();
-        if (entry != null && await Update(() => history.Restore(entry))) Notice("已恢复记录");
+        if (entries == null) return;
+        int restored = 0;
+        if (await Update(() => restored = history.RestoreMany(entries), entries[0].Item.Id))
+            Notice(restored == entries.Length ? $"已恢复 {restored} 条记录" : $"已恢复 {restored} 条，跳过已有内容");
     }
 
     private void ShowMenu(Row row, Button? anchor)
@@ -268,6 +295,9 @@ public partial class MainWindow
             if (CanPaste) Add("粘贴至 " + TargetName + suffix, "Confirm", "Enter");
             Add("复制" + suffix, "Copy", "Ctrl+C");
             if (rows.All(r => r.Clip.Kind == Kind.Files)) Add("复制完整路径", "Path");
+            menu.Items.Add(new Separator());
+            Add((rows.All(r => r.Clip.Pinned) ? "取消置顶" : "置顶") + suffix, "Pin", "Ctrl+P");
+            Add("删除" + suffix, "Delete", "Del");
         }
         else
         {
@@ -290,6 +320,7 @@ public partial class MainWindow
             menu.Items.Add(new Separator());
             Add("查看详情", "Preview", "Space");
             Add(row.Clip.Pinned ? "取消置顶" : "置顶", "Pin", "Ctrl+P");
+            Add("修改标题", "Title", "Ctrl+T");
             if (row.Clip.Editable) Add("编辑文本", "Edit", "Ctrl+E");
             Add("删除", "Delete", "Del");
         }
@@ -304,8 +335,7 @@ public partial class MainWindow
     private void ListMenu(object sender, MouseButtonEventArgs e)
     {
         if (Ancestor<ListBoxItem>(e.OriginalSource)?.DataContext is not Row row) return;
-        if (Multiple && Selected != null) row = Selected;
-        else List.SelectedItem = row;
+        if (!List.SelectedItems.Contains(row)) { List.UnselectAll(); List.SelectedItem = row; }
         ShowMenu(row, null);
         e.Handled = true;
     }
@@ -338,7 +368,8 @@ public partial class MainWindow
         bool ctrlShift = mods == (ModifierKeys.Control | ModifierKeys.Shift);
         if (key == Key.Escape)
         {
-            if (Page.Content != null) Back();
+            if (confirmingDelete != null) ClearNotice();
+            else if (Page.Content != null) Back();
             else if (Search.Text != "") ClearClicked(sender, e);
             else Dismiss();
             e.Handled = true;
@@ -346,6 +377,11 @@ public partial class MainWindow
         }
         if (Page.Content != null)
         {
+            if (Page.Content is TitlePage title && key == Key.Enter)
+            {
+                title.Submit();
+                e.Handled = true;
+            }
             if (Page.Content is DetailPage detail)
             {
                 if (detail.Editing && ctrl && key is Key.S or Key.Enter) { detail.Submit(); e.Handled = true; }
@@ -398,7 +434,7 @@ public partial class MainWindow
         { CancelSelection(); pending?.Cancel(); Search.Focus(); Search.SelectAll(); }
         else if (ctrl && key == Key.OemComma) Settings();
         else if (ctrl && key == Key.N) Detail(null, true);
-        else if (ctrl && key == Key.Z && undo != null && (!Search.IsFocused || Search.Text == "")) undo.Invoke();
+        else if (ctrl && key == Key.Z && (removed != null || undo != null && confirmingDelete == null) && (!Search.IsFocused || Search.Text == "")) UndoLast();
         else if (key == Key.Tab && (ctrl || mods == (ModifierKeys.Control | ModifierKeys.Shift)))
             ChangeFilter((Filter)(((int)filter + (ctrl ? 1 : 5)) % 6));
         else if ((bare || shift && (!Search.IsFocused || Search.Text.Length == 0 || deferredMoves.Count > 0))
@@ -428,6 +464,7 @@ public partial class MainWindow
             if (!e.IsRepeat) SelectOrDefer(ctrlShift ? Pick.CopyPlain : Pick.Copy);
         }
         else if (ctrl && key == Key.P && Selected != null && !e.IsRepeat) HandleAction("Pin", Selected);
+        else if (ctrl && key == Key.T && Selected != null) HandleAction("Title", Selected);
         else if (ctrl && key == Key.E && Selected != null) HandleAction("Edit", Selected);
         else if (bare && key == Key.Delete && !e.IsRepeat && Selected != null && (!Search.IsFocused || Search.Text.Length == 0))
             HandleAction("Delete", Selected);

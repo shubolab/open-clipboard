@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private readonly History history;
     private readonly SerialWorker worker;
     private readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly DispatcherTimer undoTimer = new() { Interval = TimeSpan.FromSeconds(12) };
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMinutes(1) };
     private readonly DispatcherTimer follow = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private Preferences preferences;
@@ -37,12 +38,13 @@ public partial class MainWindow : Window
     private bool followTarget, handingOff;
     private long? mouseDownId;
     private bool exiting, writing, loading, menuOpen, transient;
-    private bool inEditor => Page.Content is DetailPage { Editing: true };
+    private bool inEditor => Page.Content is DetailPage { Editing: true } or TitlePage;
     private CancellationTokenSource? pending;
     private CancellationTokenSource? searchToken;
     private int reading;
     private bool Busy => loading || reading > 0;
-    private Entry? removed;
+    private Entry[]? removed;
+    private long[]? confirmingDelete;
     private Action? undo;
     private int request;
     private DateTime today = DateTime.Today;
@@ -93,6 +95,7 @@ public partial class MainWindow : Window
         }
 
         toastTimer.Tick += (_, _) => ClearNotice();
+        undoTimer.Tick += (_, _) => ForgetUndo();
         clock.Tick += (_, _) =>
         {
             if (today != DateTime.Today) Refresh(SelectedId);
@@ -181,6 +184,7 @@ public partial class MainWindow : Window
         clock.Stop();
         follow.Stop();
         toastTimer.Stop();
+        undoTimer.Stop();
     }
 
     private void Toggle(bool fromKeyboard)
@@ -403,7 +407,11 @@ public partial class MainWindow : Window
     private void PauseClicked(object sender, RoutedEventArgs e) => TogglePause();
     private void NewClicked(object sender, RoutedEventArgs e) => Detail(null, true);
     private void SettingsClicked(object sender, RoutedEventArgs e) => Settings();
-    private void UndoClicked(object sender, RoutedEventArgs e) => undo?.Invoke();
+    private void UndoClicked(object sender, RoutedEventArgs e)
+    {
+        if (confirmingDelete != null) ConfirmDeletion();
+        else UndoLast();
+    }
 
     private void DragTitle(object sender, MouseButtonEventArgs e)
     {
@@ -424,9 +432,10 @@ public partial class MainWindow : Window
         if (tray != null && !IsVisible) { tray.Notice(text); return; }
         ToastText.Text = text;
         undo = revert;
+        UndoButton.Content = "撤销";
         UndoButton.Visibility = revert != null ? Visibility.Visible : Visibility.Collapsed;
         Toast.Visibility = Visibility.Visible;
-        toastTimer.Interval = TimeSpan.FromSeconds(undo == null ? 2.6 : 10);
+        toastTimer.Interval = TimeSpan.FromSeconds(undo == null ? 2.6 : 12);
         toastTimer.Start();
     }
 
@@ -435,6 +444,19 @@ public partial class MainWindow : Window
         toastTimer.Stop();
         Toast.Visibility = Visibility.Collapsed;
         undo = null;
+        confirmingDelete = null;
+    }
+
+    private void ForgetUndo()
+    {
+        undoTimer.Stop();
         removed = null;
+        if (undo == Restore) ClearNotice();
+    }
+
+    private void UndoLast()
+    {
+        if (removed != null) Restore();
+        else undo?.Invoke();
     }
 }
