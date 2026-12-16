@@ -4,6 +4,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using OpenClipboard.Core;
 
 namespace OpenClipboard.UI;
 
@@ -57,6 +59,30 @@ public partial class TransferSheet : UserControl
             finally { FinishStep(); }
         };
         Unloaded += (_, _) => RequestCancel();
+    }
+
+    internal void ShowImages(Core.Clip[] images)
+    {
+        const int limit = 5;
+        for (int i = 0; i < Math.Min(images.Length, limit); ++i)
+        {
+            var cell = new Border { Height = 52, Width = 58, Margin = new Thickness(3, 0, 3, 0), CornerRadius = new CornerRadius(6) };
+            if (images.Length > limit && i == limit - 1)
+            {
+                cell.SetResourceReference(Border.BackgroundProperty, "AccentSoft");
+                var more = new TextBlock
+                {
+                    Text = $"+{images.Length - i}", VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center, FontWeight = FontWeights.SemiBold
+                };
+                more.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+                cell.Child = more;
+            }
+            else if (images[i].Thumbnail is { } thumbnail)
+                cell.Background = new ImageBrush(Pictures.Decode(thumbnail)) { Stretch = Stretch.UniformToFill };
+            Filmstrip.Children.Add(cell);
+        }
+        ImageStrip.Visibility = Visibility.Visible;
     }
 
     internal void RequestCancel()

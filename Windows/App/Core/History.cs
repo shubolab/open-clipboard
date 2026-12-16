@@ -246,6 +246,8 @@ internal sealed partial class History : IDisposable
             if (files.Length > 512) throw new InvalidOperationException("一次最多粘贴 512 个文件。");
             return new Entry(Clip.FromFiles(files, "Open Clipboard"));
         }
+        if (selected.All(c => c.Kind == Kind.Image))
+            throw new InvalidOperationException("多张图片可按 Ctrl+S 保存，或一起拖出。");
         throw new InvalidOperationException("请选择多条文字或多组文件。图片需要单独选取。");
     }
 

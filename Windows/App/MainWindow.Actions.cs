@@ -309,7 +309,7 @@ public partial class MainWindow
             case "Detach": PinPreview(row); break;
             case "Inspect": ShowInspector(row.Clip); break;
             case "Open": ChooseTarget(row); break;
-            case "Save": ExportItem(row); break;
+            case "Save": ExportSelection(row); break;
             case "Title": Rename(row); break;
             case "Groups": PickGroup(SelectionFor(row)); break;
             case "Edit": Detail(row, true); break;
@@ -403,21 +403,25 @@ public partial class MainWindow
         {
             var rows = OrderedSelection();
             var suffix = $" {rows.Length} 条";
-            if (CanPaste) Add("粘贴至 " + TargetName + suffix, "Confirm", "Enter");
-            bool rich = rows.All(r => r.Clip.Editable) && rows.Any(r => r.Clip.HasFormatting);
+            bool text = rows.All(r => r.Clip.Editable);
+            bool take = text || rows.All(r => r.Clip.Kind == Kind.Files);
+            bool images = rows.All(r => r.Clip.Kind == Kind.Image);
+            if (images) Add($"保存 {rows.Length:N0} 张图片…", "Save", "Ctrl+S");
+            if (take && CanPaste) Add("粘贴至 " + TargetName + suffix, "Confirm", "Enter");
+            bool rich = text && rows.Any(r => r.Clip.HasFormatting);
             if (CanPaste && rich)
             {
                 if (preferences.PlainText) Add("合并粘贴格式", "Original", "Shift+Enter");
                 else Add("粘贴纯文本", "Plain", "Shift+Enter");
             }
-            Add("复制" + suffix, "Copy", "Ctrl+C");
+            if (take) Add("复制" + suffix, "Copy", "Ctrl+C");
             if (rich)
             {
                 if (preferences.PlainText) Add("合并复制格式", "CopyOriginal");
                 else Add("复制纯文本", "CopyPlain", "Ctrl+Shift+C");
             }
             AddFormats(menu, row, Run);
-            menu.Items.Add(new Separator());
+            if (take || images) menu.Items.Add(new Separator());
             Add("添加到分组…", "Groups", "Ctrl+M");
             Add((rows.All(r => r.Clip.Pinned) ? "取消置顶" : "置顶") + suffix, "Pin", "Ctrl+P");
             if (rows.Any(r => r.Clip.Hidden)) Add("在首页显示", "Reveal");
@@ -613,7 +617,7 @@ public partial class MainWindow
         else if (bare && key == Key.Apps || shift && key == Key.F10) KeyboardMenu();
         else if (ctrl && key == Key.M && Selected != null) HandleAction("Groups", Selected);
         else if (ctrl && key == Key.O && Selected != null && !Multiple) { if (!e.IsRepeat) ChooseTarget(Selected); }
-        else if (ctrl && key == Key.S && Selected != null && !Multiple) { if (!e.IsRepeat) ExportItem(Selected); }
+        else if (ctrl && key == Key.S && Selected != null) { if (!e.IsRepeat) ExportSelection(Selected); }
         else if (ctrl && key == Key.Z && confirmingDelete == null && (removed != null || CanUndoSamples) &&
             (!Search.IsFocused || !Search.CanUndo && Search.Text == "")) UndoLast();
         else if (ctrl && key is Key.Left or Key.Right && (!Search.IsFocused || Search.Text.Length == 0))

@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -45,7 +46,14 @@ public partial class DatabaseWindow
         else if (ctrl && key == Key.M && SelectedOrMany()) { if (!e.IsRepeat) MembersClicked(sender, e); }
         else if (ctrl && key == Key.C && detail?.HasManualSelection != true) { if (!e.IsRepeat) Copy(false); }
         else if (ctrl && key == Key.O && detail?.CurrentTarget != null) { if (!e.IsRepeat) detail.OpenTarget(); }
-        else if (ctrl && key == Key.S && Selected != null) { if (!e.IsRepeat) panel.ExportItem(Selected.Row, this); }
+        else if (ctrl && key == Key.S && SelectedOrMany())
+        {
+            if (!e.IsRepeat)
+            {
+                if (Selected != null) panel.ExportItem(Selected.Row, this);
+                else panel.ExportPictures(Chosen().Select(r => r.Row).ToArray(), this);
+            }
+        }
         else if (ctrl && key == Key.E && Selected?.Clip.Editable == true) { if (!e.IsRepeat) panel.EditText(Selected.Row, this); }
         else if (ctrl && key == Key.E && Selected?.Clip.Kind == Core.Kind.Image) { if (!e.IsRepeat) panel.EditImage(Selected.Row, this); }
         else if (bare && key == Key.Delete && SelectedOrMany()) { if (!e.IsRepeat) RequestDelete(); }

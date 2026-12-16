@@ -352,6 +352,8 @@ public partial class MainWindow : Window
             if (editor.IsVisible) return;
         }
         if (TransferHost.Content is TransferSheet sheet) { sheet.RequestCancel(); return; }
+        if (database?.TransferHost.Content is TransferSheet dataSheet) { dataSheet.RequestCancel(); return; }
+        if (inspector?.TransferHost.Content is TransferSheet inspectorSheet) { inspectorSheet.RequestCancel(); return; }
         if (requestingExit || !MayDiscard()) return;
         requestingExit = true;
         try

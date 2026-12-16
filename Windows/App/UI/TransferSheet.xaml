@@ -18,6 +18,9 @@
         <Border Style="{StaticResource Group}" Padding="16,15" Margin="0,0,0,12">
           <StackPanel>
             <TextBlock x:Name="Summary" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Text="正在检查文件…"/>
+            <Viewbox x:Name="ImageStrip" StretchDirection="DownOnly" Visibility="Collapsed" HorizontalAlignment="Left" Margin="-3,12,-3,4">
+              <UniformGrid x:Name="Filmstrip" Rows="1"/>
+            </Viewbox>
             <TextBlock x:Name="Detail" Foreground="{DynamicResource Secondary}" Margin="0,7,0,0" TextWrapping="Wrap" LineHeight="21"/>
             <ProgressBar x:Name="Progress" Height="3" Margin="0,14,0,0" IsIndeterminate="True" Background="{DynamicResource Overlay}"
                          Foreground="{DynamicResource Accent}" BorderThickness="0"/>

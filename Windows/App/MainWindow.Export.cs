@@ -23,6 +23,58 @@ public partial class MainWindow
         else Notice(text);
     }
 
+    private void ExportSelection(Row row)
+    {
+        if (Multiple && List.SelectedItems.Contains(row))
+            ExportPictures(OrderedSelection(), this);
+        else ExportItem(row);
+    }
+
+    internal TransferSheet ImageExportSheet(Core.Clip[] images, string parent)
+    {
+        var name = ImageSetExport.Name;
+        int n = images.Length;
+        var sheet = new TransferSheet("保存多张图片", parent, "Image", _ =>
+            Task.FromResult(new TransferPlan($"保存 {n:N0} 张图片  ·  {DatabaseRow.Size(images.Sum(c => (long)c.Cost))}",
+                $"新建「{name}」文件夹。\n按显示顺序保存为 {ImageSetExport.Number(0, n)} 到 {ImageSetExport.Number(n - 1, n)}。",
+                "保存原尺寸图片。同名文件夹会自动加编号，已有文件保持不变。",
+                "保存图片", async token =>
+                {
+                    var folder = await Task.Run(() => ImageSetExport.Save(parent, images, ExportAttachment,
+                        () => worker.Run(() => history.ImagesUnchanged(images)).GetAwaiter().GetResult(), token), token);
+                    return $"已将 {n:N0} 张图片保存到「{Path.GetFileName(folder)}」";
+                })));
+        sheet.FileLabel.Text = parent;
+        sheet.ShowImages(images);
+        return sheet;
+    }
+
+    internal async void ExportPictures(Row[] rows, Window owner)
+    {
+        if (choosingFile || Busy || writing || exiting) return;
+        pending?.Cancel();
+        CancelSelection();
+        var images = rows.Select(r => r.Clip).ToArray();
+        if (images.Length < 2 || images.Any(c => c.Kind != Kind.Image))
+        {
+            ReportExport(owner, "批量保存时请只选图片。");
+            return;
+        }
+        choosingFile = true;
+        try
+        {
+            var parent = FolderPicker.Choose(owner, $"为 {images.Length:N0} 张图片选择保存位置");
+            if (parent == null || exiting || !owner.IsVisible) return;
+            var sheet = ImageExportSheet(images, parent);
+            var result = owner is DatabaseWindow data
+                ? await Present(data.Workspace, data.TransferHost, sheet)
+                : await Present(Workspace, TransferHost, sheet);
+            if (result != null && !exiting) ReportExport(owner, result);
+        }
+        catch (Exception error) { ReportExport(owner, FailureMessage(error)); }
+        finally { choosingFile = false; }
+    }
+
     internal async void ExportItem(Row row, Window? owner = null)
     {
         if (choosingFile || Busy || writing || exiting) return;
