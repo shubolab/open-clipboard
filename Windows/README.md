@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.34.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.34.0-preview/Open-Clipboard-0.34.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.34.0-preview/Open-Clipboard-0.34.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.34.0-preview)
+[下载 0.35.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.35.0-preview/Open-Clipboard-0.35.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.35.0-preview/Open-Clipboard-0.35.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.35.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -14,7 +14,7 @@
 
 全新安装后，第一次从开始菜单打开应用会显示[快速开始](Docs/welcome.png)。按 **Enter** 进入历史，**Esc** 收起。后台启动、快捷键和从旧版升级时不会自动显示。窗口很小时可以[滚动阅读](Docs/welcome-compact.png)。
 
-1. 安装 MSI，从开始菜单打开 **Open Clipboard**。也可以解压 ZIP 后运行 `OpenClipboard.exe`。需要 .NET Framework 4.8，当前程序和安装包没有代码签名。
+1. 安装 MSI，从开始菜单打开 **Open Clipboard**。也可以完整解压 ZIP，保留同目录内的 DLL 后运行 `OpenClipboard.exe`。需要 .NET Framework 4.8，当前程序和安装包没有代码签名。
 2. 在其他应用里复制文字、网址、图片、文件或原生 PDF。启动前已有的内容不会被自动读取，可以从托盘右键菜单选择「保存当前剪贴板」。空面板的「添加示例体验」只写入本地历史。
 3. 在要粘贴的窗口中按 **Ctrl + Alt + V**，输入关键词，按 **↑ / ↓** 选择，按 **Enter** 或双击取用。快捷键冲突时，在托盘菜单或设置页查看当前组合。
 4. 看底栏确认粘贴目标。通过快捷键呼出后，点右上角的图钉固定窗口，即可连续粘贴。切换应用后重新呼出，或从目标窗口点回固定面板，底栏会更新目标。取消固定后，下次取用会收起面板。
@@ -59,6 +59,7 @@
 | 打开候选菜单、保存文本、PDF 或图片 | Shift + F10、Ctrl + S |
 | 打开 Windows 共享面板 | Alt + K |
 | 在资源管理器定位文件或用浏览器打开网页 | Ctrl + O |
+| 单网址预览中加载网页、切回原网址 | F4 |
 | 在文件详情开启或停止本机预览、重新读取 | F4、F5 |
 | 查看文件的图片快照，再按一次另存 | F6 |
 | 快速取用 | 按住 Alt 查看编号，按 1–9 选前九条，0 选第十条，支持小键盘 |
@@ -125,7 +126,10 @@
 - 右键或 **Shift + F10** 打开菜单，选「复制为」，有自动粘贴目标时也能选「粘贴为」。支持短划线、星号、编号列表和移除行首标记。空行占用编号，CRLF 计一行。列表会去除行首尾空白，以 Windows 换行结束。转换仅对本次生效，保留历史原文，转换结果按 UTF-8 计最多 32 MiB。
 - 单个网址、逐行复制的多个网址或多选链接可生成 Markdown。单个链接优先使用自定义标题，整组按原顺序展开并为每个网址使用各自的标题，缺少标题时回退到网址。每条最多识别 128 个 HTTP(S) 地址。
 - 支持浏览器复制的[带标题链接和整组书签](Docs/bookmark-group.png)，也支持只有 UniformResourceLocatorW 的单个 HTTP(S) 网址。选择「仅网址」可取得地址列表，「标题和网址」按行保留两者。普通复制保留浏览器的原文及原始 HTML，纯文本复制沿用原文。Ctrl + F 可在预览中跨标题及网址查找，[小窗口](Docs/bookmark-small.png)会滚到当前项。
-- 只解析选中的 HTML 片段，要求整段与所选文字对应，地址完整且标题和网址合计不超过 32 KiB。HTML 表示最多检查 128 KiB。链接混杂正文、缺少一部分或可见网址和目标不一致时，继续按原文处理。标题和网址在本机加密索引，旧的富文本记录会分批补齐。搜索、智能分组和新复制时的文本排除规则都会检查识别出的标题及网址。预览不访问网站。
+- 只解析选中的 HTML 片段，要求整段与所选文字对应，地址完整且标题和网址合计不超过 32 KiB。HTML 表示最多检查 128 KiB。链接混杂正文、缺少一部分或可见网址和目标不一致时，继续按原文处理。标题和网址在本机加密索引，旧的富文本记录会分批补齐。搜索、智能分组和新复制时的文本排除规则都会检查识别出的标题及网址。记录和建立索引时不会访问网站。
+- 预览[单个网址](Docs/web-preview.png)时，默认离线显示标题和网址，可以[查找和选择](Docs/web-small.png)。点「加载网页」或按 **F4** 访问网站，再按一次返回原文。页面默认静音，点扬声器可临时播放声音。**Ctrl + O** 在默认浏览器打开当前网页，旁边的菜单也能选 Microsoft Edge。预览里的跳转不会改写历史原文。
+- [设置 → 记录与隐私 → 链接与网络](Docs/web-settings.png)可允许预览单个 HTTPS 网址时自动访问网站，默认关闭。链接组不自动访问。HTTP、IP 地址、单段主机名、常见本地域名和自定义端口需要手动加载。此筛选只检查地址形式，无法隔离内网。加载网页和子资源会向相应网站发送请求，可能包含网址中的个人参数。仅加载可信网址。
+- 内嵌预览需要较新的 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)。缺失时仍可查看原文或在浏览器打开。每个预览独立使用 InPrivate 配置，关闭时请求清理临时配置。同一页面内允许脚本和站内交互，阻止下载、弹窗、权限申请和外部协议。运行时可在 `%LOCALAPPDATA%\OpenClipboard\WebView2` 保留组件和配置文件。
 - 文件和链接预览优先定位到最符合搜索词的一项。用 **← / →** 或点页码[选择组内项目](Docs/file-chooser.png)，不影响整组复制和粘贴。**Ctrl + O** 在资源管理器定位文件，或在默认浏览器打开网址。多项记录会先显示选择器。路径失效后仍可复制为文本。
 - [组内筛选](Docs/file-filter.png)支持文件名、目录、链接标题和网址。每页 50 项，**↑ / ↓** 可跨页，**PgUp / PgDn** 翻页，**Ctrl + Home / End** 跳到首尾。**Enter** 或双击确认，**Esc** 取消。结果按原始顺序编号，筛选、翻页和改选不会读取文件或打开网页。
 - [丰富列表](Docs/file-cards.png)里文件名和上级目录分两行显示。目录较长时保留末尾，搜索时突出[命中的那一段](Docs/file-cards-narrow.png)。悬停可看完整路径。[简洁列表](Docs/file-cards-compact.png)和[网格](Docs/file-cards-grid.png)会保留文件名，标题显示在说明行。多文件的数量排在标题前。
@@ -265,12 +269,13 @@
 
 ## 开发与验证
 
-在 Windows x64 上安装 .NET 10 SDK，使用 PowerShell 在仓库根目录运行。脚本也支持将 SDK 解压到 `Windows\.build\dotnet`。首次构建需要从 NuGet 获取 .NET Framework 参考程序集和 Windows 10 1809 的 Microsoft.Windows.SDK.Contracts，打包时在本目录内安装 WiX 4.0.6。
+在 Windows x64 上安装 .NET 10 SDK，使用 PowerShell 在仓库根目录运行。脚本也支持将 SDK 解压到 `Windows\.build\dotnet`。首次构建需要从 NuGet 获取 .NET Framework 参考程序集、Microsoft.Web.WebView2 和 Windows 10 1809 的 Microsoft.Windows.SDK.Contracts，打包时在本目录内安装 WiX 4.0.6。
 
 ```powershell
 .\Windows\build.ps1 -Test
 .\Windows\build.ps1 -Scale
 .\Windows\build.ps1 -Screenshots
+.\Windows\build.ps1 -Web
 .\Windows\build.ps1 -Package
 ```
 
@@ -278,5 +283,6 @@
 - `-Scale` 单独测量 10,000 条合成文本的导入、重开、搜索、反序取用、两种窗口的选区恢复和缩选。另测 10,000 个文件按顺序拆分、倒序重复收录以及完整的 CF_HDROP 读写。使用临时加密数据库和屏幕外的实际 WPF 控件。核对完整内容与顺序，耗时仅供本机对照。
 - 用记事本和 Chrome 实测时，可以运行 `node Windows/Tests/serve-paste-target.cjs`，在本机浏览器打开输出的回环地址。复制页面底部的示例，点击按钮选中输入框的占位文字，按呼出快捷键选取历史。检查原生粘贴事件计数只增加一次，括号两侧保留，普通回贴保留粗体，Shift + Enter 只发送纯文本。结束时按 Ctrl + C 停止本机服务。
 - `-Screenshots` 同时在 `Windows\.build\previews` 生成模拟数据界面图。修改应用图标后可运行 `Windows\Packaging\MakeIcon.ps1` 从矢量资源重新生成 ICO。
+- `-Web` 用本机 WebView2 运行时和临时回环站点检查网页加载、Cookie 隔离、页内跳转、取消、下载拦截、关闭后释放和 WPF 预览切换。无需登录浏览器或访问历史中的真实网址。
 - `-Package` 先运行测试，生成 `Windows\dist` 中的 MSI、ZIP 和 SHA-256。安装版和免安装版使用相同的应用二进制。当前实测环境为 Windows Server 2025 x64。
 - Windows 版本只在 `dev-windows` 开发，代码、测试和打包独立于 macOS。提交版本号和 `Packaging/Notes/<版本>.md` 后推送分支，使用干净提交重新打包并试装。用 PowerShell 7 运行 `Windows\Packaging\Release.ps1` 做只读检查，显式传入 `-Publish` 才会发布。脚本依赖 GitHub CLI，使用 `windows-<版本>-preview` 标签和 Pre-release 标记，不设为 Latest。
