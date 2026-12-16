@@ -26,6 +26,7 @@ internal sealed class Clip
     public string Title { get; private set; } = "";
     public string[] Groups { get; private set; } = [];
     public string[] SuggestedFormats { get; private set; } = [];
+    internal PasteNowFields? Portable { get; private set; }
     // Null on pre-index rich rows only. A checked fragment with no bookmark
     // needs no more attachment reads during subsequent launches.
     internal Bookmark[]? LinkIndex { get; private set; }
@@ -36,7 +37,7 @@ internal sealed class Clip
     internal bool BlockedLink => LinkFallback && LinkConflict != false;
     internal bool NeedsBookmarkIndex => HasFormatting && (LinkIndex == null || LinkFallback && LinkConflict == null ||
         LinkIndex.Length > 1 && LinkIndex.Any(b => !b.Indexed));
-    internal bool Annotated => Title.Length != 0 || Groups.Length != 0 || SuggestedFormats.Length != 0 || LinkIndex != null;
+    internal bool Annotated => Title.Length != 0 || Groups.Length != 0 || SuggestedFormats.Length != 0 || LinkIndex != null || Portable != null;
     public bool Protected => Pinned || Groups.Length > 0;
     public string Text { get; private set; } = "";
     public string Digest { get; private set; } = "";
@@ -51,7 +52,8 @@ internal sealed class Clip
     public int Cost { get; private set; }
     public FileSlot[] FileImages { get; private set; } = [];
     public int SnapshotBytes { get; private set; }
-    public int TotalBytes => Cost + SnapshotBytes;
+    internal int HistoryBytes => Cost + (Portable?.Bytes ?? 0);
+    public int TotalBytes => HistoryBytes + SnapshotBytes;
 
     internal Clip WithImages(FileSlot[] images)
     {
@@ -214,7 +216,7 @@ internal sealed class Clip
 
     public Clip With(long? id = null, DateTime? time = null, bool? pinned = null, bool? sample = null,
         string? title = null, string[]? groups = null, bool? hidden = null, string[]? suggestedFormats = null,
-        Bookmark[]? linkIndex = null, bool? linkConflict = null)
+        Bookmark[]? linkIndex = null, bool? linkConflict = null, PasteNowFields? portable = null)
     {
         var item = (Clip)MemberwiseClone();
         item.Id = id ?? Id;
@@ -226,6 +228,7 @@ internal sealed class Clip
         item.SuggestedFormats = suggestedFormats ?? SuggestedFormats;
         item.LinkIndex = linkIndex ?? LinkIndex;
         item.LinkConflict = linkConflict ?? LinkConflict;
+        item.Portable = portable ?? Portable;
         // Removing the last ordinary membership must never strand the clip.
         item.Hidden = item.Groups.Length > 0 && (hidden ?? Hidden);
         return item;

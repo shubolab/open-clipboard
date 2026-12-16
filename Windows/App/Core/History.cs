@@ -522,7 +522,7 @@ internal sealed partial class History : IDisposable
         db.Execute("UPDATE history SET copied=?, pinned=?, info=? WHERE id=?",
             next.CopiedUtc.Ticks, next.Pinned ? 1 : 0, Protect(next.Serialize()), old.Id);
         if (old.Title != next.Title || old.Hidden != next.Hidden || !old.Groups.SequenceEqual(next.Groups) ||
-            old.LinkIndex != next.LinkIndex || old.LinkConflict != next.LinkConflict ||
+            old.LinkIndex != next.LinkIndex || old.LinkConflict != next.LinkConflict || old.Portable != next.Portable ||
             !old.SuggestedFormats.SequenceEqual(next.SuggestedFormats)) WriteAnnotation(next);
         list[at ?? list.IndexOf(old)] = next;
         return next;

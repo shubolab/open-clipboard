@@ -162,13 +162,13 @@ internal static partial class PasteNow
             if (rows.Count + placements.Count > MaxItems) throw TooLarge();
             var formats = Represent(clip, load, out bool fallback);
             if (fallback) fallbacks++;
-            string? text = clip.Binary ? null : clip.Text;
+            string? text = PasteNowFields.Body(clip);
             string? url = formats.FirstOrDefault(f => f.type == "public.url")?.data;
             string? rtf = formats.FirstOrDefault(f => f.type == "public.rtf")?.data;
             minimum += ((long)formats.Sum(f => f.data.Length) + (text?.Length ?? 0) +
                 (url?.Length ?? 0) + (rtf?.Length ?? 0)) * placements.Count;
             if (minimum > MaxBytes) throw TooLarge();
-            string primary = clip.Kind == Kind.Image ? "public.image" : url != null ? "public.url" : formats[0].type;
+            var (primary, secondary) = PasteNowFields.Types(clip);
             string? app = null;
             if (clip.Source.Length > 0)
             {
@@ -183,7 +183,7 @@ internal static partial class PasteNow
                     checksum = "open-clipboard-win-" + Hash(clip.Digest) + "-" + i,
                     timestamp = (clip.CopiedUtc - Epoch).TotalSeconds, appBundleID = app,
                     title = clip.Title.Length == 0 ? null : clip.Title, text = text, baseUniformType = primary,
-                    secondaryUniformType = formats.FirstOrDefault(f => f.type != primary)?.type,
+                    secondaryUniformType = secondary,
                     pasteItemDataStructArray = formats, urlData = url, rtfData = rtf,
                     listName = destination?.Name, sortOrder = destination?.Position(clip.Id),
                     removedFromAll = clip.Hidden || i > 0,

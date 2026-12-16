@@ -20,6 +20,7 @@ internal sealed partial class History
         [DataMember(EmitDefaultValue = false)] public string[]? SuggestedFormats { get; set; }
         [DataMember(EmitDefaultValue = false)] public Bookmark[]? LinkIndex { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool? LinkConflict { get; set; }
+        [DataMember(EmitDefaultValue = false)] public PasteNowFields? Portable { get; set; }
     }
 
     private static byte[] Encode<T>(T value)
@@ -60,7 +61,7 @@ internal sealed partial class History
             items[index] = items[index].With(title: note.Title, groups: ActiveGroups(note.Groups), hidden: note.Hidden,
                 suggestedFormats: FormatHints.Validate(note.SuggestedFormats ?? []),
                 linkIndex: note.LinkIndex != null && items[index].HasFormatting ? Bookmark.Validated(note.LinkIndex) : null,
-                linkConflict: note.LinkConflict);
+                linkConflict: note.LinkConflict, portable: note.Portable?.Validate());
         }
     }
 
@@ -75,7 +76,7 @@ internal sealed partial class History
             Encode(new Annotation
             {
                 Title = clip.Title, Groups = clip.Groups, Hidden = clip.Hidden, LinkIndex = clip.LinkIndex,
-                LinkConflict = clip.LinkConflict,
+                LinkConflict = clip.LinkConflict, Portable = clip.Portable,
                 SuggestedFormats = clip.SuggestedFormats.Length == 0 ? null : clip.SuggestedFormats
             }));
     }

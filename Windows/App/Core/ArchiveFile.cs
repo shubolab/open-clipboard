@@ -21,6 +21,7 @@ internal sealed class ArchiveFile
     private static readonly byte[] SnapshotMagic = Encoding.ASCII.GetBytes("OCWIN\x1a\x02");
     private static readonly byte[] HintMagic = Encoding.ASCII.GetBytes("OCWIN\x1a\x03");
     private static readonly byte[] PdfMagic = Encoding.ASCII.GetBytes("OCWIN\x1a\x04");
+    private static readonly byte[] PortableMagic = Encoding.ASCII.GetBytes("OCWIN\x1a\x05");
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public ClipGroup[] Groups { get; }
     public Entry[] Entries { get; }
@@ -97,11 +98,12 @@ internal sealed class ArchiveFile
             throw new InvalidDataException("缩略图总量超过 96 MiB，未生成归档。");
         using var file = new BinaryWriter(output, Utf8, true);
         byte[] salt = Guid.NewGuid().ToByteArray();
-        bool documents = items.Any(c => c.Kind == Kind.Pdf);
+        bool portable = items.Any(c => c.Portable != null);
+        bool documents = portable || items.Any(c => c.Kind == Kind.Pdf);
         bool hints = documents || items.Any(c => c.SuggestedFormats.Length != 0);
         bool snapshots = hints || items.Any(c => c.FileImages.Length != 0);
         if (items.Sum(c => (long)c.SnapshotBytes) > History.SnapshotBudget) throw FileSnapshot.Invalid();
-        salt = [.. documents ? PdfMagic : hints ? HintMagic : snapshots ? SnapshotMagic : Magic, .. salt];
+        salt = [.. portable ? PortableMagic : documents ? PdfMagic : hints ? HintMagic : snapshots ? SnapshotMagic : Magic, .. salt];
         file.Write(salt);
         Pack(file, salt, 0, writer =>
         {
@@ -173,6 +175,17 @@ internal sealed class ArchiveFile
                     writer.Write(names.Length);
                     foreach (string name in names) Put(writer, name, FormatHints.MaxLength);
                 }
+                if (portable)
+                {
+                    writer.Write(item.Portable != null);
+                    if (item.Portable is { } fields)
+                    {
+                        Put(writer, fields.Primary, 512);
+                        Put(writer, fields.Secondary ?? "", 512);
+                        writer.Write((byte)(fields.UseText ? 1 : fields.Alternate != null ? 2 : 0));
+                        if (fields.Alternate != null) Put(writer, fields.Alternate, Clip.MaxText);
+                    }
+                }
             });
         }
         token.ThrowIfCancellationRequested();
@@ -186,7 +199,8 @@ internal sealed class ArchiveFile
             if (!stream.CanSeek || stream.Length > MaxFile) throw Bad();
             using var file = new BinaryReader(stream, Utf8, true);
             var header = Bytes(file, Magic.Length);
-            bool documents = header.SequenceEqual(PdfMagic);
+            bool portable = header.SequenceEqual(PortableMagic);
+            bool documents = portable || header.SequenceEqual(PdfMagic);
             bool hints = documents || header.SequenceEqual(HintMagic);
             bool snapshots = hints || header.SequenceEqual(SnapshotMagic);
             if (!snapshots && !header.SequenceEqual(Magic)) throw Bad();
@@ -223,11 +237,11 @@ internal sealed class ArchiveFile
             for (int index = 0; index < count; index++)
             {
                 token.ThrowIfCancellationRequested();
-                var entry = Unpack(file, salt, index + 1, block => ReadEntry(block, regular, snapshots, hints, documents, token));
+                var entry = Unpack(file, salt, index + 1, block => ReadEntry(block, regular, snapshots, hints, documents, portable, token));
                 var item = entry.Item;
                 if (ids.ContainsKey(item.Id) || !digests.Add(item.Digest)) throw Bad();
-                if (item.Binary) images += item.Cost;
-                else text += item.Cost;
+                if (item.Binary) images += item.HistoryBytes;
+                else text += item.HistoryBytes;
                 thumbnails += item.Thumbnail?.Length ?? 0;
                 fileImages += item.SnapshotBytes;
                 if (images > History.ImageBudget || text > History.TextBudget ||
@@ -249,7 +263,7 @@ internal sealed class ArchiveFile
     }
 
     private static Entry ReadEntry(BinaryReader reader, HashSet<string> regular, bool snapshots, bool hints,
-        bool documents, CancellationToken token)
+        bool documents, bool portable, CancellationToken token)
     {
         long id = reader.ReadInt64();
         var date = new DateTime(reader.ReadInt64(), DateTimeKind.Utc);
@@ -306,6 +320,16 @@ internal sealed class ArchiveFile
             string[] names = new string[Count(reader, FormatHints.Limit)];
             for (int i = 0; i < names.Length; ++i) names[i] = ReadString(reader, FormatHints.MaxLength);
             if (names.Length != 0) clip = clip.With(suggestedFormats: FormatHints.Validate(names));
+        }
+        if (portable && reader.ReadBoolean())
+        {
+            string primary = ReadString(reader, 512);
+            string secondary = ReadString(reader, 512);
+            byte mode = reader.ReadByte();
+            if (mode > 2) throw Bad();
+            var fields = new PasteNowFields(primary, secondary.Length == 0 ? null : secondary,
+                mode == 1, mode == 2 ? ReadString(reader, Clip.MaxText) : null);
+            clip = clip.With(portable: fields);
         }
         return new Entry(clip.With(id, date, pinned, sample, title, keys, hidden), data, files);
     }

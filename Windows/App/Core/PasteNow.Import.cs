@@ -109,17 +109,27 @@ internal static partial class PasteNow
                 ? name : Label(input.appBundleID, 256);
             var entry = ConvertItem(input, source.Length == 0 ? "PasteNow" : source, ref pixels, out bool fallback);
             if (entry == null) { result.Skipped++; continue; }
-            var clip = entry.Item;
-            if (records.TryGetValue(clip.Digest, out var previous)) result.Repeated++;
+            var fields = PasteNowFields.Import(entry.Item, input.baseUniformType, input.secondaryUniformType, input.text);
+            var clip = entry.Item.With(portable: fields);
+            if (records.TryGetValue(clip.Digest, out var previous))
+            {
+                result.Repeated++;
+                if (date > previous.Item.CopiedUtc)
+                {
+                    int difference = clip.HistoryBytes - previous.Item.HistoryBytes;
+                    if (clip.Binary) images += difference;
+                    else text += difference;
+                }
+            }
             else
             {
                 if (fallback) result.TextFallbacks++;
-                if (clip.Binary) images += clip.Cost;
-                else text += clip.Cost;
+                if (clip.Binary) images += clip.HistoryBytes;
+                else text += clip.HistoryBytes;
                 thumbnails += clip.Thumbnail?.Length ?? 0;
-                if (text > History.TextBudget || images > History.ImageBudget || thumbnails > 96L * 1024 * 1024)
-                    throw new InvalidDataException("迁移内容超过本机容量，请分组导入。");
             }
+            if (text > History.TextBudget || images > History.ImageBudget || thumbnails > 96L * 1024 * 1024)
+                throw new InvalidDataException("迁移内容超过本机容量，请分组导入。");
             var old = previous?.Item;
             string title = old != null && old.Title != "" ? old.Title : Label(input.title, 120);
             Members? members = null;

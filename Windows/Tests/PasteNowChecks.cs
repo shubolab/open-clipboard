@@ -100,6 +100,7 @@ internal static partial class Program
                 store.Groups.Single(g => g.Key == PasteNow.HoldingKey).Name == "迁入", "idempotent with renamed holding list");
         }
         CheckSmartMigration(Path.Combine(path, "smart"));
+        CheckPasteNowFields(Path.Combine(path, "fields"));
         CheckPortableExport(Path.Combine(path, "export"));
         using var reopened = new History(path);
         Check(reopened.Items.Length == 6 && reopened.Items.Count(c => c.Pinned) == 2, "protected items survive lifetime pruning");
