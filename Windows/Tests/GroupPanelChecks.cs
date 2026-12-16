@@ -89,6 +89,15 @@ internal static partial class Program
         Check(((Row)panel.List.Items[0]).Clip.Text.Contains("设计"), "filtered expected text");
         panel.ChangeFilter(group.Key);
         Check(panel.CurrentView == ViewMode.Grid, "custom group remembers layout");
+        var current = panel.List.Items.Cast<Row>().Select(r => r.Clip.Id).ToArray();
+        panel.List.SelectedIndex = 0;
+        panel.List.Focus();
+        panel.SaveOrder([current[1], current[0]], [current[0]]);
+        WaitFor(() => panel.List.SelectedIndex == 1 && ((Row)panel.List.SelectedItem).Clip.Id == current[0],
+            "dragged item remains selected after ordering");
+        Pump();
+        Check(panel.List.SelectedIndex == 1 && panel.SelectionFor((Row)panel.List.SelectedItem).Single() == current[0],
+            "recycling leaves confirmation on dragged ID");
         Check(MainWindow.Reorder([10,20,30,40,50], [40,20], 50, true).SequenceEqual(new long[] {10,30,50,20,40}),
             "dragged range keeps display order");
         panel.ChangeFilter("All");

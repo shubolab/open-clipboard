@@ -112,6 +112,10 @@ public partial class MainWindow
             List.UnselectAll();
             foreach (var item in List.Items.Cast<Row>().Where(r => draggedRows.Contains(r.Clip.Id))) List.SelectedItems.Add(item);
         }
+        e.Handled = true;
+        // End WPF's mouse range selection before entering the OLE drag loop.
+        // Otherwise the release can select the row underneath the pointer.
+        if (List.IsMouseCaptureWithin) Mouse.Capture(null);
         StartDrag(List);
     }
 
@@ -135,7 +139,7 @@ public partial class MainWindow
         return result.ToArray();
     }
 
-    private async void RowDrop(object sender, DragEventArgs e)
+    private void RowDrop(object sender, DragEventArgs e)
     {
         if (draggedRows == null || !CanReorder || Busy) return;
         e.Handled = true;
@@ -145,8 +149,16 @@ public partial class MainWindow
         var original = List.Items.Cast<Row>().Select(r => r.Clip.Id).ToArray();
         var reordered = Reorder(original, draggedRows, id, after);
         if (reordered.SequenceEqual(original)) return;
+        SaveOrder(reordered, draggedRows);
+    }
+
+    internal async void SaveOrder(long[] reordered, long[] moved)
+    {
         string key = filter;
-        if (await Update(() => history.SetOrder(key, reordered), offset: Scroller?.VerticalOffset))
+        // Recycled item containers retain keyboard focus by index. Detach
+        // it before replacing the view and reselect by the dragged IDs.
+        if (List.IsKeyboardFocusWithin) Search.Focus();
+        if (await Update(() => history.SetOrder(key, reordered), moved[0], offset: Scroller?.VerticalOffset, reselect: moved))
             Notice("已更新分组内的顺序");
     }
 }

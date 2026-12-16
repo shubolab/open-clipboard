@@ -15,7 +15,8 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
-    private async Task<bool> Update(Action action, long? select = null, bool first = false, double? offset = null)
+    private async Task<bool> Update(Action action, long? select = null, bool first = false, double? offset = null,
+        long[]? reselect = null)
     {
         try
         {
@@ -32,7 +33,7 @@ public partial class MainWindow
                 filter = ActiveGroup.Key;
                 BuildTabs();
             }
-            Refresh(first ? null : select ?? SelectedId, resumeOffset: offset);
+            Refresh(first ? null : select ?? SelectedId, reselect, offset);
             return true;
         }
         catch (Exception error)
