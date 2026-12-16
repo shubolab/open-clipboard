@@ -10,7 +10,7 @@ public partial class MainWindow
 {
     // A virtualized card, preview and editor can share one background read.
     // Removing the clip releases the key and the derived text along with it.
-    private readonly ConditionalWeakTable<Clip, Task<StyledText>> styles = new();
+    private ConditionalWeakTable<Clip, Task<StyledText>> styles = new();
 
     internal Task<StyledText> ReadStyles(Clip source)
     {

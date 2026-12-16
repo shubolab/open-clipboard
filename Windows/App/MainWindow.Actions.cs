@@ -111,7 +111,7 @@ public partial class MainWindow
             if (link != null) LookupTitle(link);
             ApplySnapshot(snapshot, groups);
             ++revision;
-            if (IsVisible) RefreshAfterCopy();
+            if (IsVisible && !HistorySuspended) RefreshAfterCopy();
             if (manual || requestedSave == sequence) Notice($"已保存 {count} 条" + (skipped > 0 ? $"，跳过 {skipped} 条" : ""));
         }
         catch (Exception error)

@@ -85,7 +85,7 @@ public partial class MainWindow
 
     private void ResumeSelection()
     {
-        if (Busy || exiting || !IsVisible || Page.Content != null) return;
+        if (Busy || exiting || HistorySuspended || !IsVisible || Page.Content != null) return;
         var steps = deferredMoves.ToArray();
         var action = deferredAction;
         var asText = deferredPlain;

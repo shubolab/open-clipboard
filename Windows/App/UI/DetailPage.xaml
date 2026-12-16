@@ -144,7 +144,7 @@
               BorderThickness="1" CornerRadius="11" Visibility="Collapsed" Padding="5"/>
       <Border x:Name="ImageContainer" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}"
               BorderThickness="1" CornerRadius="11" Visibility="Collapsed" Padding="10">
-        <Image x:Name="Picture" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <Image AutomationProperties.AutomationId="Picture" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
       </Border>
       <Border x:Name="ColorContainer" Visibility="Collapsed" Padding="14" Background="{DynamicResource Card}" CornerRadius="12">
         <Grid>

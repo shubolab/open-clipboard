@@ -28,6 +28,16 @@ public sealed class PreviewMatches : FrameworkElement
     internal int Count => hits.Count;
     internal int Drawn { get; private set; }
 
+    internal void Release()
+    {
+        target = null;
+        layout = null;
+        text = "";
+        terms = [];
+        hits.Clear();
+        hits.TrimExcess();
+    }
+
     internal void Observe(params TextBoxBase[] controls)
     {
         SetResourceReference(TintProperty, "MatchTint");

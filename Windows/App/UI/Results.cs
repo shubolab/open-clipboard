@@ -163,6 +163,27 @@ internal sealed class Row : INotifyPropertyChanged
         ? new SolidColorBrush((Color)ColorConverter.ConvertFromString(TextOutput.Hex(Clip.Text))) : null;
     private BitmapSource? thumbnail;
     public BitmapSource? Thumbnail => Clip.Thumbnail == null ? null : thumbnail ??= Pictures.Decode(Clip.Thumbnail);
+    private ImageBrush? cardImage;
+    public ImageBrush? CardImage
+    {
+        get
+        {
+            if (cardImage != null || Thumbnail is not { } picture) return cardImage;
+            cardImage = new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
+            RenderOptions.SetBitmapScalingMode(cardImage, BitmapScalingMode.HighQuality);
+            return cardImage;
+        }
+    }
+
+    // A recycled visual or a pending frame can outlive the rows on screen.
+    // A reader in another window keeps its own image source.
+    internal void ReleaseThumbnail()
+    {
+        if (cardImage is { IsFrozen: false }) cardImage.ImageSource = null;
+        cardImage = null;
+        thumbnail = null;
+    }
+
     private static readonly Regex White = new(@"\s+");
 
     public Row(Clip clip, string[] terms, DateTime now)

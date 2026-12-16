@@ -142,12 +142,12 @@ public partial class MainWindow
         RefreshLogin();
     }
 
-    internal async void Detail(Row? row, bool edit)
+    internal async void Detail(Row? row, bool edit, DetailPage.ReadingPosition? readingPosition = null)
     {
         if (edit && row?.Clip.Kind == Kind.Image) { EditImage(row); return; }
         if (edit && row != null) { EditText(row); return; }
         var destination = ActiveGroup;
-        var detail = new DetailPage(row, edit);
+        var detail = new DetailPage(row, edit, readingPosition);
         if (row != null && !edit)
         {
             detail.BindContent(this, row);

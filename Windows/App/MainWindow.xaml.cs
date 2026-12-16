@@ -128,7 +128,11 @@ public partial class MainWindow : Window
         };
         IsVisibleChanged += (_, _) =>
         {
-            if (IsVisible) clock.Start();
+            if (IsVisible && !HistorySuspended)
+            {
+                clock.Start();
+                if (!switchingMode && List.ItemsSource == null) Refresh();
+            }
             else { clock.Stop(); follow.Stop(); }
             UpdateActivity();
         };
@@ -147,7 +151,7 @@ public partial class MainWindow : Window
         Activated += (_, _) => follow.Stop();
         SizeChanged += (_, _) => { AdjustEmpty(); UpdateFrame(); };
         ResultsSurface.SizeChanged += (_, _) => FitFooter();
-        StateChanged += (_, _) => UpdateFrame();
+        StateChanged += (_, _) => StateChangedByUser();
         Deactivated += (_, _) =>
         {
             CancelSelection();
@@ -161,7 +165,6 @@ public partial class MainWindow : Window
         };
         Closing += OnClosing;
         UpdateStatus();
-        Refresh();
     }
 
     internal void Connect()
@@ -352,7 +355,7 @@ public partial class MainWindow : Window
         {
             standalone = !transient;
             if (WindowState == WindowState.Minimized || changing || forcePointer) WindowState = WindowState.Normal;
-            if ((resuming || changing || forcePointer) && handle != IntPtr.Zero)
+            if ((resuming && !HistorySuspended || changing || forcePointer) && handle != IntPtr.Zero)
             {
                 var mode = forcePointer ? PanelAnchor.Pointer : standalone ? PanelAnchor.Previous :
                     fromTray && preferences.Anchor != PanelAnchor.Previous ? PanelAnchor.Taskbar : preferences.Anchor;
@@ -371,12 +374,18 @@ public partial class MainWindow : Window
             Desktop.SetForegroundWindow(handle);
         }
         if (rememberTarget && Page.Content is GuidePage) ShowHistory();
+        bool waking = HistorySuspended;
+        if (waking)
+        {
+            if (link == null) ResumeHistory();
+            else { suspended = null; clock.Start(); }
+        }
         if (Page.Content == null)
         {
             CancelSelection();
             if (link != null) SelectLinked(link);
-            else if (resuming) Reopen();
-            FocusBrowser(selectSearch: true);
+            else if (resuming && !waking) Reopen();
+            if (!waking || !List.IsKeyboardFocusWithin) FocusBrowser(selectSearch: !waking);
         }
         if (retryKeys.IsEnabled) RegisterShortcuts(preferences);
         UpdateStatus();
@@ -394,23 +403,17 @@ public partial class MainWindow : Window
         if (inspector?.TransferHost.Content is ISheet raw) { raw.RequestCancel(); return; }
         if (!MayDiscard()) return;
         if (IsVisible) RememberView(confirmed);
-        countWork?.Cancel();
-        countedItems = null;
-        pending?.Cancel();
         target = null;
         editorTarget = null;
         followTarget = false;
-        mouseDownId = null;
-        doubleSelection = null;
+        var reader = Page.Content as DetailPage;
         if (Page.Content != null) ShowHistory();
+        reader?.ReleasePreview();
         lastHide = DateTime.UtcNow;
         Hide();
         ClearNotice();
-        CancelSelection();
-        ++request;
-        searchToken?.Cancel();
-        loading = false;
-        List.ItemsSource = null;
+        suspended = resumingView = null;
+        ReleaseResults();
         filter = Filter.All;
         Search.Clear();
     }
@@ -493,7 +496,7 @@ public partial class MainWindow : Window
 
     private void UpdateActivity(bool show = false)
     {
-        if (!IsVisible || exiting || !Busy && !writing)
+        if (!IsVisible || HistorySuspended || exiting || !Busy && !writing)
         {
             activityDelay.Stop();
             Activity.Visibility = Visibility.Collapsed;
@@ -510,6 +513,7 @@ public partial class MainWindow : Window
     internal async void Refresh(long? select = null, long[]? confirmed = null, double? resumeOffset = null,
         bool? reverse = null, bool holdViewport = false)
     {
+        if (HistorySuspended || !IsVisible || exiting) return;
         Targets.Cancel(this);
         searchToken?.Cancel();
         int version = ++request;
@@ -518,6 +522,8 @@ public partial class MainWindow : Window
         var now = DateTime.Now;
         var entries = items;
         var category = ActiveGroup;
+        if (resumingView is { } waking && (waking.View.Section != category.Key || waking.View.Search != Search.Text))
+            resumingView = null;
         if (IsVisible && layout.LastGroup != category.Key) RememberLayout(layout.With(group: category.Key));
         ApplyLayout();
         // WPF collapses an extended selection on the first click of a double
@@ -564,8 +570,17 @@ public partial class MainWindow : Window
         List.IsHitTestVisible = Empty.IsHitTestVisible = true;
         ClearNumbers();
         sourceIcons.Attach(rows);
-        List.ItemsSource = rows.Length > 256 ? new IndexedRows<Row>(rows) : rows;
-        if (holdViewport && confirmed is { Length: 0 })
+        // WPF can hold the default view of an immutable array until further
+        // binding activity. Give this result set its own disposable lifetime.
+        List.ItemsSource = new System.Windows.Data.ListCollectionView(
+            rows.Length > 256 ? new IndexedRows<Row>(rows) : rows);
+        if (resumingView is { } saved)
+        {
+            resumingView = null;
+            RestoreSuspendedRows(rows, saved, version);
+            resumeOffset = null;
+        }
+        else if (holdViewport && confirmed is { Length: 0 })
         {
             List.UnselectAll();
         }

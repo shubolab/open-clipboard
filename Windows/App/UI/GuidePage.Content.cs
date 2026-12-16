@@ -81,6 +81,7 @@ public partial class GuidePage
         }
         Row(nav, "切换显示布局", (settings.Numbers == NumberModifier.Control ? "Alt" : "Ctrl") + " + 1 / 2 / 3");
         Row(nav, "独立窗口与浮窗互换", "Ctrl + Shift + Space");
+        Row(nav, "显示或隐藏分组侧栏", "Ctrl + B");
         Row(nav, "查看数据库", "Ctrl + D");
         Row(nav, "查看剪贴板格式", "Ctrl + Shift + I");
         Row(nav, "打开设置", "Ctrl + ,");

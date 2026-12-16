@@ -140,11 +140,7 @@
               <Setter TargetName="Tile" Property="Width" Value="91"/>
               <Setter TargetName="Tile" Property="Height" Value="58"/>
               <Setter TargetName="Tile" Property="CornerRadius" Value="7"/>
-              <Setter TargetName="Tile" Property="Background">
-                <Setter.Value>
-                  <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                </Setter.Value>
-              </Setter>
+              <Setter TargetName="Tile" Property="Background" Value="{Binding CardImage}"/>
             </DataTrigger>
             <DataTrigger Binding="{Binding Clip.Pinned}" Value="True">
               <Setter TargetName="Pin" Property="ToolTip" Value="取消置顶  Ctrl+P"/>
@@ -239,11 +235,7 @@
               <Setter TargetName="Media" Property="Visibility" Value="Visible"/>
               <Setter TargetName="Caption" Property="Visibility" Value="Collapsed"/>
               <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource ImageIcon}"/>
-              <Setter TargetName="Media" Property="Background">
-                <Setter.Value>
-                  <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                </Setter.Value>
-              </Setter>
+              <Setter TargetName="Media" Property="Background" Value="{Binding CardImage}"/>
             </DataTrigger>
             <DataTrigger Binding="{Binding Type}" Value="Color">
               <Setter TargetName="Media" Property="Visibility" Value="Visible"/>

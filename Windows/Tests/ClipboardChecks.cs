@@ -430,6 +430,28 @@ internal static partial class Program
         Check(panel.Search.Text == "" && ((UI.Row)panel.List.SelectedItem).Clip.Text == "while hidden",
             "re-copy of older item resets search and group");
         Check(history.Settings.Resume == ResumeMode.UnlessCopied, "resume default");
+        panel.Search.Text = "note";
+        panel.MoveSelection(1, true);
+        var chosen = panel.SelectionFor((UI.Row)panel.List.SelectedItem);
+        panel.WindowState = WindowState.Minimized;
+        WaitFor(() => panel.HistorySuspended && panel.List.ItemsSource == null, "minimize independent history");
+        const string inserted = "new note received while minimized";
+        Clipboard.SetText(inserted);
+        WaitFor(() => history.Items.Length == 5 && history.Items[0].Text == inserted, "native capture while minimized");
+        io.Run(() => true).Wait();
+        Pump();
+        Check(panel.List.ItemsSource == null && panel.HistorySuspended && !panel.Activity.IsVisible,
+            "native clipboard updates do not reload a minimized list");
+        var added = history.Items[0].Id;
+        panel.Open();
+        WaitFor(() => !panel.HistorySuspended && panel.List.Items.Count == 3 && panel.List.SelectedItems.Count == 2,
+            "restored matches include the new capture and original selection");
+        Check(panel.Search.Text == "note" && ((UI.Row)panel.List.Items[0]).Clip.Id == added &&
+            chosen.SequenceEqual(panel.SelectionFor((UI.Row)panel.List.SelectedItem)) && Clipboard.GetText() == inserted,
+            "minimization preserves IDs, does not invoke paste or change the clipboard");
+        var removal = panel.ModifyLibrary(h => h.Delete(added));
+        WaitFor(() => removal.IsCompleted && panel.List.Items.Count == 2, "remove minimize test fixture");
+        panel.Search.Clear();
     }
 
     private static void CheckPanelBatch(MainWindow panel, History history, SerialWorker io)

@@ -73,6 +73,7 @@ public partial class MainWindow
     {
         RevealAll();
         prior = null;
+        resumingView = null;
         restoring = true;
         try
         {
@@ -91,8 +92,13 @@ public partial class MainWindow
             prior = new ViewState(Filter.All, "", [], 0, revision, false);
             return;
         }
+        prior = suspended?.View ?? resumingView?.View ?? CurrentViewState(confirmed);
+    }
+
+    private ViewState CurrentViewState(long[]? confirmed)
+    {
         var ids = confirmed ?? (loading ? [] : OrderedSelection().Select(r => r.Clip.Id).ToArray());
-        prior = new ViewState(filter, Search.Text, ids, loading ? 0 : Scroller?.VerticalOffset ?? 0, revision, lead < anchor);
+        return new ViewState(filter, Search.Text, ids, loading ? 0 : Scroller?.VerticalOffset ?? 0, revision, lead < anchor);
     }
 
     private ViewState? ResumableView =>

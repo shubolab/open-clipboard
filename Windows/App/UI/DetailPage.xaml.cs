@@ -52,7 +52,69 @@ public partial class DetailPage : UserControl
         if (row != null) Local?.UpdateClip(row.Clip);
     }
 
-    internal DetailPage(Row? row, bool editing, DetailPage? from = null)
+    // A detached preview and a minimized history window need the same
+    // coordinates, without keeping a document, bitmap or WPF page alive.
+    internal sealed class ReadingPosition(DetailPage page)
+    {
+        internal long? Id { get; } = page.ItemId;
+        internal string? Digest { get; } = page.Digest;
+        internal int Section { get; } = page.current;
+        internal (int Start, int Length) Selection { get; } = page.PreviewSelection;
+        internal double Offset { get; } = page.resumeOffset ?? page.ActiveText.VerticalOffset;
+        internal bool Automatic { get; } = page.autoSelected;
+        internal bool Styled { get; } = page.formatted == null ? page.useStyle : page.FormattedView;
+        internal bool ResumeStyled { get; } = page.FormattedView || page.resumeOffset.HasValue;
+        internal bool Files { get; } = page.Local?.EnabledForGroup == true;
+        internal bool Snapshot { get; } = page.Local?.SnapshotOnly == true;
+        internal int Pdf { get; } = page.Local?.Pdf.Position ?? page.Pdf?.Position ?? 0;
+        internal Visibility Matches { get; } = page.Matches.Visibility;
+        internal string? Find { get; } = page.FindBar.Visibility == Visibility.Visible ? page.FindBox.Text : null;
+        internal string Status { get; } = page.FindStatus.Text;
+    }
+
+    // Embedded web pages and local file viewers have independent state.
+    // Never restart a request or drop a draft because of a window action.
+    internal bool CanUnload => !Editing && targets == null && ItemId.HasValue && Picker == null;
+    internal Image Picture => (Image)ImageContainer.Child;
+
+    // HwndSource can remember the last focused element until the next
+    // activation, even after Unloaded. Detach the decoded payload and the
+    // commands that capture the old Row before discarding a reader.
+    internal void ReleasePreview()
+    {
+        if (!CanUnload) return;
+        if (ImageContainer.Child is Image { Source: not null })
+        {
+            // A disconnected Image retains the last rendered frame even
+            // after its Source is cleared. Drop the visual with that frame.
+            Picture.Source = null;
+            ImageContainer.Child = null;
+            System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(this)?.ResetChildrenCache();
+        }
+        Save = null;
+        EditRequested = PasteRequested = ExportRequested = ShareRequested = null;
+        OpenRequested = null;
+        TakeRequested = null;
+        ConvertRequested = null;
+        Digest = null;
+        Highlights.Release();
+        RichBody.CommandBindings.Clear();
+        if (formatted != null)
+        {
+            formatted = null;
+            richLayout = null;
+            RichCard.Visibility = Visibility.Collapsed;
+            PreviewColors.Clear(RichBody);
+            // UI Automation owns the rich control's original text container
+            // while it has focus. Remove the blocks in that very document.
+            RichBody.IsUndoEnabled = false;
+            if (RichBody.Document.Blocks.FirstBlock is System.Windows.Documents.Paragraph paragraph)
+                paragraph.Inlines.Clear();
+            RichBody.Document.Blocks.Clear();
+        }
+    }
+
+    internal DetailPage(Row? row, bool editing, ReadingPosition? from = null)
     {
         InitializeComponent();
         ItemId = row?.Clip.Id;
@@ -89,11 +151,11 @@ public partial class DetailPage : UserControl
         }
         // Copy only view coordinates. A pinned window must not hold onto the
         // original inspector or its parent after it has been closed.
-        bool resume = !editing && from != null && from.ItemId == ItemId && from.Digest == Digest;
+        bool resume = !editing && from != null && from.Id == ItemId && from.Digest == Digest;
         if (targets is { Files: true } or { Count: > 1 })
         {
-            FileHost.Content = targets.Files ? new FilePane(resume && from!.Local?.EnabledForGroup == true,
-                resume && from!.Local?.SnapshotOnly == true, resume ? from!.Local?.Pdf.Position ?? 0 : 0) :
+            FileHost.Content = targets.Files ? new FilePane(resume && from!.Files,
+                resume && from!.Snapshot, resume ? from!.Pdf : 0) :
                 new TargetPane(targets, index => Display(index));
             FileHost.Visibility = Visibility.Visible;
             FileRow.Height = new GridLength(1, GridUnitType.Star);
@@ -106,16 +168,16 @@ public partial class DetailPage : UserControl
             FindHint.Text = targets.Files ? "在路径中查找" : "在标题、说明和网址中查找";
             FindButton.ToolTip = FindHint.Text + "  Ctrl+F";
         }
-        (int start, int length) = resume ? from!.PreviewSelection : (0, 0);
-        double offset = resume ? from!.ActiveText.VerticalOffset : 0;
-        bool automatic = resume && from!.autoSelected;
+        (int start, int length) = resume ? from!.Selection : (0, 0);
+        double offset = resume ? from!.Offset : 0;
+        bool automatic = resume && from!.Automatic;
         if (resume)
         {
-            useStyle = from!.formatted == null || from.FormattedView;
-            if (from.FormattedView) resumeOffset = offset;
-            int page = from.current;
+            useStyle = from!.Styled;
+            if (from.ResumeStyled) resumeOffset = offset;
+            int page = from.Section;
             Display(page, sections.Start(page) + start + length);
-            Matches.Visibility = from.Matches.Visibility;
+            Matches.Visibility = from.Matches;
         }
         else Display(targets?.Best ?? 0);
         // Assigning a document moves the inactive rich view's caret. It must
@@ -151,7 +213,7 @@ public partial class DetailPage : UserControl
             Body.Visibility = Visibility.Collapsed;
         }
         if (!editing && row?.Clip.Kind == Kind.Pdf)
-            SetDocument(row.Clip, resume ? from!.Pdf?.Position ?? 0 : 0);
+            SetDocument(row.Clip, resume ? from!.Pdf : 0);
         FindButton.Visibility = Body.Visibility;
         if (editing)
         {
@@ -159,11 +221,11 @@ public partial class DetailPage : UserControl
             FindBox.ToolTip = "查找及替换区分大小写";
             FindButton.ToolTip = "查找与替换  Ctrl+H";
         }
-        if (resume && from!.FindBar.IsVisible)
+        if (resume && from!.Find != null)
         {
-            FindBox.Text = from.FindBox.Text;
+            FindBox.Text = from.Find;
             FindBar.Visibility = Visibility.Visible;
-            FindStatus.Text = from.FindStatus.Text;
+            FindStatus.Text = from.Status;
         }
         SizeChanged += (_, _) => FitActions();
         // Keep the residual column in layout so growing the window can bring
@@ -174,6 +236,7 @@ public partial class DetailPage : UserControl
         Loaded += (_, _) =>
         {
             if (Body.IsVisible) Body.Focus();
+            else if (CanUnload && Window.GetWindow(this) is MainWindow panel) panel.Focus();
             else { Focusable = true; Focus(); }
             if (Editing) Body.CaretIndex = Body.Text.Length;
             else if (resume)

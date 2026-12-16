@@ -43,7 +43,7 @@ public partial class PinnedPreview : Window
 
     private DetailPage PreviewPage(DetailPage? from = null)
     {
-        var page = new DetailPage(row, false, from);
+        var page = new DetailPage(row, false, from == null ? null : new DetailPage.ReadingPosition(from));
         page.BindContent(panel, row);
         if (row.Clip.Kind == Kind.Image) page.EditRequested += () => panel.EditImage(row, this);
         else if (row.Clip.Editable) page.EditRequested += () => panel.EditText(row, this);
