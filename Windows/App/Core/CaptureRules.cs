@@ -197,6 +197,9 @@ internal sealed class CaptureInput(string source, string[] formats)
         {
             return Skip("规则检查超时，已跳过整次记录");
         }
+        if (saved.Count != 0 && FormatHints.From(Formats) is { Length: > 0 } hints)
+            for (int i = 0; i < saved.Count; i++)
+                saved[i] = new Entry(saved[i].Item.With(suggestedFormats: hints), saved[i].Attachment);
         return new CaptureResult(first == null ? "" : "命中「" + first.Label + "」", Formats, saved.ToArray(), first?.Id, skipped);
     }
 }

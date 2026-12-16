@@ -22,6 +22,8 @@ internal sealed class Clip
     public string Source { get; private set; } = "";
     public string Title { get; private set; } = "";
     public string[] Groups { get; private set; } = [];
+    public string[] SuggestedFormats { get; private set; } = [];
+    internal bool Annotated => Title.Length != 0 || Groups.Length != 0 || SuggestedFormats.Length != 0;
     public bool Protected => Pinned || Groups.Length > 0;
     public string Text { get; private set; } = "";
     public string Digest { get; private set; } = "";
@@ -120,7 +122,7 @@ internal sealed class Clip
     }
 
     public Clip With(long? id = null, DateTime? time = null, bool? pinned = null, bool? sample = null,
-        string? title = null, string[]? groups = null, bool? hidden = null)
+        string? title = null, string[]? groups = null, bool? hidden = null, string[]? suggestedFormats = null)
     {
         var item = (Clip)MemberwiseClone();
         item.Id = id ?? Id;
@@ -129,6 +131,7 @@ internal sealed class Clip
         item.Sample = sample ?? Sample;
         item.Title = title ?? Title;
         item.Groups = groups ?? Groups;
+        item.SuggestedFormats = suggestedFormats ?? SuggestedFormats;
         // Removing the last ordinary membership must never strand the clip.
         item.Hidden = item.Groups.Length > 0 && (hidden ?? Hidden);
         return item;

@@ -60,6 +60,7 @@ internal static partial class Program
             CheckFormatPreview();
             CheckFilePreviews(Path.Combine(temp, "preview"));
             CheckSnapshots(Path.Combine(temp, "snapshots"));
+            CheckFormatHints(Path.Combine(temp, "format-hints"));
             CheckImportDrop(Path.Combine(temp, "drops"));
             CheckExportDrop(Path.Combine(temp, "outgoing"));
             CheckExports(temp);

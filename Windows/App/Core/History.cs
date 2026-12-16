@@ -304,7 +304,7 @@ internal sealed partial class History : IDisposable
                     clip.CopiedUtc.Ticks, clip.Pinned ? 1 : 0, Protect(clip.Serialize()),
                     entry.Attachment == null ? null! : Protect(entry.Attachment));
                 StoreImages(clip, entry.Snapshots);
-                if (clip.Title.Length > 0 || clip.Groups.Length > 0) WriteAnnotation(clip);
+                if (clip.Annotated) WriteAnnotation(clip);
                 list.Add(clip);
                 restored++;
             }
@@ -416,7 +416,7 @@ internal sealed partial class History : IDisposable
             attachment == null ? null! : Protect(attachment));
         clip = clip.With(id: db.LastId);
         StoreImages(clip, snapshots);
-        if (clip.Title.Length > 0 || clip.Groups.Length > 0) WriteAnnotation(clip);
+        if (clip.Annotated) WriteAnnotation(clip);
         list.Add(clip);
         return clip;
     }
@@ -425,7 +425,8 @@ internal sealed partial class History : IDisposable
     {
         db.Execute("UPDATE history SET copied=?, pinned=?, info=? WHERE id=?",
             next.CopiedUtc.Ticks, next.Pinned ? 1 : 0, Protect(next.Serialize()), old.Id);
-        if (old.Title != next.Title || old.Hidden != next.Hidden || !old.Groups.SequenceEqual(next.Groups)) WriteAnnotation(next);
+        if (old.Title != next.Title || old.Hidden != next.Hidden || !old.Groups.SequenceEqual(next.Groups) ||
+            !old.SuggestedFormats.SequenceEqual(next.SuggestedFormats)) WriteAnnotation(next);
         list[at ?? list.IndexOf(old)] = next;
     }
 

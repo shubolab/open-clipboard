@@ -17,6 +17,7 @@ internal sealed partial class History
         [DataMember] public string Title { get; set; } = "";
         [DataMember] public string[] Groups { get; set; } = [];
         [DataMember(EmitDefaultValue = false)] public bool Hidden { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string[]? SuggestedFormats { get; set; }
     }
 
     private static byte[] Encode<T>(T value)
@@ -54,7 +55,8 @@ internal sealed partial class History
         {
             if (!indices.TryGetValue(query.Number(0), out int index)) continue;
             var note = Decode<Annotation>(query.Bytes(1));
-            items[index] = items[index].With(title: note.Title, groups: ActiveGroups(note.Groups), hidden: note.Hidden);
+            items[index] = items[index].With(title: note.Title, groups: ActiveGroups(note.Groups), hidden: note.Hidden,
+                suggestedFormats: FormatHints.Validate(note.SuggestedFormats ?? []));
         }
     }
 
@@ -63,10 +65,14 @@ internal sealed partial class History
 
     private void WriteAnnotation(Clip clip)
     {
-        if (clip.Title == "" && clip.Groups.Length == 0)
+        if (!clip.Annotated)
             db.Execute("DELETE FROM annotations WHERE id=?", clip.Id);
         else db.Execute("INSERT OR REPLACE INTO annotations(id,data) VALUES(?,?)", clip.Id,
-            Encode(new Annotation { Title = clip.Title, Groups = clip.Groups, Hidden = clip.Hidden }));
+            Encode(new Annotation
+            {
+                Title = clip.Title, Groups = clip.Groups, Hidden = clip.Hidden,
+                SuggestedFormats = clip.SuggestedFormats.Length == 0 ? null : clip.SuggestedFormats
+            }));
     }
 
     internal static void ValidateGroups(ClipGroup[] groups)

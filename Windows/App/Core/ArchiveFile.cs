@@ -19,6 +19,7 @@ internal sealed class ArchiveFile
     private const string Invalid = "无法验证此归档。请使用本机同一 Windows 账户导出的完整文件。";
     private static readonly byte[] Magic = Encoding.ASCII.GetBytes("OCWIN\x1a\x01");
     private static readonly byte[] SnapshotMagic = Encoding.ASCII.GetBytes("OCWIN\x1a\x02");
+    private static readonly byte[] HintMagic = Encoding.ASCII.GetBytes("OCWIN\x1a\x03");
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public ClipGroup[] Groups { get; }
     public Entry[] Entries { get; }
@@ -95,9 +96,10 @@ internal sealed class ArchiveFile
             throw new InvalidDataException("缩略图总量超过 96 MiB，未生成归档。");
         using var file = new BinaryWriter(output, Utf8, true);
         byte[] salt = Guid.NewGuid().ToByteArray();
-        bool snapshots = items.Any(c => c.FileImages.Length != 0);
+        bool hints = items.Any(c => c.SuggestedFormats.Length != 0);
+        bool snapshots = hints || items.Any(c => c.FileImages.Length != 0);
         if (items.Sum(c => (long)c.SnapshotBytes) > History.SnapshotBudget) throw FileSnapshot.Invalid();
-        salt = [.. snapshots ? SnapshotMagic : Magic, .. salt];
+        salt = [.. hints ? HintMagic : snapshots ? SnapshotMagic : Magic, .. salt];
         file.Write(salt);
         Pack(file, salt, 0, writer =>
         {
@@ -162,6 +164,12 @@ internal sealed class ArchiveFile
                         writer.Write(image.Bytes);
                     }
                 }
+                if (hints)
+                {
+                    var names = FormatHints.Validate(item.SuggestedFormats);
+                    writer.Write(names.Length);
+                    foreach (string name in names) Put(writer, name, FormatHints.MaxLength);
+                }
             });
         }
         token.ThrowIfCancellationRequested();
@@ -175,7 +183,8 @@ internal sealed class ArchiveFile
             if (!stream.CanSeek || stream.Length > MaxFile) throw Bad();
             using var file = new BinaryReader(stream, Utf8, true);
             var header = Bytes(file, Magic.Length);
-            bool snapshots = header.SequenceEqual(SnapshotMagic);
+            bool hints = header.SequenceEqual(HintMagic);
+            bool snapshots = hints || header.SequenceEqual(SnapshotMagic);
             if (!snapshots && !header.SequenceEqual(Magic)) throw Bad();
             byte[] salt = [.. header, .. Bytes(file, 16)];
             var (created, count, groups) = Unpack(file, salt, 0, input =>
@@ -210,7 +219,7 @@ internal sealed class ArchiveFile
             for (int index = 0; index < count; index++)
             {
                 token.ThrowIfCancellationRequested();
-                var entry = Unpack(file, salt, index + 1, block => ReadEntry(block, regular, snapshots, token));
+                var entry = Unpack(file, salt, index + 1, block => ReadEntry(block, regular, snapshots, hints, token));
                 var item = entry.Item;
                 if (ids.ContainsKey(item.Id) || !digests.Add(item.Digest)) throw Bad();
                 if (item.Kind == Kind.Image) images += item.Cost;
@@ -235,7 +244,7 @@ internal sealed class ArchiveFile
         }
     }
 
-    private static Entry ReadEntry(BinaryReader reader, HashSet<string> regular, bool snapshots, CancellationToken token)
+    private static Entry ReadEntry(BinaryReader reader, HashSet<string> regular, bool snapshots, bool hints, CancellationToken token)
     {
         long id = reader.ReadInt64();
         var date = new DateTime(reader.ReadInt64(), DateTimeKind.Utc);
@@ -283,6 +292,12 @@ internal sealed class ArchiveFile
                 remaining -= raw.Length;
                 files[i] = new FileSnapshot(index, paths[index], raw);
             }
+        }
+        if (hints)
+        {
+            string[] names = new string[Count(reader, FormatHints.Limit)];
+            for (int i = 0; i < names.Length; ++i) names[i] = ReadString(reader, FormatHints.MaxLength);
+            if (names.Length != 0) clip = clip.With(suggestedFormats: FormatHints.Validate(names));
         }
         return new Entry(clip.With(id, date, pinned, sample, title, keys, hidden), data, files);
     }
