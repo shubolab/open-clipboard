@@ -142,6 +142,14 @@
               <Setter TargetName="Tile" Property="CornerRadius" Value="7"/>
               <Setter TargetName="Tile" Property="Background" Value="{Binding CardImage}"/>
             </DataTrigger>
+            <DataTrigger Binding="{Binding HasFileThumbnail}" Value="True">
+              <Setter TargetName="Tile" Property="Visibility" Value="Visible"/>
+              <Setter TargetName="Mark" Property="Visibility" Value="Collapsed"/>
+              <Setter TargetName="Tile" Property="Width" Value="68"/>
+              <Setter TargetName="Tile" Property="Height" Value="52"/>
+              <Setter TargetName="Tile" Property="CornerRadius" Value="6"/>
+              <Setter TargetName="Tile" Property="Background" Value="{Binding FileImage}"/>
+            </DataTrigger>
             <DataTrigger Binding="{Binding Clip.Pinned}" Value="True">
               <Setter TargetName="Pin" Property="ToolTip" Value="取消置顶  Ctrl+P"/>
               <Setter TargetName="Pin" Property="Foreground" Value="{DynamicResource Accent}"/>
@@ -239,6 +247,16 @@
               <Setter TargetName="Caption" Property="Visibility" Value="Collapsed"/>
               <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource ImageIcon}"/>
               <Setter TargetName="Media" Property="Background" Value="{Binding CardImage}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding HasFileThumbnail}" Value="True">
+              <Setter TargetName="Media" Property="Visibility" Value="Visible"/>
+              <Setter TargetName="Media" Property="Background" Value="{Binding FileImage}"/>
+              <Setter TargetName="Meta" Property="Visibility" Value="Collapsed"/>
+              <Setter TargetName="Caption" Property="Grid.Row" Value="2"/>
+              <Setter TargetName="Caption" Property="TextWrapping" Value="NoWrap"/>
+              <Setter TargetName="Caption" Property="MaxHeight" Value="19"/>
+              <Setter TargetName="Caption" Property="LineHeight" Value="17"/>
+              <Setter TargetName="Caption" Property="FontSize" Value="12"/>
             </DataTrigger>
             <DataTrigger Binding="{Binding Type}" Value="Color">
               <Setter TargetName="Media" Property="Visibility" Value="Visible"/>

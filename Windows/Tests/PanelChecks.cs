@@ -43,6 +43,11 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--thumbnails"))
+        {
+            CheckFileThumbnails(worker, screenshots);
+            return;
+        }
         if (options.Contains("--raster"))
         {
             CheckTiffPanel(Path.Combine(path, "tiff"), worker, screenshots);
@@ -588,6 +593,7 @@ internal static partial class Program
         CheckPortableSheets(path, worker, screenshots);
         CheckTargetOpener(path, worker);
         CheckFileLabels(worker, screenshots);
+        CheckFileThumbnails(worker, screenshots);
         CheckFloatingSidebar(worker, screenshots);
         CheckExtraGroups(Path.Combine(path, "groups"), worker, screenshots);
         CheckCalendar(worker);

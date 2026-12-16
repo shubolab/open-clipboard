@@ -18,6 +18,7 @@ public partial class DocumentPages : UserControl
     private CancellationTokenSource? request;
     internal PageFrame? Current { get; private set; }
     internal int Position { get; private set; }
+    internal int? TiffPosition => tiff && document != null ? Position : null;
     internal event Action? Changed;
     internal event Action<PageFrame>? CopyRequested;
 

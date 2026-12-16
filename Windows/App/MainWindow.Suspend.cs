@@ -102,6 +102,7 @@ public partial class MainWindow
         // WPF retains logical focus on a minimized window even after the
         // visual is removed. Do not leave it on the old reader or ListBoxItem.
         if (Page.Content == null) FocusManager.SetFocusedElement(this, null);
+        FileThumbnails.Clear();
         foreach (Row row in List.Items) row.ReleaseThumbnail();
         List.ItemsSource = null;
         Empty.Visibility = Visibility.Collapsed;

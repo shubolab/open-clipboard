@@ -35,6 +35,40 @@ public sealed class HistoryListBox : ListBox
         internal set => SetValue(NarrowProperty, value);
     }
 
+    protected override DependencyObject GetContainerForItemOverride() => new HistoryCell();
+
+    private sealed class HistoryCell : ListBoxItem
+    {
+        private Row? tracked;
+        private FileThumbnails? pictures;
+
+        internal HistoryCell()
+        {
+            DataContextChanged += (_, _) => Update();
+            IsVisibleChanged += (_, _) => Update();
+            Loaded += (_, _) => Update();
+            Unloaded += (_, _) => Release();
+        }
+
+        private void Update()
+        {
+            var row = IsLoaded && IsVisible ? DataContext as Row : null;
+            if (tracked == row) return;
+            Release();
+            if (row == null || row.Clip.FileImages.Length == 0 || Window.GetWindow(this) is not MainWindow panel) return;
+            tracked = row;
+            pictures = panel.FileThumbnails;
+            pictures.Attach(row);
+        }
+
+        private void Release()
+        {
+            if (tracked != null) pictures?.Detach(tracked);
+            tracked = null;
+            pictures = null;
+        }
+    }
+
     // WPF SelectedIndex usually points at the first selected row. During
     // Shift navigation the other end can be many screens away from it.
     internal int SelectionLead { get; set; } = -1;

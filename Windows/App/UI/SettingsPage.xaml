@@ -212,7 +212,7 @@
               <CheckBox x:Name="Split" Style="{StaticResource Switch}" Click="SwitchChanged" Content="多个文件分别保存"/>
               <CheckBox x:Name="FileImages" Style="{StaticResource Switch}" Click="SwitchChanged" Content="为本机图片保留快照"/>
               <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,6"
-                         Text="从资源管理器复制时加密保存原图。位图和 ICO 每张最多 4 MiB，静态 SVG 最多 512 KiB。每次共用 8 MiB。"/>
+                         Text="从资源管理器复制时加密存图。每次共 8 MiB，位图和 ICO 各限 4 MiB，SVG 限 512 KiB。"/>
               <Border Style="{StaticResource SeparatorLine}"/>
               <CheckBox x:Name="Excel" Style="{StaticResource Switch}" Click="SwitchChanged" Content="精简 Excel 大表格"/>
               <TextBlock Style="{StaticResource Small}" Text="Excel 的 HTML 超过 100,000 字节时只保存纯文本。" Margin="0,0,0,6"/>

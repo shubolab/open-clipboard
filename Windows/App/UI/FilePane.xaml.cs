@@ -57,7 +57,7 @@ public partial class FilePane : UserControl
     {
         bool reload = clip?.FileImages != item.FileImages;
         clip = item;
-        if (reload && IsLoaded) Render();
+        if (reload && IsLoaded) Render(sameFile: true);
     }
 
     internal void Target(string value, int position)
@@ -110,8 +110,9 @@ public partial class FilePane : UserControl
         PreviewChanged?.Invoke();
     }
 
-    private async void Render()
+    private async void Render(bool sameFile = false)
     {
+        if (sameFile && Pdf.TiffPosition is int page) startPage = page;
         Reset();
         if (IsLoaded && !HasSnapshot) SnapshotOnly = false;
         Stored.Visibility = HasSnapshot ? Visibility.Visible : Visibility.Collapsed;
@@ -175,8 +176,8 @@ public partial class FilePane : UserControl
                 pageInfo = prefix + "PgUp / PgDn 翻页  ·  " + DatabaseRow.Size(result.Size);
                 if (result.Tiff != null) Pdf.Open(result.Tiff, startPage);
                 else Pdf.Open(result.PdfBytes!, startPage);
-                startPage = 0;
             }
+            startPage = 0;
             if (result.Text != null)
             {
                 Document.Text = result.Text;
@@ -224,7 +225,7 @@ public partial class FilePane : UserControl
         if (kind == FileContent.Path && !EnabledForGroup) return;
         SnapshotOnly = false;
         EnabledForGroup = !EnabledForGroup;
-        Render();
+        Render(sameFile: EnabledForGroup);
     }
 
     internal bool Handle(Key key, bool repeat)
@@ -245,10 +246,10 @@ public partial class FilePane : UserControl
             return;
         }
         SnapshotOnly = true;
-        Render();
+        Render(sameFile: true);
     }
 
-    private void Reload() { SnapshotOnly = false; Render(); }
+    private void Reload() { SnapshotOnly = false; Render(sameFile: true); }
     private void StoredClicked(object sender, RoutedEventArgs e) => ViewOrSave();
     private void ToggleClicked(object sender, RoutedEventArgs e) => Switch();
     private void RefreshClicked(object sender, RoutedEventArgs e) => Reload();

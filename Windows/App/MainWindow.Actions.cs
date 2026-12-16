@@ -48,6 +48,7 @@ public partial class MainWindow
     private void ApplySnapshot(Clip[] currentItems, ClipGroup[] currentGroups, bool? compactGroups = null)
     {
         items = currentItems;
+        FileThumbnails.KeepCurrent(currentItems);
         if (lookups.Count > 0) CheckTitles(currentItems);
         if (Page.Content is DetailPage { Editing: false, DisplayedRow: { } displayed } detail &&
             Array.Find(currentItems, c => c.Id == displayed.Clip.Id) is { } current &&

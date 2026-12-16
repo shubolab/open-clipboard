@@ -80,9 +80,15 @@ internal static partial class Program
         WaitFor(() => pinned.Detail.Local?.Pdf.Current?.Page == 0, "detached TIFF left arrow");
         Check(pages.Current?.Page == 1, "parents remain on their own page");
         pinned.Close();
+        KeyDown(panel, Key.F6);
+        WaitFor(() => pages.Current?.Page == 1 && pane.Shown != null && pane.SnapshotOnly, "retain page switching to saved TIFF");
+        KeyDown(panel, Key.F5);
+        WaitFor(() => pages.Current?.Page == 1 && pane.Shown == null && !pane.SnapshotOnly, "retain page returning to original");
         File.Delete(name);
         KeyDown(panel, Key.F5);
-        WaitFor(() => pages.Current?.Page == 0 && pane.Shown != null, "missing TIFF restored from snapshot");
+        WaitFor(() => pages.Current?.Page == 1 && pane.Shown != null, "missing TIFF restored on same snapshot page");
+        KeyDown(panel, Key.Left);
+        WaitFor(() => pages.Current?.Page == 0, "switch back to cover on retained copy");
         KeyDown(panel, Key.Right);
         WaitFor(() => pages.Current?.Page == 1, "switch pages on retained copy");
         Check(pane.Shown!.Bytes.SequenceEqual(tiff) && pane.Summary.Text.Contains("原图缺失"), "all saved pages present");

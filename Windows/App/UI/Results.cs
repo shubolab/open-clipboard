@@ -100,7 +100,27 @@ internal sealed class Row : INotifyPropertyChanged
     public TargetList? Targets => Clip.Kind is Kind.Files or Kind.Link ? targets ??= new TargetList(Clip, Terms) : null;
     public string[] Terms { get; }
     public string Type => Clip.Kind.ToString();
-    public bool PreviewTile => Clip.Kind is Kind.Color or Kind.Image;
+    public bool PreviewTile => Clip.Kind is Kind.Color or Kind.Image || HasFileThumbnail;
+    internal BitmapSource? FileThumbnail { get; private set; }
+    public bool HasFileThumbnail => FileThumbnail != null;
+    public ImageBrush? FileImage { get; private set; }
+
+    internal void SetFileThumbnail(BitmapSource? source)
+    {
+        if (FileThumbnail == source) return;
+        FileThumbnail = source;
+        FileImage = null;
+        if (source != null)
+        {
+            var brush = new ImageBrush(source) { Stretch = Stretch.Uniform };
+            RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
+            brush.Freeze();
+            FileImage = brush;
+        }
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FileImage)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasFileThumbnail)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreviewTile)));
+    }
     public SourceBadge Icon { get; internal set; } = SourceBadge.Empty;
     public string Meta => meta ??= Describe();
     public string CardInfo => Clip.Kind != Kind.Files ? Meta : Describe(fileCard: true);
@@ -167,6 +187,7 @@ internal sealed class Row : INotifyPropertyChanged
         if (cardImage is { IsFrozen: false }) cardImage.ImageSource = null;
         cardImage = null;
         thumbnail = null;
+        SetFileThumbnail(null);
     }
 
     private static readonly Regex White = new(@"\s+");
@@ -288,7 +309,8 @@ public sealed partial class CaptionBlock : TextBlock
         };
         SizeChanged += (_, e) =>
         {
-            if (e.WidthChanged && DataContext is Row row && Adaptive(row)) Render(row);
+            if (DataContext is Row row && Adaptive(row) &&
+                (e.WidthChanged || e.HeightChanged && row.Clip.Kind == Kind.Files)) Render(row);
         };
     }
 
