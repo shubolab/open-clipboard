@@ -52,6 +52,7 @@ internal static partial class Program
             CheckImportDrop(Path.Combine(temp, "drops"));
             CheckExportDrop(Path.Combine(temp, "outgoing"));
             CheckExports(temp);
+            CheckImageSet(Path.Combine(temp, "多图导出"));
             CheckShortcuts(Path.Combine(temp, "keys"));
             CheckPanelKeys(Path.Combine(temp, "panel-keys"));
             CheckDelivery();

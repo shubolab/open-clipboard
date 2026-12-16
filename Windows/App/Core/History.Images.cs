@@ -7,6 +7,13 @@ namespace OpenClipboard.Core;
 
 internal sealed partial class History
 {
+    internal bool ImagesUnchanged(Clip[] expected)
+    {
+        var current = Resolve(expected.Select(c => c.Id).ToArray());
+        return current.All(c => c.Kind == Kind.Image) &&
+            current.Select(c => c.Digest).SequenceEqual(expected.Select(c => c.Digest));
+    }
+
     private Clip EditableImage(long id, string expected)
     {
         var current = Find(items, id);

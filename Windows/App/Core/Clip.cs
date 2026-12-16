@@ -88,13 +88,21 @@ internal sealed class Clip
         if (text.IndexOf('\0') >= 0) throw new InvalidDataException("不能保存包含空字符的文本。");
     }
 
-    private static Clip Create(Kind kind, string text, string source, byte[] data)
+    private static string Fingerprint(Kind kind, byte[] data)
     {
         using var sha = SHA256.Create();
+        return kind + ":" + Convert.ToBase64String(sha.ComputeHash(data));
+    }
+
+    internal bool MatchesImage(byte[] data) =>
+        Kind == Kind.Image && data.Length == Cost && Digest == Fingerprint(Kind, data);
+
+    private static Clip Create(Kind kind, string text, string source, byte[] data)
+    {
         return new Clip
         {
             Text = text, Kind = kind, Source = source, CopiedUtc = DateTime.UtcNow,
-            Digest = kind + ":" + Convert.ToBase64String(sha.ComputeHash(data)),
+            Digest = Fingerprint(kind, data),
             Cost = data.Length
         };
     }
