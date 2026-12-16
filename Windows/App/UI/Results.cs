@@ -113,7 +113,8 @@ internal sealed class Row : INotifyPropertyChanged
     public string[] Terms { get; }
     public string Type => Clip.Kind.ToString();
     public string Meta => meta ??= Describe();
-    public string TileInfo => Clip.Title.Length > 0 && Clip.Kind is Kind.Color or Kind.Image ? Clip.Title : Meta;
+    public string CardInfo => Clip.Kind != Kind.Files ? Meta : Describe(fileCard: true);
+    public string TileInfo => Clip.Title.Length > 0 && Clip.Kind is Kind.Color or Kind.Image ? Clip.Title : CardInfo;
     public string When => when ??= FormatDate(Clip.CopiedUtc.ToLocalTime());
     public string Date => Clip.CopiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
     private string position = "";
@@ -162,13 +163,19 @@ internal sealed class Row : INotifyPropertyChanged
             : date.Date == now.Date.AddDays(-1) ? "昨天 " + date.ToString("HH:mm")
             : date.ToString(date.Year == now.Year ? "M 月 d 日" : "yyyy/MM/dd");
 
-    private string Describe()
+    private string Describe(bool fileCard = false)
     {
         string source = DisplaySource(Clip.Source);
         string kind = Targets is { Count: > 1 } ? $"{Targets.Count} 个{Clip.KindName}" : Clip.KindName;
         if (Clip.HasFormatting && Clip.Kind != Kind.Text) kind += " · 富文本";
         if (Clip.FileImages.Length > 0) kind += Clip.FileImages.Length == 1 ? " · 有快照" : $" · {Clip.FileImages.Length} 张快照";
         string description = string.IsNullOrEmpty(source) ? kind : $"{source}  ·  {kind}";
+        if (fileCard)
+        {
+            if (Targets is { Count: > 1 })
+                description = kind + (Clip.Title != "" ? "  ·  " + Clip.Title : "") + (source != "" ? "  ·  " + source : "");
+            else if (Clip.Title != "") description = Clip.Title + "  ·  " + description;
+        }
         return Clip.Hidden ? description + "  ·  首页已隐藏" : description;
     }
 
@@ -186,12 +193,20 @@ internal sealed class Row : INotifyPropertyChanged
     }
 }
 
-public sealed class CaptionBlock : TextBlock
+public sealed partial class CaptionBlock : TextBlock
 {
     public CaptionBlock()
     {
         DataContextChanged += (_, e) => Render(e.NewValue as Row);
-        Loaded += (_, _) => LoadStyles(DataContext as Row);
+        Loaded += (_, _) =>
+        {
+            if (HistoryCard && DataContext is Row { Clip.Kind: Kind.Files } file) Render(file);
+            else LoadStyles(DataContext as Row);
+        };
+        SizeChanged += (_, e) =>
+        {
+            if (HistoryCard && e.WidthChanged && DataContext is Row { Clip.Kind: Kind.Files } file) Render(file);
+        };
     }
 
     private async void LoadStyles(Row? row)
@@ -234,23 +249,34 @@ public sealed class CaptionBlock : TextBlock
     private void Render(Row? row)
     {
         Inlines.Clear();
-        if (row == null) return;
+        if (HistoryCard && ToolTip is TextBlock) ClearValue(ToolTipProperty);
+        if (row == null || RenderFile(row)) return;
         if (IsLoaded) LoadStyles(row);
-        string text = row.Caption;
+        AppendMatches(row.Caption, row.Terms);
+    }
+
+    private void AppendMatches(string text, string[] terms, bool secondary = false)
+    {
+        void Part(string label, bool highlighted = false)
+        {
+            var run = new Run(label);
+            if (secondary && !highlighted) run.SetResourceReference(ForegroundProperty, "Secondary");
+            if (highlighted) run.SetResourceReference(BackgroundProperty, "Highlight");
+            Inlines.Add(run);
+        }
         while (text.Length > 0)
         {
-            var next = row.Terms.Select(term => (Index: Results.Index(text, term), term.Length))
+            var next = terms.Select(term => (Index: Results.Index(text, term), term.Length))
                 .Where(match => match.Index >= 0 && match.Index < text.Length).OrderBy(match => match.Index).FirstOrDefault();
             if (next.Length == 0)
             {
-                Inlines.Add(text);
+                Part(text);
                 break;
             }
-            if (next.Index > 0) Inlines.Add(text.Substring(0, next.Index));
+            if (next.Index > 0) Part(text.Substring(0, next.Index));
             int length = Math.Min(next.Length, text.Length - next.Index);
-            var run = new Run(text.Substring(next.Index, length));
-            run.SetResourceReference(BackgroundProperty, "Highlight");
-            Inlines.Add(run);
+            if (length < text.Length - next.Index && char.IsHighSurrogate(text[next.Index + length - 1])) length++;
+            Part(text.Substring(next.Index, length), true);
             text = text.Substring(next.Index + length);
         }
     }

@@ -146,7 +146,7 @@
                 </Button>
                 <TextBlock Text="单条大小上限" VerticalAlignment="Center"/>
               </DockPanel>
-              <TextBlock Style="{StaticResource Small}" Text="超出上限会跳过记录，图片仍最多 12 MiB。" Margin="0,0,0,5"/>
+              <TextBlock Style="{StaticResource Small}" Text="超出上限会跳过记录。图片最多 12 MiB，逐行导入按整个文件计算，最多 16 MiB。" Margin="0,0,0,5"/>
             </StackPanel>
           </Border>
           <TextBlock Style="{StaticResource Label}" Text="剪贴板工具"/>

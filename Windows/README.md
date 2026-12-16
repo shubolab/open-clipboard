@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.21.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.21.0-preview/Open-Clipboard-0.21.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.21.0-preview/Open-Clipboard-0.21.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.21.0-preview)
+[下载 0.22.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.22.0-preview/Open-Clipboard-0.22.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.22.0-preview/Open-Clipboard-0.22.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.22.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -121,6 +121,7 @@
 - 右键或 **Shift + F10** 打开菜单，选「复制为」，有自动粘贴目标时也能选「粘贴为」。支持短划线、星号、编号列表和移除行首标记。空行占用编号，CRLF 计一行。列表会去除行首尾空白，以 Windows 换行结束。转换仅对本次生效，保留历史原文，转换结果按 UTF-8 计最多 32 MiB。
 - 单个网址、逐行复制的多个网址或多选链接可生成 Markdown。有自定义标题时使用标题，整组网址每行以网址为标签。最多识别一条记录中的 128 个 HTTP(S) 地址。浏览记录不会自动联网。
 - 文件和链接预览优先定位到最符合搜索词的一项。用 **← / →** 或上方下拉菜单切换，复制和粘贴保留整组。**Ctrl + O** 在资源管理器定位文件，或在默认浏览器打开网址。多项记录在列表按快捷键会先显示选择菜单。路径已失效时可继续复制为文本。
+- [丰富列表](Docs/file-cards.png)里文件名和上级目录分两行显示。目录较长时保留末尾，搜索时突出[命中的那一段](Docs/file-cards-narrow.png)。悬停可看完整路径。[简洁列表](Docs/file-cards-compact.png)和[网格](Docs/file-cards-grid.png)会保留文件名，标题显示在说明行。多文件的数量排在标题前。
 - 在文件详情按 **F4** 或点「预览内容」可查看[本机图片](Docs/local-image.png)和[文本或代码](Docs/local-text.png)。开启后，左右翻页继续预览本组其他文件。**F5** 重新读取，**F4** 停止。切换到另一条记录后需要重新开启。独立预览保留当前页和开关。选取文件里的文字后按 **Ctrl + C** 可只复制选区，**Ctrl + F** 仍搜索路径。
 - 预览只读取所选的本机固定磁盘文件，默认不随历史保存文件内容。网络和设备路径、链接、云端占位文件及部分特殊路径不支持。图片支持 PNG、JPEG、BMP 和 GIF 首帧，最多 12 MiB、2,400 万像素。文本只读前 64 KiB，支持 UTF-8 或带字节序标记的 UTF-16，HTML 和代码只显示源码。
 - **为本机图片保留快照** 默认关闭。开启后，复制资源管理器里的普通本机 PNG、JPEG、BMP 或 GIF 文件时，路径通过排除规则后才会加密保存原图数据，包含文件自身的元数据。需同时启用图片和文件记录。拖入、测试规则和导入不会读取路径指向的文件。

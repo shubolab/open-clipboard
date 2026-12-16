@@ -209,7 +209,7 @@ public partial class DetailPage : UserControl
         if (targets != null)
         {
             ResourceName.Text = targets.Names[current];
-            ResourceName.ToolTip = targets.Values[current];
+            ResourceName.ToolTip = FileLabel.Tip(targets.Values[current]);
             Local?.Target(targets.Values[current], current);
             if (Local != null && ActualHeight < 376) Body.ToolTip = CurrentTarget;
         }
@@ -248,10 +248,12 @@ public partial class DetailPage : UserControl
             int index = i;
             var block = new StackPanel { Width = 254 };
             block.Children.Add(new TextBlock { Text = $"{i + 1}.   {targets.Names[i]}", TextTrimming = TextTrimming.CharacterEllipsis });
-            var sub = new TextBlock { Text = targets.Values[i], FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
+            var context = targets.Files ? FileLabel.Trim(TargetList.Parent(targets.Values[i], targets.Names[i]), terms, 32, tail: true)
+                : targets.Values[i];
+            var sub = new TextBlock { Text = context, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
             sub.SetResourceReference(ForegroundProperty, "Muted");
             block.Children.Add(sub);
-            var item = new MenuItem { Header = block, InputGestureText = i == current ? "✓" : "", ToolTip = targets.Values[i] };
+            var item = new MenuItem { Header = block, InputGestureText = i == current ? "✓" : "", ToolTip = FileLabel.Tip(targets.Values[i]) };
             item.Click += (_, _) => { Display(index); if (open) OpenTarget(); };
             if (current == i || (current < start || current >= start + 50) && i == start)
                 menu.Opened += (_, _) => item.Focus();

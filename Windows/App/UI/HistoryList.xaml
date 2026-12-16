@@ -35,12 +35,12 @@
               </Border>
               <Grid Grid.Column="1">
                 <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="20"/></Grid.RowDefinitions>
-                <ui:CaptionBlock x:Name="Caption" VerticalAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                <ui:CaptionBlock HistoryCard="True" x:Name="Caption" VerticalAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                                  FontSize="14" LineHeight="20" LineStackingStrategy="BlockLineHeight" MaxHeight="40"/>
                 <DockPanel Grid.Row="1" LastChildFill="True" TextElement.Foreground="{DynamicResource Muted}" TextElement.FontSize="12">
                   <TextBlock DockPanel.Dock="Right" Text="{Binding When}" ToolTip="{Binding Date}" VerticalAlignment="Center"/>
                   <ui:Symbol Kind="Pin" Width="14" Height="14" Margin="0,0,5,0" Visibility="{Binding PinVisible}" Foreground="{DynamicResource Accent}"/>
-                  <TextBlock Text="{Binding Meta}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding CardInfo}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
               </Grid>
             </Grid>
@@ -157,7 +157,7 @@
                   <ui:Symbol Kind="Pin" Width="14" Height="14" Margin="5,0,0,0" Visibility="{Binding PinVisible}" Foreground="{DynamicResource Accent}"/>
                 </StackPanel>
               </DockPanel>
-              <ui:CaptionBlock Grid.Row="1" x:Name="Caption" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" FontSize="14"
+              <ui:CaptionBlock HistoryCard="True" Grid.Row="1" x:Name="Caption" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" FontSize="14"
                                LineHeight="19" LineStackingStrategy="BlockLineHeight" MaxHeight="76" VerticalAlignment="Center"/>
               <Border x:Name="Media" Grid.Row="1" Margin="0,3,0,6" CornerRadius="7" Visibility="Collapsed"/>
               <TextBlock Grid.Row="2" x:Name="Meta" Text="{Binding TileInfo}" Foreground="{DynamicResource Muted}" FontSize="12"
