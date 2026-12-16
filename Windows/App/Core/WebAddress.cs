@@ -32,7 +32,7 @@ internal static class WebAddress
         string suffix = host.Substring(host.LastIndexOf('.') + 1);
         if (!suffix.Any(c => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z') ||
             suffix.StartsWith("0x", StringComparison.OrdinalIgnoreCase) && suffix.Skip(2).All(Uri.IsHexDigit)) return false;
-        return !new[] { "localhost", "local", "internal", "lan", "home", "arpa", "test", "example", "invalid", "onion" }
+        return !new[] { "localhost", "local", "internal", "lan", "home", "corp", "arpa", "test", "example", "invalid", "onion" }
             .Contains(suffix, StringComparer.OrdinalIgnoreCase);
     }
 }

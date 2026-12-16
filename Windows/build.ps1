@@ -30,6 +30,8 @@ try {
     }
 
     if ($Web) {
+        & .\Tests\bin\Release\net48\OpenClipboard.Tests.exe --title-tls
+        if ($LASTEXITCODE) { throw 'Loopback TLS title checks failed' }
         & .\Tests\bin\Release\net48\OpenClipboard.Tests.exe --web
         if ($LASTEXITCODE) { throw 'WebView2 loopback checks failed' }
     }

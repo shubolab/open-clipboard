@@ -49,6 +49,17 @@ internal static partial class Program
                 Console.WriteLine($"PASS native share packages ({checks} assertions)");
                 return 0;
             }
+            if (args.Contains("--title-tls"))
+            {
+                LocalTitleTls().GetAwaiter().GetResult();
+                return 0;
+            }
+            CheckTitleRequests();
+            if (args.Contains("--titles"))
+            {
+                Console.WriteLine($"PASS offline link titles ({checks} assertions)");
+                return 0;
+            }
             CheckWebAddresses();
             if (args.Contains("--web"))
             {
