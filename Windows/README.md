@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.28.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.28.0-preview/Open-Clipboard-0.28.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.28.0-preview/Open-Clipboard-0.28.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.28.0-preview)
+[下载 0.29.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.29.0-preview/Open-Clipboard-0.29.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.29.0-preview/Open-Clipboard-0.29.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.29.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -126,8 +126,9 @@
 - 只解析选中的 HTML 片段，要求整段与所选文字对应，地址完整且标题和网址合计不超过 32 KiB。HTML 表示最多检查 128 KiB。链接混杂正文、缺少一部分或可见网址和目标不一致时，继续按原文处理。标题和网址在本机加密索引，旧的富文本记录会分批补齐。搜索、智能分组和新复制时的文本排除规则都会检查识别出的标题及网址。预览不访问网站。
 - 文件和链接预览优先定位到最符合搜索词的一项。用 **← / →** 或上方下拉菜单切换，复制和粘贴保留整组。**Ctrl + O** 在资源管理器定位文件，或在默认浏览器打开网址。多项记录在列表按快捷键会先显示选择菜单。路径已失效时可继续复制为文本。
 - [丰富列表](Docs/file-cards.png)里文件名和上级目录分两行显示。目录较长时保留末尾，搜索时突出[命中的那一段](Docs/file-cards-narrow.png)。悬停可看完整路径。[简洁列表](Docs/file-cards-compact.png)和[网格](Docs/file-cards-grid.png)会保留文件名，标题显示在说明行。多文件的数量排在标题前。
-- 在文件详情按 **F4** 或点「预览内容」可查看[本机图片](Docs/local-image.png)和[文本或代码](Docs/local-text.png)。开启后，左右翻页继续预览本组其他文件。**F5** 重新读取，**F4** 停止。切换到另一条记录后需要重新开启。独立预览保留当前页和开关。选取文件里的文字后按 **Ctrl + C** 可只复制选区，**Ctrl + F** 仍搜索路径。
-- 预览只读取所选的本机固定磁盘文件，默认不随历史保存文件内容。网络和设备路径、链接、云端占位文件及部分特殊路径不支持。图片支持 PNG、JPEG、BMP 和 GIF 首帧，最多 12 MiB、2,400 万像素。文本只读前 64 KiB，支持 UTF-8 或带字节序标记的 UTF-16，HTML 和代码只显示源码。
+- 在文件详情按 **F4** 或点「预览内容」可查看[本机图片](Docs/local-image.png)、[文本或代码](Docs/local-text.png)和 [PDF](Docs/local-pdf.png)。开启后，左右翻页继续预览本组其他文件。**F5** 重新读取，**F4** 停止。切换到另一条记录后需要重新开启。独立预览保留当前页和开关。选取文件里的文字后按 **Ctrl + C** 可只复制选区，**Ctrl + F** 仍搜索路径。
+- 预览 PDF 时，点页码两侧的按钮或按 **PgUp / PgDn** 翻页。单文件也能用 **← / →**，多文件记录中左右键保留给文件切换。预览右下角的图标只复制当前页图片。用底部的「复制」或「粘贴」仍取原文件。
+- 预览只读取所选的本机固定磁盘文件，默认不随历史保存文件内容。网络和设备路径、链接、云端占位文件及部分特殊路径不支持。图片支持 PNG、JPEG、BMP 和 GIF 首帧，最多 12 MiB、2,400 万像素。文本只读前 64 KiB，支持 UTF-8 或带字节序标记的 UTF-16，HTML 和代码只显示源码。 PDF 最多 16 MiB，按需渲染当前页，不保存文件副本。
 - **为本机图片保留快照** 默认关闭。开启后，复制资源管理器里的普通本机 PNG、JPEG、BMP 或 GIF 文件时，路径通过排除规则后才会加密保存原图数据，包含文件自身的元数据。需同时启用图片和文件记录。拖入、测试规则和导入不会读取路径指向的文件。
 - 每张快照最多 4 MiB，每次复制共用 8 MiB，受单条上限约束。超限、不可读、格式不符或本轮读取超时的图片仅保留路径。快照空间独立限 64 MiB，用满后不再新增快照。关闭开关不会移除已有快照。相同路径再次复制时，如无新快照，保留原有快照。删除对应记录会一并清理。
 - 有快照的文件可按 **F6** 直接查看保存的图片，再按一次或点「另存快照」以原格式保存，GIF 保留原始动画数据。**F4** 优先读取原文件。原图移走后可用 **F5** 刷新查看[对应快照](Docs/file-snapshot.png)，恢复原路径后再刷新即可切回原图。快照只在需要时逐张读取，普通粘贴、拖出仍使用原路径。
@@ -185,6 +186,7 @@
 - 默认只枚举系统剪贴板的格式名。按 **↑ / ↓** 选择格式，双击或 **Enter** 读取。系统剪贴板变更后用 **F5** 刷新。查看器允许在暂停记录时手动查看，遵循来源应用排除、系统隐私标记及所选格式可检查的规则。只查看不写入历史。
 - 也可以将文本、文件或图片拖到左侧，或在历史记录上右键选择「检查数据格式」。左上角菜单可切换来源。拖放时先保存常见 Windows 格式的有限副本，关闭窗口后释放。查看文件列表只读路径。HTML 和 RTF 按源码显示。
 - 按 **Ctrl + H** 在[预览和原始字节](Docs/inspector-dark.png)之间切换。**Ctrl + C** 复制当前选中文字或预览，包括缩小的图片。复制原图请使用历史面板。文本最多显示前 48,000 字节，十六进制最多 4,096 字节。PNG、JPEG 和兼容的 DIB 预览限 32 MiB、1,600 万像素，最长边缩到 1,600 像素。Windows 可能要求来源应用先提供完整格式数据。
+- 选中 `Portable Document Format`、`application/pdf` 等 [PDF 格式](Docs/inspector-pdf.png)，按 **Enter** 后用 **← / →**、**PgUp / PgDn** 或[预览下的按钮](Docs/inspector-pdf-small.png)翻页。**Ctrl + C** 复制当前页图片。切换到字节视图再切回来保留页码。最多读取 16 MiB，预览图最长边 1,600 像素。系统渲染器在单独的短时进程中工作，一次只渲染一页。加密、损坏或超出限制时可查看字节摘录。
 - 查看单条[历史记录](Docs/inspector.png)时可按 **Ctrl + S** 将已保存的 Windows 格式导出为 `type` 和 `data` 的 JSON 数组。Base64 数据按取用时的格式生成，可能包含文件路径、富文本元数据等敏感信息。这个文件未加密，仅供检查。要迁移历史请使用 PasteNow 导出。
 
 ## 数据库与备份
@@ -243,7 +245,7 @@
 
 ## 开发与验证
 
-在 Windows x64 上安装 .NET 10 SDK，使用 PowerShell 在仓库根目录运行。脚本也支持将 SDK 解压到 `Windows\.build\dotnet`。首次构建需要从 NuGet 获取 .NET Framework 参考程序集，打包时在本目录内安装 WiX 4.0.6。
+在 Windows x64 上安装 .NET 10 SDK，使用 PowerShell 在仓库根目录运行。脚本也支持将 SDK 解压到 `Windows\.build\dotnet`。首次构建需要从 NuGet 获取 .NET Framework 参考程序集和 Windows 10 1809 的 Microsoft.Windows.SDK.Contracts，打包时在本目录内安装 WiX 4.0.6。
 
 ```powershell
 .\Windows\build.ps1 -Test
