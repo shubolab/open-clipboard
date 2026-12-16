@@ -22,17 +22,32 @@ internal sealed class TextLines
     public int DuplicateCount { get; }
     public Clip[] Items { get; }
 
-    private TextLines(List<Clip> lines, int count)
+    private readonly long bytes;
+    private TextLines(List<Clip> lines, int count, long bytes)
     {
+        this.bytes = bytes;
         Items = lines.ToArray();
         DuplicateCount = count - Items.Length;
     }
 
-    internal static TextLines Read(string path, CancellationToken token = default)
+    private static void CheckSize(long length, int itemMiB)
     {
+        const int MiB = 1024 * 1024;
+        int limit = itemMiB > 0 && itemMiB < MaxBytes / MiB ? itemMiB * MiB : MaxBytes;
+        if (length <= limit) return;
+        throw new InvalidDataException(limit == MaxBytes ? "请选择不超过 16 MiB 的 UTF-8 文本文件。"
+            : $"文件超过当前 {itemMiB} MiB 上限。请拆分文件，或在「设置 → 隐私」中调高单条大小上限。");
+    }
+
+    internal void CheckSize(int itemMiB) => CheckSize(bytes, itemMiB);
+
+    internal static TextLines Read(string path, CancellationToken token = default, int itemMiB = 0)
+    {
+        token.ThrowIfCancellationRequested();
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (!stream.CanSeek || stream.Length > MaxBytes)
-            throw new InvalidDataException("请选择不超过 16 MiB 的 UTF-8 文本文件。");
+        if (!stream.CanSeek) throw new InvalidDataException("请选择可读取的 UTF-8 文本文件。");
+        long bytes = stream.Length;
+        CheckSize(bytes, itemMiB);
         // Do not let StreamReader silently accept a UTF-16/32 BOM or replace
         // invalid bytes. Empty lines and repeated lines consume no extra rows.
         using var reader = new StreamReader(stream, new UTF8Encoding(false, true), false);
@@ -55,7 +70,7 @@ internal sealed class TextLines
         }
         catch (DecoderFallbackException) { throw new InvalidDataException("文件包含无效的 UTF-8 文本，请转换编码后重试。"); }
         if (lines.Count == 0) throw new InvalidDataException("文件中没有可导入的非空行。");
-        return new TextLines(lines, count);
+        return new TextLines(lines, count, bytes);
     }
 }
 
@@ -71,6 +86,8 @@ internal sealed partial class History
 
     public ImportCounts ImportLines(TextLines input, string key, CancellationToken token = default)
     {
+        // The user can lower the limit from the other window before confirming.
+        input.CheckSize(Settings.ItemMiB);
         var group = RequireGroup(key);
         var indices = items.Select((item, index) => (item.Digest, index)).ToDictionary(x => x.Digest, x => x.index);
         int added = 0;

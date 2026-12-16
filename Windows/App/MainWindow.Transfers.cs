@@ -83,7 +83,8 @@ public partial class MainWindow
         };
         var result = await Transfer(owner, dialog, "Text", async (path, token) =>
         {
-            var batch = await Task.Run(() => TextLines.Read(path, token), token);
+            int limit = preferences.ItemMiB;
+            var batch = await Task.Run(() => TextLines.Read(path, token, limit), token);
             var known = new HashSet<string>(items.Select(c => c.Digest));
             int existing = batch.Items.Count(c => known.Contains(c.Digest));
             string destination = group.CanAdd ? "「" + group.Name + "」" : "全部历史";

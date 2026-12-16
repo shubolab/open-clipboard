@@ -42,6 +42,18 @@ internal static partial class Program
         }
         using (var stream = File.Create(file)) stream.SetLength(TextLines.MaxBytes + 1);
         Fails<InvalidDataException>(() => TextLines.Read(file), "bounded read");
+        Fails<InvalidDataException>(() => TextLines.Read(file, itemMiB: 0), "unlimited custom setting keeps hard cap");
+        Fails<OperationCanceledException>(() => TextLines.Read(file + ".absent", new CancellationToken(true)), "cancel before opening");
+        string exact = string.Concat(Enumerable.Repeat(new string('t', 1023) + "\n", 1024));
+        File.WriteAllText(file, exact, new UTF8Encoding(false));
+        Check(TextLines.Read(file, itemMiB: 1).Items.Length == 1, "one MiB inclusive, before removing duplicates");
+        File.AppendAllText(file, " ");
+        Fails<InvalidDataException>(() => TextLines.Read(file, itemMiB: 1), "measure input bytes including blank lines");
+        var reviewed = TextLines.Read(file, itemMiB: 2);
+        Check(TextLines.Read(file, itemMiB: 0).Items.Length == 1, "custom limit off accepts file over one MiB");
+        history.Save(new Preferences { ItemMiB = 1 });
+        Fails<InvalidDataException>(() => history.ImportLines(reviewed, group.Key), "enforce current limit at confirmation");
+        Check(history.Items.Length == 4, "change of size setting leaves existing group intact");
         File.WriteAllLines(file, Enumerable.Range(1, 101).Select(i => "记录 " + i));
         history.Save(new Preferences { Limit = 100 });
         var tooMany = TextLines.Read(file);
