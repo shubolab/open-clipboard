@@ -71,6 +71,19 @@ internal static partial class Program
         Check(!panel.TabBar.IsVisible && panel.SideTabs.Children.Count == panel.Tabs.Children.Count,
             "one set of groups in both layouts");
         render("standalone");
+        panel.ChangeFilter(Filter.All);
+        panel.List.Focus();
+        Pump();
+        KeyDown(panel, Key.Left);
+        Check(panel.SideTabs.IsKeyboardFocusWithin, "list enters sidebar via left");
+        KeyDown(panel, Key.Down);
+        Pump();
+        Check(panel.SideTabs.Children[1].IsKeyboardFocused && panel.List.Items.Count == 1,
+            "sidebar down retains focus and switches to pinned");
+        KeyDown(panel, Key.Home);
+        Pump();
+        KeyDown(panel, Key.Right);
+        Check(panel.List.IsKeyboardFocusWithin && panel.List.Items.Count == 8, "return to candidate list");
         Click(panel.SideTabs.Children.Cast<Button>().Single(b => (string)b.Tag == "Image"));
         worker.Run(() => true).Wait();
         Pump();

@@ -78,6 +78,68 @@ public partial class MainWindow
         e.Handled = true;
     }
 
+    internal bool DispatchPanelKey(ModifierKeys mods, Key key, bool repeat)
+    {
+        if (Page.Content != null || PanelKeys.Resolve(preferences, mods, key) is not { } action) return false;
+        switch (action)
+        {
+            case PanelAction.Previous: CycleGroup(-1); break;
+            case PanelAction.Next: CycleGroup(1); break;
+            case PanelAction.Reset: if (!repeat) ResetView(); break;
+            case PanelAction.Choose:
+                if (!repeat)
+                {
+                    FrameworkElement anchor = Sidebar.IsVisible ? FindGroupButton :
+                        GroupButton.IsVisible ? GroupButton : TabStrip;
+                    QuickGroups(anchor, keyboard: true);
+                }
+                break;
+        }
+        return true;
+    }
+
+    private string GroupShortcut => PanelKeys.Active(preferences, PanelAction.Choose).Replace(" + ", "+");
+
+    private void UpdateGroupKeys()
+    {
+        string suffix = GroupShortcut == "" ? "" : "  " + GroupShortcut;
+        GroupButton.ToolTip = "切换分组" + suffix;
+        FindGroupButton.ToolTip = "查找分组" + suffix;
+    }
+
+    private bool NavigateSidebar(Key key)
+    {
+        if (!Sidebar.IsVisible) return false;
+        if (key == Key.Left && CurrentView != ViewMode.Grid && List.IsKeyboardFocusWithin)
+        {
+            var selected = SideTabs.Children.OfType<Button>().FirstOrDefault(button => (string)button.Tag == filter);
+            if (selected == null) return false;
+            CancelSelection();
+            pending?.Cancel();
+            selected.Focus();
+            return true;
+        }
+        if (!SideTabs.IsKeyboardFocusWithin || Keyboard.FocusedElement is not Button current) return false;
+        if (key == Key.Right)
+        {
+            if (List.Items.Count > 0) List.Focus();
+            else Search.Focus();
+            return true;
+        }
+        if (key is not (Key.Up or Key.Down or Key.Home or Key.End)) return false;
+        int index = SideTabs.Children.IndexOf(current);
+        if (index < 0) return false;
+        int last = SideTabs.Children.Count - 1;
+        int next = key switch
+        {
+            Key.Home => 0, Key.End => last, Key.Up => Math.Max(0, index - 1), _ => Math.Min(last, index + 1)
+        };
+        var target = (Button)SideTabs.Children[next];
+        ChangeFilter((string)target.Tag);
+        target.Focus();
+        return true;
+    }
+
     private void CycleGroup(int delta)
     {
         int index = Array.FindIndex(groups, g => g.Key == filter);
@@ -109,7 +171,7 @@ public partial class MainWindow
             if (CanUndoSamples) Command(menu, "撤销创建示例项目", UndoSamples);
         }
         menu.Items.Add(new Separator());
-        Command(menu, "查找分组…", () => PickGroup(), "Ctrl+J");
+        Command(menu, "查找分组…", () => PickGroup(), GroupShortcut);
         Command(menu, "数据库视图", () => ShowDatabase(ActiveGroup.Key), "Ctrl+D");
         Command(menu, "剪贴板查看器", () => ShowInspector(), "Ctrl+Shift+I");
         if (ClipGroup.Defaults().Any(d => groups.All(g => g.Key != d.Key)))
@@ -122,14 +184,19 @@ public partial class MainWindow
 
     private void GroupsClicked(object sender, RoutedEventArgs e) => QuickGroups(GroupButton);
 
-    private void QuickGroups(Button anchor)
+    private void QuickGroups(FrameworkElement anchor, bool keyboard = false)
     {
         if (groups.Length > 20) { PickGroup(); return; }
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
-        Command(menu, "查找分组…", () => PickGroup(), "Ctrl+J");
+        Command(menu, "查找分组…", () => PickGroup(), GroupShortcut);
         menu.Items.Add(new Separator());
         foreach (var item in groups)
             Command(menu, item.Name, () => ChangeFilter(item.Key), item.Key == filter ? "✓" : item.Smart ? "智能" : "");
+        if (keyboard)
+        {
+            int selected = Array.FindIndex(groups, g => g.Key == filter);
+            if (selected >= 0) menu.Opened += (_, _) => ((MenuItem)menu.Items[selected + 2]).Focus();
+        }
         OpenPopup(menu);
     }
 
@@ -139,7 +206,7 @@ public partial class MainWindow
         Command(menu, "在数据库中查看", () => ShowDatabase(group.Key), "Ctrl+D");
         if (group.Key == Filter.All)
         {
-            Command(menu, "查找分组…", () => PickGroup(), "Ctrl+J");
+            Command(menu, "查找分组…", () => PickGroup(), GroupShortcut);
             OpenPopup(menu);
             return;
         }

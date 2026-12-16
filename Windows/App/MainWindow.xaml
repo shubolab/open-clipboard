@@ -77,7 +77,7 @@
         <Border x:Name="Sidebar" Style="{StaticResource Group}" Visibility="Collapsed" Width="182" Padding="7,6,7,7" Margin="16,0,0,14">
           <DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="11,0,3,5">
-              <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="FindGroupClicked" ToolTip="查找分组  Ctrl+J">
+              <Button x:Name="FindGroupButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="FindGroupClicked" ToolTip="查找分组">
                 <ui:Symbol Kind="Search" Width="16" Height="16"/>
               </Button>
               <TextBlock Text="分组" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center"/>
@@ -134,7 +134,7 @@
           </Border>
           <DockPanel Grid.Row="1" x:Name="TabBar" Margin="15,0,13,0" VerticalAlignment="Center" LastChildFill="True">
             <Button x:Name="GroupButton" Style="{StaticResource Icon}" DockPanel.Dock="Right" Click="GroupsClicked" Margin="3,0,0,0"
-                    ToolTip="切换分组  Ctrl+J" AutomationProperties.Name="切换分组">
+                    ToolTip="切换分组" AutomationProperties.Name="切换分组">
               <ui:Symbol Kind="Down" Width="17" Height="17"/>
             </Button>
             <ScrollViewer x:Name="TabStrip" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Hidden"

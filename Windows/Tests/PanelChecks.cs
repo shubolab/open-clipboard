@@ -289,6 +289,7 @@ internal static partial class Program
         keys.Current.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         WaitFor(() => history.Settings.QuickFromView, "choose current group");
         Pump();
+        keys = CheckPanelRecording(panel, keys, history, Render);
         keys.Ctrl.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         WaitFor(() => history.Settings.Numbers == NumberModifier.Control, "bind Ctrl to digits");
         Pump();

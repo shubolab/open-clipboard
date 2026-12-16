@@ -257,6 +257,15 @@ public partial class MainWindow
                 return false;
             }
         }
+        foreach (var action in PanelKeys.Actions)
+        {
+            var value = PanelKeys.Get(next, action);
+            if (value != PanelKeys.Get(old, action) && PanelKeys.Conflict(next, action, value) is string error)
+            {
+                Notice(error);
+                return false;
+            }
+        }
         if (!RegisterShortcuts(next, old))
         {
             Notice("快捷键已被占用，请选择其他组合。");
@@ -579,7 +588,11 @@ public partial class MainWindow
         {
             if (!e.IsRepeat) SwitchView((ViewMode)(key - Key.D1));
         }
-        else if (ctrl && key == Key.R) ResetView();
+        else if (DispatchPanelKey(mods, key, e.IsRepeat) || bare && NavigateSidebar(key))
+        {
+            e.Handled = true;
+            return;
+        }
         else if (ctrl && key == Key.B) { if (!e.IsRepeat) ToggleSidebar(); }
         else if (ctrlShift && key == Key.Space) { if (!e.IsRepeat) SwitchWindowMode(); }
         else if (ctrl && key == Key.OemQuestion) { if (!e.IsRepeat) ToggleFooter(); }
@@ -591,19 +604,14 @@ public partial class MainWindow
         else if (ctrlShift && key == Key.I) { if (!e.IsRepeat) ShowInspector(); }
         else if (ctrl && key == Key.I) { if (!e.IsRepeat) _ = ImportText(this, ActiveGroup); }
         else if (ctrlShift && key == Key.N) EditGroup(null, false);
-        else if (ctrl && key == Key.J) PickGroup();
         else if (bare && key == Key.Apps || shift && key == Key.F10) KeyboardMenu();
         else if (ctrl && key == Key.M && Selected != null) HandleAction("Groups", Selected);
         else if (ctrl && key == Key.O && Selected != null && !Multiple) { if (!e.IsRepeat) ChooseTarget(Selected); }
         else if (ctrl && key == Key.S && Selected != null && !Multiple) { if (!e.IsRepeat) ExportItem(Selected); }
         else if (ctrl && key == Key.Z && confirmingDelete == null && (removed != null || CanUndoSamples) &&
             (!Search.IsFocused || !Search.CanUndo && Search.Text == "")) UndoLast();
-        else if (key == Key.Tab && (ctrl || mods == (ModifierKeys.Control | ModifierKeys.Shift)))
-            CycleGroup(ctrl ? 1 : -1);
         else if (ctrl && key is Key.Left or Key.Right && (!Search.IsFocused || Search.Text.Length == 0))
             ChangeFilter(groups[key == Key.Left ? 0 : groups.Length - 1].Key);
-        else if (ctrlShift && key is Key.OemOpenBrackets or Key.OemCloseBrackets)
-            CycleGroup(key == Key.OemOpenBrackets ? -1 : 1);
         else if (bare && key is Key.PageUp or Key.PageDown ||
                  (!Search.IsFocused || Search.Text.Length == 0) && (ctrl && key is Key.Up or Key.Down || bare && key is Key.Home or Key.End))
             BrowsePage(key);

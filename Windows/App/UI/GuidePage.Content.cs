@@ -64,9 +64,12 @@ public partial class GuidePage
         Row(edit, "定位文件或打开链接", "Ctrl + O");
         Row(edit, "导出单条内容", "Ctrl + S");
         var nav = Group("分组与窗口");
-        Row(nav, "切换分组", "Ctrl + Tab");
-        Row(nav, "查找分组", "Ctrl + J");
-        Row(nav, "清除搜索并回到首组", "Ctrl + R");
+        foreach (var action in PanelKeys.Actions)
+        {
+            string active = PanelKeys.Active(settings, action);
+            if (active != "") Row(nav, PanelKeys.Label(action), active);
+            else if (PanelKeys.Get(settings, action) != "") Row(nav, PanelKeys.Label(action), "已暂停");
+        }
         Row(nav, "切换显示布局", (settings.Numbers == NumberModifier.Control ? "Alt" : "Ctrl") + " + 1 / 2 / 3");
         Row(nav, "独立窗口与浮窗互换", "Ctrl + Shift + Space");
         Row(nav, "查看数据库", "Ctrl + D");

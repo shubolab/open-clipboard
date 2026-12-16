@@ -367,6 +367,7 @@ public partial class MainWindow : Window
 
     private void UpdateStatus()
     {
+        UpdateGroupKeys();
         Footer.Visibility = preferences.HideFooter ? Visibility.Collapsed : Visibility.Visible;
         RecordDot.SetResourceReference(ShapeFill, preferences.Paused ? "Amber" : "Success");
         RecordStatus.Text = preferences.Paused ? "已暂停" : "记录中";

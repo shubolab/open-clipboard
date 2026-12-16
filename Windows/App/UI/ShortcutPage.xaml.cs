@@ -23,19 +23,18 @@ public partial class ShortcutPage : UserControl
         prefs = current;
         InitializeComponent();
         foreach (var action in HotKeys.Actions) AddRow(action);
-        Render();
+        foreach (var action in PanelKeys.Actions) AddLocalRow(action);
+        ShowTab(false);
     }
 
-    private void AddRow(GlobalAction action)
+    private (Button Key, Button Reset, TextBlock State) MakeRow(StackPanel host, string id, string label, bool primary, Button? clear = null)
     {
-        if (rows.Count != 0) Actions.Children.Add(new Border { Style = (Style)FindResource("SeparatorLine") });
+        if (host.Children.Count != 0) host.Children.Add(new Border { Style = (Style)FindResource("SeparatorLine") });
         var line = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
-        var label = HotKeys.Label(action);
-        bool primary = action == GlobalAction.History;
         var reset = new Button
         {
             Style = (Style)FindResource("Icon"), Width = 25, Height = 29, Margin = new Thickness(4, 0, -3, 0),
-            ToolTip = primary ? "恢复默认呼出键" : "清除「" + label + "」快捷键",
+            ToolTip = primary ? "恢复「" + label + "」默认快捷键" : "清除「" + label + "」快捷键",
             Content = new Symbol { Kind = primary ? "Return" : "Close", Width = 15, Height = 15 }
         };
         var key = new Button
@@ -43,26 +42,39 @@ public partial class ShortcutPage : UserControl
             Style = (Style)FindResource("Flat"), Padding = new Thickness(9, 0, 9, 0), Height = 31,
             MinWidth = 74, MaxWidth = 155, FontSize = 12.5, ToolTip = "录制「" + label + "」快捷键"
         };
-        AutomationProperties.SetAutomationId(key, "Bind" + action);
-        AutomationProperties.SetAutomationId(reset, "Clear" + action);
-        reset.Click += (_, _) => Assign(action, primary ? HotKeys.Default : "");
-        key.Click += (_, _) =>
-        {
-            if (saving) return;
-            recording = recording == action ? null : action;
-            if (recording != null) key.Focus();
-            Render();
-        };
+        AutomationProperties.SetAutomationId(key, "Bind" + id);
+        AutomationProperties.SetAutomationId(reset, (clear == null ? "Clear" : "Default") + id);
+        AutomationProperties.SetName(reset, (string)reset.ToolTip);
         DockPanel.SetDock(reset, Dock.Right);
         DockPanel.SetDock(key, Dock.Right);
         line.Children.Add(reset);
+        if (clear != null)
+        {
+            DockPanel.SetDock(clear, Dock.Right);
+            line.Children.Add(clear);
+        }
         line.Children.Add(key);
         line.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
         var state = new TextBlock { Style = (Style)FindResource("Small"), Margin = new Thickness(0, 0, 0, 4) };
         state.SetResourceReference(ForegroundProperty, "Accent");
-        rows.Add(action, (key, reset, state));
-        Actions.Children.Add(line);
-        Actions.Children.Add(state);
+        host.Children.Add(line);
+        host.Children.Add(state);
+        return (key, reset, state);
+    }
+
+    private void AddRow(GlobalAction action)
+    {
+        bool primary = action == GlobalAction.History;
+        var row = MakeRow(Actions, action.ToString(), HotKeys.Label(action), primary);
+        rows.Add(action, row);
+        row.Reset.Click += (_, _) => Assign(action, primary ? HotKeys.Default : "");
+        row.Key.Click += (_, _) =>
+        {
+            if (saving) return;
+            recording = recording == action ? null : action;
+            if (recording != null) row.Key.Focus();
+            Render();
+        };
     }
 
     internal void Sync(Preferences next)
@@ -80,19 +92,24 @@ public partial class ShortcutPage : UserControl
         AutomationProperties.SetItemStatus(button, selected ? "已选" : "");
     }
 
+    private static void Keycap(Button button, string label, string key, bool listening)
+    {
+        var title = listening ? "请按组合键…" : key == "" ? "未设置" : key.Replace(" + ", "+");
+        button.Content = new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis };
+        button.SetResourceReference(BackgroundProperty, listening ? "Action" : "Overlay");
+        if (listening) button.Foreground = System.Windows.Media.Brushes.White;
+        else button.SetResourceReference(ForegroundProperty, key.Length == 0 ? "Muted" : "Accent");
+        AutomationProperties.SetName(button, label + "  " + title);
+    }
+
     private void Render()
     {
+        RenderPanel();
         foreach (var action in HotKeys.Actions)
         {
             var (button, reset, state) = rows[action];
             var key = HotKeys.Get(prefs, action);
-            bool listening = recording == action;
-            var title = listening ? "请按组合键…" : key == "" ? "未设置" : key.Replace(" + ", "+");
-            button.Content = new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis };
-            button.SetResourceReference(BackgroundProperty, listening ? "Action" : "Overlay");
-            if (listening) button.Foreground = System.Windows.Media.Brushes.White;
-            else button.SetResourceReference(ForegroundProperty, key.Length == 0 ? "Muted" : "Accent");
-            AutomationProperties.SetName(button, HotKeys.Label(action) + "  " + title);
+            Keycap(button, HotKeys.Label(action), key, recording == action);
             reset.IsEnabled = key != "" && (action != GlobalAction.History || key != HotKeys.Default);
             var active = panel.ActiveBinding(action);
             state.Text = key == active ? "" : HotKeys.Reserved(prefs, key) ? "数字快选优先，已暂停此键。"
@@ -118,22 +135,35 @@ public partial class ShortcutPage : UserControl
             (prefs.Numbers == NumberModifier.Control ? "布局改用 Alt + 1–3。" : "支持数字小键盘。");
     }
 
-    internal bool Recording => recording != null;
+    internal bool Recording => recording != null || localRecording != null;
 
     internal bool StopRecording()
     {
-        if (recording == null) return false;
+        if (!Recording) return false;
         recording = null;
+        localRecording = null;
         Render();
         return true;
     }
 
     internal void CaptureKey(ModifierKeys modifiers, Key key)
     {
-        if (recording is not { } action) return;
+        if (!Recording) return;
         if (key == Key.Escape) { StopRecording(); return; }
         if (key is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift
             or Key.LWin or Key.RWin) return;
+        if (localRecording is { } local)
+        {
+            if (key is Key.Back or Key.Delete && modifiers == ModifierKeys.None) AssignLocal(local, "");
+            else
+            {
+                string name = PanelKeys.Format(modifiers, key);
+                if (name == "") LocalError("此组合受保护或不支持，请尝试 Alt 加字母或 F6 等功能键。");
+                else AssignLocal(local, name);
+            }
+            return;
+        }
+        if (recording is not { } action) return;
         if (key is Key.Back or Key.Delete && modifiers == ModifierKeys.None)
         {
             Assign(action, action == GlobalAction.History ? HotKeys.Default : "");
@@ -146,7 +176,8 @@ public partial class ShortcutPage : UserControl
 
     internal void CaptureBinding(string key)
     {
-        if (recording is { } action) Assign(action, key);
+        if (localRecording != null) LocalError("此键正在用于全局操作，请先修改对应的全局快捷键。");
+        else if (recording is { } action) Assign(action, key);
     }
 
     private void Assign(GlobalAction action, string value)
