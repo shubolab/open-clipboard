@@ -9,11 +9,11 @@
     <Border x:Name="Ordinary" Grid.Row="1" CornerRadius="12" VerticalAlignment="Top" Padding="15" Margin="0,14,0,0" Background="{DynamicResource Card}">
       <DockPanel>
         <Border Background="{DynamicResource AccentSoft}" Width="40" Height="40" CornerRadius="11" Margin="0,0,12,0" VerticalAlignment="Top">
-          <ui:Symbol Kind="Files" Width="20" Height="20" Foreground="{DynamicResource Accent}"/>
+          <ui:Symbol x:Name="GroupIcon" Kind="Files" Width="20" Height="20" Foreground="{DynamicResource Accent}"/>
         </Border>
         <StackPanel>
-          <TextBlock Text="手动整理常用内容" FontWeight="SemiBold" FontSize="14"/>
-          <TextBlock Style="{StaticResource Small}" Text="将记录拖到分组标签，或按 Ctrl + M 添加。已加入的记录会在清理普通历史时保留。" Margin="0,6,0,0" LineHeight="19" TextWrapping="Wrap"/>
+          <TextBlock x:Name="Purpose" Text="手动整理常用内容" FontWeight="SemiBold" FontSize="14"/>
+          <TextBlock x:Name="Guidance" Style="{StaticResource Small}" Text="将记录拖到分组标签，或按 Ctrl + M 添加。已加入的记录会在清理普通历史时保留。" Margin="0,6,0,0" LineHeight="19" TextWrapping="Wrap"/>
         </StackPanel>
       </DockPanel>
     </Border>

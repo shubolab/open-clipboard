@@ -97,6 +97,12 @@ public partial class MainWindow
 
     private void KeyboardMenu()
     {
+        if (Keyboard.FocusedElement is Button { Tag: string key } tab &&
+            (tab.Parent == Tabs || tab.Parent == SideTabs) && visibleGroups.FirstOrDefault(g => g.Key == key) is { } group)
+        {
+            TabMenu(tab, group, true);
+            return;
+        }
         if (Selected is not Row row || Busy || writing) return;
         List.ScrollIntoView(row);
         List.UpdateLayout();

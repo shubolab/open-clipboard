@@ -87,13 +87,13 @@ public partial class DatabaseWindow : Window
         if (closed) return;
         items = current;
         groups = plan;
-        if (scope != DatabaseQuery.Hidden && !groups.Any(g => g.Key == scope)) scope = Filter.All;
+        if (scope != DatabaseQuery.Hidden && !groups.Any(g => g.Key == scope && !g.Removed)) scope = Filter.All;
         Query(true);
     }
 
     internal void SetScope(string key)
     {
-        if (!groups.Any(g => g.Key == key) && key != DatabaseQuery.Hidden) key = Filter.All;
+        if (!groups.Any(g => g.Key == key && !g.Removed) && key != DatabaseQuery.Hidden) key = Filter.All;
         scope = key;
         Search.Clear();
         Query(false);
@@ -238,14 +238,14 @@ public partial class DatabaseWindow : Window
 
     private void ScopeClicked(object sender, RoutedEventArgs e)
     {
-        if (groups.Length > 20) { FindGroup(); return; }
+        if (groups.Count(g => !g.Removed) > 20) { FindGroup(); return; }
         var menu = Menu(Scope);
         Option(menu, "查找分组…", () => FindGroup());
         menu.Items.Add(new Separator());
         Option(menu, "全部记录", () => SetScope(Filter.All), scope == Filter.All ? "✓" : "");
         Option(menu, "首页已隐藏", () => SetScope(DatabaseQuery.Hidden), scope == DatabaseQuery.Hidden ? "✓" : "");
         menu.Items.Add(new Separator());
-        foreach (var group in groups.Where(g => g.Key != Filter.All))
+        foreach (var group in groups.Where(g => !g.Removed && g.Key != Filter.All))
             Option(menu, group.Name, () => SetScope(group.Key), scope == group.Key ? "✓" : group.Smart ? "智能" : "");
         menu.IsOpen = true;
     }

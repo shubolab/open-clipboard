@@ -30,7 +30,7 @@ public partial class GroupPicker : UserControl
         InitializeComponent();
         count = selection.Length;
         var membership = new MembershipIndex(selection);
-        var list = groups.Where(g => count == 0 || g.CanAdd).Select(group =>
+        var list = groups.Where(g => count == 0 ? !g.Removed : g.CanAdd).Select(group =>
         {
             int members = membership.Members(group.Key);
             string state = count > 0 ? members == count ? "✓  已加入" : members > 0 ? "−  部分加入" : ""

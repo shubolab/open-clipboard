@@ -92,7 +92,7 @@ public partial class MainWindow
     {
         CancelSelection();
         pending?.Cancel();
-        filter = start ?? groups[0].Key;
+        filter = start ?? visibleGroups[0].Key;
         if (Search.Text.Length > 0) Search.Clear();
         else Refresh();
         FocusBrowser();

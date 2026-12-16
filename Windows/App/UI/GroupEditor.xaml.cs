@@ -31,6 +31,12 @@ public partial class GroupEditor : UserControl
         InitializeComponent();
         Smart.Visibility = smart ? Visibility.Visible : Visibility.Collapsed;
         Ordinary.Visibility = smart ? Visibility.Collapsed : Visibility.Visible;
+        if (initial.Key == Filter.Pinned)
+        {
+            GroupIcon.Kind = "Pin";
+            Purpose.Text = "置顶分组";
+            Guidance.Text = "改名会保留已置顶的记录和手动排序。将记录拖到此分组或按 Ctrl + P 即可置顶。";
+        }
         GroupName.Text = initial.Name;
         foreach (var rule in initial.Rules) Add(rule);
         Refresh();

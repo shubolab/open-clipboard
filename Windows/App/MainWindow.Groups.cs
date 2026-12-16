@@ -13,14 +13,47 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
+    // Navigation can omit special tabs without losing the underlying group
+    // plan used for archives, memberships and full-library searches.
+    private bool allHidden;
+    private ClipGroup[] NavigationGroups()
+    {
+        if (allHidden && !groups.Any(g => !g.Removed && g.Key != Filter.All)) allHidden = false;
+        if (!allHidden && !groups.Any(g => g.Removed)) return groups;
+        return groups.Where(g => !g.Removed && (!allHidden || g.Key != Filter.All)).ToArray();
+    }
+
+    internal void HideAll()
+    {
+        if (allHidden || visibleGroups.Length < 2 || choosingFile || writing) return;
+        pending?.Cancel();
+        CancelSelection();
+        bool leaving = filter == Filter.All;
+        allHidden = true;
+        BuildTabs();
+        if (leaving && linkedSearch) Search.Clear();
+        else Refresh(leaving ? null : SelectedId, resumeOffset: leaving ? null : Scroller?.VerticalOffset);
+        FocusBrowser();
+        Notice("已临时隐藏「全部」，可从 ＋ 恢复。重启后自动显示。");
+    }
+
+    private void RevealAll()
+    {
+        if (!allHidden) return;
+        allHidden = false;
+        BuildTabs();
+    }
+
     private void BuildTabs()
     {
+        visibleGroups = NavigationGroups();
+        filter = ActiveGroup.Key;
         countWork?.Cancel();
         countedItems = null;
         sideCounts.Clear();
         Tabs.Children.Clear();
         SideTabs.Children.Clear();
-        foreach (var group in groups)
+        foreach (var group in visibleGroups)
         {
             var tab = new Button
             {
@@ -39,10 +72,15 @@ public partial class MainWindow
     private void ConfigureTab(Button tab, ClipGroup group)
     {
         tab.Tag = group.Key;
-        tab.ToolTip = group.Name + (group.Smart ? "  ·  智能分组" : group.CanAdd ? "  ·  可拖入记录" : "");
+        tab.ToolTip = group.Name + (group.Smart ? "  ·  智能分组" : group.CanAdd ? "  ·  可拖入记录" :
+            visibleGroups.Length > 1 ? "  ·  Alt + 右键可临时隐藏" : "");
         AutomationProperties.SetName(tab, group.Name);
         tab.Click += (_, _) => ChangeFilter(group.Key);
-        tab.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; TabMenu(tab, group); };
+        tab.PreviewMouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            TabMenu(tab, group, (Keyboard.Modifiers & ModifierKeys.Alt) != 0);
+        };
         BindTabDrag(tab, group);
     }
 
@@ -143,8 +181,8 @@ public partial class MainWindow
 
     private void CycleGroup(int delta)
     {
-        int index = Array.FindIndex(groups, g => g.Key == filter);
-        ChangeFilter(groups[(index + delta + groups.Length) % groups.Length].Key);
+        int index = Array.FindIndex(visibleGroups, g => g.Key == filter);
+        ChangeFilter(visibleGroups[(index + delta + visibleGroups.Length) % visibleGroups.Length].Key);
     }
 
     private static void Command(ContextMenu menu, string title, Action action, string key = "", bool danger = false)
@@ -175,7 +213,8 @@ public partial class MainWindow
         Command(menu, "查找分组…", () => PickGroup(), GroupShortcut);
         Command(menu, "数据库视图", () => ShowDatabase(ActiveGroup.Key), "Ctrl+D");
         Command(menu, "剪贴板查看器", () => ShowInspector(), "Ctrl+Shift+I");
-        if (ClipGroup.Defaults().Any(d => groups.All(g => g.Key != d.Key)))
+        if (allHidden) Command(menu, "显示「全部」", () => ChangeFilter(Filter.All));
+        if (ClipGroup.Defaults().Any(d => groups.All(g => g.Key != d.Key || g.Removed)))
             Command(menu, "恢复缺少的默认分组", async () =>
             {
                 if (await Update(history.RestoreDefaults)) Notice("已恢复缺少的分组");
@@ -187,31 +226,33 @@ public partial class MainWindow
 
     private void QuickGroups(FrameworkElement anchor, bool keyboard = false)
     {
-        if (groups.Length > 20) { PickGroup(); return; }
+        if (visibleGroups.Length > 20) { PickGroup(); return; }
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
         Command(menu, "查找分组…", () => PickGroup(), GroupShortcut);
         menu.Items.Add(new Separator());
-        foreach (var item in groups)
+        foreach (var item in visibleGroups)
             Command(menu, item.Name, () => ChangeFilter(item.Key), item.Key == filter ? "✓" : item.Smart ? "智能" : "");
         if (keyboard)
         {
-            int selected = Array.FindIndex(groups, g => g.Key == filter);
+            int selected = Array.FindIndex(visibleGroups, g => g.Key == filter);
             if (selected >= 0) menu.Opened += (_, _) => ((MenuItem)menu.Items[selected + 2]).Focus();
         }
         OpenPopup(menu);
     }
 
-    private void TabMenu(Button anchor, ClipGroup group)
+    private void TabMenu(Button anchor, ClipGroup group, bool alternate)
     {
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
         Command(menu, "在数据库中查看", () => ShowDatabase(group.Key), "Ctrl+D");
+        if (alternate && !group.CanAdd) Command(menu, "逐行导入文本…", async () => await ImportText(this, group));
         if (group.Key == Filter.All)
         {
             Command(menu, "查找分组…", () => PickGroup(), GroupShortcut);
-            if (groups.Length <= 20)
+            if (alternate && visibleGroups.Length > 1) Command(menu, "临时隐藏「全部」", HideAll);
+            if (visibleGroups.Length <= 20)
             {
                 menu.Items.Add(new Separator());
-                foreach (var item in groups)
+                foreach (var item in visibleGroups)
                     Command(menu, item.Name, () => ChangeFilter(item.Key), item.Key == filter ? "✓" : item.Smart ? "智能" : "");
             }
             OpenPopup(menu);
@@ -229,14 +270,18 @@ public partial class MainWindow
             Command(menu, "逐行导入到此分组…", async () => await ImportText(this, group));
             Command(menu, "导出分组为 PasteNow 格式…", async () => await ExportPortable(this, group));
         }
-        int index = Array.IndexOf(groups, group);
-        if (index > 0) Command(menu, anchor.Parent == SideTabs ? "向上移动" : "向左移动", () => MoveGroup(group.Key, index - 1));
-        if (index + 1 < groups.Length) Command(menu, anchor.Parent == SideTabs ? "向下移动" : "向右移动", () => MoveGroup(group.Key, index + 1));
-        if (!group.SystemGroup)
+        var plan = visibleGroups;
+        int index = Array.IndexOf(plan, group);
+        void Move(int delta)
         {
-            menu.Items.Add(new Separator());
-            Command(menu, "删除分组…", () => DeleteGroup(group), danger: true);
+            if (plan != visibleGroups) { Notice("分组已变化，请重新选择。"); return; }
+            MoveGroup(group.Key, Array.IndexOf(groups, plan[index + delta]));
         }
+        if (index > 0) Command(menu, anchor.Parent == SideTabs ? "向上移动" : "向左移动", () => Move(-1));
+        if (index + 1 < visibleGroups.Length) Command(menu, anchor.Parent == SideTabs ? "向下移动" : "向右移动", () => Move(1));
+        menu.Items.Add(new Separator());
+        if (group.Key == Filter.Pinned) Command(menu, "移除置顶分组…", () => RemovePinTab(group), danger: true);
+        else Command(menu, "删除分组…", () => DeleteGroup(group), danger: true);
         OpenPopup(menu);
     }
 
@@ -256,7 +301,7 @@ public partial class MainWindow
         var selection = chosen == null ? [] : items.Where(c => chosen.Contains(c.Id)).ToArray();
         if (ids != null && (ids.Length == 0 || selection.Length != ids.Length)) { Notice("请重新选择记录。"); return; }
         var plan = groups;
-        var picker = new GroupPicker(plan, filter, selection);
+        var picker = new GroupPicker(ids == null ? visibleGroups : plan, filter, selection);
         bool Current()
         {
             if (Page.Content != picker) return false;
@@ -312,6 +357,7 @@ public partial class MainWindow
             if (add == null) ChangeFilter(group.Key);
             Notice(add == null ? $"已保存「{group.Name}」" : $"已将 {add.Length} 条记录加入「{group.Name}」");
         };
-        ShowPage(editor, (old == null ? "新建" : "编辑") + (smart ? "智能分组" : "分组"));
+        ShowPage(editor, old?.Key == Filter.Pinned ? "修改置顶分组名称" :
+            (old == null ? "新建" : "编辑") + (smart ? "智能分组" : "分组"));
     }
 }

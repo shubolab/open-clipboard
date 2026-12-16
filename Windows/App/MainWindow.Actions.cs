@@ -46,7 +46,6 @@ public partial class MainWindow
         RefreshPreviews();
         if (groups == currentGroups) return;
         groups = currentGroups;
-        filter = ActiveGroup.Key;
         BuildTabs();
     }
 
@@ -656,7 +655,7 @@ public partial class MainWindow
         else if (ctrl && key == Key.Z && confirmingDelete == null && (removed != null || CanUndoSamples) &&
             (!Search.IsFocused || !Search.CanUndo && Search.Text == "")) UndoLast();
         else if (ctrl && key is Key.Left or Key.Right && (!Search.IsFocused || Search.Text.Length == 0))
-            ChangeFilter(groups[key == Key.Left ? 0 : groups.Length - 1].Key);
+            ChangeFilter(visibleGroups[key == Key.Left ? 0 : visibleGroups.Length - 1].Key);
         else if (bare && key is Key.PageUp or Key.PageDown ||
                  (!Search.IsFocused || Search.Text.Length == 0) && (ctrl && key is Key.Up or Key.Down || bare && key is Key.Home or Key.End))
             BrowsePage(key);

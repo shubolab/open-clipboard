@@ -30,7 +30,8 @@ public partial class MainWindow : Window
     private Clip[] items;
     private string filter = Filter.All;
     private ClipGroup[] groups;
-    private ClipGroup ActiveGroup => groups.FirstOrDefault(g => g.Key == filter) ?? groups[0];
+    private ClipGroup[] visibleGroups;
+    private ClipGroup ActiveGroup => visibleGroups.FirstOrDefault(g => g.Key == filter) ?? visibleGroups[0];
     private Row? Selected => List.SelectedItem as Row;
     private long? SelectedId => Selected?.Clip.Id;
     private string Shortcut => desktop?.Shortcut ?? preferences.HotKey;
@@ -62,6 +63,7 @@ public partial class MainWindow : Window
         preferences = history.Settings.Clone();
         items = history.Items;
         groups = history.Groups;
+        visibleGroups = NavigationGroups();
         layout = history.Layout;
         filter = StartGroup;
         InitializeComponent();
@@ -560,7 +562,8 @@ public partial class MainWindow : Window
     {
         CancelSelection();
         pending?.Cancel();
-        if (!groups.Any(g => g.Key == next)) next = groups[0].Key;
+        if (next == Filter.All && allHidden) { RevealAll(); reset = true; }
+        if (!visibleGroups.Any(g => g.Key == next)) next = visibleGroups[0].Key;
         if (filter != next || reset)
         {
             bool leaveLink = filter != next && linkedSearch;

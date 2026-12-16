@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -77,12 +78,23 @@ internal static partial class Program
         }
         var image = store.Items.Single(c => c.Kind == Kind.Image);
         var link = new ClipLink(image.Id, false);
+        bool Visible(string key) => panel.SideTabs.Children.Cast<Button>().Any(b => (string)b.Tag == key) &&
+            panel.Tabs.Children.Cast<Button>().Any(b => (string)b.Tag == key);
+        panel.HideAll();
+        Pump();
+        Check(!Visible(Filter.All) && panel.QuickQuery().Key == Filter.Pinned && panel.List.Items.Count == 1 &&
+            store.Groups.Any(g => g.Key == Filter.All), "temporary hide jumps to next visible tab without modifying storage");
+        panel.DispatchPanelKey(ModifierKeys.Control | ModifierKeys.Shift, Key.Tab, false);
+        Check(panel.QuickQuery().Key == store.Groups.Last().Key, "previous wraps over hidden tab");
+        panel.DispatchPanelKey(ModifierKeys.Control, Key.R, false);
+        Check(panel.QuickQuery().Key == Filter.Pinned, "reset honors first visible tab");
         panel.ChangeFilter(Filter.Link);
         panel.Search.Text = "github";
         panel.OpenLink(new ClipLink(image.Id, true));
-        Check(panel.Search.Text == "github" && panel.List.Items.Count == 1, "ignore cross-space activation");
+        Check(panel.Search.Text == "github" && panel.List.Items.Count == 1 && !Visible(Filter.All),
+            "ignore cross-space activation without showing a temporarily hidden tab");
         panel.OpenLink(link);
-        Check(panel.List.SelectedItem is Row row && row.Clip == image && panel.List.Items.Count == 1 &&
+        Check(Visible(Filter.All) && panel.List.SelectedItem is Row row && row.Clip == image && panel.List.Items.Count == 1 &&
             panel.Search.Text == link.Query && panel.ConfirmVerb.Text == "复制", "open item in all history without paste target");
         Render("clip-link");
         panel.ChangeFilter(Filter.All);
@@ -107,6 +119,44 @@ internal static partial class Program
         panel.OpenLink(link);
         panel.Close();
         Check(!panel.IsVisible && panel.QuickQuery().Search == "", "hidden panel drops external navigation filters");
+        panel.Open();
+        panel.HideAll();
+        var pins = store.Groups.Single(g => g.Key == Filter.Pinned);
+        panel.EditGroup(pins, false);
+        Pump();
+        Check(panel.Page.Content is GroupEditor editor && editor.GroupIcon.Kind == "Pin" &&
+            editor.Guidance.Text.Contains("Ctrl + P") && !editor.Dirty, "rename pin group explains what is retained");
+        panel.ShowHistory();
+        panel.RemovePinTab(pins);
+        Pump();
+        var sheet = (TransferSheet)panel.TransferHost.Content;
+        Check(sheet.Apply.IsVisible && sheet.Detail.Text.Contains("取消 1 条记录") && !panel.Workspace.IsEnabled,
+            "unpin review shows impact and locks the underlying panel");
+        Render("remove-pins");
+        sheet.RequestCancel();
+        WaitFor(() => panel.TransferHost.Content == null && panel.Workspace.IsEnabled, "cancel unpin review");
+        Check(Visible(Filter.Pinned) && store.Items.Count(c => c.Pinned) == 1, "cancel leaves pin and tab intact");
+        panel.RemovePinTab(pins);
+        Pump();
+        ((TransferSheet)panel.TransferHost.Content).Apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitFor(() => panel.TransferHost.Content == null && !Visible(Filter.Pinned), "remove pinned tab in both layouts");
+        Check(!Visible(Filter.All) && panel.QuickQuery().Key == "Today" && store.Items.Length == 8 &&
+            store.Items.All(c => !c.Pinned), "select first remaining visible tab without deleting clips");
+        panel.ChangeFilter(Filter.All);
+        Check(Visible(Filter.All) && panel.List.Items.Count == 8, "explicit all action restores home without restart");
+        var change = panel.ModifyLibrary(h => h.SetMembership([image.Id], Filter.Pinned));
+        WaitFor(() => change.IsCompleted && change.Result && Visible(Filter.Pinned), "new pin restores tab in both layouts");
+        panel.HideAll();
+        var cleared = panel.ModifyLibrary(h =>
+        {
+            h.RemovePins(h.Groups.Single(g => g.Key == Filter.Pinned), h.Items);
+            foreach (var g in h.Groups.Where(g => !g.SystemGroup)) h.DeleteGroup(g.Key);
+            return true;
+        });
+        WaitFor(() => cleared.IsCompleted && cleared.Result && Visible(Filter.All), "last remaining tab restores home");
+        panel.HideAll();
+        Check(panel.Tabs.Children.Count == 1 && Visible(Filter.All) && panel.QuickQuery().Key == Filter.All,
+            "last tab cannot be hidden");
         panel.Disconnect();
         panel.Close();
     }

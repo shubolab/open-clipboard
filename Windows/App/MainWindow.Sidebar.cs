@@ -105,7 +105,7 @@ public partial class MainWindow
     {
         if (!Sidebar.IsVisible || exiting || countedItems == items && countedDate == DateTime.Today) return;
         var snapshot = countedItems = items;
-        var plan = groups;
+        var plan = visibleGroups;
         var now = countedDate = DateTime.Today;
         countWork?.Cancel();
         using var source = countWork = new CancellationTokenSource();
@@ -126,7 +126,7 @@ public partial class MainWindow
                 }
                 return counts;
             }, token);
-            if (exiting || plan != groups || source != countWork || token.IsCancellationRequested) return;
+            if (exiting || plan != visibleGroups || source != countWork || token.IsCancellationRequested) return;
             for (int i = 0; i < plan.Length; ++i) sideCounts[plan[i].Key].Text = values[i].ToString("N0");
         }
         catch (OperationCanceledException) { }

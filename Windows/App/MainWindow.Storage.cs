@@ -127,6 +127,48 @@ public partial class MainWindow
         finally { choosingFile = false; }
     }
 
+    internal async void RemovePinTab(ClipGroup group)
+    {
+        if (choosingFile || writing || exiting || group.Key != Filter.Pinned || !visibleGroups.Contains(group)) return;
+        var snapshot = items;
+        int pinned = snapshot.Count(c => c.Pinned);
+        int grouped = snapshot.Count(c => c.Pinned && c.Groups.Length > 0);
+        string retention = grouped == 0 ? "这些记录将按普通历史规则清理。" :
+            grouped == pinned ? "这些记录都在普通分组中，仍受保护。" :
+            $"其中 {grouped:N0} 条仍受普通分组保护，其余 {pinned - grouped:N0} 条将按普通历史规则清理。";
+        pending?.Cancel();
+        CancelSelection();
+        ClearNotice();
+        choosingFile = true;
+        try
+        {
+            var plan = new TransferPlan($"移除「{group.Name}」分组？",
+                pinned > 0 ? $"取消 {pinned:N0} 条记录的置顶并清除手动排序。原记录保留。{retention}" :
+                "这个分组中没有置顶记录。其他分组和剪贴板内容都会保留。",
+                "再次置顶或恢复默认分组可找回标签，原有名称和置顶关系会丢失。",
+                pinned == 0 ? "移除分组" : "取消置顶并移除", async token =>
+                {
+                    await ModifyLibrary(h =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        h.RemovePins(group, snapshot);
+                        return true;
+                    });
+                    return pinned == 0 ? "已移除置顶分组" : $"已取消 {pinned:N0} 条置顶，原记录已保留";
+                });
+            var sheet = new TransferSheet("移除置顶分组", "Open Clipboard", "Pin", _ => Task.FromResult(plan));
+            sheet.Apply.SetResourceReference(Control.BackgroundProperty, "DangerBg");
+            sheet.Apply.SetResourceReference(Control.ForegroundProperty, "Danger");
+            if (await Present(Workspace, TransferHost, sheet) is string message && !exiting)
+            {
+                FocusBrowser();
+                Notice(message);
+            }
+        }
+        catch (Exception error) { ShowFailure(error); }
+        finally { choosingFile = false; }
+    }
+
     internal async void ResetStore(SettingsPage settings)
     {
         if (choosingFile || Page.Content != settings || writing || exiting) return;

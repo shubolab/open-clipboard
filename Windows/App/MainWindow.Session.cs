@@ -28,7 +28,7 @@ public partial class MainWindow
     private bool standalone, switchingMode;
     private int anchoredRequest;
     private string StartGroup => prior == null
-        ? layout.InitialGroup(groups, preferences.Resume, revision > 0) : groups[0].Key;
+        ? layout.InitialGroup(visibleGroups, preferences.Resume, revision > 0) : visibleGroups[0].Key;
     private ScrollViewer? Scroller => List.Template?.FindName("ListScroll", List) as ScrollViewer;
 
     private async void RememberLayout(WindowLayout next)
@@ -71,6 +71,7 @@ public partial class MainWindow
 
     private void SelectLinked(ClipLink link)
     {
+        RevealAll();
         prior = null;
         restoring = true;
         try
@@ -111,12 +112,15 @@ public partial class MainWindow
         restoring = true;
         try
         {
-            filter = groups.Any(g => g.Key == saved.Section) ? saved.Section : groups[0].Key;
+            filter = ResumeGroup(saved.Section);
             Search.Text = saved.Search;
         }
         finally { restoring = false; }
         Refresh(saved.Ids.Length == 0 ? null : saved.Ids[0], saved.Ids, saved.Offset, saved.Reverse);
     }
+
+    private string ResumeGroup(string key) =>
+        visibleGroups.Any(g => g.Key == key) ? key : visibleGroups[0].Key;
 
     private void RestoreOffset(double offset, int version)
     {
