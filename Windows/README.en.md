@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · Windows preview for x64
 
-[Download the 0.69.0 installer](https://github.com/shubolab/open-clipboard/releases/download/windows-0.69.0-preview/Open-Clipboard-0.69.0-Windows-x64.msi) · [ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.69.0-preview/Open-Clipboard-0.69.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.69.0-preview)
+[Download the 0.70.0 installer](https://github.com/shubolab/open-clipboard/releases/download/windows-0.70.0-preview/Open-Clipboard-0.70.0-Windows-x64.msi) · [ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.70.0-preview/Open-Clipboard-0.70.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.70.0-preview)
 
 <p align="center">
   <img src="Docs/history-en.png" width="330" alt="Searchable clipboard history with a pinned note, links, an image and a color">
@@ -42,6 +42,14 @@ To explore without adding to local history, quit the app and run `OpenClipboard.
 | Open [settings](Docs/settings-en.png) | Ctrl+, |
 
 When a selected clip scrolls out of view, click **Show selection** in the footer. With multiple clips selected, click the [offscreen count](Docs/selection-en.png) to jump to a selected clip outside the current view. The keyboard anchor and paste order stay the same.
+
+## Image groups
+
+Copy or drag a multi-page TIFF as image data to keep its pages together. File paths from Explorer still use file previews. Press **Space** to [browse the group](Docs/grouped-preview.png) with the arrow keys or thumbnails. The top buttons copy or save the current PNG at full resolution. **Ctrl+E** edits only the current image. From the list it opens an [image picker](Docs/grouped-choice.png).
+
+Press **Enter** with a paste target to send each image about a second apart. Typing, switching apps or copying something else interrupts the sequence. **Ctrl+C** copies the whole group as a rich document. **Ctrl+S** [saves numbered files](Docs/grouped-export.png). Dragging out and sharing also include every image.
+
+Each group holds up to 64 PNGs, 12 MiB and 96 million pixels in total, subject to your clip limits. Use Windows 0.70.0 or newer to restore groups from a local archive. PasteNow export splits them into individual PNGs.
 
 ## Color samples
 
