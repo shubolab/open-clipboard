@@ -41,6 +41,7 @@ internal static partial class Program
             CheckOutputs();
             CheckFormatPreview();
             CheckImportDrop(Path.Combine(temp, "drops"));
+            CheckExportDrop(Path.Combine(temp, "outgoing"));
             CheckExports(temp);
             CheckShortcuts(Path.Combine(temp, "keys"));
             CheckDelivery();

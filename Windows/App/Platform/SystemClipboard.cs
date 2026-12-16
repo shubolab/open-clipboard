@@ -192,12 +192,7 @@ internal static partial class SystemClipboard
         }
         else if (item.Kind == Kind.Files && !asText)
         {
-            byte[] names = Encoding.Unicode.GetBytes(string.Join("\0", item.Paths) + "\0\0");
-            var drop = new byte[20 + names.Length];
-            drop[0] = 20;
-            drop[16] = 1; // DROPFILES.fWide
-            names.CopyTo(drop, 20);
-            formats[DropFiles] = drop;
+            formats[DropFiles] = FileList(item.Paths);
         }
         else
         {
@@ -210,6 +205,33 @@ internal static partial class SystemClipboard
             formats[UnicodeText] = Encoding.Unicode.GetBytes(item.Text + "\0");
         }
         return formats;
+    }
+
+    internal static byte[] FileList(string[] paths)
+    {
+        byte[] names = Encoding.Unicode.GetBytes(string.Join("\0", paths) + "\0\0");
+        var drop = new byte[20 + names.Length];
+        drop[0] = 20;
+        drop[16] = 1; // DROPFILES.fWide
+        names.CopyTo(drop, 20);
+        return drop;
+    }
+
+    // The caller owns the movable buffer until it has been transferred to
+    // Windows or an OLE storage medium.
+    internal static IntPtr GlobalBytes(byte[] data)
+    {
+        IntPtr handle = GlobalAlloc(0x0042, new UIntPtr((uint)data.Length));
+        if (handle == IntPtr.Zero) throw new OutOfMemoryException();
+        try
+        {
+            IntPtr pointer = GlobalLock(handle);
+            if (pointer == IntPtr.Zero) throw new Win32Exception();
+            try { Marshal.Copy(data, 0, pointer, data.Length); }
+            finally { GlobalUnlock(handle); }
+            return handle;
+        }
+        catch { GlobalFree(handle); throw; }
     }
 
     internal static uint WriteText(IntPtr window, string text, uint sequence, Func<bool> cancelled)
@@ -227,17 +249,7 @@ internal static partial class SystemClipboard
         {
             // Allocate everything before replacing the clipboard. Windows owns each
             // handle only after its corresponding SetClipboardData call succeeds.
-            foreach (var format in formats)
-            {
-                var data = format.Value;
-                IntPtr handle = GlobalAlloc(0x0042, new UIntPtr((uint)data.Length));
-                if (handle == IntPtr.Zero) throw new OutOfMemoryException();
-                buffers.Add((format.Key, handle));
-                IntPtr pointer = GlobalLock(handle);
-                if (pointer == IntPtr.Zero) throw new Win32Exception();
-                try { Marshal.Copy(data, 0, pointer, data.Length); }
-                finally { GlobalUnlock(handle); }
-            }
+            foreach (var format in formats) buffers.Add((format.Key, GlobalBytes(format.Value)));
             Open(window);
             try
             {

@@ -1,0 +1,118 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+using OpenClipboard.Core;
+using OpenClipboard.Platform;
+
+namespace OpenClipboard.Tests;
+
+internal static partial class Program
+{
+    [DllImport("ole32.dll")] private static extern void ReleaseStgMedium(ref STGMEDIUM medium);
+
+    private static void CheckExportDrop(string path)
+    {
+        using var history = new History(path);
+        var seq = SystemClipboard.Sequence;
+        var first = history.Add(Text("OC-634"));
+        var second = history.Add(Entry.FromText("标题", "Edge", FormattedHtml("<i>标题</i>"), null));
+        var file = history.Add(new Entry(Clip.FromFiles([@"C:\a.txt", @"D:\图.png"], "explorer")));
+        var more = history.Add(new Entry(Clip.FromFiles([@"C:\b.txt"], "explorer")));
+        var png = Pixels();
+        var photo = history.Add(new Entry(Clip.FromImage(png, "paint"), png));
+        bool current = true;
+        int reads = 0;
+        DragData Payload(Clip[] selected, bool plain = false) => DragData.Prepare(history, selected, plain, () => current,
+            (clip, dib) => { ++reads; return DragData.ReadImage(history, clip, dib); });
+        FORMATETC Request(string name, int index, TYMED medium = TYMED.TYMED_HGLOBAL) => new()
+        {
+            cfFormat = unchecked((short)SystemClipboard.RegisterClipboardFormat(name)), dwAspect = DVASPECT.DVASPECT_CONTENT,
+            lindex = index, tymed = medium
+        };
+        using var rich = Payload([first, second]);
+        Check(SystemClipboard.CanImportDrop(rich), "outgoing Unicode and HTML readable by drop target");
+        var incoming = SystemClipboard.ImportDrop(rich, "test", new Preferences());
+        Check(incoming.Text == "OC-634\r\n标题" && incoming.Rtf != null &&
+            StyledText.Read(incoming.Filter(new()).Entries.Single()).Pieces.Last().Style.Italic, "merged rich drag includes styled text");
+        using var plain = Payload([second, first], true);
+        var simple = SystemClipboard.ImportDrop(plain, "test", new Preferences());
+        Check(simple.Text == "标题\r\nOC-634" && simple.Html == null && simple.Rtf == null, "explicitly plain drag in supplied order");
+        using var paths = Payload([more, file]);
+        Check(SystemClipboard.ImportDrop(paths, "test", new Preferences()).Paths.SequenceEqual(new[] { @"C:\b.txt", @"C:\a.txt", @"D:\图.png" }),
+            "flatten grouped file drag without accessing files");
+        Check(!DragData.Supports([first, file]) && !DragData.Supports([photo, file]) && !DragData.Supports([]), "no partial mixed drag");
+        Fails<InvalidOperationException>(() => Payload([first, first]), "reject repeated ids");
+        var format = Request("Preferred DropEffect", -1);
+        paths.GetData(ref format, out var memory);
+        try { Check(ReadGlobal(memory.unionmember, 4).SequenceEqual(BitConverter.GetBytes(1)), "copy is preferred"); }
+        finally { ReleaseStgMedium(ref memory); }
+
+        using var image = Payload([photo]);
+        var descriptor = Request("FileGroupDescriptorW", -1);
+        var stream = Request("FileContents", 0, TYMED.TYMED_ISTREAM);
+        Check(image.QueryGetData(ref stream) == 0 && reads == 0, "advertising images does not fetch image bytes");
+        image.GetData(ref descriptor, out var meta);
+        try
+        {
+            byte[] bytes = ReadGlobal(meta.unionmember, 596);
+            Check(BitConverter.ToInt32(bytes, 0) == 1 && BitConverter.ToInt32(bytes, 4 + 68) == png.Length &&
+                Encoding.Unicode.GetString(bytes, 4 + 72, 520).TrimEnd('\0').EndsWith(".png") && reads == 0,
+                "Unicode shell descriptor contains size and virtual filename only");
+        }
+        finally { ReleaseStgMedium(ref meta); }
+        image.GetData(ref stream, out var content);
+        try
+        {
+            var reader = (IStream)Marshal.GetObjectForIUnknown(content.unionmember);
+            try
+            {
+                byte[] data = new byte[png.Length];
+                reader.Read(data, data.Length, IntPtr.Zero);
+                Check(data.SequenceEqual(png) && reads == 1, "requested file contents stream is lossless");
+            }
+            finally { Marshal.ReleaseComObject(reader); }
+        }
+        finally { ReleaseStgMedium(ref content); }
+        Check(SystemClipboard.ImportDrop(image, "test", new Preferences()).Bitmap!.Take(png.Length).SequenceEqual(png),
+            "image target can request direct PNG");
+        var oversized = Request("FileContents", 2);
+        Check(image.QueryGetData(ref oversized) != 0, "invalid image index");
+        var badMedium = Request("FileGroupDescriptorW", -1, TYMED.TYMED_ISTORAGE);
+        Check(image.QueryGetData(ref badMedium) != 0, "invalid storage request");
+        var iter = image.EnumFormatEtc(DATADIR.DATADIR_GET);
+        var one = new FORMATETC[1];
+        int[] fetched = [0];
+        Check(iter.Next(1, one, fetched) == 0 && fetched[0] == 1 && one[0].cfFormat == descriptor.cfFormat, "format enumeration starts with descriptor");
+        iter.Clone(out var clone);
+        Check(iter.Skip(100) == 1 && clone.Next(1, one, fetched) == 0 && one[0].cfFormat == stream.cfFormat && iter.Reset() == 0,
+            "independent native format enumerators");
+        var png2 = Pictures.AsPng(new System.Windows.Media.Imaging.TransformedBitmap(Pictures.Decode(png), new System.Windows.Media.ScaleTransform(2, 2)));
+        var picture2 = history.Add(new Entry(Clip.FromImage(png2, "paint"), png2));
+        using var pair = Payload([picture2, photo]);
+        var raw = Request("PNG", -1);
+        var which = Request("FileContents", 1);
+        Check(pair.QueryGetData(ref raw) != 0 && pair.QueryGetData(ref which) == 0, "multiple images never expose a partial PNG");
+        pair.GetData(ref which, out var fileBytes);
+        try { Check(ReadGlobal(fileBytes.unionmember, png.Length).SequenceEqual(png), "indexed file bytes in display order"); }
+        finally { ReleaseStgMedium(ref fileBytes); }
+        history.Delete(photo.Id);
+        Fails<COMException>(() => pair.GetData(ref which, out _), "removed image invalidates pending transfer");
+        current = false;
+        Fails<COMException>(() => rich.GetData(ref format, out _), "pending stale text invalidated");
+        Check(rich.Invalidated && pair.Invalidated && SystemClipboard.Sequence == seq, "never replace clipboard to serve drag request");
+    }
+
+    [DllImport("kernel32.dll")] private static extern IntPtr GlobalLock(IntPtr handle);
+    [DllImport("kernel32.dll")] private static extern bool GlobalUnlock(IntPtr handle);
+
+    private static byte[] ReadGlobal(IntPtr handle, int length)
+    {
+        IntPtr data = GlobalLock(handle);
+        if (data == IntPtr.Zero) throw new InvalidDataException();
+        try { var bytes = new byte[length]; Marshal.Copy(data, bytes, 0, length); return bytes; }
+        finally { GlobalUnlock(handle); }
+    }
+}
