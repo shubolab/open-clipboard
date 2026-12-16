@@ -171,6 +171,8 @@ internal static partial class Program
             WaitFor(() => panel.Toast.IsVisible, "confirmation notice");
             Check(Clipboard.GetText() == "text from outside", "round trip from history to another reader");
             Check(panel.List.Items.Count == 2 && ((UI.Row)panel.List.Items[0]).Clip.Id == first.Clip.Id, "reuse without duplicating");
+            WaitFor(() => history.Usage.Added == 2 && history.Usage.Copies == 1 && history.Usage.Pastes == 0,
+                "two captures and one completed clipboard copy");
             KeyDown(panel, System.Windows.Input.Key.Escape);
             Check(!panel.IsVisible, "hide before copying");
             Clipboard.SetText("while hidden");

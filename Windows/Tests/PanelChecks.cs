@@ -233,6 +233,15 @@ internal static partial class Program
         panel.Settings();
         Render("settings");
         Check(panel.Page.Content is SettingsPage, "settings");
+        var settings = (SettingsPage)panel.Page.Content;
+        WaitFor(() => settings.Locate.IsEnabled && settings.Added.Text == "0", "storage size and per-device usage");
+        settings.Scroll.ScrollToEnd();
+        Render("storage");
+        settings.ResetData.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitFor(() => panel.TransferHost.Content is TransferSheet { Apply.IsVisible: true }, "reset asks before clearing");
+        KeyDown(panel, Key.Escape);
+        WaitFor(() => panel.TransferHost.Content == null && panel.Page.Content == settings && history.Items.Length == 8,
+            "cancel reset leaves history and page intact");
         panel.ShowHistory();
         panel.Detail(null, true);
         Render("editor");

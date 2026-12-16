@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="clr-namespace:OpenClipboard.UI" Foreground="{DynamicResource Ink}">
   <Grid Margin="0,0,0,8">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0,9,0">
+    <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0,9,0">
       <StackPanel Margin="0,1,0,0">
         <TextBlock Style="{StaticResource Label}" Text="外观与操作"/>
         <Border Style="{StaticResource Group}">
@@ -120,6 +120,17 @@
               <Button x:Name="Backup" Click="BackupClicked" Content="导出归档…" Margin="0,0,4,0"/>
               <Button x:Name="Restore" Click="RestoreClicked" Content="导入归档…" Margin="4,0,0,0"/>
             </UniformGrid>
+            <Border Style="{StaticResource SeparatorLine}"/>
+            <DockPanel Margin="0,4,0,1">
+              <Button DockPanel.Dock="Right" x:Name="Locate" Click="LocateClicked" Style="{StaticResource Flat}" Height="28" Content="定位文件" IsEnabled="False"/>
+              <Button DockPanel.Dock="Right" Click="RefreshClicked" Style="{StaticResource Flat}" Height="28" Content="刷新"/>
+              <TextBlock x:Name="Store" VerticalAlignment="Center" Text="正在读取数据库大小…" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <DockPanel Margin="0,3,0,4">
+              <Button x:Name="ResetData" Content="重置数据库…" Click="ResetClicked" Style="{StaticResource Flat}" Foreground="{DynamicResource Danger}"
+                      DockPanel.Dock="Right" Height="29"/>
+              <TextBlock Style="{StaticResource Small}" VerticalAlignment="Center" Text="删除所有记录、分组及使用统计"/>
+            </DockPanel>
           </StackPanel>
         </Border>
         <TextBlock Style="{StaticResource Label}" Text="关于 Open Clipboard"/>
@@ -127,6 +138,23 @@
           <StackPanel>
             <TextBlock FontWeight="SemiBold" Margin="0,6,0,4" x:Name="Version"/>
             <TextBlock Text="历史内容使用当前 Windows 账户加密，仅保存在本机。" Style="{StaticResource Small}"/>
+            <Border CornerRadius="9" Padding="1,10" Margin="0,11,0,8" Background="{DynamicResource Overlay}">
+              <UniformGrid Columns="3" TextElement.Foreground="{DynamicResource Accent}">
+                <StackPanel HorizontalAlignment="Center">
+                  <TextBlock x:Name="Added" Text="—" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                  <TextBlock Style="{StaticResource Small}" HorizontalAlignment="Center" Text="新增条目"/>
+                </StackPanel>
+                <StackPanel HorizontalAlignment="Center">
+                  <TextBlock x:Name="Copies" Text="—" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                  <TextBlock Style="{StaticResource Small}" HorizontalAlignment="Center" Text="复制"/>
+                </StackPanel>
+                <StackPanel HorizontalAlignment="Center">
+                  <TextBlock x:Name="Pastes" Text="—" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                  <TextBlock Style="{StaticResource Small}" HorizontalAlignment="Center" Text="自动粘贴"/>
+                </StackPanel>
+              </UniformGrid>
+            </Border>
+            <TextBlock Style="{StaticResource Small}" Text="本机累计次数。自动粘贴按已发送的按键计数，无法确认目标应用是否接受。"/>
             <TextBlock Text="↑ ↓ 选择   ·   空格预览   ·   Alt + 1–9 快选&#10;Ctrl + P 置顶   ·   Ctrl + E 编辑   ·   Del 删除" Style="{StaticResource Small}" Margin="0,8"/>
             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
               <Button x:Name="Samples" Click="SamplesClicked" Content="添加示例" Margin="0,0,8,0"/>

@@ -109,6 +109,7 @@ public partial class MainWindow
         var destination = copyOnly ? null : target;
         bool automatic = preferences.AutoPaste;
         bool plain = row.Clip.HasFormatting && (asText ?? preferences.PlainText);
+        bool wrote = false, pasted = false;
         writing = true;
         try
         {
@@ -117,6 +118,7 @@ public partial class MainWindow
                 var written = format is OutputFormat output
                     ? SystemClipboard.WriteText(handle, history.ConvertSelection(ids, output, token), sequence, () => token.IsCancellationRequested)
                     : SystemClipboard.Write(handle, history.GetSelection(ids), sequence, plain, () => token.IsCancellationRequested);
+                wrote = true;
                 history.Used(ids);
                 return (written, history.Items);
             });
@@ -137,6 +139,7 @@ public partial class MainWindow
                     pending = cancellation;
                 }
                 bool delivered = delivery != null && await delivery;
+                pasted = automatic && delivered;
                 if (exiting || token.IsCancellationRequested) return;
                 if (Topmost)
                 {
@@ -164,6 +167,7 @@ public partial class MainWindow
             writing = false;
             if (pending == cancellation) pending = null;
             cancellation.Dispose();
+            if (wrote) RecordUse(pasted);
         }
     }
 

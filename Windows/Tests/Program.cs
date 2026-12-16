@@ -32,6 +32,7 @@ internal static partial class Program
             CheckTextImports(Path.Combine(temp, "lines"));
             CheckArchive(Path.Combine(temp, "archives"));
             CheckDatabaseSearch();
+            CheckStorage(Path.Combine(temp, "storage"));
             CheckOutputs();
             CheckExports(temp);
             CheckDelivery();

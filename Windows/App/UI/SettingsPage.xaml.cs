@@ -34,6 +34,7 @@ public partial class SettingsPage : UserControl
         }
         Exclude.Text = prefs.Exclusions;
         Render();
+        Loaded += (_, _) => panel.InspectStorage(this);
     }
 
     private void Render()
@@ -173,6 +174,9 @@ public partial class SettingsPage : UserControl
     private void ClearClicked(object sender, RoutedEventArgs e) => panel.ClearOrdinary();
     private async void BackupClicked(object sender, RoutedEventArgs e) => await panel.ExportArchive(panel);
     private void DatabaseClicked(object sender, RoutedEventArgs e) => panel.ShowDatabase();
+    private void RefreshClicked(object sender, RoutedEventArgs e) => panel.InspectStorage(this);
+    private void LocateClicked(object sender, RoutedEventArgs e) => panel.LocateStore();
+    private void ResetClicked(object sender, RoutedEventArgs e) => panel.ResetStore(this);
     private async void RestoreClicked(object sender, RoutedEventArgs e) => await panel.ImportArchive(panel);
     private void ExitClicked(object sender, RoutedEventArgs e) => panel.Exit();
 }

@@ -63,6 +63,7 @@ public partial class MainWindow
         var sequence = SystemClipboard.Sequence;
         var ids = selected.Select(c => c.Id).ToArray();
         bool asText = plain || preferences.PlainText;
+        bool wrote = false;
         writing = true;
         try
         {
@@ -74,10 +75,15 @@ public partial class MainWindow
                 if (style is OutputFormat output)
                     SystemClipboard.WriteText(handle, store.ConvertSelection(ids, output, token), sequence, () => token.IsCancellationRequested);
                 else SystemClipboard.Write(handle, store.GetSelection(ids), sequence, asText, () => token.IsCancellationRequested);
+                wrote = true;
                 store.Used(ids);
                 return true;
             });
         }
-        finally { writing = false; }
+        finally
+        {
+            writing = false;
+            if (wrote) RecordUse(false);
+        }
     }
 }

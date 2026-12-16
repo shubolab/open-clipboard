@@ -51,6 +51,7 @@ internal sealed partial class History : IDisposable
                 " pinned INTEGER NOT NULL, info BLOB NOT NULL, image BLOB)");
             db.Execute("CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY, data BLOB NOT NULL)");
             PrepareGroups();
+            PrepareUsage(demo ? null : path);
             using (var query = db.Prepare("SELECT data FROM preferences WHERE id=1"))
             {
                 if (query.Read())
@@ -93,9 +94,12 @@ internal sealed partial class History : IDisposable
     public Clip Add(Entry entry, string? groupKey = null)
     {
         Clip added = entry.Item;
+        var nextUsage = Usage;
         Change(list =>
         {
+            int previous = list.Count;
             added = Upsert(list, entry);
+            if (list.Count > previous && !entry.Item.Sample) SaveCounts(nextUsage = Usage.With(added: 1));
             if (groupKey != null)
             {
                 var group = RequireGroup(groupKey);
@@ -108,6 +112,7 @@ internal sealed partial class History : IDisposable
             }
             Trim(list, Settings.Limit, added.Id);
         });
+        Usage = nextUsage;
         return added;
     }
 
