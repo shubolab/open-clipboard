@@ -51,17 +51,52 @@ public partial class MainWindow
         return result.value;
     }
 
-    internal Task<BitmapSource> LoadPicture(Core.Clip item) => LoadPicture(item, CancellationToken.None);
+    internal async Task<BitmapSource> LoadPicture(Core.Clip item) => (await LoadFrame(item, 0, default)).Image;
 
-    internal Task<BitmapSource> LoadPicture(Core.Clip item, CancellationToken token) => worker.Run(() =>
+    internal Task<(BitmapSource Image, int Width, int Height)> LoadFrame(Core.Clip item, int page, CancellationToken token) => worker.Run(() =>
     {
         token.ThrowIfCancellationRequested();
-        var entry = history.Get(item.Id);
+        var entry = history.PictureForPaste(item);
         token.ThrowIfCancellationRequested();
-        if (entry.Item.Digest != item.Digest || entry.Image == null)
-            throw new InvalidOperationException(Words.ImageChanged);
-        return Pictures.Decode(entry.Image, 1920);
+        byte[] bytes = entry.PictureBytes(page);
+        var (width, height) = Pictures.Dimensions(bytes);
+        return (Pictures.Decode(bytes, 1920), width, height);
     });
+
+    internal Task<BitmapSource[]> LoadStrip((Core.Clip Clip, int Page)[] pages, CancellationToken token) => worker.Run(() =>
+    {
+        var images = new BitmapSource[pages.Length];
+        Entry? entry = null;
+        for (int i = 0; i < images.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var (item, page) = pages[i];
+            if (entry == null || entry.Item.Id != item.Id || entry.Item.Digest != item.Digest) entry = history.PictureForPaste(item);
+            images[i] = Pictures.Decode(entry.PictureBytes(page), 160);
+        }
+        return images;
+    });
+
+    internal async Task CopyFrame(Window owner, Core.Clip item, int page, CancellationToken token)
+    {
+        if (exiting || writing) return;
+        uint sequence = SystemClipboard.Sequence;
+        writing = true;
+        try
+        {
+            await worker.Run(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                var entry = history.PictureForPaste(item).Frame(page);
+                token.ThrowIfCancellationRequested();
+                return SystemClipboard.Write(handle, entry, sequence, cancelled: () => token.IsCancellationRequested);
+            });
+            if (!token.IsCancellationRequested) ReportExport(owner, Words.CopiedOk);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { if (!token.IsCancellationRequested) ReportExport(owner, FailureMessage(error)); }
+        finally { writing = false; }
+    }
 
     internal Task<byte[]> LoadPdf(Core.Clip item, CancellationToken token) => worker.Run(() =>
     {

@@ -35,7 +35,7 @@ public partial class DetailPage : UserControl
     internal string? Digest { get; private set; }
     internal bool Represents(Clip item) => !Editing && ItemId == item.Id && Digest == item.Digest &&
         DisplayedRow?.Clip.Kind == item.Kind;
-    internal bool Paged => sections.Count > 1;
+    internal bool Paged => sections.Count > 1 || GroupedImage;
     internal bool Editing { get; }
     internal bool Dirty => Editing && Body.Text != initial;
     internal event Action<string>? Save;
@@ -70,6 +70,7 @@ public partial class DetailPage : UserControl
         internal long? Id { get; } = page.ItemId;
         internal string? Digest { get; } = page.Digest;
         internal int Section { get; } = page.current;
+        internal int Image { get; } = page.ImageIndex;
         internal (int Start, int Length) Selection { get; } = page.PreviewSelection;
         internal double Offset { get; } = page.resumeOffset ?? page.ActiveText.VerticalOffset;
         internal bool Automatic { get; } = page.autoSelected;
@@ -127,7 +128,7 @@ public partial class DetailPage : UserControl
         }
     }
 
-    internal DetailPage(Row? row, bool editing, ReadingPosition? from = null)
+    internal DetailPage(Row? row, bool editing, ReadingPosition? from = null, int imageIndex = 0)
     {
         InitializeComponent();
         ItemId = row?.Clip.Id;
@@ -231,6 +232,7 @@ public partial class DetailPage : UserControl
             Edit.Visibility = Visibility.Visible;
             Edit.Content = Words.Markup;
             Edit.ToolTip = Words.EditImageTip;
+            ImageIndex = resume ? from!.Image : imageIndex;
             UpdateImage(row);
             Body.Visibility = Visibility.Collapsed;
         }
@@ -249,7 +251,7 @@ public partial class DetailPage : UserControl
             FindBar.Visibility = Visibility.Visible;
             FindStatus.Text = from.Status;
         }
-        SizeChanged += (_, _) => FitActions();
+        SizeChanged += (_, _) => { FitActions(); FitImages(); };
         // Keep the residual column in layout so growing the window can bring
         // the count back without an ellipsis squeezed between two buttons.
         Length.SizeChanged += (_, _) => Length.Visibility = Length.ActualWidth < 48 ? Visibility.Hidden : Visibility.Visible;
@@ -283,8 +285,9 @@ public partial class DetailPage : UserControl
         bool paste = name != null;
         PasteRecord.Visibility = CopyRecord.Visibility = paste ? Visibility.Visible : Visibility.Collapsed;
         Commit.Visibility = paste ? Visibility.Collapsed : Visibility.Visible;
-        PasteRecord.ToolTip = paste ? Words.PasteToPrefix + name + "  Enter" : null;
-        System.Windows.Automation.AutomationProperties.SetName(PasteRecord, paste ? Words.PasteToPrefix + name : "");
+        string action = paste ? (GroupedImage ? Words.PasteSequenceTo : Words.PasteToPrefix) + name : "";
+        PasteRecord.ToolTip = paste ? action + "  Enter" : null;
+        System.Windows.Automation.AutomationProperties.SetName(PasteRecord, action);
         FitActions();
     }
 
@@ -311,7 +314,8 @@ public partial class DetailPage : UserControl
             (Edit.Visibility == Visibility.Visible ? tight ? 48 : 60 : 0) -
             (FindButton.Visibility == Visibility.Visible ? icon : 0) - 3 * icon;
         Destination.MaxWidth = Math.Max(46, Math.Min(174, available - 25));
-        Destination.Text = Destination.MaxWidth < 85 ? Words.Paste : Words.PasteToPrefix + targetName;
+        Destination.Text = Destination.MaxWidth < 85 ? Words.Paste :
+            (GroupedImage && Destination.MaxWidth >= 135 ? Words.PasteSequenceTo : Words.PasteToPrefix) + targetName;
     }
 
     private void PasteClicked(object sender, RoutedEventArgs e)
@@ -330,31 +334,6 @@ public partial class DetailPage : UserControl
         Body.MaxHeight = Overview != null ? (small ? 76 : 84) : small ? 36 : 64;
         Body.ToolTip = small ? CurrentTarget : null;
         FileHost.Margin = new Thickness(0, small ? 4 : 9, 0, 0);
-    }
-
-    private CancellationTokenSource? pictureRequest;
-    internal void CancelPicture() => pictureRequest?.Cancel();
-
-    // A reader can be replaced twice before WPF finishes loading it. Cancel
-    // at host replacement time, without waiting for an Unloaded notification.
-    internal async Task ReadPicture(MainWindow panel, Clip item)
-    {
-        CancelPicture();
-        using var request = pictureRequest = new CancellationTokenSource();
-        try
-        {
-            var image = await panel.LoadPicture(item, request.Token);
-            request.Token.ThrowIfCancellationRequested();
-            if (ItemId == item.Id && Digest == item.Digest) Picture.Source = image;
-        }
-        finally { if (pictureRequest == request) pictureRequest = null; }
-    }
-
-    internal void UpdateImage(Row row)
-    {
-        Digest = row.Clip.Digest;
-        Length.Text = row.Original;
-        Picture.Source = row.Thumbnail;
     }
 
     private void Previous(object sender, RoutedEventArgs e) => Jump(true);
@@ -418,12 +397,16 @@ public partial class DetailPage : UserControl
     }
     internal void Flip(int delta)
     {
+        if (GroupedImage) { ShowImage(ImageIndex + delta); return; }
         if (current + delta >= 0 && current + delta < sections.Count) Display(current + delta);
     }
-    private void GoToStart(object sender, RoutedEventArgs e) => Display(0);
+    private void GoToStart(object sender, RoutedEventArgs e) { if (GroupedImage) ShowImage(0); else Display(0); }
     private void GoBack(object sender, RoutedEventArgs e) => Flip(-1);
     private void GoNext(object sender, RoutedEventArgs e) => Flip(1);
-    private void GoToEnd(object sender, RoutedEventArgs e) => Display(sections.Count - 1);
+    private void GoToEnd(object sender, RoutedEventArgs e)
+    {
+        if (GroupedImage) ShowImage(DisplayedRow!.Clip.ImageCount - 1); else Display(sections.Count - 1);
+    }
 
     private void ChoosePage(object sender, RoutedEventArgs e) => ChooseTarget();
     internal void ChooseTarget(bool open = false, Action? cancel = null, bool locate = false)

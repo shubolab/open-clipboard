@@ -177,7 +177,8 @@ public partial class MainWindow
             Notice(Words.SelectionChanged);
             return;
         }
-        if (!copyOnly && ids.Length > 1 && format == null && CanPastePictures && target != null &&
+        if (row.Clip.IsImageGroup && editorTarget != null && format == null) copyOnly = true;
+        if (!copyOnly && (ids.Length > 1 || row.Clip.IsImageGroup) && format == null && CanPastePictures && target != null &&
             displayed.All(c => c.Kind == Kind.Image))
         {
             _ = PasteImages(displayed, target);
@@ -524,10 +525,11 @@ public partial class MainWindow
             bool illustrated = !take && !images && PictureDocument.Supports(rows.Select(r => r.Clip).ToArray());
             if (images)
             {
-                if (CanPastePictures) Add(string.Format(Words.PasteSeries, TargetName, rows.Length), "Confirm", "Enter");
+                int total = rows.Sum(r => r.Clip.ImageCount);
+                if (CanPastePictures) Add(string.Format(Words.PasteSeries, TargetName, total), "Confirm", "Enter");
                 Add(Words.CopyImages, "Copy", "Ctrl+C");
                 Add(Words.ChooseImage, "Edit", "Ctrl+E");
-                Add(string.Format(Words.SaveImages, rows.Length), "Save", "Ctrl+S");
+                Add(string.Format(Words.SaveImages, total), "Save", "Ctrl+S");
             }
             if (illustrated)
             {
@@ -562,7 +564,9 @@ public partial class MainWindow
         }
         else
         {
-            if (CanPaste)
+            if (row.Clip.IsImageGroup && CanPastePictures)
+                Add(string.Format(Words.PasteSeries, TargetName, row.Clip.ImageCount), "Confirm", "Enter");
+            else if (CanPaste && !row.Clip.IsImageGroup)
             {
                 Add(Words.PasteToPrefix + TargetName, "Confirm", "Enter");
                 if (row.Clip.HasFormatting)
@@ -571,7 +575,7 @@ public partial class MainWindow
                     else Add(Words.PastePlain, "Plain", PasteKeys.EnterHint);
                 }
             }
-            Add(Words.Copy, "Copy", "Ctrl+C");
+            Add(row.Clip.IsImageGroup ? Words.CopyImages : Words.Copy, "Copy", "Ctrl+C");
             if (row.Clip.HasFormatting)
             {
                 if (preferences.PlainText) Add(Words.CopyOriginal, "CopyOriginal", PasteKeys.CopyHint);
@@ -591,7 +595,7 @@ public partial class MainWindow
             Add(row.Clip.Pinned ? Words.Unpin : Words.Pin, "Pin", "Ctrl+P");
             Add(Words.Rename, "Title", "Ctrl+T");
             if (row.Clip.Editable) Add(Words.EditText, "Edit", "Ctrl+E");
-            if (row.Clip.Kind == Kind.Image) Add(Words.Annotate, "Edit", "Ctrl+E");
+            if (row.Clip.Kind == Kind.Image) Add(row.Clip.IsImageGroup ? Words.ChooseImage : Words.Annotate, "Edit", "Ctrl+E");
             AddExclusions(menu, row, Run, extended);
             if (row.Clip.Hidden) Add(Words.ShowInAll, "Reveal");
             Add(OnHome && row.Clip.Groups.Length > 0 ? Words.HideFromAll : Words.Delete, "Delete", "Del");

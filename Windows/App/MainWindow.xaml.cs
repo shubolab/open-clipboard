@@ -538,7 +538,7 @@ public partial class MainWindow : Window
         ConfirmVerb.Text = destination == null ? Words.Copy : Words.PasteToPrefix + destination;
         ConfirmVerb.ToolTip = destination == null ? Words.CopyClipboard : ConfirmVerb.Text;
         FitFooter();
-        if (Page.Content is DetailPage detail) detail.SetDestination(destination);
+        if (Page.Content is DetailPage detail) detail.SetDestination(PreviewDestination(detail));
         if (Topmost) StayButton.SetResourceReference(BackgroundProperty, "AccentSoft"); else StayButton.ClearValue(BackgroundProperty);
         StayButton.SetResourceReference(ForegroundProperty, Topmost ? "Accent" : "Secondary");
         StayButton.ToolTip = standalone ? (Topmost ? Words.UnpinWindow : Words.PinnedWindow) :

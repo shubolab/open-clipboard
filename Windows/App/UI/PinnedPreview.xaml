@@ -30,6 +30,8 @@
       <TextBlock x:Name="Number" FontSize="12" Margin="8,1,0,0" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center"/>
     </DockPanel>
     <ContentControl Grid.Row="1" x:Name="Host" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+    <ContentControl Grid.RowSpan="2" x:Name="TransferHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch"
+                    VerticalContentAlignment="Stretch" WindowChrome.IsHitTestVisibleInChrome="True"/>
     <Border Grid.Row="1" Margin="16,0,16,64" HorizontalAlignment="Center" VerticalAlignment="Bottom" x:Name="Toast"
             Background="{DynamicResource Ink}" CornerRadius="9" Padding="13,8" Visibility="Collapsed" IsHitTestVisible="False">
       <TextBlock x:Name="Feedback" TextWrapping="Wrap" Foreground="{DynamicResource Card}"/>

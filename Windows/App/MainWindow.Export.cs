@@ -34,10 +34,10 @@ public partial class MainWindow
     internal TransferSheet ImageExportSheet(Core.Clip[] images, string parent)
     {
         var name = ImageSetExport.Name;
-        int n = images.Length;
+        int n = images.Sum(c => c.ImageCount);
         var sheet = new TransferSheet(Words.SaveMultiple, parent, "Image", _ =>
             Task.FromResult(new TransferPlan(string.Format(Words.SaveImagesTo, n, DatabaseRow.Size(images.Sum(c => (long)Exports.FileBytes(c)))),
-                string.Format(Words.CreateImageFolder, name, ImageSetExport.Number(0, n, images[0]), ImageSetExport.Number(n - 1, n, images[n - 1])),
+                string.Format(Words.CreateImageFolder, name, ImageSetExport.Number(0, n, images[0]), ImageSetExport.Number(n - 1, n, images[images.Length - 1])),
                 Words.SaveImagesHelp,
                 Words.SaveImage, async token =>
                 {
@@ -46,7 +46,7 @@ public partial class MainWindow
                     return string.Format(Words.SavedImagesTo, n, Path.GetFileName(folder));
                 })));
         sheet.FileLabel.Text = parent;
-        sheet.ShowImages(images);
+        sheet.ShowImages(this, images, n);
         return sheet;
     }
 
@@ -56,7 +56,9 @@ public partial class MainWindow
         pending?.Cancel();
         CancelSelection();
         var images = rows.Select(r => r.Clip).ToArray();
-        if (images.Length < 2 || images.Any(c => c.Kind != Kind.Image))
+        int count = images.Sum(c => c.ImageCount);
+        if (count > 10000) { ReportExport(owner, Words.ImageBatchLimit); return; }
+        if (count < 2 || images.Any(c => c.Kind != Kind.Image))
         {
             ReportExport(owner, Words.ImagesOnly);
             return;
@@ -64,12 +66,13 @@ public partial class MainWindow
         choosingFile = true;
         try
         {
-            var parent = FolderPicker.Choose(owner, string.Format(Words.ChooseImageFolder, images.Length));
+            var parent = FolderPicker.Choose(owner, string.Format(Words.ChooseImageFolder, count));
             if (parent == null || exiting || !owner.IsVisible) return;
             var sheet = ImageExportSheet(images, parent);
             var result = owner is DatabaseWindow data
                 ? await Present(data.Workspace, data.TransferHost, sheet)
-                : await Present(Workspace, TransferHost, sheet);
+                : owner is PinnedPreview pinned ? await Present(pinned.Host, pinned.TransferHost, sheet)
+                                               : await Present(Workspace, TransferHost, sheet);
             if (result != null && !exiting) ReportExport(owner, result);
         }
         catch (Exception error) { ReportExport(owner, FailureMessage(error)); }
@@ -108,9 +111,10 @@ public partial class MainWindow
         finally { choosingFile = false; }
     }
 
-    internal async void ExportItem(Row row, Window? owner = null)
+    internal async void ExportItem(Row row, Window? owner = null, int? frame = null)
     {
         if (choosingFile || Busy || writing || exiting) return;
+        if (row.Clip.IsImageGroup && !frame.HasValue) { ExportPictures([row], owner ?? this); return; }
         pending?.Cancel();
         CancelSelection();
         bool picture = row.Clip.Kind == Kind.Image;
@@ -121,7 +125,8 @@ public partial class MainWindow
             Filter = row.Clip.Vector ? Words.SvgFilter :
                 picture ? Words.PngFilter : pdf ? Words.PdfFilter : Words.TextFilter,
             DefaultExt = Exports.Suffix(row.Clip),
-            FileName = Exports.Name(row.Clip), AddExtension = true, OverwritePrompt = true,
+            FileName = frame is int page ? Path.GetFileNameWithoutExtension(Exports.Name(row.Clip)) + $"-{page + 1:D3}.png" :
+                Exports.Name(row.Clip), AddExtension = true, OverwritePrompt = true,
             RestoreDirectory = true, ValidateNames = true
         };
         choosingFile = true;
@@ -132,7 +137,7 @@ public partial class MainWindow
             bool existing = File.Exists(destination);
             var entry = await worker.Run(() => history.Get(row.Clip.Id));
             if (entry.Item.Digest != row.Clip.Digest) throw new InvalidOperationException(Words.ContentChanged);
-            await Task.Run(() => Exports.Save(entry, destination, existing));
+            await Task.Run(() => Exports.Save(frame.HasValue ? entry.Frame(frame.Value) : entry, destination, existing));
             ReportExport(owner, entry.Item.Vector && destination.EndsWith(".svg", StringComparison.OrdinalIgnoreCase) ?
                 Words.SvgSaved : picture ? Words.PngSaved : pdf ? Words.PdfSaved : Words.TextSavedUtf);
         }

@@ -62,7 +62,7 @@ public partial class MainWindow
     private void UpdateCount()
     {
         Count.Text = Multiple ? string.Format(Words.SelectedCount, List.SelectedItems.Count) : string.Format(Words.ClipCount, List.Items.Count);
-        bool images = Multiple && selectedImages == List.SelectedItems.Count;
+        bool images = Multiple ? selectedImages == List.SelectedItems.Count : Selected?.Clip.IsImageGroup == true;
         bool mixed = Multiple && !images && (selectedImages + selectedDocuments > 0 || selectedFiles > 0 && selectedFiles != List.SelectedItems.Count);
         bool illustrated = mixed && selectedImages > 0 && selectedFiles + selectedDocuments == 0;
         Count.ToolTip = images && CanPastePictures ? Words.SeriesHint :
@@ -83,12 +83,12 @@ public partial class MainWindow
 
     private void ChooseImageClicked(object sender, RoutedEventArgs e)
     {
-        if (Multiple) ChoosePicture(OrderedSelection(), this);
+        if (Multiple || Selected?.Clip.IsImageGroup == true) ChoosePicture(OrderedSelection(), this);
     }
 
     private void SavePicturesClicked(object sender, RoutedEventArgs e)
     {
-        if (Multiple) ExportPictures(OrderedSelection(), this);
+        if (Multiple || Selected?.Clip.IsImageGroup == true) ExportPictures(OrderedSelection(), this);
     }
 
     private void OrganizeClicked(object sender, RoutedEventArgs e)

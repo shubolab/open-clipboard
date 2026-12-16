@@ -116,5 +116,34 @@ internal static partial class Program
         Run("complete", 3);
         foreach (string reason in new[] { "manual", "mixed", "preflight", "no target", "failed first" }) Run(reason, 0);
         foreach (string reason in new[] { "switch", "input", "clipboard", "reopen", "failed next", "edit" }) Run(reason, 1);
+        foreach (string mode in new[] { "single", "combined", "input", "edited" })
+        {
+            using var history = History.Demo([]);
+            history.Save(new Preferences { Paused = true, KeepOrder = false, AutoPaste = true });
+            var group = history.Add(ImageGroup.Create([b, a, b], "paint"));
+            var other = history.Add(new Entry(Clip.FromImage(c, "paint"), c));
+            var window = new MainWindow(history, worker);
+            window.AttachClipboard();
+            try
+            {
+                window.Open();
+                WaitFor(() => window.List.Items.Count == 2 && window.List.IsHitTestVisible, "mixed image batches loaded");
+                var target = new PictureTarget();
+                if (mode == "input") target.Interrupted = () => ++target.Input;
+                if (mode == "edited") target.Interrupted = () =>
+                    worker.Run(() => history.EditImage(group.Id, group.Digest, c, 2)).Wait();
+                bool combined = mode == "combined";
+                var task = window.PasteImages(combined ? [group, other] : [group], target);
+                WaitFor(() => task.IsCompleted, "complete group " + mode);
+                int expected = combined ? 4 : mode == "single" ? 3 : 1;
+                Check(task.Result == expected && target.Pictures.Count == expected &&
+                    target.Pictures.Zip(new[] { b, a, b, c }, (x, y) => x.SequenceEqual(y)).All(same => same),
+                    "contiguous native images preserve repetitions " + mode);
+                Check(history.Items.Length == 2 && history.Items[0].Id == (expected == 1 ? other.Id : group.Id) &&
+                    history.Usage.Pastes == 1 && target.Direct.Skip(1).All(d => d),
+                    "promote only complete source records, keep order and count one action " + mode);
+            }
+            finally { window.Disconnect(); window.Close(); Pump(); }
+        }
     }
 }

@@ -246,7 +246,7 @@ public partial class DatabaseWindow
         else if (selected.All(r => r.Clip.Kind == Kind.Image))
         {
             Add(Words.ChooseImage, () => panel.ChoosePicture(selected.Select(r => r.Row).ToArray(), this), "Ctrl+E");
-            Add(string.Format(Words.SaveImages, selected.Length), () => panel.ExportPictures(selected.Select(r => r.Row).ToArray(), this), "Ctrl+S");
+            Add(string.Format(Words.SaveImages, selected.Sum(r => r.Clip.ImageCount)), () => panel.ExportPictures(selected.Select(r => r.Row).ToArray(), this), "Ctrl+S");
         }
         var content = selected.Select(r => r.Clip).ToArray();
         if (FilePictures.Supports(content, false)) Add(Words.CopyLiveImages, () => Copy(null, OutputFormat.FilePictures));
@@ -360,12 +360,13 @@ public partial class DatabaseWindow
             existing.UpdateInfo(current.Row);
             return;
         }
-        var detail = new DetailPage(current.Row, false);
+        int page = PreviewContent.Content is DetailPage previous && previous.ItemId == current.Id ? previous.ImageIndex : 0;
+        var detail = new DetailPage(current.Row, false, imageIndex: page);
         bool Current() => PreviewContent.Content == detail && Selected is { } actual &&
             actual.Id == current.Id && actual.Clip.Digest == current.Clip.Digest;
         detail.BindContent(panel, current.Row);
         if (current.Clip.Kind == Kind.Image)
-            detail.EditRequested += () => { if (Ready && Current()) panel.EditImage(Selected!.Row, this); };
+            detail.EditRequested += () => { if (Ready && Current()) panel.EditImage(Selected!.Row, this, detail.ImageIndex); };
         else if (current.Clip.Editable)
             detail.EditRequested += () => { if (Ready && Current()) panel.EditText(Selected!.Row, this); };
         else detail.Edit.Visibility = Visibility.Collapsed;

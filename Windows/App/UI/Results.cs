@@ -92,6 +92,8 @@ internal sealed class Row : INotifyPropertyChanged
     public string Caption => caption ??= Clip.Title.Length == 0 ? Original : Clip.Title + "  ·  " + Original;
     public string Original => original ??= Clip.Kind switch
     {
+        Kind.Image when Clip.IsImageGroup => string.Format(Words.ImageGroupCaption, Clip.ImageCount) + "  ·  " +
+            string.Format(Words.ImageGroupCover, Clip.Width, Clip.Height),
         Kind.Image => string.Format(Words.Pixels, Clip.Width, Clip.Height),
         Kind.Pdf => Words.PdfPrefix + DatabaseRow.Size(Clip.Cost),
         Kind.Files or Kind.Link when Targets is { Count: > 0 } => Snippet(Targets.Caption(Terms), Terms),
@@ -124,7 +126,9 @@ internal sealed class Row : INotifyPropertyChanged
     public SourceBadge Icon { get; internal set; } = SourceBadge.Empty;
     public string Meta => meta ??= Describe();
     public string CardInfo => Clip.Kind != Kind.Files ? Meta : Describe(fileCard: true);
-    public string TileInfo => Clip.Title.Length > 0 && Clip.Kind is Kind.Color or Kind.Image ? Clip.Title : CardInfo;
+    public string TileInfo => Clip.IsImageGroup ? string.Format(Words.ImageGroupCaption, Clip.ImageCount) +
+        (Clip.Title.Length > 0 ? "  ·  " + Clip.Title : Clip.Source.Length > 0 ? "  ·  " + DisplaySource(Clip.Source) : "") :
+        Clip.Title.Length > 0 && Clip.Kind is Kind.Color or Kind.Image ? Clip.Title : CardInfo;
     public string When => when ??= FormatDate(Clip.CopiedUtc.ToLocalTime());
     internal static string LocalTimestamp(DateTime utc) => utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
     public string Date => LocalTimestamp(Clip.CopiedUtc);

@@ -70,7 +70,8 @@ public partial class DatabaseWindow
             }
         }
         else if (ctrl && key == Key.E && Selected?.Clip.Editable == true) { if (!e.IsRepeat) panel.EditText(Selected.Row, this); }
-        else if (ctrl && key == Key.E && Selected?.Clip.Kind == Core.Kind.Image) { if (!e.IsRepeat) panel.EditImage(Selected.Row, this); }
+        else if (ctrl && key == Key.E && Selected?.Clip.Kind == Core.Kind.Image)
+        { if (!e.IsRepeat) panel.EditImage(Selected.Row, this, detail?.ImageIndex); }
         else if (ctrl && key == Key.E && Table.SelectedItems.Count > 1)
         { if (!e.IsRepeat) panel.ChoosePicture(Chosen().Select(r => r.Row).ToArray(), this); }
         else if (bare && key == Key.Delete && SelectedOrMany()) { if (!e.IsRepeat) RequestDelete(); }

@@ -164,17 +164,17 @@ public partial class MainWindow
         RefreshLogin();
     }
 
-    internal async void Detail(Row? row, bool edit, DetailPage.ReadingPosition? readingPosition = null)
+    internal async void Detail(Row? row, bool edit, DetailPage.ReadingPosition? readingPosition = null, int imageIndex = 0)
     {
         if (edit && row?.Clip.Kind == Kind.Image) { EditImage(row); return; }
         if (edit && row != null) { EditText(row); return; }
         var destination = ActiveGroup;
-        var detail = new DetailPage(row, edit, readingPosition);
+        var detail = new DetailPage(row, edit, readingPosition, imageIndex);
         if (row != null && !edit)
         {
             BindDetach(detail);
             detail.BindContent(this, row);
-            detail.SetDestination(CanPaste ? TargetName : null);
+            detail.SetDestination(PreviewDestination(detail));
             detail.PasteRequested += () =>
             {
                 if (Page.Content != detail) return;
@@ -191,7 +191,11 @@ public partial class MainWindow
             detail.ExportRequested += () => ExportItem(detail.DisplayedRow ?? row);
             detail.ShareRequested += () => ShareItems(this, [(detail.DisplayedRow ?? row).Clip], () => Page.Content == detail);
         }
-        detail.EditRequested += () => Detail(detail.DisplayedRow ?? row, true);
+        detail.EditRequested += () =>
+        {
+            if (detail.DisplayedRow is Row { Clip.Kind: Kind.Image } image) EditImage(image, this, detail.ImageIndex);
+            else Detail(detail.DisplayedRow ?? row, true);
+        };
         detail.TakeRequested += (plain, copy) =>
         {
             if (row != null && Page.Content == detail) Confirm(row, copy, plain);
@@ -216,6 +220,7 @@ public partial class MainWindow
         if (row?.Clip.Kind == Kind.Image)
         {
             try { await detail.ReadPicture(this, row.Clip); }
+            catch (OperationCanceledException) { }
             catch (Exception error) { if (Page.Content == detail) ShowFailure(error); }
         }
     }

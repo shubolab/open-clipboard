@@ -46,7 +46,7 @@ public partial class PinnedPreview : Window
     {
         var page = new DetailPage(row, false, from == null ? null : new DetailPage.ReadingPosition(from));
         page.BindContent(panel, row);
-        if (row.Clip.Kind == Kind.Image) page.EditRequested += () => panel.EditImage(row, this);
+        if (row.Clip.Kind == Kind.Image) page.EditRequested += () => panel.EditImage(row, this, page.ImageIndex);
         else if (row.Clip.Editable) page.EditRequested += () => panel.EditText(row, this);
         else page.Edit.Visibility = Visibility.Collapsed;
         page.TakeRequested += (plain, _) => Copy(plain);
@@ -85,11 +85,13 @@ public partial class PinnedPreview : Window
         bool changed = item.Digest != row.Clip.Digest;
         if (changed && (item.Kind != Kind.Image || row.Clip.Kind != Kind.Image)) { Close(); return; }
         if (item == row.Clip) return;
-        bool reclassified = item.Kind != row.Clip.Kind;
+        bool reclassified = item.Kind != row.Clip.Kind || item.IsImageGroup != row.Clip.IsImageGroup;
         row = new Row(item, row.Terms, DateTime.Now);
         if (reclassified)
         {
+            Detail.ReleasePreview();
             Host.Content = Detail = PreviewPage();
+            if (item.Kind == Kind.Image) LoadCurrent();
             return;
         }
         Detail.UpdateInfo(row);
@@ -133,6 +135,11 @@ public partial class PinnedPreview : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
+        if (TransferHost.Content is TransferSheet sheet)
+        {
+            if (e.Key == Key.Escape) { e.Handled = true; sheet.RequestCancel(); }
+            return;
+        }
         if (e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
         if (Detail.HandleFindKey(e)) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;

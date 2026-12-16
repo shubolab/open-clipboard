@@ -14,9 +14,12 @@ public partial class MainWindow
     private string? pasteProgress;
     private bool CanPastePictures => !standalone && editorTarget == null && target?.Available == true && preferences.AutoPaste;
 
+    private string? PreviewDestination(DetailPage page) =>
+        (page.DisplayedRow?.Clip.IsImageGroup == true ? CanPastePictures : CanPaste) ? TargetName : null;
+
     private void PastePicturesClicked(object sender, RoutedEventArgs e)
     {
-        if (Multiple && Selected is Row row) Confirm(row);
+        if (Selected is Row row && (Multiple || row.Clip.IsImageGroup)) Confirm(row);
     }
 
     // Start foreground handoff before hiding the panel. Ignore only the
@@ -39,14 +42,16 @@ public partial class MainWindow
     // original per step. Do not stage files or press Enter in a target.
     internal async Task<int> PasteImages(Clip[] pictures, IPasteTarget destination)
     {
-        if (writing || exiting || Busy || !preferences.AutoPaste || pictures.Length < 2 ||
+        int total = pictures.Sum(c => c.ImageCount);
+        if (total > 10000) { Notice(Words.ImageBatchLimit); return 0; }
+        if (writing || exiting || Busy || !preferences.AutoPaste || total < 2 ||
             pictures.Any(c => c.Kind != Kind.Image) || !destination.CanStart(handle)) return 0;
         var ids = pictures.Select(c => c.Id).ToArray();
         pending?.Cancel();
         using var cancellation = pending = new CancellationTokenSource();
         var token = cancellation.Token;
         uint sequence = SystemClipboard.Sequence;
-        int sent = 0;
+        int sent = 0, row = 0, page = 0;
         bool wrote = false;
         writing = true;
         Func<bool> focused = () => destination.CanStart(handle);
@@ -60,7 +65,7 @@ public partial class MainWindow
 
         try
         {
-            while (sent < pictures.Length)
+            while (sent < total)
             {
                 if (sent > 0)
                 {
@@ -74,14 +79,14 @@ public partial class MainWindow
                     }
                 }
                 Check();
-                pasteProgress = string.Format(Words.PastingNumber, sent + 1, pictures.Length);
+                pasteProgress = string.Format(Words.PastingNumber, sent + 1, total);
                 UpdateActivity();
                 sequence = await worker.Run(() =>
                 {
                     Check();
                     if (sent == 0 && !history.ImagesUnchanged(pictures))
                         throw new InvalidOperationException(Words.SelectImageAgain);
-                    var picture = history.PictureForPaste(pictures[sent]);
+                    var picture = history.PictureForPaste(pictures[row]).Frame(page);
                     return SystemClipboard.Write(handle, picture, sequence, cancelled: () =>
                         token.IsCancellationRequested || !focused() || wrote && !SystemClipboard.OwnedBy(handle));
                 });
@@ -93,6 +98,7 @@ public partial class MainWindow
                 diagnostics.Delivery(outcome);
                 if (outcome != PasteOutcome.Sent) break;
                 ++sent;
+                if (++page == pictures[row].ImageCount) { ++row; page = 0; }
             }
         }
         catch (OperationCanceledException)
@@ -116,8 +122,8 @@ public partial class MainWindow
         if (exiting) return sent;
         if (!wrote && !token.IsCancellationRequested && SystemClipboard.Sequence != sequence)
             Notice(Words.KeptClipboard);
-        if (sent < pictures.Length && !token.IsCancellationRequested && wrote)
-            Notice(string.Format(Words.SequenceStopped, sent, pictures.Length));
+        if (sent < total && !token.IsCancellationRequested && wrote)
+            Notice(string.Format(Words.SequenceStopped, sent, total));
         if (!wrote) return sent;
 
         // Update order once for the actual prefix, never promote unsent
@@ -129,8 +135,8 @@ public partial class MainWindow
         {
             var current = await worker.Run(() =>
             {
-                var used = pictures.Take(sent).ToArray();
-                if (history.ImagesUnchanged(used)) history.Used(ids.Take(sent).ToArray());
+                var used = pictures.Take(row).ToArray();
+                if (row > 0 && history.ImagesUnchanged(used)) history.Used(ids.Take(row).ToArray());
                 return history.Items;
             });
             if (exiting) return sent;

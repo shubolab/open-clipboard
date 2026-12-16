@@ -70,6 +70,25 @@
       </DockPanel>
     </Border>
     <Border x:Name="Paging" Visibility="Collapsed" CornerRadius="9" Background="{DynamicResource Overlay}" Margin="0,0,0,10" Padding="4">
+      <DockPanel>
+        <StackPanel x:Name="ImageActions" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed">
+          <Border Height="16" Width="1" Background="{DynamicResource Edge}" VerticalAlignment="Center" Margin="3,0,5,0"/>
+          <Button x:Name="CopyCurrentPicture" Style="{StaticResource Flat}" Height="31" Click="CopyFrameClicked"
+                  ToolTip="{x:Static res:Words.CopyFrame}" AutomationProperties.Name="{x:Static res:Words.CopyFrame}">
+            <StackPanel Orientation="Horizontal">
+              <ui:Symbol Kind="Copy" Width="16" Height="16"/>
+              <TextBlock x:Name="CopyFrameLabel" Text="{x:Static res:Words.CopyFrameShort}" Margin="6,0,0,0" FontSize="12" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="SaveCurrentPicture" Style="{StaticResource Flat}" Height="31" Click="SaveFrameClicked"
+                  ToolTip="{x:Static res:Words.SaveFrame}" AutomationProperties.Name="{x:Static res:Words.SaveFrame}">
+            <StackPanel Orientation="Horizontal">
+              <ui:Symbol Kind="Save" Width="16" Height="16"/>
+              <TextBlock x:Name="SaveFrameLabel" Text="{x:Static res:Words.SaveFrameShort}" Margin="6,0,0,0" FontSize="12" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+        </StackPanel>
+        <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
         <Button x:Name="FirstPage" Style="{StaticResource Icon}" Click="GoToStart" ToolTip="{x:Static res:Words.FirstPart}" Focusable="False">
           <ui:Symbol Kind="First"/>
@@ -84,6 +103,8 @@
         <Button x:Name="NextPage" Style="{StaticResource Icon}" Click="GoNext" ToolTip="{x:Static res:Words.NextPartTip}" Focusable="False"><ui:Symbol Kind="Right"/></Button>
         <Button x:Name="LastPage" Style="{StaticResource Icon}" Click="GoToEnd" ToolTip="{x:Static res:Words.LastPart}" Focusable="False"><ui:Symbol Kind="Last"/></Button>
       </StackPanel>
+        </Viewbox>
+      </DockPanel>
     </Border>
     <Border x:Name="Address" Visibility="Collapsed" Background="{DynamicResource Card}" CornerRadius="11" Margin="0,0,0,10" Padding="12">
       <DockPanel>
@@ -146,7 +167,7 @@
     </Border>
     </StackPanel>
     <Grid Grid.Row="2">
-      <Grid.RowDefinitions><RowDefinition x:Name="PathRow"/><RowDefinition x:Name="FileRow" Height="0"/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition x:Name="PathRow"/><RowDefinition x:Name="FileRow" Height="0"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <ContentControl x:Name="FileHost" Grid.Row="1" Visibility="Collapsed" Margin="0,9,0,0"
                       HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
       <TextBox x:Name="Body" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap" IsInactiveSelectionHighlightEnabled="True"
@@ -171,6 +192,11 @@
               BorderThickness="1" CornerRadius="11" Visibility="Collapsed" Padding="10">
         <Image AutomationProperties.AutomationId="Picture" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
       </Border>
+      <TextBlock x:Name="PictureStatus" Foreground="{DynamicResource Secondary}" Visibility="Collapsed" TextWrapping="Wrap"
+                 VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="315" Margin="18" FontSize="13"/>
+      <Viewbox x:Name="GroupStrip" Grid.Row="2" Visibility="Collapsed" Margin="0,8,0,0" StretchDirection="DownOnly" HorizontalAlignment="Center">
+        <StackPanel x:Name="PictureStrip" Orientation="Horizontal"/>
+      </Viewbox>
       <Border x:Name="ColorContainer" Visibility="Collapsed" Padding="14" Background="{DynamicResource Card}" CornerRadius="12">
         <Grid>
           <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

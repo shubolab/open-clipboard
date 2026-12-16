@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,22 +13,27 @@ namespace OpenClipboard.UI;
 
 public partial class ImageChoicePage : UserControl, ISheet
 {
-    private readonly Row[] rows;
+    private readonly (Row Row, int Page)[] rows;
+    private readonly ImageStripView strip;
+    private readonly MainWindow? host;
     private readonly Func<Core.Clip, Task<BitmapSource>> load;
     private bool loading, closed, acceptAfterLoad;
     private int version;
     internal int Index { get; private set; }
+    internal int PageIndex => rows[Index].Page;
     internal Row? Choice { get; private set; }
     internal bool Ready { get; private set; }
 
     private readonly TaskCompletionSource<Row?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal Task<Row?> Completion => completion.Task;
 
-    internal ImageChoicePage(Row[] rows, Func<Core.Clip, Task<BitmapSource>> load)
+    internal ImageChoicePage(Row[] rows, Func<Core.Clip, Task<BitmapSource>> load, MainWindow? host = null)
     {
-        this.rows = rows;
+        this.rows = rows.SelectMany(row => Enumerable.Range(0, row.Clip.ImageCount).Select(page => (row, page))).ToArray();
+        this.host = host;
         this.load = load;
         InitializeComponent();
+        strip = new ImageStripView(Strip);
         Loaded += (_, _) =>
         {
             if (Window.GetWindow(this)?.IsActive == true) Surface.Focus();
@@ -40,6 +46,7 @@ public partial class ImageChoicePage : UserControl, ISheet
     private void RequestCancel()
     {
         closed = true;
+        strip.Clear();
         Preview.Source = null;
         completion.TrySetResult(Choice);
     }
@@ -51,34 +58,15 @@ public partial class ImageChoicePage : UserControl, ISheet
         Index = index;
         Ready = acceptAfterLoad = false;
         Warning.Text = "";
-        var current = rows[index];
+        var current = rows[index].Row;
         Number.Text = $"{Index + 1:N0} / {rows.Length:N0}";
         Description.ToolTip = Description.Text = current.Caption;
         Info.Text = Words.LoadingOriginal;
         Previous.IsEnabled = Index > 0;
         Next.IsEnabled = Index < rows.Length - 1;
         Choose.IsEnabled = true;
-        Preview.Source = current.Thumbnail;
-        Strip.Children.Clear();
-        // Bound the number of visual elements even for a selection of thousands.
-        int first = Math.Max(0, Math.Min(index - 2, rows.Length - 5));
-        for (int i = first; i < Math.Min(first + 5, rows.Length); ++i)
-        {
-            int position = i;
-            var item = new Button
-            {
-                Width = 70, Height = 50, Margin = new Thickness(3, 0, 3, 0), Padding = new Thickness(0),
-                Background = new ImageBrush(rows[i].Thumbnail) { Stretch = Stretch.UniformToFill },
-                BorderThickness = new Thickness(0), IsTabStop = false, Focusable = false,
-                ToolTip = string.Format(Words.NthImage, i + 1, rows[i].Caption)
-            };
-            System.Windows.Automation.AutomationProperties.SetName(item, (string)item.ToolTip);
-            item.Click += (_, _) => ShowAt(position);
-            var frame = new Border { BorderThickness = new Thickness(2), Padding = new Thickness(0, 3, 0, 3),
-                CornerRadius = new CornerRadius(12), Child = item };
-            if (position == index) frame.SetResourceReference(Border.BorderBrushProperty, "Accent");
-            Strip.Children.Add(frame);
-        }
+        Preview.Source = PageIndex == 0 ? current.Thumbnail : null;
+        strip.Show(host, rows.Length, index, i => (rows[i].Row.Clip, rows[i].Page), ShowAt);
         if (!loading) LoadPreview();
     }
 
@@ -92,16 +80,20 @@ public partial class ImageChoicePage : UserControl, ISheet
             while (!closed)
             {
                 int request = version;
-                var row = rows[Index];
+                var (row, page) = rows[Index];
                 var image = row.Clip;
                 try
                 {
-                    var full = await load(image);
+                    var (full, width, height) = image.IsImageGroup && host != null ?
+                        await host.LoadFrame(image, page, default) : (await load(image), image.Width, image.Height);
                     if (closed) return;
                     if (version != request) continue;
                     Preview.Source = full;
-                    Info.Text = string.Format(Words.SelectImageKeys, DatabaseRow.Size(image.Cost), row.Date);
-                    try { MarkupPage.Validate(image.Width, image.Height); }
+                    if (image.IsImageGroup)
+                        Description.ToolTip = Description.Text = string.Format(Words.ImageGroupPosition, page + 1, image.ImageCount) +
+                            "  ·  " + string.Format(Words.Pixels, width, height);
+                    Info.Text = string.Format(Words.SelectImageKeys, DatabaseRow.Size(image.FrameSize(page)), row.Date);
+                    try { MarkupPage.Validate(width, height); }
                     catch (InvalidDataException error)
                     {
                         Info.ToolTip = Info.Text = error.Message;
@@ -132,7 +124,7 @@ public partial class ImageChoicePage : UserControl, ISheet
     {
         if (closed || !Choose.IsEnabled) return;
         if (!Ready) { acceptAfterLoad = true; return; }
-        Choice = rows[Index];
+        Choice = rows[Index].Row;
         RequestCancel();
     }
 
