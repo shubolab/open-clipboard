@@ -53,6 +53,12 @@ public partial class DetailPage
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var mods = Keyboard.Modifiers;
         if (!Body.IsVisible && !FormattedView) return false;
+        if (!FindBar.IsVisible && mods == ModifierKeys.None && key is Key.Up or Key.Down && Overview?.Links.IsKeyboardFocusWithin == true)
+        {
+            Flip(key == Key.Up ? -1 : 1);
+            e.Handled = true;
+            return true;
+        }
         if (mods == ModifierKeys.None && Local?.Handle(key, e.IsRepeat) == true)
         { e.Handled = true; return true; }
         if (key == Key.F && mods == ModifierKeys.Control) OpenFind();

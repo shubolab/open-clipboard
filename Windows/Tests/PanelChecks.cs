@@ -413,6 +413,7 @@ internal static partial class Program
         Check(Results.Find(history.Items, Filter.Link, "github Edge", DateTime.Now).Length == 1, "multi-term search");
         CheckQuickRules(worker, screenshots);
         CheckCapacityPanel(worker, screenshots);
+        CheckBookmarkPanel(worker, screenshots);
         CheckFileLabels(worker, screenshots);
         CheckBulkGroups(worker, screenshots);
         CheckMany(history, worker);

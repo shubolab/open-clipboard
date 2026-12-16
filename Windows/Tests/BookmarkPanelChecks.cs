@@ -1,0 +1,75 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Input;
+using OpenClipboard.Core;
+using OpenClipboard.Platform;
+using OpenClipboard.UI;
+
+namespace OpenClipboard.Tests;
+
+internal static partial class Program
+{
+    private static void CheckBookmarkPanel(SerialWorker io, bool screenshots)
+    {
+        string[] names = ["山水画册 · 初夏篇", "湖畔手记 · 远山与白鹭", "沿湖摄影路线", "日落时分的栈道", "旅行装备清单", "返程列车时刻"];
+        string[] urls = ["album", "notes", "route", "pier", "pack", "train"];
+        var entry = LinkFixture(string.Join("\r\n", names), string.Join("<br>", names.Select((name, index) =>
+            $"<a href='https://guide.example.org/{urls[index]}'>{name}</a>")));
+        using var store = History.Demo([entry]);
+        var item = store.Items.Single();
+        Check(TextOutput.Format([item], OutputFormat.WebAddresses) ==
+            string.Join("\r\n", urls.Select(p => "https://guide.example.org/" + p)), "copy every URL in browser order");
+        Check(TextOutput.Format([item], OutputFormat.WebTitles).StartsWith("山水画册 · 初夏篇\r\nhttps://guide.example.org/album\r\n湖畔"),
+            "title and address output preserves both lines");
+        var panel = new MainWindow(store, io)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Top = -24000, Left = -24000,
+            ShowActivated = false, ShowInTaskbar = false, Width = 436, Height = 706
+        };
+        panel.Show();
+        WaitFor(() => panel.List.Items.Count == 1, "bookmark list loaded");
+        panel.Search.Text = "路线";
+        var row = (Row)panel.List.SelectedItem;
+        Check(row.Caption.Contains("沿湖摄影路线") && row.Caption.Contains("/route") && row.Meta.Contains("6 个链接"),
+            "history caption pairs actual URL with matched title");
+        panel.Detail(row, false);
+        Pump();
+        var detail = (DetailPage)panel.Page.Content;
+        var links = detail.Overview!.Links;
+        Check(links.Items.Count == 6 && links.SelectedIndex == 2 && detail.CurrentTarget!.EndsWith("/route") &&
+            detail.Body.SelectedText == "路线" && detail.ResourceName.Text == "guide.example.org", "land on matching card with visible host");
+        RenderExample(panel, "bookmark-group", screenshots);
+        KeyDown(panel, Key.Right);
+        Check(links.SelectedIndex == 3 && detail.Body.Text.EndsWith("/pier"), "paging highlights associated title");
+        links.SelectedIndex = 0;
+        Check(detail.CurrentTarget!.EndsWith("/album") && detail.Body.Text.StartsWith(names[0]), "select without launching browser");
+        detail.OpenFind();
+        detail.FindBox.Text = "清单";
+        WaitFor(() => links.SelectedIndex == 4 && detail.Body.SelectedText == "清单", "preview find matches titles across group");
+        Theme.Apply("Dark");
+        panel.Width = 366;
+        panel.Height = 416;
+        RenderExample(panel, "bookmark-small", screenshots);
+        Check(links.ActualHeight > 52 && detail.Body.IsVisible, "minimum window still displays selectable group");
+        bool VisibleSelection()
+        {
+            if (links.ItemContainerGenerator.ContainerFromIndex(4) is not FrameworkElement row) return false;
+            double y = row.TranslatePoint(new Point(0, 0), links).Y;
+            return y >= -1 && y + row.ActualHeight <= links.ActualHeight + 1;
+        }
+        WaitFor(VisibleSelection, "selected URL stays on screen after shrinking and revealing the search field");
+        var detached = new PinnedPreview(panel, row, detail) { Left = -24000, Top = -24000,
+            ShowInTaskbar = false, ShowActivated = false, Width = 366, Height = 438 };
+        detached.Show();
+        Pump();
+        Check(detached.Detail.Overview?.Links.SelectedIndex == 4 && detached.Detail.CurrentTarget!.EndsWith("/pack"),
+            "independent preview preserves title match");
+        detached.Detail.Flip(1);
+        Check(links.SelectedIndex == 4 && detached.Detail.CurrentTarget!.EndsWith("/train"), "independent navigation");
+        detached.Close();
+        Theme.Apply("Light");
+        panel.Disconnect();
+        panel.Close();
+    }
+}

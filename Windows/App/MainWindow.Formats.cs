@@ -55,7 +55,12 @@ public partial class MainWindow
                 if (!text && !files) return;
                 if (files) { Add(OutputFormat.Paths); return; }
                 int initial = sub.Items.Count;
-                if (selected.All(c => c.Kind == Kind.Link)) Add(OutputFormat.Markdown);
+                if (selected.All(c => c.Kind == Kind.Link))
+                {
+                    Add(OutputFormat.Markdown);
+                    if (selected.Any(c => c.Bookmarks.Length > 0)) Add(OutputFormat.WebAddresses);
+                    if (selected.Any(c => c.Title.Length > 0 || c.Bookmarks.Any(b => b.Title.Length > 0))) Add(OutputFormat.WebTitles);
+                }
                 if (selected.All(c => c.Kind == Kind.Color)) { Add(OutputFormat.Hex); Add(OutputFormat.Rgb); }
                 if (sub.Items.Count > initial) sub.Items.Add(new Separator());
                 if (marked) Add(OutputFormat.RemoveMarkers);

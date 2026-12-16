@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.24.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.24.0-preview/Open-Clipboard-0.24.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.24.0-preview/Open-Clipboard-0.24.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.24.0-preview)
+[下载 0.25.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.25.0-preview/Open-Clipboard-0.25.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.25.0-preview/Open-Clipboard-0.25.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.25.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -119,7 +119,9 @@
 - [面板速记](Docs/replace.png)和[独立编辑器](Docs/editor-dark.png)都支持 **Ctrl + H** 查找和替换，按原文匹配，区分大小写。替换为空会删除匹配文字。「全部替换」可以用一次 Ctrl + Z 撤销，超过文字上限会保留原文。
 
 - 右键或 **Shift + F10** 打开菜单，选「复制为」，有自动粘贴目标时也能选「粘贴为」。支持短划线、星号、编号列表和移除行首标记。空行占用编号，CRLF 计一行。列表会去除行首尾空白，以 Windows 换行结束。转换仅对本次生效，保留历史原文，转换结果按 UTF-8 计最多 32 MiB。
-- 单个网址、逐行复制的多个网址或多选链接可生成 Markdown。有自定义标题时使用标题，整组网址每行以网址为标签。最多识别一条记录中的 128 个 HTTP(S) 地址。浏览记录不会自动联网。
+- 单个网址、逐行复制的多个网址或多选链接可生成 Markdown。单个链接优先使用自定义标题，整组按原顺序展开并为每个网址使用各自的标题，缺少标题时回退到网址。每条最多识别 128 个 HTTP(S) 地址。
+- 支持浏览器复制的[带标题链接和整组书签](Docs/bookmark-group.png)，也支持只有 UniformResourceLocatorW 的单个 HTTP(S) 网址。选择「仅网址」可取得地址列表，「标题和网址」按行保留两者。普通复制保留浏览器的原文及原始 HTML，纯文本复制沿用原文。Ctrl + F 可在预览中跨标题及网址查找，[小窗口](Docs/bookmark-small.png)会滚到当前项。
+- 只解析选中的 HTML 片段，要求整段与所选文字对应，地址完整且标题和网址合计不超过 32 KiB。HTML 表示最多检查 128 KiB。链接混杂正文、缺少一部分或可见网址和目标不一致时，继续按原文处理。标题和网址在本机加密索引，旧的富文本记录会分批补齐。搜索、智能分组和新复制时的文本排除规则都会检查识别出的标题及网址。预览不访问网站。
 - 文件和链接预览优先定位到最符合搜索词的一项。用 **← / →** 或上方下拉菜单切换，复制和粘贴保留整组。**Ctrl + O** 在资源管理器定位文件，或在默认浏览器打开网址。多项记录在列表按快捷键会先显示选择菜单。路径已失效时可继续复制为文本。
 - [丰富列表](Docs/file-cards.png)里文件名和上级目录分两行显示。目录较长时保留末尾，搜索时突出[命中的那一段](Docs/file-cards-narrow.png)。悬停可看完整路径。[简洁列表](Docs/file-cards-compact.png)和[网格](Docs/file-cards-grid.png)会保留文件名，标题显示在说明行。多文件的数量排在标题前。
 - 在文件详情按 **F4** 或点「预览内容」可查看[本机图片](Docs/local-image.png)和[文本或代码](Docs/local-text.png)。开启后，左右翻页继续预览本组其他文件。**F5** 重新读取，**F4** 停止。切换到另一条记录后需要重新开启。独立预览保留当前页和开关。选取文件里的文字后按 **Ctrl + C** 可只复制选区，**Ctrl + F** 仍搜索路径。

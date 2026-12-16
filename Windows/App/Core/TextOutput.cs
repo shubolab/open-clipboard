@@ -8,7 +8,7 @@ using System.Threading;
 
 namespace OpenClipboard.Core;
 
-internal enum OutputFormat { Numbered, Dash, Star, RemoveMarkers, Markdown, Paths, Hex, Rgb, RecordLink }
+internal enum OutputFormat { Numbered, Dash, Star, RemoveMarkers, Markdown, Paths, Hex, Rgb, RecordLink, WebAddresses, WebTitles }
 
 // Selection order comes from the visible results. Never write an intermediate
 // format to history or the clipboard. Each conversion either succeeds in full
@@ -25,6 +25,8 @@ internal static class TextOutput
         OutputFormat.Star => "星号列表",
         OutputFormat.RemoveMarkers => "移除项目符号",
         OutputFormat.Markdown => "Markdown",
+        OutputFormat.WebAddresses => "仅网址",
+        OutputFormat.WebTitles => "标题和网址",
         OutputFormat.Paths => "完整路径",
         OutputFormat.RecordLink => "条目链接",
         OutputFormat.Hex => "HEX 颜色",
@@ -138,11 +140,21 @@ internal static class TextOutput
                 case OutputFormat.RecordLink:
                     Append(new ClipLink(item.Id, demo).Address);
                     break;
+                case OutputFormat.WebAddresses:
+                case OutputFormat.WebTitles:
                 case OutputFormat.Markdown:
                     var links = Bookmark.For(item);
                     if (!item.Editable || links.Length == 0) throw new InvalidOperationException("请选择有效的网页链接。");
                     foreach (var link in links)
-                        Join(Markdown(links.Length == 1 && item.Title.Length > 0 ? item.Title : link.Title, link.Address));
+                    {
+                        string title = links.Length == 1 && item.Title.Length > 0 ? item.Title : link.Title;
+                        if (format == OutputFormat.Markdown) Join(Markdown(title, link.Address));
+                        else
+                        {
+                            if (format == OutputFormat.WebTitles && title != "" && title != link.Address) Join(title);
+                            Join(link.Address);
+                        }
+                    }
                     break;
                 case OutputFormat.Paths:
                     if (item.Kind != Kind.Files) throw new InvalidOperationException("请选择文件记录。");

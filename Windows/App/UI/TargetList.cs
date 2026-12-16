@@ -50,6 +50,9 @@ internal sealed class TargetList
     }
 
     private readonly string[] captions = [];
+    internal string[] Preview() => Files || captions.All(c => c == "") ? Values :
+        Values.Select((url, index) => captions[index] == "" ? url : captions[index] + "\r\n" + url).ToArray();
+
     public string Caption(string[] terms)
     {
         if (!Files) return captions[Best] == "" ? Path : captions[Best] + "   ·   " + Path;

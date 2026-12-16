@@ -56,6 +56,8 @@
   <button id="selectSample">选中带格式的示例</button>
   <p id="lines">OC-WIN-ML 中文 🌱<br>Second line</p>
   <button id="selectLines">选中两行示例</button>
+  <p id="bookmarks"><a href="#album">OC-WIN-621-山水相册</a><br><a href="#notes">湖畔 <b>手记</b> 🌿</a></p>
+  <button id="selectBookmarks">选中整组链接</button>
 </section>
 <script>
   const $ = id => document.getElementById(id);
@@ -115,6 +117,7 @@
   }
   $('selectSample').onclick = () => getSelection().selectAllChildren($('sample'));
   $('selectLines').onclick = () => getSelection().selectAllChildren($('lines'));
+  $('selectBookmarks').onclick = () => getSelection().selectAllChildren($('bookmarks'));
   // Only expose explicit demo-space navigation. No script navigates,
   // and actual clipboard content never becomes an arbitrary href.
   $('single').addEventListener('input', () => {
@@ -148,7 +151,8 @@
           ' · ' + (exact ? '逐字一致' : '请复核目标格式') +
           ' · 加粗 ' + styles.some(style => Number(style.fontWeight) >= 600) +
           ' · 斜体 ' + styles.some(style => style.fontStyle === 'italic' || style.fontStyle === 'oblique') +
-          ' · 下划线 ' + styles.some(style => style.textDecorationLine.includes('underline'));
+          ' · 下划线 ' + styles.some(style => style.textDecorationLine.includes('underline')) +
+          ' · 链接 ' + (id === 'rich' ? $('rich').querySelectorAll('a[href]').length : 0);
       });
     });
   }

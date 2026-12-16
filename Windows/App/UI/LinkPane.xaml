@@ -1,0 +1,56 @@
+<UserControl x:Class="OpenClipboard.UI.LinkPane"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Foreground="{DynamicResource Ink}">
+  <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="11" Padding="5">
+    <ListBox x:Name="Links" BorderThickness="0" Background="Transparent" SelectionMode="Single"
+             AutomationProperties.Name="整组链接，选择后查看网址，Ctrl + O 在浏览器中打开"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+             VirtualizingStackPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
+             SelectionChanged="Selected">
+      <ListBox.ItemContainerStyle>
+        <Style TargetType="ListBoxItem">
+          <Setter Property="Cursor" Value="Hand"/>
+          <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+          <Setter Property="AutomationProperties.Name" Value="{Binding Description}"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ListBoxItem">
+                <Border x:Name="Card" Padding="10,8" CornerRadius="8" Margin="0,1" BorderThickness="1" BorderBrush="Transparent" Background="Transparent">
+                  <Border.ToolTip>
+                    <TextBlock Text="{Binding Description}" MaxWidth="430" MaxHeight="270" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+                  </Border.ToolTip>
+                  <DockPanel>
+                    <Border DockPanel.Dock="Left" x:Name="Badge" Margin="0,0,10,0" MinWidth="28" Height="28" Padding="3,0"
+                            CornerRadius="8" VerticalAlignment="Center" Background="{DynamicResource Overlay}">
+                      <TextBlock x:Name="Number" Text="{Binding Number}" FontSize="12" FontWeight="SemiBold"
+                                 VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource Secondary}"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock Text="{Binding Address}" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource Secondary}"
+                                 TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource Overlay}"/>
+                  </Trigger>
+                  <Trigger Property="IsSelected" Value="True">
+                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource AccentSoft}"/>
+                    <Setter TargetName="Badge" Property="Background" Value="{DynamicResource Action}"/>
+                    <Setter TargetName="Number" Property="Foreground" Value="White"/>
+                  </Trigger>
+                  <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Focus}"/>
+                  </Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Style>
+      </ListBox.ItemContainerStyle>
+    </ListBox>
+  </Border>
+</UserControl>
