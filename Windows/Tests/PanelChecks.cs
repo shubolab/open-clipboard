@@ -289,6 +289,13 @@ internal static partial class Program
         WaitFor(() => panel.Page.Content is PrivacyPage && history.Settings.Rules.Length == 3, "save disabled rule");
         privacy = (PrivacyPage)panel.Page.Content;
         Render("privacy");
+        Theme.Apply("Dark");
+        panel.Workspace.IsEnabled = false;
+        Render("privacy-dark-inactive");
+        Check(privacy.Rules.ItemContainerGenerator.ContainerFromIndex(0) is ListBoxItem { IsVisible: true, IsEnabled: false },
+            "privacy rows remain visible behind a confirmation");
+        panel.Workspace.IsEnabled = true;
+        Theme.Apply("Light");
         Check(privacy.Count.Text == "已启用 2 / 3" && privacy.Rules.Items.Count == 3, "enabled summary");
         panel.Width = 366;
         panel.Height = 418;

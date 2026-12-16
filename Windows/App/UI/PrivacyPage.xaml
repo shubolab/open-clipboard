@@ -22,6 +22,16 @@
     <ListBox x:Name="Rules" Grid.Row="2" BorderThickness="0" Background="Transparent" HorizontalContentAlignment="Stretch"
              ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
              PreviewKeyDown="ListKey" AutomationProperties.Name="内容排除规则" Padding="0">
+      <!-- The stock ListBox paints SystemColors.ControlBrush when disabled.
+           Keep the page surface visible behind file confirmations in both themes. -->
+      <ListBox.Template>
+        <ControlTemplate TargetType="ListBox">
+          <ScrollViewer CanContentScroll="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                        Background="Transparent" Focusable="False" Padding="0" BorderThickness="0">
+            <ItemsPresenter/>
+          </ScrollViewer>
+        </ControlTemplate>
+      </ListBox.Template>
       <ListBox.ItemContainerStyle>
         <Style TargetType="ListBoxItem">
           <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
