@@ -11,7 +11,7 @@ namespace OpenClipboard;
 public partial class MainWindow
 {
     private int anchor = -1, lead = -1;
-    private bool adjustingRange;
+    private bool adjustingRange, contiguous;
     private int selectedImages, selectedFiles;
     private long[]? doubleSelection;
     private bool Multiple => List.SelectedItems.Count > 1;
@@ -35,11 +35,12 @@ public partial class MainWindow
         if (!adjustingRange)
         {
             anchor = lead = List.SelectedIndex;
-            if (e.AddedItems.Count > 0 && Multiple)
+            contiguous = !Multiple || List.SelectedItems.Count == List.Items.Count;
+            if (contiguous && Multiple) { anchor = 0; lead = List.Items.Count - 1; }
+            else if (e.AddedItems.Count > 0 && Multiple)
                 lead = List.Items.IndexOf(e.AddedItems[e.AddedItems.Count - 1]);
         }
-        // Update the footer in O(changed rows), including when a range is
-        // restored one item at a time after a background refresh.
+        // Update the footer in O(changed rows), including batched range changes.
         foreach (Row row in e.RemovedItems)
         {
             if (row.Clip.Kind == Kind.Image) --selectedImages;
@@ -88,15 +89,16 @@ public partial class MainWindow
         {
             var ids = new HashSet<long>(group);
             var members = rows.Where(r => ids.Contains(r.Clip.Id)).ToArray();
-            if (members.Length != ids.Count)
+            if (members.Length != ids.Count || !List.SelectRows(members))
             {
+                List.UnselectAll();
                 CancelSelection();
                 Notice("选区内的记录已变化，请重新选择。");
                 return;
             }
-            foreach (var member in members) List.SelectedItems.Add(member);
             anchor = Array.IndexOf(rows, members[0]);
             lead = Array.IndexOf(rows, members[members.Length - 1]);
+            contiguous = lead - anchor + 1 == members.Length;
             if (reverse) (anchor, lead) = (lead, anchor);
         }
         else List.SelectedIndex = Math.Max(0, Array.FindIndex(rows, r => r.Clip.Id == select));
@@ -116,13 +118,26 @@ public partial class MainWindow
             if (extend)
             {
                 int start = Math.Min(anchor, next), end = Math.Max(anchor, next);
-                foreach (var selected in List.SelectedItems.Cast<Row>().ToArray())
+                if (end - start >= MaxSelection)
                 {
-                    int index = List.Items.IndexOf(selected);
-                    if (index < start || index > end) List.SelectedItems.Remove(selected);
+                    Notice("一次最多选择 10,000 条，请缩小范围。");
+                    return;
                 }
-                for (int i = start; i <= end; ++i)
-                    if (!List.SelectedItems.Contains(List.Items[i])) List.SelectedItems.Add(List.Items[i]);
+                if (contiguous && current >= 0 && Math.Abs(current - next) <= 6)
+                {
+                    int left = Math.Min(anchor, current), right = Math.Max(anchor, current);
+                    for (int i = left; i < start; ++i) List.SelectedItems.Remove(List.Items[i]);
+                    for (int i = right; i > end; --i) List.SelectedItems.Remove(List.Items[i]);
+                    for (int i = start; i < left; ++i) List.SelectedItems.Add(List.Items[i]);
+                    for (int i = right + 1; i <= end; ++i) List.SelectedItems.Add(List.Items[i]);
+                }
+                else if (!List.SelectRows(Enumerable.Range(start, end - start + 1).Select(i => (Row)List.Items[i]).ToArray()))
+                {
+                    List.UnselectAll();
+                    anchor = lead = -1;
+                    Notice("选区已变化，请重新选择。");
+                    return;
+                }
             }
             else
             {
@@ -130,9 +145,24 @@ public partial class MainWindow
                 List.SelectedIndex = next;
                 anchor = next;
             }
+            contiguous = true;
             lead = next;
             List.ScrollIntoView(List.Items[next]);
         }
         finally { adjustingRange = false; }
+    }
+
+    private const int MaxSelection = 10000;
+
+    private bool SelectAllRows()
+    {
+        if (List.Items.Count > MaxSelection)
+        {
+            Notice("一次最多选择 10,000 条，请先搜索或切换分组。");
+            return false;
+        }
+        if (!List.IsKeyboardFocusWithin) List.Focus();
+        List.SelectAll();
+        return true;
     }
 }

@@ -147,7 +147,7 @@ public partial class DatabaseWindow : Window
             if (text != "" && !preserve) await Task.Delay(65, token);
             var result = await Task.Run(() => DatabaseQuery.Find(source, plan, key, text, mode, sort, reverse, token, demo), token);
             if (token.IsCancellationRequested || closed) return;
-            Table.ItemsSource = result;
+            Table.ItemsSource = result.Length > 256 ? new IndexedRows<DatabaseRow>(result) : result;
             // DataGrid resets indicators whenever the source collection changes.
             foreach (var header in Table.Columns)
                 header.SortDirection = header.SortMemberPath != sort.ToString() ? null :
@@ -159,7 +159,7 @@ public partial class DatabaseWindow : Window
                 // next batch command target the wrong set. Require a fresh pick.
                 if (ids.All(lookup.ContainsKey))
                 {
-                    foreach (var id in ids) Table.SelectedItems.Add(lookup[id]);
+                    Table.SelectRows(ids.Select(id => lookup[id]));
                     Table.ScrollIntoView(lookup[ids[0]]);
                     if (previewId == Selected?.Id && previewId.HasValue) ShowPreview();
                 }

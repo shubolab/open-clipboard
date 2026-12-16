@@ -130,7 +130,7 @@ public partial class MainWindow
     {
         int step = key is Key.Up or Key.Left ? -1 : 1;
         if (CurrentView == ViewMode.Grid && key is Key.Up or Key.Down &&
-            (!Search.IsKeyboardFocused || deferredMoves.Count > 0)) step *= GridColumns;
+            (!Search.IsKeyboardFocused || Navigating)) step *= GridColumns;
         MoveOrDefer(step, shift);
     }
 

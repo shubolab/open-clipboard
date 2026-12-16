@@ -145,7 +145,7 @@
               <StackPanel x:Name="Tabs" Orientation="Horizontal" VerticalAlignment="Center"/>
             </ScrollViewer>
           </DockPanel>
-          <ListBox x:Name="List" Grid.Row="2" ItemContainerStyle="{StaticResource HistoryItem}" Background="Transparent"
+          <ui:HistoryListBox x:Name="List" Grid.Row="2" ItemContainerStyle="{StaticResource HistoryItem}" Background="Transparent"
                    BorderThickness="0" SelectionMode="Extended" SelectionChanged="SelectionChanged"
                    VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                    VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -172,7 +172,7 @@
                 </ScrollViewer>
               </ControlTemplate>
             </ListBox.Template>
-          </ListBox>
+          </ui:HistoryListBox>
           <Grid Grid.Row="2" x:Name="Empty" Visibility="Collapsed" Background="Transparent" AllowDrop="True"
                 DragEnter="RowDragOver" DragOver="RowDragOver" DragLeave="RowsDragLeave" Drop="RowDrop">
             <StackPanel VerticalAlignment="Center" Margin="24,0,24,12" HorizontalAlignment="Center">

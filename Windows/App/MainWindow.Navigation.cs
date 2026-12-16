@@ -13,6 +13,8 @@ public partial class MainWindow
 {
     internal enum Pick { None, Take, Copy, Preview, Alternate, Single, SinglePlain, CopyPlain, Save, Edit, Title, Detach }
     private readonly List<(int Delta, bool Extend)> deferredMoves = [];
+    private bool deferredAll;
+    private bool Navigating => deferredMoves.Count > 0 || deferredAll;
     private Pick deferredAction;
     private int deferredIndex = -1;
     private uint deferredSequence;
@@ -29,9 +31,18 @@ public partial class MainWindow
     {
         ClearNumbers();
         deferredMoves.Clear();
+        deferredAll = false;
         if (keepDigit && deferredIndex >= 0) return;
         deferredAction = Pick.None;
         deferredIndex = -1;
+    }
+
+    internal void SelectAllOrDefer()
+    {
+        if (exiting || choosingFile || Page.Content != null || writing) return;
+        CancelSelection();
+        if (Busy) deferredAll = true;
+        else SelectAllRows();
     }
 
     internal void MoveOrDefer(int amount, bool extend = false)
@@ -75,9 +86,11 @@ public partial class MainWindow
         if (Busy || exiting || !IsVisible || Page.Content != null) return;
         var steps = deferredMoves.ToArray();
         var action = deferredAction;
+        bool all = deferredAll;
         int index = deferredIndex;
-        if (steps.Length == 0 && action == Pick.None) return;
+        if (!all && steps.Length == 0 && action == Pick.None) return;
         CancelSelection();
+        if (all && !SelectAllRows()) return;
         foreach (var (delta, extend) in steps) MoveSelection(delta, extend);
         if (action == Pick.None || deferredSequence != SystemClipboard.Sequence) return;
         // A shortcut refers to the visible slot *after* restoring scroll and

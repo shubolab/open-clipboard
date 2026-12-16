@@ -493,7 +493,7 @@ public partial class MainWindow
         if (e.ChangedButton != MouseButton.Left || Ancestor<Button>(e.OriginalSource) != null ||
             Ancestor<ListBoxItem>(e.OriginalSource)?.DataContext is not Row row || row.Clip.Id != mouseDownId) return;
         e.Handled = true;
-        if (doubleSelection != null && !doubleSelection.All(id => List.Items.Cast<Row>().Any(r => r.Clip.Id == id)))
+        if (doubleSelection != null && doubleSelection.Except(List.Items.Cast<Row>().Select(r => r.Clip.Id)).Any())
         {
             Notice("选区已变化，请重新选择。");
             return;
@@ -641,10 +641,11 @@ public partial class MainWindow
         else if (bare && key is Key.PageUp or Key.PageDown ||
                  (!Search.IsFocused || Search.Text.Length == 0) && (ctrl && key is Key.Up or Key.Down || bare && key is Key.Home or Key.End))
             BrowsePage(key);
-        else if (ctrl && key == Key.A && List.IsKeyboardFocusWithin && !Busy) List.SelectAll();
-        else if ((bare || shift && (!Search.IsFocused || Search.Text.Length == 0 || deferredMoves.Count > 0))
+        else if (ctrl && key == Key.A && (List.IsKeyboardFocusWithin || Navigating))
+        { if (!e.IsRepeat) SelectAllOrDefer(); }
+        else if ((bare || shift && (!Search.IsFocused || Search.Text.Length == 0 || Navigating))
                  && (key is Key.Up or Key.Down || CurrentView == ViewMode.Grid && key is Key.Left or Key.Right &&
-                     (!Search.IsFocused || deferredMoves.Count > 0 || Search.Text.Length == 0)))
+                     (!Search.IsFocused || Navigating || Search.Text.Length == 0)))
         {
             NavigateKey(key, shift);
         }
@@ -657,16 +658,16 @@ public partial class MainWindow
         {
             if (!e.IsRepeat) SelectOrDefer(shift ? Pick.Alternate : Pick.Take);
         }
-        else if ((ctrl || ctrlShift) && key == Key.V && (List.IsKeyboardFocusWithin || deferredMoves.Count > 0))
+        else if ((ctrl || ctrlShift) && key == Key.V && (List.IsKeyboardFocusWithin || Navigating))
         {
             if (!e.IsRepeat) SelectOrDefer(ctrlShift ? Pick.SinglePlain : Pick.Single);
         }
-        else if (bare && key == Key.Space && (!Search.IsFocused || Search.Text == "" || deferredMoves.Count > 0)
+        else if (bare && key == Key.Space && (!Search.IsFocused || Search.Text == "" || Navigating)
                  && Keyboard.FocusedElement is not Button)
         {
             if (!e.IsRepeat) SelectOrDefer(Pick.Preview);
         }
-        else if ((ctrl || ctrlShift) && key == Key.C && (!Search.IsFocused || Search.SelectionLength == 0))
+        else if ((ctrl || ctrlShift) && key == Key.C && (!Search.IsFocused || Search.SelectionLength == 0 || Navigating))
         {
             if (!e.IsRepeat) SelectOrDefer(ctrlShift ? Pick.CopyPlain : Pick.Copy);
         }

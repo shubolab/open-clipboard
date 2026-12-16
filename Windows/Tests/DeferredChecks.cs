@@ -76,6 +76,17 @@ internal static partial class Program
         io.Run(() => true).Wait();
         Pump();
         Check(Clipboard.GetText() == "intervening external copy", "new clipboard revokes deferred digit");
+        var subset = history.Items.Where(c => c.Text.Contains("05")).ToArray();
+        panel.Search.Text = "异步窗口 05";
+        panel.MoveOrDefer(1);
+        panel.SelectAllOrDefer();
+        panel.SelectOrDefer(MainWindow.Pick.Copy);
+        WaitFor(() => Clipboard.GetText() == string.Join("\r\n", subset.Select(c => c.Text)),
+            "queued select-all and copy use the new results in display order");
+        WaitFor(() => panel.List.IsHitTestVisible && panel.List.SelectedItems.Count == subset.Length,
+            "queued selection remains intact after copy");
+        panel.MoveSelection(-1, true);
+        Check(panel.List.SelectedItems.Count == subset.Length - 1, "contract all after deferred copy");
         CheckPinnedRefresh(panel, history, io);
         panel.Disconnect();
         panel.Close();

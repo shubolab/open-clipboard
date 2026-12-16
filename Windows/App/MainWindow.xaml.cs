@@ -470,7 +470,7 @@ public partial class MainWindow : Window
         if (holdViewport) resumeOffset = OffsetAfterCopy(rows);
         List.IsHitTestVisible = Empty.IsHitTestVisible = true;
         ClearNumbers();
-        List.ItemsSource = rows;
+        List.ItemsSource = rows.Length > 256 ? new IndexedRows<Row>(rows) : rows;
         if (holdViewport && confirmed is { Length: 0 })
         {
             List.UnselectAll();

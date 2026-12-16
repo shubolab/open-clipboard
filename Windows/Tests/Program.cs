@@ -31,6 +31,12 @@ internal static partial class Program
                 CheckClipboard();
                 return 0;
             }
+            if (args.Contains("--scale"))
+            {
+                CheckScale(temp);
+                Console.WriteLine($"PASS large history ({checks} assertions)");
+                return 0;
+            }
             CheckHistory(temp);
             CheckIntroduction(Path.Combine(temp, "introduction"));
             CheckProcessNames(Path.Combine(temp, "app-preferences"));

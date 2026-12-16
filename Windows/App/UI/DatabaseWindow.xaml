@@ -152,7 +152,7 @@
       </DockPanel>
       <Grid Grid.Row="2">
         <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="4,4,4,2">
-          <DataGrid x:Name="Table" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" CanUserDeleteRows="False"
+          <ui:HistoryTable x:Name="Table" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" CanUserDeleteRows="False"
                     CanUserAddRows="False" CanUserReorderColumns="False" CanUserResizeRows="False" CanUserSortColumns="True"
                     SelectionMode="Extended" SelectionUnit="FullRow" EnableRowVirtualization="True" ClipboardCopyMode="None"
                     GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Line}"
@@ -216,7 +216,7 @@
                 </DataTemplate></DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
             </DataGrid.Columns>
-          </DataGrid>
+          </ui:HistoryTable>
         </Border>
         <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
           <ui:Symbol Kind="Search" Width="29" Height="29" Foreground="{DynamicResource Muted}"/>

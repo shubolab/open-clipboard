@@ -157,8 +157,14 @@ public partial class MainWindow
         draggedRows = doubleSelection ?? SelectionFor(row);
         if (doubleSelection != null && !Multiple)
         {
-            List.UnselectAll();
-            foreach (var item in List.Items.Cast<Row>().Where(r => draggedRows.Contains(r.Clip.Id))) List.SelectedItems.Add(item);
+            var ids = new System.Collections.Generic.HashSet<long>(draggedRows);
+            var members = List.Items.Cast<Row>().Where(r => ids.Contains(r.Clip.Id)).ToArray();
+            if (members.Length != ids.Count || !List.SelectRows(members))
+            {
+                draggedRows = null;
+                Notice("选区已变化，请重新选择。");
+                return;
+            }
         }
         e.Handled = true;
         // End WPF's mouse range selection before entering the OLE drag loop.
@@ -181,11 +187,12 @@ public partial class MainWindow
 
     internal static long[] Reorder(long[] source, long[] moving, long? target, bool after)
     {
-        if (target != null && moving.Contains(target.Value)) return source;
-        var result = source.Except(moving).ToList();
+        var ids = new System.Collections.Generic.HashSet<long>(moving);
+        if (target != null && ids.Contains(target.Value)) return source;
+        var result = source.Where(id => !ids.Contains(id)).ToList();
         int insert = target == null ? result.Count : result.IndexOf(target.Value) + (after ? 1 : 0);
         if (insert < 0) return source;
-        result.InsertRange(insert, source.Where(moving.Contains));
+        result.InsertRange(insert, source.Where(ids.Contains));
         return result.ToArray();
     }
 
