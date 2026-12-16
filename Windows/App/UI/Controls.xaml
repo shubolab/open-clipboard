@@ -168,33 +168,72 @@
     </Setter>
   </Style>
   <Style TargetType="ScrollBar">
-    <Setter Property="Width" Value="7"/><Setter Property="MinWidth" Value="0"/>
+    <Setter Property="Width" Value="11"/><Setter Property="MinWidth" Value="0"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ScrollBar">
           <Grid Background="Transparent">
-            <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+            <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="{TemplateBinding Orientation}">
               <Track.DecreaseRepeatButton>
-                <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0"/>
+                <RepeatButton x:Name="Before" Command="ScrollBar.PageUpCommand" Focusable="False" Opacity="0"/>
               </Track.DecreaseRepeatButton>
               <Track.Thumb>
-                <Thumb MinHeight="24">
+                <Thumb x:Name="Handle" MinHeight="24">
                   <Thumb.Template>
                     <ControlTemplate TargetType="Thumb">
-                      <Border Width="4" HorizontalAlignment="Center" Background="{DynamicResource Muted}" CornerRadius="2" Opacity=".38"/>
+                      <Grid Background="Transparent">
+                        <Border x:Name="Bar" Margin="3,0" Background="{DynamicResource Muted}" CornerRadius="3" Opacity=".52"/>
+                      </Grid>
+                      <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Orientation, RelativeSource={RelativeSource AncestorType=ScrollBar}}" Value="Horizontal">
+                          <Setter TargetName="Bar" Property="Margin" Value="0,3"/>
+                        </DataTrigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                          <Setter TargetName="Bar" Property="Opacity" Value=".85"/>
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                          <Setter TargetName="Bar" Property="Background" Value="{DynamicResource Accent}"/>
+                          <Setter TargetName="Bar" Property="Opacity" Value="1"/>
+                        </Trigger>
+                      </ControlTemplate.Triggers>
                     </ControlTemplate>
                   </Thumb.Template>
                 </Thumb>
               </Track.Thumb>
               <Track.IncreaseRepeatButton>
-                <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0"/>
+                <RepeatButton x:Name="After" Command="ScrollBar.PageDownCommand" Focusable="False" Opacity="0"/>
               </Track.IncreaseRepeatButton>
             </Track>
           </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+              <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+              <Setter TargetName="Before" Property="Command" Value="ScrollBar.PageLeftCommand"/>
+              <Setter TargetName="After" Property="Command" Value="ScrollBar.PageRightCommand"/>
+              <Setter TargetName="Handle" Property="MinWidth" Value="24"/>
+              <Setter TargetName="Handle" Property="MinHeight" Value="0"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
+    <Style.Triggers>
+      <Trigger Property="Orientation" Value="Horizontal">
+        <Setter Property="Width" Value="Auto"/>
+        <Setter Property="Height" Value="11"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="PageScroll" TargetType="ScrollViewer">
+    <!-- Leave a full 5 DIP resize strip, including at fractional display scales. -->
+    <Setter Property="Margin" Value="0,0,6,0"/>
+    <Setter Property="Padding" Value="16,0,10,0"/>
+    <Style.Triggers>
+      <Trigger Property="ComputedVerticalScrollBarVisibility" Value="Visible">
+        <Setter Property="Padding" Value="16,0,0,0"/>
+      </Trigger>
+    </Style.Triggers>
   </Style>
   <Style TargetType="ContextMenu">
     <Setter Property="FontFamily" Value="{StaticResource Interface}"/>

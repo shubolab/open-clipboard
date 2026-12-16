@@ -41,6 +41,8 @@ public partial class SettingsPage
             {
                 Style = (Style)FindResource("Flat"), Content = row, ToolTip = full + "  Ctrl+" + (i + 1)
             };
+            button.ToolTipOpening += (_, e) => e.Handled = !button.IsMouseOver;
+            AutomationProperties.SetAcceleratorKey(button, "Ctrl+" + (i + 1));
             AutomationProperties.SetName(button, full);
             AutomationProperties.SetAutomationId(button, "Section" + section);
             button.Click += (_, _) => SelectSection(section);
@@ -49,7 +51,11 @@ public partial class SettingsPage
         SizeChanged += (_, _) => ArrangeSectionButtons(ActualWidth >= 650);
         ArrangeSectionButtons(false);
         SelectSection(position.Current);
-        Loaded += (_, _) => Scroll.ScrollToVerticalOffset(position.Offsets[(int)position.Current]);
+        Loaded += (_, _) =>
+        {
+            Sections.Children[(int)position.Current].Focus();
+            Scroll.ScrollToVerticalOffset(position.Offsets[(int)position.Current]);
+        };
     }
 
     private void ArrangeSectionButtons(bool sidebar)
@@ -105,10 +111,19 @@ public partial class SettingsPage
     {
         if (HandleCustomInput(key, mods)) return true;
         bool ctrl = mods == ModifierKeys.Control;
+        if (!CustomValue.IsKeyboardFocused && !Days.IsKeyboardFocused)
+        {
+            if (ctrl && key == Key.Home) { Scroll.ScrollToTop(); return true; }
+            if (ctrl && key == Key.End) { Scroll.ScrollToBottom(); return true; }
+            if (mods == ModifierKeys.None && key == Key.PageUp) { Scroll.PageUp(); return true; }
+            if (mods == ModifierKeys.None && key == Key.PageDown) { Scroll.PageDown(); return true; }
+        }
         int index = (int)position.Current;
         if (key == Key.Tab && (ctrl || mods == (ModifierKeys.Control | ModifierKeys.Shift)))
             index += ctrl ? 1 : -1;
         else if (ctrl && key is >= Key.D1 and <= Key.D4) index = key - Key.D1;
+        else if (Sections.IsKeyboardFocusWithin && mods == ModifierKeys.None && key is Key.Home or Key.End)
+            index = key == Key.Home ? 0 : labels.Length - 1;
         else if (Sections.IsKeyboardFocusWithin && mods == ModifierKeys.None &&
             (wide == true ? key is Key.Up or Key.Down : key is Key.Left or Key.Right))
             index += key is Key.Up or Key.Left ? -1 : 1;

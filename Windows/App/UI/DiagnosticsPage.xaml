@@ -4,7 +4,7 @@
              xmlns:ui="clr-namespace:OpenClipboard.UI" Foreground="{DynamicResource Ink}">
   <Grid Margin="0,0,0,14">
     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0,9,0">
+    <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Style="{StaticResource PageScroll}">
       <StackPanel>
         <DockPanel Margin="2,0,2,12">
           <ui:Symbol Kind="Shield" Width="18" Height="18" Foreground="{DynamicResource Accent}" Margin="0,2,9,0" VerticalAlignment="Top"/>

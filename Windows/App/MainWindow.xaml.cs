@@ -44,7 +44,7 @@ public partial class MainWindow : Window
     private Desktop.Destination? target;
     private bool followTarget, handingOff;
     private long? mouseDownId;
-    private bool exiting, writing, loading, menuOpen, transient;
+    private bool exiting, writing, loading, menuOpen, transient, composingSearch;
     private bool inEditor => Page.Content is DetailPage { Editing: true } or TitlePage or GroupEditor or ExclusionEditor or QuickRulePage;
     private CancellationTokenSource? pending;
     private CancellationTokenSource? searchToken;
@@ -96,7 +96,16 @@ public partial class MainWindow : Window
             CancelSelection();
         };
         Search.PreviewMouseLeftButtonDown += (_, _) => { CancelSelection(); pending?.Cancel(); };
-        TextCompositionManager.AddPreviewTextInputStartHandler(Search, (_, _) => { Targets.Cancel(this); CancelSelection(); pending?.Cancel(); });
+        TextCompositionManager.AddPreviewTextInputStartHandler(Search, (_, _) =>
+        {
+            composingSearch = true;
+            Targets.Cancel(this);
+            CancelSelection();
+            pending?.Cancel();
+        });
+        Search.AddHandler(TextCompositionManager.TextInputEvent,
+            new TextCompositionEventHandler((_, _) => composingSearch = false), true);
+        Search.LostKeyboardFocus += (_, _) => composingSearch = false;
         Brand.Source = Examples.Art("Brand");
         Illustration.Source = Examples.Art("Welcome");
         BuildTabs();
@@ -210,6 +219,7 @@ public partial class MainWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         handle = new WindowInteropHelper(this).EnsureHandle();
         desktop = new Desktop(handle);
+        desktop.SettingsKey += SettingsFromKeyboard;
         desktop.Resized += SaveWindowSize;
         desktop.Moved += SaveWindowOrigin;
         desktop.Changed += sequence => Capture(sequence, false);

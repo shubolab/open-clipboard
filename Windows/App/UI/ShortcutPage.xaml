@@ -9,7 +9,7 @@
         <Button x:Name="PanelTab" Style="{StaticResource Flat}" Content="候选面板" Click="TabClicked"/>
       </UniformGrid>
     </Border>
-    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0,9,0" Margin="0,1,0,8">
+    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Style="{StaticResource PageScroll}" Margin="0,1,6,8">
       <StackPanel>
       <StackPanel x:Name="GlobalSection">
       <DockPanel>

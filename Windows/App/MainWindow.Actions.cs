@@ -539,6 +539,14 @@ public partial class MainWindow
         if (!PasteKeys.Number(Keyboard.Modifiers, out _)) List.Tag = null;
     }
 
+    private bool SettingsFromKeyboard(bool repeat)
+    {
+        if (!IsActive || !IsVisible || !IsEnabled || !IsKeyboardFocusWithin || exiting || choosingFile || menuOpen ||
+            Page.Content != null || TransferHost.Content != null || composingSearch) return false;
+        if (!repeat) Settings();
+        return true;
+    }
+
     private void OnKey(object sender, KeyEventArgs e)
     {
         if (e.Key is Key.ImeProcessed or Key.DeadCharProcessed || menuOpen) return;
@@ -665,7 +673,7 @@ public partial class MainWindow
         else if (ctrl && key == Key.OemQuestion) { if (!e.IsRepeat) ToggleFooter(); }
         else if (ctrl && key == Key.F || bare && key == Key.OemQuestion && !Search.IsFocused)
         { CancelSelection(); pending?.Cancel(); Search.Focus(); Search.SelectAll(); }
-        else if (ctrl && key == Key.OemComma) Settings();
+        else if (ctrl && key == Key.OemComma) { e.Handled = SettingsFromKeyboard(e.IsRepeat); return; }
         else if (ctrl && key == Key.N) { if (!e.IsRepeat) EditText(null); }
         else if (ctrl && key == Key.D) { if (!e.IsRepeat) ShowDatabase(ActiveGroup.Key); }
         else if (ctrlShift && key == Key.I) { if (!e.IsRepeat) ShowInspector(); }

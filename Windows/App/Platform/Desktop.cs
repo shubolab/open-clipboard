@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Input;
 using System.Windows.Interop;
 using OpenClipboard.Core;
 
@@ -22,6 +23,7 @@ internal sealed class Desktop : IDisposable
     public event Action<IntPtr>? Activating;
     public event Action? Resized;
     public event Action? Moved;
+    internal event Func<bool, bool>? SettingsKey;
     private bool resizing, moving;
 
     public Desktop(IntPtr window)
@@ -32,9 +34,22 @@ internal sealed class Desktop : IDisposable
         source = HwndSource.FromHwnd(window);
         source.AddHook(Message);
         if (!AddClipboardFormatListener(window)) throw new Win32Exception();
+        ComponentDispatcher.ThreadFilterMessage += FilterSettings;
         int preference = 2;
         try { DwmSetWindowAttribute(handle, 33, ref preference, sizeof(int)); }
         catch (DllNotFoundException) { }
+    }
+
+    // A Chinese input method may translate comma before WPF routes PreviewKeyDown.
+    // Check just the literal shortcut on our own HWND. Never reinterpret an IME
+    // message, a composed character or input intended for an editor or another app.
+    private void FilterSettings(ref MSG msg, ref bool handled)
+    {
+        const int keyDown = 0x0100, comma = 0xBC;
+        if (handled || msg.hwnd != handle || msg.message != keyDown || msg.wParam != (IntPtr)comma ||
+            System.Windows.Input.Keyboard.Modifiers != ModifierKeys.Control) return;
+        bool repeat = (msg.lParam.ToInt64() & (1L << 30)) != 0;
+        if (SettingsKey?.Invoke(repeat) == true) handled = true;
     }
 
     private IntPtr Message(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -73,6 +88,7 @@ internal sealed class Desktop : IDisposable
 
     public void Dispose()
     {
+        ComponentDispatcher.ThreadFilterMessage -= FilterSettings;
         Bindings.Dispose();
         RemoveClipboardFormatListener(handle);
         source.RemoveHook(Message);

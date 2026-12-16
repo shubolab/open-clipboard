@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using OpenClipboard.Core;
 using OpenClipboard.UI;
@@ -53,9 +54,40 @@ internal static partial class Program
         panel.Width = 366;
         panel.Height = 418;
         Pump();
-        page.Scroll.ScrollToEnd();
+        Check(page.HandleKey(Key.PageDown, ModifierKeys.None), "page down from the settings navigation");
+        Pump();
+        Check(page.Scroll.VerticalOffset > 0 && page.Data.IsVisible, "page down scrolls the active category");
+        Check(page.HandleKey(Key.PageUp, ModifierKeys.None), "page up from the settings navigation");
+        Pump();
+        Check(page.Scroll.VerticalOffset < 1, "page up returns to top");
+        Check(page.HandleKey(Key.End, ModifierKeys.Control), "jump to end of settings category");
         Pump();
         double offset = page.Scroll.VerticalOffset;
+        Check(Math.Abs(page.Scroll.ScrollableHeight - offset) < 1, "Ctrl+End reaches the last setting");
+        var horizontal = new ScrollBar
+        {
+            Style = (Style)page.FindResource(typeof(ScrollBar)),
+            Orientation = Orientation.Horizontal, Minimum = 0, Maximum = 180, Value = 30, ViewportSize = 72
+        };
+        horizontal.ApplyTemplate();
+        horizontal.Measure(new Size(220, 12));
+        horizontal.Arrange(new Rect(0, 0, 220, 12));
+        var slider = (Track)horizontal.Template.FindName("PART_Track", horizontal);
+        Check(slider.Orientation == Orientation.Horizontal && !slider.IsDirectionReversed &&
+            slider.Thumb.ActualWidth > 30 && slider.Thumb.ActualHeight <= 12 &&
+            slider.IncreaseRepeatButton.Command == ScrollBar.PageRightCommand &&
+            slider.DecreaseRepeatButton.Command == ScrollBar.PageLeftCommand,
+            "horizontal scrollbars use horizontal geometry and left/right commands");
+        var vertical = (ScrollBar)page.Scroll.Template.FindName("PART_VerticalScrollBar", page.Scroll);
+        var track = (Track)vertical.Template.FindName("PART_Track", vertical);
+        var corner = track.Thumb.TranslatePoint(new Point(track.Thumb.ActualWidth, 0), panel.Surface);
+        Check(track.Thumb.ActualWidth >= 10 && corner.X <= panel.Surface.ActualWidth - 5,
+            $"the entire draggable thumb is clear of the window resize border {track.Thumb.ActualWidth}, {corner.X} of {panel.Surface.ActualWidth}, scroll {page.Scroll.ActualWidth}, vertical {vertical.ActualWidth}");
+        page.HandleKey(Key.Home, ModifierKeys.Control);
+        Pump();
+        Check(page.Scroll.VerticalOffset == 0, "Ctrl+Home returns to the top of the same category");
+        page.HandleKey(Key.End, ModifierKeys.Control);
+        Pump();
         Check(offset > 40, "data section scrolls at minimum size");
         Check(page.HandleKey(Key.Tab, ModifierKeys.Control | ModifierKeys.Shift), "settings previous section");
         Pump();

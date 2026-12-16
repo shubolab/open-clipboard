@@ -164,7 +164,7 @@
                         <ScrollBar x:Name="PART_VerticalScrollBar" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
                                    Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}"
                                    Value="{Binding VerticalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"
-                                   Orientation="Vertical" Width="6" HorizontalAlignment="Right" Margin="0,0,4,6"/>
+                                   Orientation="Vertical" Width="10" HorizontalAlignment="Right" Margin="0,0,6,6"/>
                       </Grid>
                     </ControlTemplate>
                   </ScrollViewer.Template>
