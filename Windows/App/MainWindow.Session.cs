@@ -31,12 +31,15 @@ public partial class MainWindow
         prior = new ViewState(filter, Search.Text, ids, loading ? 0 : Scroller?.VerticalOffset ?? 0, revision, lead < anchor);
     }
 
+    private ViewState? ResumableView =>
+        preferences.Resume == ResumeMode.Reset ||
+        preferences.Resume == ResumeMode.UnlessCopied && prior?.Revision != revision ? null : prior;
+
     private void Reopen()
     {
-        var saved = prior;
+        var saved = ResumableView;
         prior = null;
-        if (saved == null || preferences.Resume == ResumeMode.Reset ||
-            preferences.Resume == ResumeMode.UnlessCopied && saved.Revision != revision)
+        if (saved == null)
         {
             ResetView();
             return;
@@ -44,7 +47,7 @@ public partial class MainWindow
         restoring = true;
         try
         {
-            filter = saved.Section;
+            filter = groups.Any(g => g.Key == saved.Section) ? saved.Section : groups[0].Key;
             Search.Text = saved.Search;
         }
         finally { restoring = false; }

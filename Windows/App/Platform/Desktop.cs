@@ -109,10 +109,13 @@ internal sealed class Desktop : IDisposable
         public bool Available => thread != 0 && process != 0 && IsTarget(Handle, IntPtr.Zero) &&
             SystemClipboard.GetWindowThreadProcessId(Handle, out uint pid) == thread && pid == process;
 
-        public Task<bool> Deliver(IntPtr panel, uint sequence, bool automatic, CancellationToken token) =>
-            PasteDelivery.Complete(new Events(this, panel, sequence), automatic, token);
+        internal bool StillFocused => Foreground == Handle && Available &&
+            (control == IntPtr.Zero || FocusedControl(thread) == control);
 
-        private sealed class Events(Destination target, IntPtr panel, uint sequence) : IPasteEvents
+        public Task<bool> Deliver(IntPtr panel, uint sequence, bool automatic, CancellationToken token, bool direct = false) =>
+            PasteDelivery.Complete(new Events(this, panel, sequence, direct), automatic, token);
+
+        private sealed class Events(Destination target, IntPtr panel, uint sequence, bool direct) : IPasteEvents
         {
             public bool IsCurrent => target.Available && SystemClipboard.OwnedBy(panel) && SystemClipboard.Sequence == sequence;
             public PasteFocus Focus
@@ -121,7 +124,7 @@ internal sealed class Desktop : IDisposable
                 {
                     IntPtr current = Foreground;
                     if (current == IntPtr.Zero) return PasteFocus.None;
-                    if (current == panel) return PasteFocus.Panel;
+                    if (current == panel) return direct ? PasteFocus.Other : PasteFocus.Panel;
                     return current == target.Handle ? PasteFocus.Destination : PasteFocus.Other;
                 }
             }
@@ -133,7 +136,8 @@ internal sealed class Desktop : IDisposable
             public bool Send()
             {
                 var keys = new[] { Key(0x11), Key(0x56), Key(0x56, true), Key(0x11, true) };
-                return SendInput((uint)keys.Length, keys, Marshal.SizeOf(typeof(Input))) == keys.Length;
+                return IsCurrent && target.StillFocused &&
+                    SendInput((uint)keys.Length, keys, Marshal.SizeOf(typeof(Input))) == keys.Length;
             }
         }
     }

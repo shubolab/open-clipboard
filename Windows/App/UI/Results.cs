@@ -62,14 +62,19 @@ internal static class Results
     public static Row[] Find(IEnumerable<Clip> items, ClipGroup group, string query, DateTime now, CancellationToken token = default)
     {
         var terms = Terms(query);
+        return Query(items, group, terms, now, token).Select(c => new Row(c, terms, now)).ToArray();
+    }
+
+    internal static IEnumerable<Clip> Query(IEnumerable<Clip> items, ClipGroup group, string[] terms,
+        DateTime now, CancellationToken token)
+    {
         var matches = items.Where(c =>
         {
             token.ThrowIfCancellationRequested();
             if (group.Key == Filter.All && terms.Length == 0 && c.Hidden) return false;
             return group.Matches(c, now) && Matches(c, terms);
         });
-        if (terms.Length == 0) matches = group.Arrange(matches);
-        return matches.Select(c => new Row(c, terms, now)).ToArray();
+        return terms.Length == 0 ? group.Arrange(matches) : matches;
     }
 }
 

@@ -336,6 +336,56 @@ internal static partial class Program
         }
     }
 
+    private static void CheckQuickPaste(MainWindow panel, History history, SerialWorker io, IntPtr source, Entry formatted)
+    {
+        void Wait(System.Threading.Tasks.Task task) =>
+            WaitFor(() => task.IsCompleted && !task.IsFaulted, "quick paste finished");
+        void Follow(bool on)
+        {
+            var settings = history.Settings.Clone();
+            settings.QuickFromView = on;
+            Wait(panel.SavePreferences(settings));
+        }
+        panel.Search.Text = "second note";
+        Pump();
+        uint before = SystemClipboard.Sequence;
+        Wait(panel.QuickPaste());
+        Check(SystemClipboard.Sequence != before && Clipboard.GetText() == formatted.Item.Text &&
+            !Clipboard.ContainsData(DataFormats.Html) && panel.IsVisible && panel.Search.Text == "second note",
+            "latest rich text wins even with different results, without dismissing standalone");
+        Follow(true);
+        Wait(panel.QuickPaste());
+        Check(Clipboard.GetText() == "second note", "first item in search view");
+        panel.Search.Text = "unmatched__";
+        before = SystemClipboard.Sequence;
+        Wait(panel.QuickPaste());
+        Check(before == SystemClipboard.Sequence, "empty view leaves clipboard alone");
+        panel.Search.Text = "text from Chrome";
+        var scan = panel.QuickPaste();
+        panel.Search.Text = "manual";
+        Wait(scan);
+        Check(before == SystemClipboard.Sequence, "edit cancelled pending quick paste");
+        scan = panel.QuickPaste();
+        SystemClipboard.Write(source, formatted, SystemClipboard.Sequence);
+        Wait(scan);
+        Check(Clipboard.ContainsData(DataFormats.Html), "external copy cancelled pending quick paste");
+        WaitFor(() => history.Items[0].HasFormatting, "queued external write complete");
+        panel.Search.Text = "second note";
+        panel.Close();
+        Check(!panel.IsVisible && panel.QuickQuery() == ("All", "second note"), "hidden view remembers search for quick paste");
+        SystemClipboard.Write(source, Text("second note"), SystemClipboard.Sequence);
+        WaitFor(() => panel.QuickQuery() == ("All", ""), "new external copy resets view before quick paste");
+        panel.Open();
+        Pump();
+        Follow(false);
+        SystemClipboard.Write(source, formatted, SystemClipboard.Sequence);
+        Wait(panel.QuickPaste());
+        io.Run(() => true).Wait();
+        Pump();
+        Check(Clipboard.GetText() == formatted.Item.Text && !Clipboard.ContainsData(DataFormats.Html),
+            "immediate shortcut waits for capture notification and selects fresh text");
+    }
+
     private static void CheckFormatActions(MainWindow panel, History history, SerialWorker io)
     {
         var formatted = Entry.FromText("text from Chrome", "chrome", FormattedHtml("<b>text from Chrome</b>"), null);
@@ -355,6 +405,7 @@ internal static partial class Program
                 Check(before != SystemClipboard.Sequence && Clipboard.GetText() == formatted.Item.Text &&
                     Clipboard.ContainsData(DataFormats.Html) == rich, "selected " + command + ", formatted=" + rich);
             }
+            CheckQuickPaste(panel, history, io, source, formatted);
             Pick("CopyPlain", false);
             Pick("Copy", true);
             panel.Settings();

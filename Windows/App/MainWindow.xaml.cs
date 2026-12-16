@@ -216,6 +216,7 @@ public partial class MainWindow : Window
         switch (action)
         {
             case GlobalAction.History: Toggle(true); break;
+            case GlobalAction.Plain: _ = QuickPaste(); break;
             case GlobalAction.Pause: TogglePause(); break;
             case GlobalAction.Pointer: Open(true, forcePointer: true); break;
         }

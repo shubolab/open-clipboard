@@ -63,7 +63,8 @@ public partial class MainWindow
             return;
         }
         var options = preferences.Clone();
-        ++reading;
+        if (++reading == 1) captureIdle = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!manual) ignoredSequence = sequence;
         CancelSelection();
         try
         {
@@ -80,6 +81,7 @@ public partial class MainWindow
                 if (manual) Notice("当前内容不可记录、已保存或被隐私规则排除。");
                 return;
             }
+            if (ignoredSequence == sequence) ignoredSequence = null;
             items = snapshot;
             database?.Update(items, groups);
             ++revision;
@@ -92,32 +94,42 @@ public partial class MainWindow
         }
         finally
         {
-            --reading;
+            if (--reading == 0)
+            {
+                captureIdle?.TrySetResult(true);
+                captureIdle = null;
+            }
             UpdatePreviewNavigation();
             ResumeSelection();
         }
     }
 
-    private async void Confirm(Row row, bool copyOnly = false, bool? asText = null, OutputFormat? format = null, long[]? ids = null)
+    private void Confirm(Row row, bool copyOnly = false, bool? asText = null, OutputFormat? format = null, long[]? ids = null)
     {
         if (writing || loading || exiting) return;
-        ids ??= SelectionFor(row);
+        _ = WriteSelection(ids ?? SelectionFor(row), SystemClipboard.Sequence, copyOnly ? null : target,
+            copyOnly, row.Clip.HasFormatting && (asText ?? preferences.PlainText), format);
+    }
+
+    private async Task WriteSelection(long[] ids, uint sequence, Desktop.Destination? destination,
+        bool copyOnly, bool plain, OutputFormat? format = null, bool direct = false,
+        Func<bool>? interrupted = null, Clip[]? expected = null)
+    {
         pending?.Cancel();
         var cancellation = pending = new CancellationTokenSource();
         var token = cancellation.Token;
-        uint sequence = SystemClipboard.Sequence;
-        var destination = copyOnly ? null : target;
         bool automatic = preferences.AutoPaste;
-        bool plain = row.Clip.HasFormatting && (asText ?? preferences.PlainText);
+        bool Cancelled() => token.IsCancellationRequested || interrupted?.Invoke() == true;
         bool wrote = false, pasted = false;
         writing = true;
         try
         {
             var result = await worker.Run(() =>
             {
+                if (expected != null && !expected.SequenceEqual(history.Items)) throw new OperationCanceledException();
                 var written = format is OutputFormat output
-                    ? SystemClipboard.WriteText(handle, history.ConvertSelection(ids, output, token), sequence, () => token.IsCancellationRequested)
-                    : SystemClipboard.Write(handle, history.GetSelection(ids), sequence, plain, () => token.IsCancellationRequested);
+                    ? SystemClipboard.WriteText(handle, history.ConvertSelection(ids, output, token), sequence, Cancelled)
+                    : SystemClipboard.Write(handle, history.GetSelection(ids), sequence, plain, Cancelled);
                 wrote = true;
                 history.Used(ids);
                 return (written, history.Items);
@@ -130,9 +142,9 @@ public partial class MainWindow
             {
                 // Hand off while the panel still has permission to return focus.
                 // Detach only for our own Hide. Reopening cancels pending input.
-                handingOff = true;
-                var delivery = destination?.Deliver(handle, result.written, automatic, token);
-                if (!Topmost)
+                handingOff = !direct;
+                var delivery = destination?.Deliver(handle, result.written, automatic, token, direct);
+                if (!direct && !Topmost)
                 {
                     pending = null;
                     Dismiss(ids);
@@ -141,10 +153,10 @@ public partial class MainWindow
                 bool delivered = delivery != null && await delivery;
                 pasted = automatic && delivered;
                 if (exiting || token.IsCancellationRequested) return;
-                if (Topmost)
+                if (Topmost || direct)
                 {
                     writing = false;
-                    Refresh(ids[0], ids);
+                    if (IsVisible) Refresh(ids[0], ids);
                     UpdateStatus();
                     if (!automatic) Notice("已复制");
                 }
@@ -155,7 +167,7 @@ public partial class MainWindow
             else
             {
                 writing = false;
-                Refresh(ids[0], ids);
+                if (IsVisible) Refresh(ids[0], ids);
                 Notice(format is OutputFormat style ? "已复制 · " + TextOutput.Label(style) :
                     ids.Length > 1 ? $"已复制 {ids.Length} 条" : plain ? "已复制纯文本" : "已复制");
             }
@@ -202,7 +214,7 @@ public partial class MainWindow
         if (await SavePreferences(next)) Notice(preferences.Paused ? "已暂停记录" : "已继续记录");
     }
 
-    private async Task<bool> SavePreferences(Preferences next)
+    internal async Task<bool> SavePreferences(Preferences next)
     {
         var old = preferences;
         foreach (var action in HotKeys.Actions)
