@@ -464,6 +464,7 @@ internal static partial class Program
         Check(Results.Find([longText.Item], Filter.Text, "cafe42", DateTime.Now).Single().Caption.Contains("Café"), "match snippet");
         Check(Results.Find(history.Items, Filter.Pinned, "记事本", DateTime.Now).Length == 1, "pin and app search");
         Check(Results.Find(history.Items, Filter.Link, "github Edge", DateTime.Now).Length == 1, "multi-term search");
+        CheckSourceIcons(worker, screenshots);
         CheckDemoLogin(worker);
         CheckQuickRules(worker, screenshots);
         CheckCapacityPanel(worker, screenshots);

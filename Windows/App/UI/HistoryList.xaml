@@ -31,7 +31,13 @@
               </Grid.ColumnDefinitions>
               <Border x:Name="Tile" Width="40" Height="40" CornerRadius="11" Margin="0,0,13,0"
                       Background="{DynamicResource TextTile}" VerticalAlignment="Center">
-                <ui:Symbol x:Name="Mark" Width="21" Height="21" Kind="{Binding Type}" Foreground="{DynamicResource TextIcon}"/>
+                <Grid>
+                  <ui:Symbol x:Name="Mark" Width="21" Height="21" Kind="{Binding Type}" Foreground="{DynamicResource TextIcon}"/>
+                  <Border x:Name="SourceMark" Width="28" Height="28" Visibility="Collapsed"
+                          IsHitTestVisible="False" SnapsToDevicePixels="True" CornerRadius="6">
+                    <Image Source="{Binding Icon.Image}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                  </Border>
+                </Grid>
               </Border>
               <Grid Grid.Column="1">
                 <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="20"/></Grid.RowDefinitions>
@@ -66,7 +72,21 @@
             </Border>
           </Grid>
           <ControlTemplate.Triggers>
+            <DataTrigger Binding="{Binding Icon.Available}" Value="True">
+              <Setter TargetName="Mark" Property="Visibility" Value="Collapsed"/>
+              <Setter TargetName="SourceMark" Property="Visibility" Value="Visible"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding PreviewTile}" Value="True">
+              <Setter TargetName="SourceMark" Property="Width" Value="20"/>
+              <Setter TargetName="SourceMark" Property="Height" Value="20"/>
+              <Setter TargetName="SourceMark" Property="Padding" Value="2"/>
+              <Setter TargetName="SourceMark" Property="HorizontalAlignment" Value="Right"/>
+              <Setter TargetName="SourceMark" Property="VerticalAlignment" Value="Bottom"/>
+              <Setter TargetName="SourceMark" Property="Margin" Value="0,0,-3,-3"/>
+              <Setter TargetName="SourceMark" Property="Background" Value="{DynamicResource Card}"/>
+            </DataTrigger>
             <Trigger Property="Tag" Value="Compact">
+              <Setter TargetName="SourceMark" Property="Visibility" Value="Collapsed"/>
               <Setter TargetName="CardRoot" Property="Height" Value="58"/>
               <Setter TargetName="Body" Property="Margin" Value="12,7,12,6"/>
               <Setter TargetName="Caption" Property="TextWrapping" Value="NoWrap"/>

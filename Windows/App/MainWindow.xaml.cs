@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private Preferences preferences;
     internal bool LoadWebPages => preferences.LoadWebPages;
     internal bool NotificationsUnavailable => desktop?.Watch.Registered == false;
+    private readonly SourceIcons sourceIcons;
     private Clip[] items;
     private string filter = Filter.All;
     private ClipGroup[] groups;
@@ -60,10 +61,12 @@ public partial class MainWindow : Window
 
     internal TargetOpener Targets { get; }
 
-    internal MainWindow(History history, SerialWorker worker, TargetOpener? targets = null, ILoginStartup? login = null)
+    internal MainWindow(History history, SerialWorker worker, TargetOpener? targets = null, ILoginStartup? login = null,
+        SourceIcons? icons = null)
     {
         Targets = targets ?? new TargetOpener();
         this.history = history;
+        sourceIcons = icons ?? new SourceIcons();
         this.login = history.IsDemo ? null : login;
         loginState = new(history.IsDemo ? LoginStatus.Demo : login == null ? LoginStatus.Portable : LoginStatus.Loading);
         this.worker = worker;
@@ -554,6 +557,7 @@ public partial class MainWindow : Window
         if (holdViewport) resumeOffset = OffsetAfterCopy(rows);
         List.IsHitTestVisible = Empty.IsHitTestVisible = true;
         ClearNumbers();
+        sourceIcons.Attach(rows);
         List.ItemsSource = rows.Length > 256 ? new IndexedRows<Row>(rows) : rows;
         if (holdViewport && confirmed is { Length: 0 })
         {

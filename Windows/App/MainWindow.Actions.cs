@@ -88,13 +88,14 @@ public partial class MainWindow
         {
             bool online = !manual && preferences.FetchLinkTitles;
             bool sound = preferences.PlayCaptureSound;
-            var (snapshot, count, reason, skipped, link) = await worker.Run(() =>
+            var (snapshot, count, reason, skipped, link, source, pid) = await worker.Run(() =>
             {
-                var capture = SystemClipboard.Read(sequence, history.Settings, handle, captureFiles: true);
+                var capture = SystemClipboard.Read(sequence, history.Settings, handle, out uint sourcePid, captureFiles: true);
                 var accepted = history.Accept(capture, countHit: !manual);
                 var candidate = online && history.Settings.FetchLinkTitles && accepted.Length == 1 && accepted[0].Kind == Kind.Link
                     ? accepted[0] : null;
-                return (accepted.Length == 0 ? null : history.Items, accepted.Length, capture.Reason, capture.Skipped, candidate);
+                return (accepted.Length == 0 ? null : history.Items, accepted.Length, capture.Reason, capture.Skipped, candidate,
+                    accepted.Length == 0 ? "" : accepted[0].Source, sourcePid);
             });
             if (exiting) return;
             diagnostics.Capture(true);
@@ -106,6 +107,7 @@ public partial class MainWindow
             }
             if (ignoredSequence == sequence) ignoredSequence = null;
             if (sound && preferences.PlayCaptureSound && !preferences.Paused) _ = Feedback.Play(preferences.Tone);
+            _ = sourceIcons.Observe(source, pid);
             if (link != null) LookupTitle(link);
             ApplySnapshot(snapshot, groups);
             ++revision;

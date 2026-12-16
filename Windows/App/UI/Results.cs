@@ -115,6 +115,8 @@ internal sealed class Row : INotifyPropertyChanged
     public TargetList? Targets => Clip.Kind is Kind.Files or Kind.Link ? targets ??= new TargetList(Clip, Terms) : null;
     public string[] Terms { get; }
     public string Type => Clip.Kind.ToString();
+    public bool PreviewTile => Clip.Kind is Kind.Color or Kind.Image;
+    public SourceBadge Icon { get; internal set; } = SourceBadge.Empty;
     public string Meta => meta ??= Describe();
     public string CardInfo => Clip.Kind != Kind.Files ? Meta : Describe(fileCard: true);
     public string TileInfo => Clip.Title.Length > 0 && Clip.Kind is Kind.Color or Kind.Image ? Clip.Title : CardInfo;

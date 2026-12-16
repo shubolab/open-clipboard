@@ -28,8 +28,12 @@ internal static partial class SystemClipboard
     public static uint Sequence => GetClipboardSequenceNumber();
     public static bool OwnedBy(IntPtr handle) => handle != IntPtr.Zero && GetClipboardOwner() == handle;
 
-    public static CaptureResult Read(uint sequence, Preferences preferences, IntPtr ownWindow, bool captureFiles = false)
+    public static CaptureResult Read(uint sequence, Preferences preferences, IntPtr ownWindow, bool captureFiles = false) =>
+        Read(sequence, preferences, ownWindow, out _, captureFiles);
+
+    internal static CaptureResult Read(uint sequence, Preferences preferences, IntPtr ownWindow, out uint sourcePid, bool captureFiles)
     {
+        sourcePid = 0;
         if (preferences.Paused) return new("记录已暂停", []);
         CaptureInput input;
         byte[]? fileList = null;
@@ -48,7 +52,7 @@ internal static partial class SystemClipboard
             }
             IntPtr owner = GetClipboardOwner();
             if (ownWindow != IntPtr.Zero && owner == ownWindow) return new("由本应用写入", []);
-            string process = ProcessName(owner);
+            string process = ProcessName(owner, out sourcePid);
             if (preferences.IsExcluded(process))
                 return new(process == "" ? "无法确认来源应用" : "已排除来源应用", []);
             input = new CaptureInput(process, FormatNames());
@@ -58,7 +62,7 @@ internal static partial class SystemClipboard
                 fileList = ReadFileList();
                 if (captureFiles && preferences.FileImages && preferences.Images &&
                     process.Equals("explorer", StringComparison.OrdinalIgnoreCase))
-                    GetWindowThreadProcessId(owner, out explorer);
+                    explorer = sourcePid;
             }
             else
             {
@@ -161,10 +165,13 @@ internal static partial class SystemClipboard
         catch (Exception error) when (error is InvalidDataException or Win32Exception) { return null; }
     }
 
-    public static string ProcessName(IntPtr window)
+    public static string ProcessName(IntPtr window) => ProcessName(window, out _);
+
+    private static string ProcessName(IntPtr window, out uint pid)
     {
+        pid = 0;
         if (window == IntPtr.Zero) return "";
-        GetWindowThreadProcessId(window, out uint pid);
+        GetWindowThreadProcessId(window, out pid);
         if (pid == 0) return "";
         try
         {

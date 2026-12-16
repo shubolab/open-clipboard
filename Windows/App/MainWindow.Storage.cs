@@ -199,6 +199,7 @@ public partial class MainWindow
             sheet.Apply.SetResourceReference(Control.ForegroundProperty, "Danger");
             if (await Present(Workspace, TransferHost, sheet) is not string message || exiting) return;
             prior = null;
+            sourceIcons.Clear();
             ForgetSampleUndo();
             ForgetUndo();
             database?.Close();
