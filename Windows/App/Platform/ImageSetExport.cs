@@ -81,7 +81,7 @@ internal static class ImageSetExport
                 try { Directory.Delete(temp); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
-                    throw new InvalidOperationException(Words.TemporaryFolderError + Path.GetFileName(temp) + "。", error);
+                    throw new InvalidOperationException(string.Format(Words.TemporaryFolderError, Path.GetFileName(temp)), error);
                 }
             }
         }

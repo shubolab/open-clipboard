@@ -151,7 +151,7 @@ public partial class TextEditorWindow : Window
             bool dirty = Dirty;
             Modified.Visibility = dirty ? Visibility.Visible : Visibility.Collapsed;
             Hint.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            Status.Text = (rich ? Words.RichText : Words.PlainTextLabel) + string.Format(Words.TextLengthSuffix, text.Length) +
+            Status.Text = (rich ? Words.RichText : Words.PlainTextLabel) + "   ·   " + Words.CharacterCount(text.Length) +
                 (dirty ? Words.Unsaved : Words.EditorSaveKey);
             Commit.IsEnabled = !string.IsNullOrWhiteSpace(text);
             if (FindBar.IsVisible) CountMatches(text);

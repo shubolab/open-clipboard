@@ -125,7 +125,7 @@ public partial class RuleEditor : UserControl
         var menu = new ContextMenu { PlacementTarget = Suggestions, Placement = PlacementMode.Bottom };
         var current = field;
         var rows = current == RuleField.UniformType ? Types :
-            new[] { "1", "3", "7", "14", "30", "60", "90", "180", "365" }.Select(n => (Name: n + Words.DaySuffix, Value: n)).ToArray();
+            new[] { "1", "3", "7", "14", "30", "60", "90", "180", "365" }.Select(n => (Name: n == "1" ? Words.OneDay : n + Words.DaySuffix, Value: n)).ToArray();
         foreach (var (title, value) in rows)
         {
             var entry = new MenuItem { Header = title, IsChecked = Input.Text == value,

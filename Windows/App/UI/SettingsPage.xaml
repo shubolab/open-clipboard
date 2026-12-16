@@ -44,7 +44,7 @@
                 </Button>
                 <StackPanel VerticalAlignment="Center">
                   <TextBlock Text="{x:Static res:Words.DisplayLanguage}"/>
-                  <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.RestartForLanguage}" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="LanguageNote" Style="{StaticResource Small}" Text="{x:Static res:Words.RestartForLanguage}" TextWrapping="Wrap"/>
                 </StackPanel>
               </DockPanel>
               <CheckBox x:Name="AdaptRich" Style="{StaticResource Switch}" Click="SwitchChanged"

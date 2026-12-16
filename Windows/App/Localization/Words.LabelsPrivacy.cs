@@ -22,7 +22,7 @@ public static partial class Words
     public static string ContentRules => IsChinese ? "内容排除规则" : "Content rules";
     public static string EditRule => IsChinese ? "编辑规则" : "Edit rule";
     public static string EnableRule => IsChinese ? "启用这条规则" : "Enable this rule";
-    public static string EnterProcesses => IsChinese ? "输入进程名" : "Enter process names";
+    public static string EnterProcesses => IsChinese ? "输入进程名" : "By name…";
     public static string ExcludedApps => IsChinese ? "不记录这些应用" : "Excluded apps";
     public static string ExclusionConditions => IsChinese ? "排除条件" : "Exclusion conditions";
     public static string FilterExcluded => IsChinese ? "筛选排除列表…" : "Filter excluded apps…";

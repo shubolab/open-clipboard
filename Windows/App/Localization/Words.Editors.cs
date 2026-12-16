@@ -60,6 +60,8 @@ public static partial class Words
     public static string EditorSaveKey => IsChinese ? "   ·   Ctrl + S 保存" : "   ·   Ctrl + S Save";
     public static string EditRuleMenu => IsChinese ? "编辑规则…" : "Edit rule…";
     public static string Enable => IsChinese ? "启用" : "Enable";
+    public static string RuleOn => IsChinese ? "启用" : "Enabled";
+    public static string RuleOff => IsChinese ? "停用" : "Disabled";
     public static string EnterConditions => IsChinese ? "请填写已勾选的条件。" : "Enter values for checked conditions.";
     public static string ExcludeUnknown => IsChinese ? "  ·  也跳过无法确认来源的复制" : "  ·  Also skips unknown sources";
     public static string ExistingRuleTip => IsChinese
@@ -165,7 +167,6 @@ public static partial class Words
     public static string Sky => IsChinese ? "水蓝" : "Sky";
     public static string SuggestedClip => IsChinese ? "根据这条记录建议" : "Suggested for this clip";
     public static string SuggestedFile => IsChinese ? "根据第 {0} 个文件建议" : "Suggested for file {0}";
-    public static string TextLengthSuffix => IsChinese ? "   ·   {0:N0} 字符" : "   ·   {0:N0} chars";
     public static string Thick => IsChinese ? "粗" : "Thick";
     public static string Thin => IsChinese ? "细" : "Thin";
     public static string TooLongAfterPaste => IsChinese

@@ -20,9 +20,28 @@ internal sealed class ReleaseNotes(Version number, string[] changes)
     internal Version Number { get; } = number;
     internal string[] Changes { get; } = changes;
 
+    // Previous tags contain their original Chinese notes. Keep a separate
+    // index for their English highlights without rewriting published files.
+    private static Dictionary<Version, List<string>> EnglishHighlights()
+    {
+        var highlights = new Dictionary<Version, List<string>>();
+        using var stream = typeof(ReleaseNotes).Assembly.GetManifestResourceStream(Prefix + "English.md");
+        if (stream is null) return highlights;
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        List<string>? entry = null;
+        while (reader.ReadLine() is string line)
+        {
+            if (line.StartsWith("## ", StringComparison.Ordinal))
+                entry = Version.TryParse(line.Substring(3), out var v) ? highlights[v] = [] : null;
+            else if (line.StartsWith("- ", StringComparison.Ordinal)) entry?.Add(line.Substring(2).Trim());
+        }
+        return highlights;
+    }
+
     private static ReleaseNotes[] Read()
     {
         var assembly = typeof(ReleaseNotes).Assembly;
+        var legacy = Words.IsChinese ? null : EnglishHighlights();
         var notes = new List<ReleaseNotes>();
         foreach (var name in assembly.GetManifestResourceNames())
         {
@@ -31,12 +50,15 @@ internal sealed class ReleaseNotes(Version number, string[] changes)
             using var stream = assembly.GetManifestResourceStream(name);
             using var reader = new StreamReader(stream, Encoding.UTF8);
             var lines = new List<string>();
+            bool english = false;
             while (reader.ReadLine() is string line)
             {
-                if (!line.StartsWith("- ", StringComparison.Ordinal)) continue;
+                if (line.Trim() == "## English") { english = true; continue; }
+                if (english == Words.IsChinese || !line.StartsWith("- ", StringComparison.Ordinal)) continue;
                 string text = Regex.Replace(line.Substring(2), @"\[([^\]]+)\]\([^)]+\)", "$1");
                 lines.Add(text.Replace("**", "").Replace("\x60", "").Trim());
             }
+            if (lines.Count == 0 && legacy != null && legacy.TryGetValue(version, out var fallback)) lines = fallback;
             if (lines.Count > 0) notes.Add(new ReleaseNotes(version, lines.ToArray()));
         }
         return notes.OrderByDescending(item => item.Number).ToArray();

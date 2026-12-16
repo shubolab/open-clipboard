@@ -201,6 +201,7 @@ internal static partial class Program
             CheckDelivery();
             CheckDiagnostics(temp);
             RunIsolated("--languages", 40);
+            RunIsolated(args.Contains("--screenshots") ? "--panel --english --screenshots" : "--panel --english", 100);
             RunIsolated("--clipboard", 80);
             RunIsolated(args.Contains("--screenshots") ? "--panel --screenshots" : "--panel", 180);
             Console.WriteLine($"PASS core and integration ({checks} assertions)");

@@ -70,7 +70,6 @@ public static partial class Words
     public static string ClipboardRuleChanged => IsChinese ? "剪贴板或规则已更新，请重试" : "Clipboard or rules changed. Try again.";
     public static string ClipBudget => IsChinese ? "普通记录 {0:N0} 条 · 容量 {1}" : "Ungrouped {0:N0} · Storage {1}";
     public static string ClipCount => IsChinese ? "{0:N0} 条" : "{0:N0} total";
-    public static string ClipsSuffix => IsChinese ? " 条" : " clips";
     public static string ConfirmExport => IsChinese ? "确认导出" : "Export";
     public static string ConfirmImport => IsChinese ? "确认导入" : "Import";
     public static string ConfirmMerge => IsChinese ? "确认合并" : "Merge";

@@ -269,8 +269,8 @@ public static partial class Words
     public static string TargetChanged => IsChinese ? "目标或剪贴板已变化" : "Target or clipboard changed";
     public static string TargetTimeout => IsChinese ? "等待目标超时" : "Timed out waiting for the target";
     public static string TemporaryFolderError => IsChinese
-        ? "无法清理临时文件夹，请检查所选位置中的 "
-        : "Can't clean up the temporary folder. Check the selected location for ";
+        ? "无法清理临时文件夹，请检查所选位置中的 {0}。"
+        : "Can't clean up the temporary folder. Check the selected location for {0}.";
     public static string TemporaryWebError => IsChinese ? "无法创建临时预览。" : "Can't create a temporary preview.";
     public static string TenthSecond => IsChinese ? "0.1 秒" : "0.1 s";
     public static string TextEncodings => IsChinese

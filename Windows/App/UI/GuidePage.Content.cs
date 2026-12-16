@@ -52,7 +52,7 @@ public partial class GuidePage
         if (format.Switch != 0)
             Row(paste, Words.Temporary + format.Alternate, format.Name + " + Enter");
         if (settings.FormatKey != TextModifier.Shift) Row(paste, Words.GetPlain, "Shift + Enter");
-        if (format.CopyHint != "") Row(paste, Words.CopyOnly + format.Alternate, format.CopyHint.Replace("+", " + "));
+        if (format.CopyHint != "") Row(paste, format.Plain ? Words.CopyOriginal : Words.CopyPlain, format.CopyHint.Replace("+", " + "));
         Row(paste, format.Shared ? Words.QuickUses + format.Alternate : Words.NumberVisible, digits + " + 1–9" + Words.ListSeparator + "0");
         if (!format.Shared && format.Switch != 0)
             Row(paste, Words.QuickUses + format.Alternate, HotKeys.ModifierName(format.Digits | format.Switch) + Words.PlusDigit);

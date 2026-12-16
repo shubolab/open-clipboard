@@ -16,6 +16,7 @@ public partial class SettingsPage : UserControl
     private Preferences prefs;
     private readonly Func<Preferences, Task<bool>> save;
     private readonly MainWindow panel;
+    private readonly bool demo;
 
     private bool entered;
 
@@ -23,12 +24,19 @@ public partial class SettingsPage : UserControl
         SettingsPosition position, bool demo)
     {
         this.panel = panel;
+        this.demo = demo;
         this.save = save;
         this.position = position;
 
         prefs = current.Clone();
         InitializeComponent();
         InitializeNavigation(demo);
+        if (demo)
+        {
+            LanguageButton.IsEnabled = false;
+            LanguageButton.ToolTip = LanguageNote.Text = Words.DemoLanguage;
+            AutomationProperties.SetHelpText(LanguageButton, Words.DemoLanguage);
+        }
         Welcome.Click += (_, _) => panel.Guide(GuideSection.Welcome);
         Keys.Click += (_, _) => panel.Guide(GuideSection.Keys);
         Diagnostics.Click += (_, _) => panel.ShowDiagnostics();
@@ -121,7 +129,8 @@ public partial class SettingsPage : UserControl
         AgeNote.Text = prefs.Retention == 0 ? Words.KeepBySize
             : Words.Expiration;
         ResumeLabel.Text = ResumeChoices[(int)prefs.Resume];
-        LanguageLabel.Text = Languages[(int)prefs.Language];
+        LanguageLabel.Text = demo ? Languages[Words.IsChinese ? (int)UiLanguage.Chinese : (int)UiLanguage.English] :
+            Languages[(int)prefs.Language];
         AutomationProperties.SetItemStatus(LanguageButton, LanguageLabel.Text);
         Paste.IsChecked = prefs.AutoPaste;
         Promote.IsChecked = !prefs.KeepOrder;
@@ -256,8 +265,13 @@ public partial class SettingsPage : UserControl
     private void ChooseShortcut(object sender, RoutedEventArgs e) => panel.Shortcuts();
 
     private static readonly string[] Languages = [Words.UseSystem, "简体中文", "English"];
-    private void ChooseLanguage(object sender, RoutedEventArgs e) =>
-        ChooseEnum<UiLanguage>(LanguageButton, l => Languages[(int)l], choice => Change(p => p.Language = choice));
+    private void ChooseLanguage(object sender, RoutedEventArgs e)
+    {
+        if (!demo) LanguageMenu().IsOpen = true;
+    }
+
+    internal ContextMenu LanguageMenu() => Choices(LanguageButton,
+        (UiLanguage[])Enum.GetValues(typeof(UiLanguage)), l => Languages[(int)l], choice => Change(p => p.Language = choice));
 
     private void ChooseTone(object sender, RoutedEventArgs e) =>
         ChooseEnum<CaptureTone>(Tone, CaptureFeedback.Label, tone =>

@@ -460,7 +460,7 @@ public partial class DetailPage : UserControl
     {
         Hint.Visibility = Editing && Body.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Length.Text = targets is { Count: > 1 } ? Words.CopyGroup : targets is { Files: true } ? Words.Reference :
-            string.Format(Words.CharacterCount, (Editing ? Body.Text.Length : fullText.Length)) + (Editing ? Words.CtrlEnterSave : "");
+            Words.CharacterCount(Editing ? Body.Text.Length : fullText.Length) + (Editing ? Words.CtrlEnterSave : "");
         Commit.IsEnabled = !Editing || !string.IsNullOrWhiteSpace(Body.Text);
     }
 

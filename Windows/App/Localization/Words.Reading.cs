@@ -9,7 +9,7 @@ public static partial class Words
         : "Enable previews to browse the local files in this group";
     public static string BrowseImages => IsChinese ? "可用 ← → 查看其他图片" : "← → to view other images";
     public static string CannotShowFile => IsChinese ? "无法显示此文件的内容" : "Can't display this file";
-    public static string CharacterCount => IsChinese ? "{0:N0} 字符" : "{0:N0} chars";
+    internal static string CharacterCount(int n) => IsChinese ? $"{n:N0} 字符" : n == 1 ? "1 char" : $"{n:N0} chars";
     public static string ChooseFileToOpen => IsChinese ? "选择文件打开…" : "Choose file to open…";
     public static string ChooseLink => IsChinese ? "选择链接" : "Choose link";
     public static string CopiedChars => IsChinese ? "已复制 {0:N0} 字符" : "Characters copied · {0:N0}";

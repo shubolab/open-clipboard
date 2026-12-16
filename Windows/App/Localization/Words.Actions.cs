@@ -158,7 +158,6 @@ public static partial class Words
         : "Drag this selection within the panel. To drag out, select clips of the same type.";
     public static string LoginOff => IsChinese ? "已关闭登录启动" : "Startup disabled";
     public static string LoginOn => IsChinese ? "已添加登录启动项" : "Startup enabled";
-    public static string MembershipSummary => IsChinese ? "{0} 条记录已{1}「{2}」" : "{1} · “{2}” ({0})";
     public static string MissingClip => IsChinese ? "没有找到这条记录" : "Clip not found";
     public static string MissingClipHelp => IsChinese
         ? "请在原来的本机历史中打开，或检查记录是否已删除。"
@@ -170,7 +169,6 @@ public static partial class Words
     public static string MoveLeft => IsChinese ? "向左移动" : "Move left";
     public static string MoveRight => IsChinese ? "向右移动" : "Move right";
     public static string MoveUp => IsChinese ? "向上移动" : "Move up";
-    public static string New => IsChinese ? "新建" : "New";
     public static string NewRegular => IsChinese ? "新建普通分组" : "New group";
     public static string NewRich => IsChinese ? "新建富文本" : "New rich text";
     public static string NewSmart => IsChinese ? "新建智能分组" : "New smart group";
@@ -318,7 +316,6 @@ public static partial class Words
     public static string SmartEmptyHint => IsChinese
         ? "符合筛选条件的记录会自动出现在这里。"
         : "Matching clips will appear here automatically.";
-    public static string SmartGroup => IsChinese ? "智能分组" : "Smart group";
     public static string SmartHint => IsChinese ? "  ·  智能分组" : "  ·  Smart group";
     public static string SnapshotChanged => IsChinese ? "快照已更新，请重新打开预览。" : "The snapshot changed. Reopen the preview.";
     public static string SnapshotFile => IsChinese

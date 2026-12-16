@@ -270,7 +270,7 @@ public partial class DatabaseWindow
         else if (selected.All(r => r.Clip.Editable) && selected.Any(r => r.Clip.HasFormatting))
         {
             var keys = panel.PasteKeys;
-            Add(Words.Copy + keys.Alternate, () => Copy(!keys.Plain), keys.CopyHint);
+            Add(keys.Plain ? Words.CopyOriginal : Words.CopyPlain, () => Copy(!keys.Plain), keys.CopyHint);
         }
         Add(selected.All(r => r.Clip.Pinned) ? Words.Unpin : Words.Pin, () => SetMembership(Filter.Pinned), "Ctrl+P");
         var addTo = new MenuItem { Header = Words.AddTo };

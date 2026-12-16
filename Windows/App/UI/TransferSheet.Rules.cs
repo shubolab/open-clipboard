@@ -20,7 +20,7 @@ public partial class TransferSheet
 {
     private sealed class ReviewRow(Exclusion rule)
     {
-        public string State => (rule.Enabled ? Words.Enable : Words.Disable) + (rule.Name == "" ? "" : "   " + rule.Name);
+        public string State => (rule.Enabled ? Words.RuleOn : Words.RuleOff) + (rule.Name == "" ? "" : "   " + rule.Name);
         public string Condition => rule.Summary;
         public string Value => rule.Pattern;
         public string Accessible => string.Join(Words.Comma, State, Condition, Value);

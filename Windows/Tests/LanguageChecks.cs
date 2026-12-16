@@ -25,13 +25,19 @@ internal static partial class Program
         }
         var cn = Read(UiLanguage.Chinese);
         var en = Read(UiLanguage.English);
-        Check(cn.Length >= 420 && cn.Contains("复制") && en.Contains("Copy"), "both dictionaries include panel labels");
+        Check(cn.Length >= 1900 && cn.Contains("复制") && en.Contains("Copy"), "both dictionaries include panel labels");
         static string Args(string t) => string.Join(" ", Regex.Matches(t, @"(?<!\{)\{[0-9][^}]*\}")
             .Cast<Match>().Select(m => m.Value).Distinct().OrderBy(s => s));
         var gaps = Enumerable.Range(0, cn.Length).Where(i => string.IsNullOrEmpty(en[i]) || string.IsNullOrEmpty(cn[i]) ||
             Args(cn[i]) != Args(en[i]) || Regex.IsMatch(en[i], @"[\u3400-\u9fff]")).Select(i => fields[i].Name).ToArray();
         Check(gaps.Length == 0, "both languages have corresponding format placeholders " + string.Join(", ", gaps));
         Check(CultureInfo.CurrentCulture == culture, "UI choice never changes numeric and date parsing");
+        var expected = typeof(ReleaseNotes).Assembly.GetManifestResourceNames()
+            .Count(name => Regex.IsMatch(name, @"^OpenClipboard\.Notes\.\d+\.\d+\.\d+\.md$"));
+        Check(ReleaseNotes.All.Count == expected && ReleaseNotes.All[0].Number.ToString() == ReleaseNotes.Current &&
+            ReleaseNotes.All.All(n => n.Changes.Length > 0 &&
+                n.Changes.All(line => !string.IsNullOrWhiteSpace(line) && !Regex.IsMatch(line, @"[\u3400-\u9fff]"))),
+            "English highlights are available offline for every packaged version");
         var invalid = new Preferences { Language = (UiLanguage)88 };
         invalid.Validate();
         Check(invalid.Language == UiLanguage.System && new Preferences().Language == UiLanguage.System,
