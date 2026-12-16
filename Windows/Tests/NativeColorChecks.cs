@@ -79,6 +79,30 @@ internal static partial class Program
 
     private static void CheckClipboardColors(IntPtr owner)
     {
+        var clip = Clip.FromText(" #7164e880 ", "paint").WithColors(HexRecognition.WithHash);
+        var entry = new Entry(clip);
+        var colorId = SystemClipboard.RegisterClipboardFormat(NativeColor.Gtk);
+        Check(!SystemClipboard.NativeFormats(entry).ContainsKey(colorId),
+            "the original stored representation has no synthetic color bytes");
+        SystemClipboard.Write(owner, entry, SystemClipboard.Sequence);
+        Check(Clipboard.GetText() == clip.Text && Clipboard.ContainsData(NativeColor.Gtk),
+            "native paste offers both original spelling and application/x-color");
+        using (var stream = (MemoryStream)Clipboard.GetData(NativeColor.Gtk))
+            Check(stream.ToArray().SequenceEqual(new byte[] { 113, 113, 100, 100, 232, 232, 128, 128 }),
+                "16-bit color channels maintain the original order and alpha");
+        SystemClipboard.Write(owner, entry, SystemClipboard.Sequence, asText: true);
+        Check(Clipboard.GetText() == clip.Text && !Clipboard.ContainsData(NativeColor.Gtk),
+            "plain paste offers only text");
+        Check(SystemClipboard.TransferColor(clip.WithColors(HexRecognition.Off)) == null &&
+            SystemClipboard.TransferColor(Clip.FromText("123456", "calc").WithColors(HexRecognition.IncludeBare)) == null &&
+            SystemClipboard.TransferColor(Entry.FromText("#7164e8", "design", FormattedHtml("#7164e8"), null).Item) == null,
+            "no conversion for disabled recognition, ambiguous numbers or rich data");
+        using var drag = DragData.FromSnapshot([clip], false, () => true, (_, _) => throw new InvalidOperationException());
+        var outgoing = SystemClipboard.InspectDrop(drag);
+        Check(outgoing.Read(outgoing.Formats.Single(f => f.Color)).Text == "#7164E880" &&
+            outgoing.Read(outgoing.Formats.Single(f => f.Id == 13)).Text == clip.Text, "drag out with alpha and original text");
+        using var asText = DragData.FromSnapshot([clip], true, () => true, (_, _) => throw new InvalidOperationException());
+        Check(!SystemClipboard.InspectDrop(asText).Formats.Any(f => f.Color), "drag out as text");
         foreach ((string format, byte[] bytes, string hex) in new (string, byte[], string)[]
         {
             (NativeColor.Apple, ColorArchive(), "#7164E880"),

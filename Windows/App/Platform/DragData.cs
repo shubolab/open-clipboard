@@ -94,6 +94,8 @@ internal sealed class DragData : IDataObject, IDisposable
             string combined = plain ? TextOutput.CombinePlain(selected) : TextOutput.Combine(selected, c => c.Text);
             var text = new Lazy<byte[]>(() => SystemClipboard.UnicodeBytes(combined));
             result.parts.Add((13, -1), () => text.Value);
+            if (!plain && selected.Length == 1 && SystemClipboard.TransferColor(selected[0]) is { } color)
+                result.parts.Add((color.Format, -1), () => color.Data);
         }
         else if (selected[0].Kind == Kind.Files)
         {

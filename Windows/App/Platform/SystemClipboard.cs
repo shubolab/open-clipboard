@@ -231,8 +231,12 @@ internal static partial class SystemClipboard
     private static byte[] ReadFileList() => ReadBytes(DropFiles, MaxDropBytes) ??
         throw new InvalidDataException(Words.BadFileList);
 
-    public static uint Write(IntPtr window, Entry entry, uint sequence, bool asText = false, Func<bool>? cancelled = null) =>
-        WriteFormats(window, NativeFormats(entry, asText, includeDib: true, includePdfAliases: true), sequence, cancelled);
+    public static uint Write(IntPtr window, Entry entry, uint sequence, bool asText = false, Func<bool>? cancelled = null)
+    {
+        var formats = NativeFormats(entry, asText, includeDib: true, includePdfAliases: true);
+        if (!asText && TransferColor(entry.Item) is { } color) formats[color.Format] = color.Data;
+        return WriteFormats(window, formats, sequence, cancelled);
+    }
 
     internal static uint WriteSelection(IntPtr owner, History history, long[] ids, uint sequence,
         bool plain, bool editor, Func<bool> cancelled, CancellationToken token, OutputFormat? format = null)

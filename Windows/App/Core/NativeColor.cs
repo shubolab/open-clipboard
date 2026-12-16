@@ -11,6 +11,10 @@ internal static class NativeColor
     internal static bool Known(string name) => name.Equals(Apple, StringComparison.OrdinalIgnoreCase) ||
         name.Equals(Gtk, StringComparison.OrdinalIgnoreCase);
 
+    // Expanding an 8-bit component to both bytes is multiplication by 257.
+    internal static byte[] Encode(ColorValue color) =>
+        [color.Red, color.Red, color.Green, color.Green, color.Blue, color.Blue, color.Alpha, color.Alpha];
+
     internal static ColorValue? Read(string name, byte[] data, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();

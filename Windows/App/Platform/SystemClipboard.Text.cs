@@ -13,14 +13,21 @@ internal static partial class SystemClipboard
     private static readonly uint WebKitUrls = RegisterClipboardFormat(PropertyList.Links);
     private static readonly uint DynamicUrls = RegisterClipboardFormat(PropertyList.WebKit);
     private static readonly uint UriList = RegisterClipboardFormat("text/uri-list");
+    private static readonly uint GtkColor = RegisterClipboardFormat(NativeColor.Gtk);
     private static readonly ClipFormat[] ColorFormats =
     [
-        new(RegisterClipboardFormat(NativeColor.Gtk), NativeColor.Gtk),
+        new(GtkColor, NativeColor.Gtk),
         new(RegisterClipboardFormat(NativeColor.Apple), NativeColor.Apple)
     ];
 
     private static ClipFormat? OfferedColor(Func<uint, bool> has) =>
         Array.Find(ColorFormats, f => f.Id != 0 && has(f.Id));
+
+    // Only provide the companion format when sending a marked color to
+    // another app. Stored formats and raw exports describe the actual clip.
+    internal static (uint Format, byte[] Data)? TransferColor(Clip item) =>
+        GtkColor != 0 && item.Kind == Kind.Color && !item.HasFormatting && item.MarkedColor &&
+        ColorValue.Read(item.Text) is { } color ? (GtkColor, NativeColor.Encode(color)) : null;
 
     private static uint WebKitType(Func<uint, bool> has) =>
         has(WebKitUrls) ? WebKitUrls : has(DynamicUrls) ? DynamicUrls : 0;

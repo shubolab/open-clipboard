@@ -40,6 +40,12 @@ To explore without adding to local history, quit the app and run `OpenClipboard.
 | Open the [database](Docs/database-en.png) or clipboard inspector | Ctrl+D, Ctrl+Shift+I |
 | Open [settings](Docs/settings-en.png) | Ctrl+, |
 
+## Color samples
+
+Open a [transparent color](Docs/color-alpha.png) with Space. The checkerboard shows opacity and the small dot shows the fully opaque hue. Click HEX or RGBA to copy a converted value. Marked 4- and 8-digit codes use [CSS order](https://www.w3.org/TR/css-color/#hex-notation) with alpha last. Normal paste preserves the original text.
+
+When a clip only provides a supported [native color](Docs/inspector-color.png), history stores a normalized HEX string. Apple RGB and grayscale components are treated as approximate sRGB values without loading profiles. PasteNow import counts these as text conversions. Copying or dragging a single marked plain color also offers `application/x-color` to compatible apps. Use plain text mode to send only text.
+
 ## Privacy and migration
 
 - Pause recording from the tray. In **Settings → Privacy**, exclude apps and add rules for new clips. You can test a rule against the clipboard. Exclusions leave existing history intact.
