@@ -177,14 +177,14 @@ internal sealed partial class Clip
         return item;
     }
 
-    public static Clip FromImage(byte[] png, string source)
+    public static Clip FromImage(byte[] png, string source, bool thumbnail = true)
     {
         if (png.Length > MaxImage) throw new InvalidDataException(Words.ImageSizeMB);
         var clip = Create(Kind.Image, "", source, png);
         var (width, height) = Pictures.Dimensions(png);
         clip.Width = width;
         clip.Height = height;
-        clip.Thumbnail = Pictures.AsPng(Pictures.Decode(png, 240));
+        if (thumbnail) clip.Thumbnail = Pictures.AsPng(Pictures.Decode(png, 240));
         return clip;
     }
 
@@ -254,7 +254,7 @@ internal sealed partial class Clip
         // Older clients can still open the v1 database. As with Rich1, the
         // digest identifies the attachment. A legacy reader sees its format
         // name, never the raw bytes as text or a pretend filesystem path.
-        writer.Write((byte)(bodyKind == Kind.Pdf || Vector ? Kind.Text : bodyKind));
+        writer.Write((byte)(bodyKind == Kind.Pdf || Vector || IsImageGroup ? Kind.Text : bodyKind));
         writer.Write(Sample);
         writer.Write(Source);
         writer.Write(Digest);
@@ -281,6 +281,7 @@ internal sealed partial class Clip
         };
         int length = reader.ReadInt32();
         clip.RestoreVector(length);
+        clip.RestoreGroup(length);
         if (clip.Kind == Kind.Text && clip.Digest.StartsWith("Pdf:", StringComparison.Ordinal))
             clip.Kind = Kind.Pdf;
         if (clip.Kind == Kind.Pdf && (clip.Width != 0 || clip.Height != 0 || length != 0 ||
@@ -309,7 +310,25 @@ internal sealed class Entry(Clip item, byte[]? attachment = null, FileSnapshot[]
     public byte[]? Attachment { get; } = attachment;
     private VectorImage? vector;
     internal VectorImage? Vector => Item.Vector && Attachment != null ? vector ??= Item.VerifiedVector(Attachment) : null;
-    public byte[]? Image => Item.Kind == Kind.Image ? Vector?.Png ?? Attachment : null;
+    private ImageGroup? group;
+    private byte[]? cover;
+    internal ImageGroup? Group => Item.IsImageGroup ? group ??= ImageGroup.Verified(Item, Attachment) : null;
+    public byte[]? Image => Item.IsImageGroup ? cover ??= Group!.Read(0) : Item.Kind == Kind.Image ? Vector?.Png ?? Attachment : null;
+
+    internal byte[] PictureBytes(int index)
+    {
+        if (Group is ImageGroup group) return group.Read(index);
+        if (index != 0 || Image is not { } bytes || !Item.MatchesImage(bytes))
+            throw new InvalidDataException(Words.SelectImageAgain);
+        return bytes;
+    }
+
+    internal Entry Frame(int index)
+    {
+        if (!Item.IsImageGroup && index == 0 && Item.Kind == Kind.Image) return this;
+        var png = PictureBytes(index);
+        return new Entry(Clip.FromImage(png, Item.Source, thumbnail: false), png);
+    }
     public byte[]? Pdf => Item.Kind == Kind.Pdf ? Attachment : null;
 
     internal static Entry FromPdf(byte[] bytes, string source, string format) =>

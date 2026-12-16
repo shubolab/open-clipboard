@@ -17,7 +17,7 @@ internal sealed class ArchiveFile
     private const int MaxEntries = 100000, MaxGroups = 2048, MaxFrame = 16 * 1024 * 1024;
     private const long MaxFile = 256L * 1024 * 1024;
     private static string Invalid => Words.ArchiveInvalid;
-    private enum Revision : byte { Initial = 1, Snapshots, Hints, Pdf, Portable, Vectors, VectorImages, ExtendedImages }
+    private enum Revision : byte { Initial = 1, Snapshots, Hints, Pdf, Portable, Vectors, VectorImages, ExtendedImages, ImageGroups }
     private static readonly byte[] Signature = Encoding.ASCII.GetBytes("OCWIN\x1a");
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public ClipGroup[] Groups { get; }
@@ -96,15 +96,16 @@ internal sealed class ArchiveFile
         using var file = new BinaryWriter(output, Utf8, true);
         byte[] salt = Guid.NewGuid().ToByteArray();
         var images = items.Select(SnapshotVersion).DefaultIfEmpty(Revision.Initial).Max();
+        bool grouped = items.Any(item => item.IsImageGroup);
         bool extended = images >= Revision.ExtendedImages;
         bool nativeVector = items.Any(item => item.Vector);
-        bool vectors = nativeVector || images >= Revision.Vectors;
+        bool vectors = grouped || nativeVector || images >= Revision.Vectors;
         bool portable = vectors || items.Any(c => c.Portable != null) || groups.Any(g => g.Rules.Any(r => r.NeedsPortableArchive));
         bool documents = portable || items.Any(c => c.Kind == Kind.Pdf);
         bool hints = documents || items.Any(c => c.SuggestedFormats.Length != 0);
         bool snapshots = hints || items.Any(c => c.FileImages.Length != 0);
         if (items.Sum(c => (long)c.SnapshotBytes) > History.SnapshotBudget) throw FileSnapshot.Invalid();
-        var revision = extended ? Revision.ExtendedImages : nativeVector ? Revision.VectorImages : vectors ? Revision.Vectors :
+        var revision = grouped ? Revision.ImageGroups : extended ? Revision.ExtendedImages : nativeVector ? Revision.VectorImages : vectors ? Revision.Vectors :
             portable ? Revision.Portable : documents ? Revision.Pdf :
             hints ? Revision.Hints : snapshots ? Revision.Snapshots : Revision.Initial;
         salt = [.. Signature, (byte)revision, .. salt];
@@ -156,6 +157,7 @@ internal sealed class ArchiveFile
                     throw new InvalidDataException(Words.ArchiveAttachment);
                 if (item.Kind == Kind.Pdf && !item.MatchesPdf(attachment!)) throw PdfData.Invalid();
                 if (item.Vector) item.VerifiedVector(attachment!);
+                if (item.IsImageGroup) ImageGroup.Verified(item, attachment);
                 writer.Write(attachment?.Length ?? 0);
                 if (attachment != null) writer.Write(attachment);
                 if (snapshots && item.Kind == Kind.Files)
@@ -219,7 +221,7 @@ internal sealed class ArchiveFile
             using var file = new BinaryReader(stream, Utf8, true);
             if (!Bytes(file, Signature.Length).SequenceEqual(Signature)) throw Bad();
             var revision = (Revision)file.ReadByte();
-            if (revision < Revision.Initial || revision > Revision.ExtendedImages) throw Bad();
+            if (revision < Revision.Initial || revision > Revision.ImageGroups) throw Bad();
             bool portable = revision >= Revision.Portable;
             byte[] salt = [.. Signature, (byte)revision, .. Bytes(file, 16)];
             var (created, count, groups) = Unpack(file, salt, 0, input =>
@@ -306,6 +308,8 @@ internal sealed class ArchiveFile
         Clip clip;
         if (kind == Kind.Image && data != null && text.Length == 0)
             clip = Clip.FromImage(data, source);
+        else if (kind == Kind.Image && data != null && revision >= Revision.ImageGroups && text == ImageGroup.Format)
+            clip = Clip.FromGroup(data, source, token);
         else if (kind == Kind.Image && data != null && revision >= Revision.VectorImages && SvgDocument.Format(text) != null)
             clip = Clip.FromVector(VectorImage.Decode(data), source, text);
         else if (documents && kind == Kind.Pdf && data != null)

@@ -40,6 +40,12 @@ internal static partial class Program
                 Console.WriteLine($"PASS language and persistence ({checks} assertions)");
                 return 0;
             }
+            if (args.Contains("--images") && !args.Contains("--panel"))
+            {
+                CheckImageGroups(Path.Combine(temp, "image-groups"));
+                Console.WriteLine($"PASS image groups ({checks} assertions)");
+                return 0;
+            }
             if (args.Contains("--colors") && !args.Contains("--panel"))
             {
                 CheckColorModes(Path.Combine(temp, "hex-display"));
@@ -204,6 +210,7 @@ internal static partial class Program
             CheckExportDrop(Path.Combine(temp, "outgoing"));
             CheckExports(temp);
             CheckImageSet(Path.Combine(temp, "多图导出"));
+            CheckImageGroups(Path.Combine(temp, "image-groups"));
             CheckShortcuts(Path.Combine(temp, "keys"));
             CheckPanelKeys(Path.Combine(temp, "panel-keys"));
             CheckDelivery();
