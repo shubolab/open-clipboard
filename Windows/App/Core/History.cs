@@ -86,18 +86,19 @@ internal sealed partial class History : IDisposable
         }
     }
 
+    private void StorePreferences(Preferences settings) =>
+        db.Execute("INSERT OR REPLACE INTO preferences (id, data) VALUES (1, ?)", Encode(settings));
+
     public void Save(Preferences settings, Clip[]? expected = null)
     {
         if (expected != null && !items.SequenceEqual(expected))
             throw new InvalidOperationException("确认期间历史已变化。未清理，请核对后重试。");
         var next = settings.Clone();
         next.Validate();
-        using var stream = new MemoryStream();
-        new DataContractJsonSerializer(typeof(Preferences)).WriteObject(stream, next);
         var usage = Usage.Retain(next.Rules);
         Change(list =>
         {
-            db.Execute("INSERT OR REPLACE INTO preferences (id, data) VALUES (1, ?)", Protect(stream.ToArray()));
+            StorePreferences(next);
             if (usage != Usage) SaveCounts(usage);
             if (next.Retention != Settings.Retention) ClearBefore(list, next.Cutoff(DateTime.UtcNow));
             if (next.Limit < Settings.Limit || next.HistoryBytes < Settings.HistoryBytes)

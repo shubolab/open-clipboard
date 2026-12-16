@@ -36,6 +36,7 @@ internal static partial class Program
             {
                 CheckPasteNow(Path.Combine(temp, "pastenow"));
                 CheckPortableConditions(Path.Combine(temp, "portable-conditions"));
+                CheckPortableRules(Path.Combine(temp, "portable-rules"));
                 Console.WriteLine($"PASS portable migration ({checks} assertions)");
                 return 0;
             }
@@ -142,6 +143,7 @@ internal static partial class Program
             CheckArchive(Path.Combine(temp, "archives"));
             CheckPasteNow(Path.Combine(temp, "pastenow"));
             CheckPortableConditions(Path.Combine(temp, "portable-conditions"));
+            CheckPortableRules(Path.Combine(temp, "portable-rules"));
             CheckDatabaseSearch();
             CheckStorage(Path.Combine(temp, "storage"));
             CheckShare(Path.Combine(temp, "share"));

@@ -59,9 +59,30 @@ internal sealed partial class History
     internal ImportCounts ImportArchive(ArchiveFile archive, CancellationToken token = default) =>
         ImportEntries(archive.Groups, archive.Entries, items.Count == 0 && DefaultPlan(Groups), token);
 
-    internal ImportCounts ImportPasteNow(PasteNow.Incoming incoming, CancellationToken token = default)
+    internal ImportCounts ImportPasteNow(PasteNow.Incoming incoming, CancellationToken token = default,
+        PasteNow.RuleReview? rules = null)
     {
         token.ThrowIfCancellationRequested();
+        Preferences? preferences = null;
+        if (rules is { Included.Length: > 0 })
+        {
+            if (rules.Batch != incoming) throw new InvalidOperationException("规则与已确认的文件不符。");
+            rules.CheckCurrent(Settings);
+            preferences = Settings.Clone();
+            preferences.Rules = [.. preferences.Rules, .. rules.Included];
+            Exclusion.CheckAll(preferences.Rules);
+        }
+        if (!incoming.HasLibrary)
+        {
+            if (preferences == null) throw new InvalidOperationException("没有可导入的记录、分组或新规则。");
+            db.Transaction(() =>
+            {
+                StorePreferences(preferences);
+                token.ThrowIfCancellationRequested();
+            });
+            Settings = preferences;
+            return new ImportCounts(0, 0);
+        }
         // Prefer the stable migration key (survives renames). Only reuse an
         // existing local group when its name and role match unambiguously.
         var assigned = new HashSet<string>(incoming.Groups.Select(g => g.Key));
@@ -79,10 +100,11 @@ internal sealed partial class History
             ? new ClipGroup(g.Name, g.Rules, g.Any, Local(g.Key), g.Order) : g).ToArray();
         var entries = incoming.Entries.Select(e => keys.Count == 0 ? e :
             new Entry(e.Item.With(groups: e.Item.Groups.Select(Local).ToArray()), e.Attachment)).ToArray();
-        return ImportEntries(definitions, entries, false, token);
+        return ImportEntries(definitions, entries, false, token, preferences);
     }
 
-    private ImportCounts ImportEntries(ClipGroup[] definitions, Entry[] entries, bool pristine, CancellationToken token)
+    private ImportCounts ImportEntries(ClipGroup[] definitions, Entry[] entries, bool pristine, CancellationToken token,
+        Preferences? preferences = null)
     {
         token.ThrowIfCancellationRequested();
         var indices = items.Select((item, index) => (item.Digest, index)).ToDictionary(x => x.Digest, x => x.index);
@@ -91,6 +113,9 @@ internal sealed partial class History
         var next = Groups;
         Change(list =>
         {
+            // A failed merge must roll back the reviewed exclusions too. All
+            // rule and group objects stay private until SQLite has committed.
+            if (preferences != null) StorePreferences(preferences);
             // Insert in source ID order to preserve the chronological tie-break.
             foreach (var entry in entries.OrderBy(c => c.Item.Id))
             {
@@ -124,6 +149,7 @@ internal sealed partial class History
             next = MergeGroups(Groups, definitions, localIds, pristine);
             token.ThrowIfCancellationRequested();
         }, () => next);
+        if (preferences != null) Settings = preferences;
         return new ImportCounts(added, entries.Length - added);
     }
 }

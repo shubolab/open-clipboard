@@ -20,6 +20,8 @@ internal static partial class PasteNow
         public int TextFallbacks { get; internal set; }
         public int SkippedGroups { get; internal set; }
         public int Exclusions { get; internal set; }
+        internal Exclusion[] PortableRules { get; set; } = [];
+        internal bool HasLibrary => Entries.Length != 0 || Groups.Any(g => !g.SystemGroup);
     }
 
     private sealed class Members(Collection collection)
@@ -46,9 +48,7 @@ internal static partial class PasteNow
             using var source = new BinaryReader(file, Encoding.UTF8, true);
             byte[] bytes = source.ReadBytes((int)file.Length);
             if (bytes.Length != file.Length) throw Bad();
-            var data = Decode<Document>(bytes, 600000, MaxItems);
-            if (data.items == null || data.lists == null || data.applications == null || data.excludeRules == null)
-                throw Bad();
+            var data = Decode(bytes, token);
             if (data.items.Length > MaxItems || data.applications.Length > MaxItems || data.lists.Length > MaxLists)
                 throw new InvalidDataException("单次最多导入 10,000 条记录、512 个分组和 10,000 个来源应用。");
             token.ThrowIfCancellationRequested();
@@ -63,7 +63,11 @@ internal static partial class PasteNow
 
     private static Incoming Collect(Document data, CancellationToken token)
     {
-        var result = new Incoming { Exclusions = data.excludeRules.Length + (data.contentExcludeRules?.Length ?? 0) };
+        var result = new Incoming
+        {
+            Exclusions = data.InvalidRules + data.excludeRules.Length + (data.contentExcludeRules?.Length ?? 0),
+            PortableRules = ReadRules(data, token)
+        };
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var app in data.applications)
         {
@@ -135,9 +139,9 @@ internal static partial class PasteNow
         result.Entries = records.Values.ToArray();
         var definitions = ordered.Select(make => make()).ToList();
         if (result.Entries.Length > 0) definitions.Insert(0, new ClipGroup("从 PasteNow 导入的条目", key: HoldingKey));
-        if (definitions.All(g => g.SystemGroup))
-            throw new InvalidDataException("没有可导入的历史记录或分组。请检查剪贴板格式，或单独使用排除规则文件。");
         result.Groups = definitions.ToArray();
+        if (!result.HasLibrary && result.Exclusions == 0)
+            throw new InvalidDataException("没有可导入的历史记录、分组或排除规则。");
         token.ThrowIfCancellationRequested();
         return result;
     }

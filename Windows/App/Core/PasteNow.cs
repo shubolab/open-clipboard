@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Xml;
 
 namespace OpenClipboard.Core;
@@ -28,12 +30,10 @@ internal static partial class PasteNow
         [DataMember(IsRequired = true)] public Item[] items = [];
         [DataMember(IsRequired = true)] public Collection[] lists = [];
         [DataMember(IsRequired = true)] public Application[] applications = [];
-        [DataMember(IsRequired = true)] public IgnoredRule[] excludeRules = [];
-        [DataMember] public IgnoredRule[]? contentExcludeRules = null;
+        [DataMember(IsRequired = true)] public ExclusionData[] excludeRules = [];
+        [DataMember] public ExclusionData[]? contentExcludeRules = null;
+        internal int InvalidRules;
     }
-
-    [DataContract]
-    private sealed class IgnoredRule { }
 
     [DataContract]
     private sealed class Collection
@@ -106,20 +106,61 @@ internal static partial class PasteNow
     private static InvalidDataException Bad() =>
         new("无法读取 PasteNow JSON。请选择从 Open Clipboard 或 PasteNow 导出的完整历史文件。");
 
-    private static T Decode<T>(byte[] bytes, int graphLimit, int arrayLimit) where T : class
+    // Parse each family independently in one bounded pass. History arrays
+    // remain strict, optional rule rows are counted and skipped one at a time.
+    private static Document Decode(byte[] bytes, CancellationToken token)
     {
         var quotas = new XmlDictionaryReaderQuotas
         {
-            MaxDepth = 12, MaxArrayLength = arrayLimit, MaxStringContentLength = bytes.Length,
+            MaxDepth = 12, MaxArrayLength = MaxItems, MaxStringContentLength = bytes.Length,
             MaxBytesPerRead = 16384, MaxNameTableCharCount = 32768
         };
         int start = JsonEnvelope.Start(bytes);
         using var reader = JsonReaderWriterFactory.CreateJsonReader(bytes, start, bytes.Length - start, Encoding.UTF8, quotas, null);
-        var serializer = new DataContractJsonSerializer(typeof(T), new DataContractJsonSerializerSettings
+        T[] ArrayOf<T>()
         {
-            MaxItemsInObjectGraph = graphLimit, IgnoreExtensionDataObject = true
-        });
-        if (serializer.ReadObject(reader) is not T data || reader.Read()) throw Bad();
-        return data;
+            if (reader.GetAttribute("type") != "array") throw Bad();
+            var serializer = new DataContractJsonSerializer(typeof(T[]), new DataContractJsonSerializerSettings
+            {
+                MaxItemsInObjectGraph = 600000, IgnoreExtensionDataObject = true
+            });
+            return serializer.ReadObject(reader, false) as T[] ?? throw Bad();
+        }
+
+        if (reader.MoveToContent() != XmlNodeType.Element || reader.GetAttribute("type") != "object") throw Bad();
+        reader.ReadStartElement();
+        var document = new Document();
+        var seen = new HashSet<string>();
+        while (reader.MoveToContent() == XmlNodeType.Element)
+        {
+            token.ThrowIfCancellationRequested();
+            string field = reader.LocalName;
+            if (field is not ("items" or "lists" or "applications" or "excludeRules" or "contentExcludeRules"))
+            { reader.Skip(); continue; }
+            if (!seen.Add(field)) throw Bad();
+            switch (field)
+            {
+                case "items": document.items = ArrayOf<Item>(); break;
+                case "lists": document.lists = ArrayOf<Collection>(); break;
+                case "applications": document.applications = ArrayOf<Application>(); break;
+                case "excludeRules":
+                    if (reader.GetAttribute("type") != "array") throw Bad();
+                    document.excludeRules = ReadFamily(reader, document, token);
+                    break;
+                case "contentExcludeRules":
+                    if (reader.GetAttribute("type") == "array")
+                        document.contentExcludeRules = ReadFamily(reader, document, token);
+                    else
+                    {
+                        if (reader.GetAttribute("type") != "null") document.InvalidRules++;
+                        reader.Skip();
+                    }
+                    break;
+            }
+        }
+        reader.ReadEndElement();
+        if (reader.MoveToContent() != XmlNodeType.None || !seen.Contains("items") || !seen.Contains("lists") ||
+            !seen.Contains("applications") || !seen.Contains("excludeRules")) throw Bad();
+        return document;
     }
 }

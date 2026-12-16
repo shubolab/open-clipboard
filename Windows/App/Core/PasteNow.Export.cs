@@ -9,7 +9,7 @@ namespace OpenClipboard.Core;
 
 internal static partial class PasteNow
 {
-    internal sealed class Outgoing(byte[] data, int clips, int records, int groups, int skippedGroups,
+    internal sealed class Outgoing(byte[] data, byte[]? withRules, int clips, int records, int groups, int skippedGroups,
         int paths, int hidden, int plainFallbacks)
     {
         public int Count { get; } = clips;
@@ -20,14 +20,17 @@ internal static partial class PasteNow
         public int Hidden { get; } = hidden;
         public int PlainFallbacks { get; } = plainFallbacks;
         public int Bytes => data.Length;
+        internal int? BytesWithRules => withRules?.Length;
 
         // Write exactly the snapshot the user reviewed, never a later query.
-        public void Write(Stream destination, CancellationToken token = default)
+        public void Write(Stream destination, CancellationToken token = default, bool includeRules = false)
         {
-            for (int i = 0; i < data.Length; i += 65536)
+            byte[] payload = includeRules ? withRules ?? throw TooLarge() : data;
+            if (payload.Length == 0) throw new InvalidOperationException("请选择一并导出排除规则。");
+            for (int i = 0; i < payload.Length; i += 65536)
             {
                 token.ThrowIfCancellationRequested();
-                destination.Write(data, i, Math.Min(data.Length - i, 65536));
+                destination.Write(payload, i, Math.Min(payload.Length - i, 65536));
             }
             token.ThrowIfCancellationRequested();
         }
@@ -93,13 +96,15 @@ internal static partial class PasteNow
     }
 
     internal static Outgoing Export(ClipGroup[] groups, Clip[] items, string? scope, Func<Clip, Entry> load,
-        CancellationToken token = default)
+        CancellationToken token = default, RuleReview? rules = null)
     {
         token.ThrowIfCancellationRequested();
         var selected = scope == null ? null : groups.SingleOrDefault(g => g.Key == scope && g.CanAdd)
             ?? throw new InvalidOperationException("请选择现有的普通分组或置顶列表。");
         var clips = selected == null ? items : items.Where(c => selected.Matches(c, DateTime.Today)).ToArray();
-        if (clips.Length == 0) throw new InvalidOperationException("当前范围没有可导出的条目。");
+        if (scope != null) rules = null;
+        if (clips.Length == 0 && rules is not { Included.Length: > 0 })
+            throw new InvalidOperationException("当前范围没有可导出的条目。");
         if (clips.Length > MaxItems) throw TooLarge();
 
         var apps = new Dictionary<string, Application>();
@@ -116,7 +121,7 @@ internal static partial class PasteNow
         var used = new HashSet<string>(StringComparer.Ordinal) { Pins };
         var targets = new Dictionary<string, Destination>();
         int skipped = 0;
-        foreach (var group in groups)
+        foreach (var group in clips.Length == 0 ? Array.Empty<ClipGroup>() : groups)
         {
             token.ThrowIfCancellationRequested();
             if (selected != null && group != selected || selected == null && group.Key == HoldingKey) continue;
@@ -187,16 +192,32 @@ internal static partial class PasteNow
             }
         }
         if (apps.Count > MaxItems) throw TooLarge();
-        using var output = new Buffer(token);
-        var serializer = new DataContractJsonSerializer(typeof(Document),
-            new DataContractJsonSerializerSettings { MaxItemsInObjectGraph = 600000 });
-        serializer.WriteObject(output, new Document
+        byte[] Serialize(Document document)
+        {
+            using var output = new Buffer(token);
+            var serializer = new DataContractJsonSerializer(typeof(Document),
+                new DataContractJsonSerializerSettings { MaxItemsInObjectGraph = 600000 });
+            serializer.WriteObject(output, document);
+            token.ThrowIfCancellationRequested();
+            return output.ToArray();
+        }
+        var file = new Document
         {
             items = rows.ToArray(), lists = lists.ToArray(), applications = apps.Values.OrderBy(a => a.bundleID).ToArray(),
             excludeRules = [], contentExcludeRules = []
-        });
-        token.ThrowIfCancellationRequested();
-        return new Outgoing(output.ToArray(), clips.Length, rows.Count, lists.Count, skipped,
+        };
+        // Both choices refer to exactly the same rows and attachment bytes.
+        // A rule set can exceed the remaining budget without preventing the
+        // ordinary export. Never include it without a separate opt-in.
+        byte[] history = clips.Length == 0 ? [] : Serialize(file);
+        byte[]? alternative = null;
+        if (rules is { Included.Length: > 0 })
+        {
+            IncludeRules(file, rules);
+            try { alternative = Serialize(file); }
+            catch (InvalidDataException) when (history.Length != 0) { }
+        }
+        return new Outgoing(history, alternative, clips.Length, rows.Count, lists.Count, skipped,
             clips.Count(c => c.Kind == Kind.Files), clips.Count(c => c.Hidden), fallbacks);
     }
 }
