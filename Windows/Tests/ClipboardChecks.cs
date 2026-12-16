@@ -94,9 +94,12 @@ internal static partial class Program
         Check(Clipboard.GetFileDropList().Cast<string>().SequenceEqual(paths), "WPF accepts Win32 file list");
         prefs.Files = false;
         Check(Read() == null, "files disabled");
-        Write(files, true);
-        Check(Read()?.Item.Kind == Kind.Text && Read()?.Item.Text == files.Item.Text, "paths as text");
         prefs.Files = true;
+        Write(files, true);
+        Check(Read()?.Item.Kind == Kind.Files && Clipboard.GetFileDropList().Cast<string>().SequenceEqual(paths),
+            "plain text preference keeps the native file list");
+        SystemClipboard.WriteText(owner, TextOutput.Format([files.Item], OutputFormat.Paths), SystemClipboard.Sequence, () => false);
+        Check(Read()?.Item.Kind == Kind.Text && Read()?.Item.Text == files.Item.Text, "explicit paths as text");
         var png = Pixels();
         Write(new Entry(Clip.FromImage(png, "app"), png));
         Check(Read()?.Item.Width == 2, "native PNG");
@@ -230,6 +233,7 @@ internal static partial class Program
             panel.Disconnect();
             panel.Close();
             CheckDeferredCommands(io);
+            CheckNativeFileModes(io);
         }
         finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
     }

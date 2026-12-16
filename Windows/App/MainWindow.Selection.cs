@@ -61,6 +61,7 @@ public partial class MainWindow
         bool images = Multiple && selectedImages == List.SelectedItems.Count;
         bool mixed = Multiple && !images && (selectedImages > 0 || selectedFiles > 0 && selectedFiles != List.SelectedItems.Count);
         Count.ToolTip = images ? "按显示顺序保存或拖出" : mixed ? "多种类型的记录可以一起整理" :
+            Multiple && selectedFiles > 0 ? "按显示顺序取用文件。可在右键菜单选择完整路径。" :
             Multiple ? "按显示顺序取用，文字以换行连接" : null;
         ImageTools.Visibility = images ? Visibility.Visible : Visibility.Collapsed;
         MixedTools.Visibility = mixed ? Visibility.Visible : Visibility.Collapsed;

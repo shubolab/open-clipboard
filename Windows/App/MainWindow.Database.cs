@@ -63,7 +63,7 @@ public partial class MainWindow
         if (writing) throw new InvalidOperationException("正在使用剪贴板，请稍后再试。");
         var sequence = SystemClipboard.Sequence;
         var ids = selected.Select(c => c.Id).ToArray();
-        bool asText = plain || !original && preferences.PlainText;
+        bool asText = (plain || !original && preferences.PlainText) && selected.All(item => item.Editable);
         bool wrote = false;
         writing = true;
         try

@@ -190,7 +190,9 @@ internal static partial class SystemClipboard
             formats[Png] = entry.Image;
             if (includeDib) formats[Dib] = Pictures.AsDib(entry.Image);
         }
-        else if (item.Kind == Kind.Files && !asText)
+        // Plain text only strips text styles. File lists always remain
+        // CF_HDROP unless the user explicitly requests OutputFormat.Paths.
+        else if (item.Kind == Kind.Files)
         {
             formats[DropFiles] = FileList(item.Paths);
         }

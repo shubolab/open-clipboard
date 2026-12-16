@@ -116,7 +116,7 @@ public partial class MainWindow
         copyOnly |= standalone;
         ids ??= SelectionFor(row);
         _ = WriteSelection(ids, SystemClipboard.Sequence, copyOnly ? null : target,
-            copyOnly, (ids.Length > 1 || row.Clip.HasFormatting) && (asText ?? preferences.PlainText), format);
+            copyOnly, row.Clip.Editable && (ids.Length > 1 || row.Clip.HasFormatting) && (asText ?? preferences.PlainText), format);
     }
 
     private async Task WriteSelection(long[] ids, uint sequence, Desktop.Destination? destination,

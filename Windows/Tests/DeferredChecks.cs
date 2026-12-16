@@ -92,6 +92,37 @@ internal static partial class Program
         panel.Close();
     }
 
+    private static void CheckNativeFileModes(SerialWorker io)
+    {
+        using var history = History.Demo([]);
+        history.Save(new Preferences { PlainText = true, Paused = true });
+        string[] paths = [@"C:\临时目录\湖光山色.png", @"C:\临时目录\记录.txt"];
+        foreach (string path in paths.Reverse()) history.Add(new Entry(Clip.FromFiles([path], "explorer")));
+        var panel = new MainWindow(history, io);
+        panel.AttachClipboard();
+        panel.Open();
+        WaitFor(() => panel.List.IsHitTestVisible && panel.List.Items.Count == 2, "file mode fixture");
+        panel.MoveSelection(1, true);
+        panel.SelectOrDefer(MainWindow.Pick.Copy);
+        WaitFor(() => panel.Toast.IsVisible && Clipboard.ContainsFileDropList() && panel.List.IsHitTestVisible,
+            "multiple files remain pasteable with default plain text");
+        Check(Clipboard.GetFileDropList().Cast<string>().SequenceEqual(paths), "panel copy preserves ordered native paths");
+        var first = history.Items[0];
+        foreach (bool plain in new[] { false, true })
+        {
+            var task = panel.CopyLibrary([first], plain, null, default);
+            WaitFor(() => task.IsCompleted && panel.List.IsHitTestVisible, "copy file from database or detached preview");
+            task.GetAwaiter().GetResult();
+            Check(Clipboard.GetFileDropList().Cast<string>().SequenceEqual(first.Paths), "file stays native even with text modifier");
+        }
+        panel.SelectAllOrDefer();
+        panel.TakeFormat((Row)panel.List.SelectedItem, true, OutputFormat.Paths);
+        WaitFor(() => Clipboard.GetText() == string.Join("\r\n", paths), "explicit full paths still copy text");
+        Check(!Clipboard.ContainsFileDropList(), "explicit paths do not paste a file");
+        panel.Disconnect();
+        panel.Close();
+    }
+
     private static void CheckPinnedRefresh(MainWindow panel, History history, SerialWorker io)
     {
         panel.Search.Clear();
