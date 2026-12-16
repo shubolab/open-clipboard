@@ -222,16 +222,37 @@ internal sealed partial class StyledText
         if (!Styled) return new Entry(Clip.FromText(Text, source));
         var html = TextFormats.Html(Encoding.UTF8.GetBytes(RenderHtml()));
         if (html == null) throw new InvalidDataException("富文本超过 2 MiB，请缩短内容或简化格式。");
-        var rtf = RenderRtf();
+        byte[]? rtf = RenderRtf() is string data ? Encoding.ASCII.GetBytes(data) : null;
         if (rtf != null && rtf.Length + html.Length > TextFormats.Limit) rtf = null;
         return Entry.FromText(Text, source, html, rtf);
     }
 
-    private string RenderHtml()
+    // Empty runs exist only in this temporary layout. Record their positions
+    // outside the markup, so no text from a copied page can act as a marker.
+    internal static (string Html, string Rtf) RenderDocument(IReadOnlyList<StyledText?> blocks,
+        List<int> htmlImages, List<int> rtfImages)
+    {
+        var runs = new List<(string, LetterStyle)>();
+        foreach (var block in blocks)
+        {
+            if (runs.Count > 0) runs.Add(("\r\n", default));
+            if (block == null) runs.Add(("", default));
+            else runs.AddRange(block.Pieces);
+            if (runs.Count > MaxPieces) throw new InvalidDataException("图文样式过多，请减少选中的条目。");
+        }
+        var layout = new StyledText("", runs.ToArray());
+        string html = layout.RenderHtml(htmlImages);
+        if (Encoding.UTF8.GetByteCount(html) > TextFormats.Limit || layout.RenderRtf(rtfImages) is not string rtf)
+            throw new InvalidDataException("图文中的文字格式过大，请减少选中的条目。");
+        return (html, rtf);
+    }
+
+    private string RenderHtml(List<int>? images = null)
     {
         var html = new StringBuilder("<span style=\"white-space:pre-wrap\">");
         foreach (var (part, style) in Pieces)
         {
+            if (part.Length == 0 && images != null) { images.Add(html.Length); continue; }
             bool span = !style.Equals(default);
             if (span)
             {
@@ -255,7 +276,7 @@ internal sealed partial class StyledText
         return html.Append("</span>").ToString();
     }
 
-    private byte[]? RenderRtf()
+    private string? RenderRtf(List<int>? images = null)
     {
         var colors = Pieces.SelectMany(p => new[] { p.Style.Ink, p.Style.Paper }).Where(c => c.HasValue)
             .Select(c => c!.Value).Distinct().Select((c, i) => (c, id: i + 1)).ToDictionary(p => p.c, p => p.id);
@@ -269,6 +290,7 @@ internal sealed partial class StyledText
         doc.Append('}');
         foreach (var (part, style) in Pieces)
         {
+            if (part.Length == 0 && images != null) { images.Add(doc.Length); continue; }
             doc.Append(@"{\plain");
             if (style.Bold) doc.Append(@"\b");
             if (style.Italic) doc.Append(@"\i");
@@ -290,6 +312,6 @@ internal sealed partial class StyledText
             }
             doc.Append('}');
         }
-        return Encoding.ASCII.GetBytes(doc.Append("}\0").ToString());
+        return doc.Append("}\0").ToString();
     }
 }

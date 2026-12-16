@@ -189,6 +189,7 @@ internal static partial class Program
         }
         CheckDragTransport(stationId);
         CheckLargeClipboardText(owner);
+        CheckPictureDocument(owner);
         CheckPanelCapture(io);
         DestroyWindow(owner);
         Console.WriteLine($"PASS isolated Win32 clipboard ({checks} assertions)");

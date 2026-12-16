@@ -1,0 +1,133 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+
+namespace OpenClipboard.Core;
+
+// A transient, self-contained document for a single Windows paste. It is
+// never attached to a stored text record or materialized in a temporary file.
+internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
+{
+    internal string Text { get; } = text;
+    internal byte[] Html { get; } = html;
+    internal byte[] Rtf { get; } = rtf;
+
+    internal const int MaxImages = 64, MaxBytes = 24 * 1024 * 1024;
+    private const int MaxPixels = 96_000_000;
+
+    internal static bool Supports(Clip[] rows) => rows.Length > 1 && rows.Any(c => c.Kind == Kind.Image) &&
+        rows.All(c => c.Kind == Kind.Image || c.Editable);
+
+    internal static PictureDocument Create(Clip[] rows, Func<Clip, Entry> load, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!Supports(rows)) throw new InvalidOperationException("合并图文仅支持图片和文字。");
+        var images = rows.Where(c => c.Kind == Kind.Image).ToArray();
+        if (images.Length > MaxImages || images.Sum(c => (long)c.Cost) > MaxBytes ||
+            images.Sum(c => (long)c.Width * c.Height) > MaxPixels)
+            throw new InvalidOperationException("一次最多合并 64 张图片、24 MiB 和 9,600 万像素，请分批复制。");
+        if (rows.Length * 2L + rows.Sum(c => (long)c.Text.Length) > Clip.MaxText + 2)
+            throw new InvalidOperationException("合并图文中的文字超过 524,288 个字符，请分批复制。");
+
+        var text = new StringBuilder();
+        var blocks = new List<StyledText?>();
+        var pictures = new List<Figure>();
+        int runs = 0;
+        foreach (var clip in rows)
+        {
+            token.ThrowIfCancellationRequested();
+            var entry = load(clip);
+            if (blocks.Count > 0) text.Append("\r\n");
+            if (clip.Kind == Kind.Image)
+            {
+                if (entry.Image is not byte[] png || !clip.MatchesImage(png) ||
+                    !IsPng(png) || Pictures.Dimensions(png) != (clip.Width, clip.Height))
+                    throw new InvalidDataException("图片已改变，请重新选择。");
+                string label = FormattableString.Invariant($"[图片 {clip.Width} × {clip.Height}]");
+                text.Append(label);
+                blocks.Add(null);
+                pictures.Add(new Figure(clip.Width, clip.Height, label, png));
+            }
+            else
+            {
+                var block = StyledText.Read(entry);
+                text.Append(block.Text);
+                blocks.Add(block);
+                runs += block.Pieces.Count;
+            }
+            if (runs + blocks.Count - 1 > StyledText.MaxPieces)
+                throw new InvalidDataException("图文样式过多，请减少选中的条目。");
+        }
+
+        var htmlPositions = new List<int>();
+        var rtfPositions = new List<int>();
+        var (html, rtf) = StyledText.RenderDocument(blocks, htmlPositions, rtfPositions);
+        token.ThrowIfCancellationRequested();
+        byte[] body = TextFormats.WriteHtml(Encoding.UTF8.GetByteCount(html) + pictures.Sum(p => p.HtmlLength),
+            (bytes, start) => Fill(html, htmlPositions, pictures, bytes, start, true, token), 36 * 1024 * 1024)
+            ?? throw new InvalidDataException("图文数据过大，请分批复制。");
+        var rich = new byte[rtf.Length + pictures.Sum(p => p.RtfLength)];
+        Fill(rtf, rtfPositions, pictures, rich, 0, false, token);
+        return new PictureDocument(text.ToString(), body, rich);
+    }
+
+    private static bool IsPng(byte[] png) => png.Length > 8 && png[0] == 137 && png[1] == 80 && png[2] == 78 &&
+        png[3] == 71 && png[4] == 13 && png[5] == 10 && png[6] == 26 && png[7] == 10;
+
+    private static void Fill(string source, List<int> positions, List<Figure> images, byte[] buffer,
+        int offset, bool html, CancellationToken token)
+    {
+        if (positions.Count != images.Count) throw new InvalidDataException("无法合并所选图片。");
+        int start = 0;
+        for (int i = 0; i < images.Count; ++i)
+        {
+            token.ThrowIfCancellationRequested();
+            offset += Encoding.UTF8.GetBytes(source, start, positions[i] - start, buffer, offset);
+            start = positions[i];
+            offset = images[i].Write(buffer, offset, html, token);
+        }
+        Encoding.UTF8.GetBytes(source, start, source.Length - start, buffer, offset);
+    }
+
+    private sealed class Figure(int width, int height, string label, byte[] png)
+    {
+        private readonly byte[] tag = Encoding.UTF8.GetBytes(FormattableString.Invariant(
+            $"<img alt=\"{label}\" width=\"{width}\" height=\"{height}\" src=\"data:image/png;base64,"));
+        private readonly byte[] pict = Encoding.ASCII.GetBytes(FormattableString.Invariant(
+            $@"{{\pict\pngblip\picw{width}\pich{height}\picwgoal{width * 15}\pichgoal{height * 15} "));
+        internal int HtmlLength => tag.Length + 4 * ((png.Length + 2) / 3) + 2;
+        internal int RtfLength => pict.Length + png.Length * 2 + 1;
+
+        // The chunk size is divisible by three. Only the last Base64 chunk
+        // can need padding. Avoid large intermediate strings in either format.
+        internal int Write(byte[] bytes, int offset, bool html, CancellationToken token)
+        {
+            const int chunk = 24 * 1024;
+            const string hex = "0123456789abcdef";
+            byte[] header = html ? tag : pict;
+            header.CopyTo(bytes, offset);
+            offset += header.Length;
+            for (int i = 0; i < png.Length; i += chunk)
+            {
+                token.ThrowIfCancellationRequested();
+                int take = Math.Min(chunk, png.Length - i);
+                if (html)
+                {
+                    string data = Convert.ToBase64String(png, i, take);
+                    offset += Encoding.ASCII.GetBytes(data, 0, data.Length, bytes, offset);
+                }
+                else for (int j = i; j < i + take; ++j)
+                {
+                    bytes[offset++] = (byte)hex[png[j] >> 4];
+                    bytes[offset++] = (byte)hex[png[j] & 15];
+                }
+            }
+            if (html) bytes[offset++] = (byte)'"';
+            bytes[offset++] = (byte)(html ? '>' : '}');
+            return offset;
+        }
+    }
+}

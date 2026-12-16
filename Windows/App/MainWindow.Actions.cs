@@ -176,13 +176,8 @@ public partial class MainWindow
                 uint written;
                 if (format is OutputFormat output)
                     written = SystemClipboard.WriteText(handle, history.ConvertSelection(ids, output, token), sequence, Cancelled);
-                else
-                {
-                    var entry = history.GetSelection(ids, plain, token);
-                    if (draft != null && automatic && entry.Item.Editable && entry.Item.Text.Length > Core.Clip.MaxText)
-                        throw new InvalidOperationException("合并结果超过编辑器长度限制，请减少选中的条目。");
-                    written = SystemClipboard.Write(handle, entry, sequence, plain, Cancelled);
-                }
+                else written = SystemClipboard.WriteSelection(handle, history, ids, sequence, plain,
+                    draft != null && automatic, Cancelled, token);
                 wrote = true;
                 history.Used(ids);
                 return (written, history.Items);

@@ -203,6 +203,19 @@ internal static partial class SystemClipboard
     public static uint Write(IntPtr window, Entry entry, uint sequence, bool asText = false, Func<bool>? cancelled = null) =>
         WriteFormats(window, NativeFormats(entry, asText, includeDib: true, includePdfAliases: true), sequence, cancelled);
 
+    internal static uint WriteSelection(IntPtr owner, History history, long[] ids, uint sequence,
+        bool plain, bool editor, Func<bool> cancelled, CancellationToken token)
+    {
+        var (value, document) = history.PrepareOutput(ids, plain, editor, token);
+        if (document == null) return Write(owner, value!, sequence, plain, cancelled);
+        if (Html == 0 || Rtf == 0) throw new InvalidOperationException("无法创建图文剪贴板格式。");
+        var formats = new Dictionary<uint, byte[]>
+        {
+            [Html] = document.Html, [Rtf] = document.Rtf, [UnicodeText] = UnicodeBytes(document.Text)
+        };
+        return WriteFormats(owner, formats, sequence, cancelled);
+    }
+
     internal static IEnumerable<uint> PdfOutputFormats(Clip item, bool aliases)
     {
         var original = Array.Find(PdfFormats, type => type.Id != 0 && type.Name == item.Text);

@@ -245,13 +245,32 @@ internal sealed partial class History : IDisposable
     public Entry GetSelection(long[] ids, bool plain = false, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if (ids.Length == 1)
+        return MergeSelection(Resolve(ids), plain, token);
+    }
+
+    internal (Entry? Value, PictureDocument? Document) PrepareOutput(long[] ids, bool plain, bool editor, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var selected = Resolve(ids);
+        if (PictureDocument.Supports(selected))
         {
-            var item = Find(items, ids[0]);
+            if (editor) throw new InvalidOperationException("编辑器暂不支持嵌入图片。可按 Ctrl+C 合并复制到外部应用。");
+            return (null, PictureDocument.Create(selected, LoadAttachment, token));
+        }
+        var value = MergeSelection(selected, plain, token);
+        if (editor && value.Item.Editable && value.Item.Text.Length > Clip.MaxText)
+            throw new InvalidOperationException("合并结果超过编辑器长度限制，请减少选中的条目。");
+        return (value, null);
+    }
+
+    private Entry MergeSelection(Clip[] selected, bool plain, CancellationToken token)
+    {
+        if (selected.Length == 1)
+        {
+            var item = selected[0];
             return plain && item.HasFormatting
                 ? new Entry(Clip.FromText(TextOutput.Plain(PlainSource(item)), item.Source)) : LoadAttachment(item);
         }
-        var selected = Resolve(ids);
         if (selected.All(c => c.Editable))
         {
             if (plain)
@@ -264,7 +283,7 @@ internal sealed partial class History : IDisposable
                 return new Entry(Clip.TextSelection(selected, true, token));
             }
             if (selected.Any(c => c.HasFormatting) &&
-                selected.Sum(c => (long)c.Text.Length) + 2L * (ids.Length - 1) <= Clip.MaxText)
+                selected.Sum(c => (long)c.Text.Length) + 2L * (selected.Length - 1) <= Clip.MaxText)
             {
                 var content = new StyledText.Builder();
                 try
@@ -283,9 +302,7 @@ internal sealed partial class History : IDisposable
         }
         if (selected.All(c => c.Kind == Kind.Files))
             return new Entry(Clip.FileSelection(selected));
-        if (selected.All(c => c.Kind == Kind.Image))
-            throw new InvalidOperationException("多张图片可按 Ctrl+S 保存，或一起拖出。");
-        throw new InvalidOperationException("请选择多条文字或多组文件。图片和 PDF 需要单独选取。");
+        throw new InvalidOperationException("可合并文字和图片，或选取多组文件。PDF 需单独复制。");
     }
 
     public Entry Delete(long id) => DeleteMany([id])[0];

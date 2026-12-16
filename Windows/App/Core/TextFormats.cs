@@ -81,13 +81,25 @@ internal static class TextFormats
             return null;
         try { new UTF8Encoding(false, true).GetCharCount(fragment); }
         catch (DecoderFallbackException) { return null; }
+        return WriteHtml(fragment.Length, (buffer, start) => fragment.CopyTo(buffer, start), Limit);
+    }
+
+    // Outbound-only CF_HTML. Fill the final buffer directly, including when
+    // embedded pictures exceed the 2 MiB inbound text-format budget.
+    internal static byte[]? WriteHtml(int length, Action<byte[], int> write, int limit)
+    {
+        if (length <= 0 || length > limit) return null;
         const string template = "Version:1.0\r\nStartHTML:{0:D10}\r\nEndHTML:{1:D10}\r\nStartFragment:{2:D10}\r\nEndFragment:{3:D10}\r\n";
         const string before = "<html><body><!--StartFragment-->", after = "<!--EndFragment--></body></html>";
         int start = string.Format(CultureInfo.InvariantCulture, template, 0, 0, 0, 0).Length;
-        int first = start + before.Length, last = first + fragment.Length, end = last + after.Length;
-        if (end >= Limit) return null;
+        int first = start + before.Length, last = first + length, end = last + after.Length;
+        if (end >= limit) return null;
         string header = string.Format(CultureInfo.InvariantCulture, template, start, end, first, last);
-        return [.. Encoding.ASCII.GetBytes(header + before), .. fragment, .. Encoding.ASCII.GetBytes(after), 0];
+        var bytes = new byte[end + 1];
+        Encoding.ASCII.GetBytes(header + before).CopyTo(bytes, 0);
+        write(bytes, first);
+        Encoding.ASCII.GetBytes(after).CopyTo(bytes, last);
+        return bytes;
     }
 
     public static (byte[]? Html, byte[]? Rtf) Unpack(byte[] data)
