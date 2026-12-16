@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.41.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.41.0-preview/Open-Clipboard-0.41.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.41.0-preview/Open-Clipboard-0.41.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.41.0-preview)
+[下载 0.42.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.42.0-preview/Open-Clipboard-0.42.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.42.0-preview/Open-Clipboard-0.42.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.42.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -160,7 +160,8 @@
 - **Ctrl + 加号 / 减号** 在纯文本里调整显示字号，富文本里调整选中文字的字号。**Ctrl + 滚轮** 或窗口底部按钮缩放至 25%–400%，**Ctrl + 0** 恢复显示比例。**Ctrl + F** 查找，**Ctrl + H** 替换，F3 和 Shift + F3 循环跳转。
 - 在编辑器里用全局快捷键呼出历史，或在更多菜单选「从历史插入」。选中记录后按 Enter 插入光标处或替换选区，Ctrl + Z 撤销。关闭自动粘贴后可以手动按 Ctrl + V。**Ctrl + Shift + V** 在富文本里只粘贴文字。
 - **Ctrl + S** 保存并关闭，**Ctrl + Shift + S** 可另存为新记录。未修改时原始格式按字节保留。保存时会检查正文是否已改变或移除，冲突时保留草稿。可同时编辑多份，关闭或退出时逐份确认。
-- [浅色](Docs/rich-preview.png)和[深色](Docs/rich-dark.png)预览支持选取部分带格式的文字复制。搜索时优先显示命中位置，普通文本详情可切换格式视图。分页长文、链接和色值仍使用专用详情。
+- [浅色](Docs/rich-preview.png)和[深色](Docs/rich-dark.png)预览支持选取部分带格式的文字复制。在「设置 → 通用」可以开关[深色模式下调整富文本配色](Docs/settings-rich-dark.png)。默认淡化亮底、保留高亮色相、提高低对比度文字的可读性。历史卡片、数据库和已经打开的置顶预览一起切换。选区、存档和复制时的原色保留。
+- 从[历史搜索](Docs/rich-search.png)进入详情后直接在[带格式的文字](Docs/rich-matches.png)中标出命中。按 **Ctrl + F** 查找可跨样式匹配。单页文字显示[当前位置和总数](Docs/rich-find.png)，**F3** 前进、**Shift + F3** 后退。切换显示格式会保留位置和查找栏。手选文字后按 **Ctrl + C** 复制选区，自动命中时在预览正文按 **Ctrl + C** 仍复制整条。分页长文、链接和色值使用专用详情。
 - 仅离线提取能与正文对应的常见 HTML 和 RTF 文字样式。编辑保存会重新生成 Unicode 文本和支持的样式，优先 HTML，空间允许时同时生成 RTF。原网页的布局、可点击链接、外部字体以及图片和 RTFD 附件不会随编辑保留。最多 4,096 段样式，样式总量上限 2 MiB。
 
 ## Windows 共享
@@ -291,7 +292,7 @@
 .\Windows\build.ps1 -Package
 ```
 
-- `-Test` 在临时目录验证加密持久化、去重、保留上限、窗口交互和搜索。Win32 剪贴板和 WPF 窗口交互分别在独立进程、窗口站和桌面运行，避免测试键位受到桌面上实际按键的影响。可以单独用 `--clipboard` 或 `--panel` 运行这两组测试。无法创建隔离环境时测试会失败，不会改写交互桌面的剪贴板。
+- `-Test` 在临时目录验证加密持久化、去重、保留上限、窗口交互和搜索。Win32 剪贴板和 WPF 窗口交互分别在独立进程、窗口站和桌面运行，避免测试键位受到桌面上实际按键的影响。可以单独用 `--clipboard` 或 `--panel` 运行这两组测试。无法创建隔离环境时测试会失败，不会改写交互桌面的剪贴板。 使用 `--panel --rich` 单独测试富文本预览的配色、查找、滚动、切换和跨窗口选区。
 - `-Scale` 单独测量 10,000 条合成文本的导入、重开、搜索、反序取用、两种窗口的选区恢复和缩选。另测 10,000 个文件按顺序拆分、倒序重复收录以及完整的 CF_HDROP 读写。使用临时加密数据库和屏幕外的实际 WPF 控件。核对完整内容与顺序，耗时仅供本机对照。
 - 用记事本和 Chrome 实测时，可以运行 `node Windows/Tests/serve-paste-target.cjs`，在本机浏览器打开输出的回环地址。复制页面底部的示例，点击按钮选中输入框的占位文字，按呼出快捷键选取历史。检查原生粘贴事件计数只增加一次，括号两侧保留，普通回贴保留粗体，Shift + Enter 只发送纯文本。结束时按 Ctrl + C 停止本机服务。
 - 用 `node Windows/Tests/large-text.cjs` 生成 4 行长文。用示例空间的 **Ctrl + I** 导入，搜索 `OC-WIN-621-41` 后全选 4 条，粘贴到上述测试页的多行输入区。页面会检查实际粘贴事件、原文、顺序和占位符两侧。可用同一页面的两张图验证逐张粘贴时间、顺序与透明度。
