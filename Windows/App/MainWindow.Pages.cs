@@ -81,7 +81,9 @@ public partial class MainWindow
 
     private void UpdatePreviewNavigation()
     {
-        int index = PreviewIndex();
+        int index = quickIndex = PreviewIndex();
+        FitQuickList();
+        if (QuickPane.Visibility == Visibility.Visible) SyncQuickList();
         PreviousRecord.IsEnabled = index > 0 && !Busy;
         NextRecord.IsEnabled = index >= 0 && index + 1 < List.Items.Count && !Busy;
     }
@@ -90,14 +92,19 @@ public partial class MainWindow
     private void NextRecordClicked(object sender, RoutedEventArgs e) => MovePreview(1);
     private void MovePreview(int step)
     {
-        if (Busy) return;
         int index = PreviewIndex();
-        int next = index + step;
-        if (index < 0 || next < 0 || next >= List.Items.Count) return;
+        if (index >= 0) PreviewAt(index + step);
+    }
+
+    private bool PreviewAt(int next)
+    {
+        if (Busy || writing || choosingFile || exiting || next < 0 || next >= List.Items.Count ||
+            Page.Content is not DetailPage { Editing: false, Picker: null }) return false;
         List.UnselectAll();
         List.SelectedIndex = next;
         List.Reveal(next);
         Detail((Row)List.Items[next], false);
+        return true;
     }
 
     internal void ShowHistory()

@@ -88,6 +88,7 @@ public partial class MainWindow
 
     private void ReleaseResults()
     {
+        FitQuickList();
         Targets.Cancel(this);
         pending?.Cancel();
         CancelSelection();

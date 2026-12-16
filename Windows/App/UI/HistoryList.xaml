@@ -150,6 +150,9 @@
               <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Edge}"/>
               <Setter TargetName="Tools" Property="Visibility" Value="Visible"/>
             </Trigger>
+            <Trigger Property="Tag" Value="Preview">
+              <Setter TargetName="Tools" Property="Visibility" Value="Collapsed"/>
+            </Trigger>
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Frame" Property="Background" Value="{DynamicResource Selection}"/>
               <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Focus}"/>

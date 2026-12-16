@@ -53,6 +53,19 @@ internal sealed class WindowLayout
     [DataMember(EmitDefaultValue = false)] public bool FloatingSidebar { get; private set; }
     [DataMember] private double previewWidth;
     [DataMember] private double previewHeight;
+    [DataMember(EmitDefaultValue = false)] private double quickListWidth;
+    [DataMember(EmitDefaultValue = false)] public bool HideQuickList { get; private set; }
+    internal double QuickListWidth => quickListWidth is >= 284 and <= 16384 ? quickListWidth : 0;
+
+    internal WindowLayout WithQuickList(bool hide, double width)
+    {
+        if (width != 0 && width is not (>= 284 and <= 16384) ||
+            hide == HideQuickList && width == QuickListWidth) return this;
+        var next = With();
+        next.HideQuickList = hide;
+        next.quickListWidth = width;
+        return next;
+    }
     [DataMember] public string? InspectorDevice { get; private set; }
     [DataMember] private double inspectLeft, inspectTop, inspectWidth, inspectHeight;
     public (double X, double Y, double Width, double Height)? InspectorBounds =>
@@ -72,6 +85,7 @@ internal sealed class WindowLayout
     {
         LastGroup = group ?? LastGroup, HideSidebar = hideSidebar ?? HideSidebar,
         FloatingSidebar = floatingSidebar ?? FloatingSidebar, sizes = sizes ?? [], origins = origins,
+        quickListWidth = quickListWidth, HideQuickList = HideQuickList,
         previewWidth = previewWidth, previewHeight = previewHeight, InspectorDevice = InspectorDevice,
         inspectLeft = inspectLeft, inspectTop = inspectTop, inspectWidth = inspectWidth, inspectHeight = inspectHeight
     };

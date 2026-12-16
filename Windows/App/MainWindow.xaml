@@ -21,6 +21,10 @@
       <DockPanel Margin="17,0,12,0" Background="Transparent" MouseLeftButtonDown="DragTitle">
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
           <StackPanel x:Name="PreviewNavigation" Orientation="Horizontal" Visibility="Collapsed">
+            <Button x:Name="QuickListButton" Style="{StaticResource Icon}" Visibility="Collapsed"
+                    AutomationProperties.AcceleratorKey="Ctrl+B" Click="QuickListClicked">
+              <ui:Symbol Kind="Sidebar"/>
+            </Button>
             <Button x:Name="PreviousRecord" Style="{StaticResource Icon}" Click="PreviousRecordClicked" Focusable="False" ToolTip="上一条  ↑">
               <ui:Symbol Kind="Up"/>
             </Button>
@@ -252,7 +256,57 @@
         </Grid>
       </Grid>
 
-      <ContentControl x:Name="Page" Grid.Row="1" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+      <Grid Grid.Row="1" Visibility="{Binding Visibility,ElementName=Page}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition x:Name="QuickListColumn" Width="0"/>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition x:Name="ReaderColumn"/>
+        </Grid.ColumnDefinitions>
+        <DockPanel x:Name="QuickPane" Visibility="Collapsed" Margin="16,0,2,16">
+          <DockPanel DockPanel.Dock="Top" Margin="3,0,14,10" Height="27">
+            <TextBlock x:Name="QuickPosition" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource Muted}"
+                       VerticalAlignment="Center" Margin="8,0,0,0"/>
+            <TextBlock x:Name="QuickScope" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource Secondary}"/>
+          </DockPanel>
+          <ui:HistoryListBox x:Name="QuickList" ItemsPanel="{StaticResource Rows}" SelectionMode="Single"
+                Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Stretch"
+                IsSynchronizedWithCurrentItem="False" KeyboardNavigation.TabNavigation="Once"
+                VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
+                ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                SelectionChanged="QuickListChanged" PreviewMouseDoubleClick="QuickListConfirmed"
+                AutomationProperties.Name="快速预览候选">
+            <ListBox.ItemContainerStyle>
+              <Style TargetType="ListBoxItem" BasedOn="{StaticResource HistoryItem}">
+                <Setter Property="Tag" Value="Preview"/>
+              </Style>
+            </ListBox.ItemContainerStyle>
+          </ui:HistoryListBox>
+        </DockPanel>
+        <GridSplitter x:Name="QuickDivider" Grid.Column="1" Width="10" Visibility="Collapsed" Background="Transparent"
+                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                      DragCompleted="QuickDividerMoved" PreviewMouseDoubleClick="QuickDividerReset" KeyUp="QuickDividerKey"
+                      ToolTip="拖动调整预览宽度，双击恢复默认" AutomationProperties.Name="调整预览宽度" KeyboardIncrement="12">
+          <GridSplitter.Template>
+            <ControlTemplate TargetType="GridSplitter">
+              <Grid Background="Transparent" Margin="0,0,0,16">
+                <Border Width="1" Background="{DynamicResource Line}"/>
+                <Border x:Name="Handle" Width="4" Height="34" CornerRadius="2" Background="{DynamicResource Edge}"/>
+              </Grid>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Handle" Property="Background" Value="{DynamicResource Accent}"/>
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                  <Setter TargetName="Handle" Property="Background" Value="{DynamicResource Focus}"/>
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </GridSplitter.Template>
+        </GridSplitter>
+        <ContentControl x:Name="Page" Grid.Column="2" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+      </Grid>
       <Border x:Name="Toast" Grid.Row="1" Margin="16,0,16,54" HorizontalAlignment="Center" VerticalAlignment="Bottom"
               Background="{DynamicResource Ink}" CornerRadius="9" Padding="13,8" Visibility="Collapsed">
         <DockPanel>

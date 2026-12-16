@@ -146,7 +146,8 @@ public partial class MainWindow : Window
             UpdateStatus();
         };
         Activated += (_, _) => follow.Stop();
-        SizeChanged += (_, _) => { AdjustEmpty(); UpdateFrame(); };
+        SizeChanged += (_, _) => { AdjustEmpty(); UpdateFrame(); FitQuickList(); };
+        QuickPane.SizeChanged += (_, _) => QuickList.Narrow = QuickListColumn.ActualWidth < 372;
         ResultsSurface.SizeChanged += (_, _) => FitFooter();
         StateChanged += (_, _) => StateChangedByUser();
         Deactivated += (_, _) =>

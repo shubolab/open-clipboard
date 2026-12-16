@@ -43,6 +43,11 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--quick-list"))
+        {
+            CheckQuickList(worker, screenshots);
+            return;
+        }
         if (options.Contains("--fonts"))
         {
             CheckDisplayFonts(worker, screenshots);
@@ -534,6 +539,7 @@ internal static partial class Program
         CheckGridResize(worker);
         CheckLayoutMenu(worker);
         CheckDisplayFonts(worker, screenshots);
+        CheckQuickList(worker, screenshots);
         CheckSuspendedHistory(worker);
         CheckRecall(worker, screenshots);
         CheckSearchCaptions(worker, screenshots);

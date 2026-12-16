@@ -63,7 +63,8 @@ internal static partial class Program
             Pump();
             Check(panel.HistorySuspended && panel.WindowState == WindowState.Minimized &&
                 panel.List.ItemsSource == null && panel.List.Items.Count == 0 && !panel.Activity.IsVisible &&
-                panel.List.Tag == null, "minimize drops rows and deferred commands");
+                panel.List.Tag == null && panel.QuickList.ItemsSource == null && !panel.QuickPane.IsVisible,
+                "minimize drops rows, preview candidates and deferred commands");
         }
         void Restore(int count)
         {

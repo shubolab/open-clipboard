@@ -150,7 +150,10 @@ internal static partial class Program
             layout.Moved("", false, 40, 30) == layout, "ignore invalid display origins");
         var sized = layout.WithInspector(other, -3, 42, 907, 513).Resized(first, true, 720, 679).Resized(first, false, 426, 603)
             .Moved(first, true, 74, 96).Moved(first, false, 26, 20).Moved(other, true, 301, 18)
-            .WithPreview(459, 402).Resized(other, true, 968.5, 739).Resized(first, true, 769, 542).With("Image", true, true);
+            .WithQuickList(true, 342).WithPreview(459, 402).Resized(other, true, 968.5, 739)
+            .Resized(first, true, 769, 542).With("Image", true, true);
+        Check(layout.WithQuickList(true, double.NaN) == layout && layout.WithQuickList(false, 120) == layout,
+            "reject invalid candidate pane dimensions");
         Check(!layout.FloatingSidebar && sized.With(hideSidebar: false).FloatingSidebar, "independent opt-in floating sidebar");
         Check(layout.PreviewSize == (490, 496) && layout.WithPreview(10, 10) == layout, "independent preview limits");
         var area = new System.Drawing.Rectangle(-2000, -200, 2000, 1000);
@@ -217,6 +220,7 @@ internal static partial class Program
             Check(restored.InspectorDevice == other && restored.InspectorBounds == (-3, 42, 907, 513),
                 "inspector remembers position relative to display work area");
             Check(restored.PreviewSize == (459, 402), "keep preview size when browser dimensions change");
+            Check(restored.QuickListWidth == 342 && restored.HideQuickList, "store quick list separately from history and pinned preview");
             Check(restored.Desired(first, true, 980) == (769, 542) && restored.Desired(first, false, 980) == (426, 603) &&
                 restored.Desired(other, true, 980) == (968.5, 739) && restored.HideSidebar, "separate monitor and panel sizes");
             string Start(ResumeMode mode, bool copied) => restored.InitialGroup(history.Groups, mode, copied);

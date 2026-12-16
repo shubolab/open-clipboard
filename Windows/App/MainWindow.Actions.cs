@@ -697,7 +697,12 @@ public partial class MainWindow
                     e.Handled = true;
                 }
                 if (detail.Editing || e.Handled) return;
-                if (key == Key.F3 && (mods == ModifierKeys.None || shift) || key == Key.G && (ctrl || ctrlShift))
+                if (QuickDivider.IsKeyboardFocusWithin && key is Key.Left or Key.Right or Key.Home) return;
+                if (ctrl && key == Key.B && QuickListButton.IsVisible)
+                {
+                    if (!e.IsRepeat) ToggleQuickList();
+                }
+                else if (key == Key.F3 && (mods == ModifierKeys.None || shift) || key == Key.G && (ctrl || ctrlShift))
                     detail.Jump(shift || ctrlShift);
                 else if (ctrl && key == Key.E) detail.EditItem();
                 else if (ctrlShift && key == Key.P) { if (!e.IsRepeat) DetachDetail(); }

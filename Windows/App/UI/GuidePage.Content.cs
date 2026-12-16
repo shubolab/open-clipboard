@@ -59,6 +59,7 @@ public partial class GuidePage
         Row(paste, "多选相邻记录", "Shift + ↑  /  ↓");
         if (settings.AutoPaste) Row(paste, "向外部应用逐张粘贴图片", "Enter");
         Row(paste, "预览或收起", "空格");
+        Row(paste, "在宽窗口预览中显示或收起候选", "Ctrl + B");
         Row(paste, "本机文件内容预览、刷新", "F4、F5");
         Row(paste, "单条链接加载网页、显示网址", "F4");
         Row(paste, "查看或另存图片快照", "F6");
