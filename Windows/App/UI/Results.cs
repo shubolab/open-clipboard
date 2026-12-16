@@ -108,6 +108,7 @@ internal sealed class Row : INotifyPropertyChanged
     public string Original => original ??= Clip.Kind switch
     {
         Kind.Image => $"{Clip.Width} × {Clip.Height} 像素",
+        Kind.Pdf => "PDF 文档  ·  " + DatabaseRow.Size(Clip.Cost),
         Kind.Files or Kind.Link when Targets is { Count: > 0 } => Snippet(Targets.Caption(Terms), Terms),
         _ => Snippet(Clip.Text, Terms)
     };

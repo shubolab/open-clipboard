@@ -126,6 +126,8 @@ public partial class DetailPage : UserControl
             UpdateImage(row);
             Body.Visibility = Visibility.Collapsed;
         }
+        if (!editing && row?.Clip.Kind == Kind.Pdf)
+            SetDocument(row.Clip, resume ? from!.Pdf?.Position ?? 0 : 0);
         FindButton.Visibility = Body.Visibility;
         if (editing)
         {

@@ -26,7 +26,7 @@ internal static partial class Program
         bool current = true;
         int reads = 0;
         DragData Payload(Clip[] selected, bool plain = false) => DragData.Prepare(history, selected, plain, () => current,
-            (clip, dib) => { ++reads; return DragData.ReadImage(history, clip, dib); });
+            (clip, dib) => { ++reads; return DragData.ReadAttachment(history, clip, dib); });
         FORMATETC Request(string name, int index, TYMED medium = TYMED.TYMED_HGLOBAL) => new()
         {
             cfFormat = unchecked((short)SystemClipboard.RegisterClipboardFormat(name)), dwAspect = DVASPECT.DVASPECT_CONTENT,
@@ -117,6 +117,34 @@ internal static partial class Program
         pair.GetData(ref which, out var fileBytes);
         try { Check(ReadGlobal(fileBytes.unionmember, png.Length).SequenceEqual(png), "indexed file bytes in display order"); }
         finally { ReleaseStgMedium(ref fileBytes); }
+        var pdf = SamplePdf();
+        var document = history.Add(Entry.FromPdf(pdf, "reader", PdfData.Apple));
+        int initialReads = reads;
+        using var native = Payload([document], true);
+        var adobe = Request(PdfData.Apple, -1);
+        var mime = Request(PdfData.Mime, -1);
+        var standard = Request(PdfData.Native, -1);
+        Check(native.QueryGetData(ref adobe) == 0 && native.QueryGetData(ref mime) == 0 &&
+            native.QueryGetData(ref standard) == 0 && native.QueryGetData(ref raw) != 0 && reads == initialReads,
+            "drag PDF as original, interoperable aliases, and virtual file without eagerly loading");
+        using var mixed = Payload([photo, document]);
+        mixed.GetData(ref descriptor, out var names);
+        try
+        {
+            var files = ReadGlobal(names.unionmember, 4 + 2 * 592);
+            Check(BitConverter.ToInt32(files, 0) == 2 && BitConverter.ToInt32(files, 4 + 592 + 68) == pdf.Length &&
+                Encoding.Unicode.GetString(files, 4 + 72, 520).TrimEnd('\0').EndsWith("-01.png") &&
+                Encoding.Unicode.GetString(files, 4 + 592 + 72, 520).TrimEnd('\0').EndsWith("-02.pdf") &&
+                reads == initialReads && mixed.QueryGetData(ref raw) != 0 && mixed.QueryGetData(ref mime) != 0,
+                "ordered mixed virtual filenames and lengths, no misleading single formats");
+        }
+        finally { ReleaseStgMedium(ref names); }
+        mixed.GetData(ref which, out var original);
+        try { Check(ReadGlobal(original.unionmember, pdf.Length).SequenceEqual(pdf), "drag original PDF after image"); }
+        finally { ReleaseStgMedium(ref original); }
+        Fails<InvalidOperationException>(() => DragData.ReadAttachment(history, document, true), "PDF cannot masquerade as DIB");
+        history.Delete(document.Id);
+        Fails<COMException>(() => native.GetData(ref adobe, out _), "removed PDF invalidates single representation");
         history.Delete(photo.Id);
         Fails<COMException>(() => pair.GetData(ref which, out _), "removed image invalidates pending transfer");
         current = false;

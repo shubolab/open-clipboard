@@ -26,13 +26,14 @@ internal static partial class Program
         var file = history.Add(new Entry(Clip.FromFiles([@"C:\测试.txt", @"C:\more.txt"], "explorer")));
         byte[] png = Pixels();
         var image = history.Add(new Entry(Clip.FromImage(png, "paint"), png));
+        var pdf = history.Add(Entry.FromPdf(SamplePdf(), "reader", PdfData.Apple));
         Marshal.ThrowExceptionForHR(OleInitialize(IntPtr.Zero));
         try
         {
-            foreach (var item in new[] { rich, file, image })
+            foreach (var item in new[] { rich, file, image, pdf })
             {
                 using var provider = DragData.Prepare(history, [item], false, () => true,
-                    (clip, dib) => DragData.ReadImage(history, clip, dib));
+                    (clip, dib) => DragData.ReadAttachment(history, clip, dib));
                 Marshal.ThrowExceptionForHR(OleSetClipboard(provider));
                 try
                 {
@@ -104,9 +105,13 @@ internal static partial class Program
                 Check(input.Paths.SequenceEqual(new[] { @"C:\测试.txt", @"C:\more.txt" }) && input.Paths.SequenceEqual(wrapped.Paths), "file order");
             else
             {
-                var pixels = Pixels();
-                Check(kind == "Image" && input.Bitmap!.Take(pixels.Length).SequenceEqual(pixels) &&
-                    wrapped.Bitmap!.Take(pixels.Length).SequenceEqual(pixels), "cross-process PNG");
+                var expected = kind == "Pdf" ? SamplePdf() : Pixels();
+                if (kind == "Pdf")
+                    Check(input.Filter(new()).Entries.Single().Pdf!.SequenceEqual(expected) &&
+                        wrapped.Filter(new()).Entries.Single().Pdf!.SequenceEqual(expected), "cross-process PDF");
+                else
+                    Check(kind == "Image" && input.Bitmap!.Take(expected.Length).SequenceEqual(expected) &&
+                        wrapped.Bitmap!.Take(expected.Length).SequenceEqual(expected), "cross-process PNG");
                 var stream = new FORMATETC
                 {
                     cfFormat = unchecked((short)SystemClipboard.RegisterClipboardFormat("FileContents")),
@@ -118,9 +123,9 @@ internal static partial class Program
                     var file = (IStream)Marshal.GetObjectForIUnknown(value.unionmember);
                     try
                     {
-                        var bytes = new byte[pixels.Length];
+                        var bytes = new byte[expected.Length];
                         file.Read(bytes, bytes.Length, IntPtr.Zero);
-                        Check(bytes.SequenceEqual(pixels), "remote virtual file stream");
+                        Check(bytes.SequenceEqual(expected), "remote virtual file stream");
                     }
                     finally { Marshal.ReleaseComObject(file); }
                 }

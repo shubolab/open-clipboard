@@ -12,7 +12,7 @@ public partial class MainWindow
 {
     private int anchor = -1, lead = -1;
     private bool adjustingRange, contiguous;
-    private int selectedImages, selectedFiles;
+    private int selectedImages, selectedFiles, selectedDocuments;
     private long[]? doubleSelection;
     private bool Multiple => List.SelectedItems.Count > 1;
 
@@ -45,13 +45,15 @@ public partial class MainWindow
         {
             if (row.Clip.Kind == Kind.Image) --selectedImages;
             if (row.Clip.Kind == Kind.Files) --selectedFiles;
+            if (row.Clip.Kind == Kind.Pdf) --selectedDocuments;
         }
         foreach (Row row in e.AddedItems)
         {
             if (row.Clip.Kind == Kind.Image) ++selectedImages;
             if (row.Clip.Kind == Kind.Files) ++selectedFiles;
+            if (row.Clip.Kind == Kind.Pdf) ++selectedDocuments;
         }
-        if (List.SelectedItems.Count == 0) selectedImages = selectedFiles = 0;
+        if (List.SelectedItems.Count == 0) selectedImages = selectedFiles = selectedDocuments = 0;
         if (Count != null) UpdateCount();
     }
 
@@ -59,8 +61,10 @@ public partial class MainWindow
     {
         Count.Text = Multiple ? $"已选 {List.SelectedItems.Count:N0}" : $"{List.Items.Count:N0} 条";
         bool images = Multiple && selectedImages == List.SelectedItems.Count;
-        bool mixed = Multiple && !images && (selectedImages > 0 || selectedFiles > 0 && selectedFiles != List.SelectedItems.Count);
-        Count.ToolTip = images ? "按显示顺序保存或拖出" : mixed ? "多种类型的记录可以一起整理" :
+        bool mixed = Multiple && !images && (selectedImages + selectedDocuments > 0 || selectedFiles > 0 && selectedFiles != List.SelectedItems.Count);
+        Count.ToolTip = images ? "按显示顺序保存或拖出" :
+            mixed && selectedImages + selectedDocuments == List.SelectedItems.Count ? "图片和 PDF 可按显示顺序一起拖出" :
+            mixed ? "多种类型的记录可以一起整理" :
             Multiple && selectedFiles > 0 ? "按显示顺序取用文件。可在右键菜单选择完整路径。" :
             Multiple ? "按显示顺序取用，文字以换行连接" : null;
         ImageTools.Visibility = images ? Visibility.Visible : Visibility.Collapsed;

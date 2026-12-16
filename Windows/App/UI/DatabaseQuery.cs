@@ -15,7 +15,7 @@ internal sealed class DatabaseRow
     public Clip Clip { get; }
     public Row Row { get; }
     public long Id => Clip.Id;
-    public int Length => count ??= new StringInfo(Clip.Text).LengthInTextElements;
+    public int Length => count ??= Clip.Binary ? 0 : new StringInfo(Clip.Text).LengthInTextElements;
     private int? count;
     public string Groups { get; }
     public string Time => Clip.CopiedUtc.ToLocalTime().ToString("yyyy-MM-dd  HH:mm:ss");

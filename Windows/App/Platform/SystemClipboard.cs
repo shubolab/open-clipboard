@@ -212,6 +212,17 @@ internal static partial class SystemClipboard
     public static uint Write(IntPtr window, Entry entry, uint sequence, bool asText = false, Func<bool>? cancelled = null) =>
         WriteFormats(window, NativeFormats(entry, asText, includeDib: true, includePdfAliases: true), sequence, cancelled);
 
+    internal static IEnumerable<uint> PdfOutputFormats(Clip item, bool aliases)
+    {
+        var original = Array.Find(PdfFormats, type => type.Id != 0 && type.Name == item.Text);
+        if (item.Kind != Kind.Pdf || original == null) throw PdfData.Invalid();
+        yield return original.Id;
+        if (!aliases) yield break;
+        foreach (var type in PdfFormats)
+            if (type.Id != 0 && type.Id != original.Id && type.Name is PdfData.Native or PdfData.Mime)
+                yield return type.Id;
+    }
+
     internal static Dictionary<uint, byte[]> NativeFormats(Entry entry, bool asText = false, bool includeDib = false,
         bool includePdfAliases = false)
     {
@@ -220,12 +231,7 @@ internal static partial class SystemClipboard
         if (item.Kind == Kind.Pdf)
         {
             if (entry.Pdf == null || !item.MatchesPdf(entry.Pdf)) throw PdfData.Invalid();
-            foreach (var type in PdfFormats)
-                if (type.Id != 0 && type.Name == item.Text) formats[type.Id] = entry.Pdf;
-            if (formats.Count == 0) throw PdfData.Invalid();
-            if (includePdfAliases)
-                foreach (var type in PdfFormats)
-                    if (type.Id != 0 && type.Name is PdfData.Native or PdfData.Mime) formats[type.Id] = entry.Pdf;
+            foreach (uint type in PdfOutputFormats(item, includePdfAliases)) formats[type] = entry.Pdf;
         }
         else if (entry.Image != null)
         {

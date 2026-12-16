@@ -212,7 +212,7 @@ public partial class DatabaseWindow
             Add("在独立窗口预览", () => DetachClicked(this, new RoutedEventArgs()), "Ctrl+Shift+P");
             if (selected[0].Clip.Editable) Add("编辑文本", () => panel.EditText(selected[0].Row, this), "Ctrl+E");
             if (selected[0].Clip.Kind == Kind.Image) Add("标记图片", () => panel.EditImage(selected[0].Row, this), "Ctrl+E");
-            Add(selected[0].Clip.Kind == Kind.Image ? "保存图片…" : "保存文本…", () => panel.ExportItem(selected[0].Row, this), "Ctrl+S");
+            Add(Exports.Label(selected[0].Clip), () => panel.ExportItem(selected[0].Row, this), "Ctrl+S");
         }
         else if (selected.All(r => r.Clip.Kind == Kind.Image))
         {

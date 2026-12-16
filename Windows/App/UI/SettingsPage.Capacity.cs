@@ -24,7 +24,7 @@ public partial class SettingsPage
         ProtectedPortion.Width = new GridLength(usage.Protected, GridUnitType.Star);
         RegularPortion.Width = new GridLength(usage.Total - usage.Protected, GridUnitType.Star);
         FreePortion.Width = new GridLength(Math.Max(0, budget - usage.Total), GridUnitType.Star);
-        UsageHint.Text = $"文字与路径 {DatabaseRow.Size(usage.Text)} / 24 MiB　图片 {DatabaseRow.Size(usage.Images)} / 128 MiB" +
+        UsageHint.Text = $"文字与路径 {DatabaseRow.Size(usage.Text)} / 24 MiB　图片与 PDF {DatabaseRow.Size(usage.Images)} / 128 MiB" +
             (usage.Snapshots > 0 || prefs.FileImages ? $"\n文件快照另计 {DatabaseRow.Size(usage.Snapshots)} / 64 MiB" : "");
         Meter.ToolTip = "置顶和普通分组中的记录不会自动删除，仍占用容量。每种类型还有单独的上限。";
     }

@@ -190,6 +190,10 @@
                       <Setter TargetName="Tile" Property="Background" Value="{DynamicResource FilesTile}"/>
                       <Setter TargetName="Kind" Property="Foreground" Value="{DynamicResource FilesIcon}"/>
                     </DataTrigger>
+                    <DataTrigger Binding="{Binding Row.Type}" Value="Pdf">
+                      <Setter TargetName="Tile" Property="Background" Value="{DynamicResource PdfTile}"/>
+                      <Setter TargetName="Kind" Property="Foreground" Value="{DynamicResource PdfIcon}"/>
+                    </DataTrigger>
                     <DataTrigger Binding="{Binding Row.Type}" Value="Color">
                       <Setter TargetName="Tile" Property="Background" Value="{Binding Swatch}"/>
                       <Setter TargetName="Kind" Property="Visibility" Value="Collapsed"/>

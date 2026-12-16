@@ -9,9 +9,12 @@ namespace OpenClipboard.Platform;
 
 internal static class Exports
 {
+    internal static string Suffix(Clip item) => item.Kind switch { Kind.Image => ".png", Kind.Pdf => ".pdf", _ => ".txt" };
+    internal static string Label(Clip item) => item.Kind switch { Kind.Image => "保存图片…", Kind.Pdf => "保存 PDF…", _ => "保存文本…" };
+
     public static string Name(Clip item)
     {
-        string suffix = item.Kind == Kind.Image ? ".png" : ".txt";
+        string suffix = Suffix(item);
         string stem = item.Title.Length > 0 ? item.Title : item.CopiedUtc.ToLocalTime().ToString("yyyyMMdd-HHmmss");
         var invalid = Path.GetInvalidFileNameChars();
         stem = new string(stem.Select(c => invalid.Contains(c) ? '_' : c).ToArray()).TrimEnd(' ', '.');
@@ -20,11 +23,15 @@ internal static class Exports
 
     public static void Save(Entry entry, string destination, bool replace)
     {
-        bool image = entry.Item.Kind == Kind.Image;
-        if (!destination.EndsWith(image ? ".png" : ".txt", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException(image ? "请另存为 PNG 图片。" : "请另存为 TXT 文本。");
-        byte[] data = image ? entry.Image ?? throw new InvalidDataException("图片内容已不可用。") :
-            new UTF8Encoding(false, true).GetBytes(entry.Item.Text);
+        string suffix = Suffix(entry.Item);
+        if (!destination.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"请另存为 {suffix} 文件。");
+        byte[] data = entry.Item.Kind switch
+        {
+            Kind.Image => entry.Image ?? throw new InvalidDataException("图片内容已不可用。"),
+            Kind.Pdf => entry.Pdf != null && entry.Item.MatchesPdf(entry.Pdf) ? entry.Pdf : throw PdfData.Invalid(),
+            _ => new UTF8Encoding(false, true).GetBytes(entry.Item.Text)
+        };
         WriteFile(destination, replace, stream => stream.Write(data, 0, data.Length));
     }
 

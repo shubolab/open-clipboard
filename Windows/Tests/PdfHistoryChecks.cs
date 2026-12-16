@@ -12,7 +12,7 @@ namespace OpenClipboard.Tests;
 
 internal static partial class Program
 {
-    private static void CheckPdfHistory(string root)
+    private static void CheckPdfHistory(string root, bool fixture)
     {
         var bytes = SamplePdf();
         var settings = new Preferences();
@@ -72,6 +72,12 @@ internal static partial class Program
         var doc = history.Items.Single();
         Check(doc.Id == id && doc.Kind == Kind.Pdf && doc.Text == "PDF" && history.GetSelection([id], true).Pdf!.SequenceEqual(bytes),
             "plain-text preference cannot replace PDF bytes with a name");
+        var saved = Path.Combine(root, Exports.Name(doc));
+        Exports.Save(history.Get(id), saved, false);
+        Check(saved.EndsWith("山海手记.pdf") && File.ReadAllBytes(saved).SequenceEqual(bytes), "export original PDF with title");
+        Fails<InvalidOperationException>(() => Exports.Save(history.Get(id), saved + ".png", false), "refuse false PDF extension");
+        Fails<InvalidDataException>(() => Exports.Save(new Entry(doc, Pixels()), saved, true), "recheck bytes before replacing");
+        Check(File.ReadAllBytes(saved).SequenceEqual(bytes), "failed save preserved existing PDF");
         var formats = new StoredFormats(history.Get(id));
         Check(formats.Formats.Length == 1 && formats.Formats.Single().Name == "PDF" &&
             formats.Read(formats.Formats[0]).PdfBytes!.SequenceEqual(bytes), "inspector retained PDF representation");
@@ -90,6 +96,11 @@ internal static partial class Program
         using var output = new MemoryStream();
         PasteNow.Export(history.Groups, history.Items, null, c => history.Get(c.Id)).Write(output);
         Check(Encoding.UTF8.GetString(output.ToArray()).Contains("\"baseUniformType\":\"com.adobe.pdf\""), "Apple PDF type");
+        if (fixture)
+        {
+            Directory.CreateDirectory(".build/previews");
+            File.WriteAllBytes(".build/previews/portable-pdf.json", output.ToArray());
+        }
         output.Position = 0;
         var portable = PasteNow.Read(output);
         Check(portable.Skipped == 0 && portable.Entries.Single().Pdf!.SequenceEqual(bytes) &&

@@ -21,7 +21,7 @@ internal sealed class ClipFormat(uint id, string name)
     // Only these predefined IDs and registered clipboard formats carry
     // HGLOBAL data. Never treat a bitmap, GDI object or private handle as bytes.
     public bool Memory => Id is 1 or 4 or 5 or 6 or 7 or 8 or 10 or 11 or 12 or 13 or 15 or 16 or 17 or >= 0xc000 and <= 0xffff;
-    public string Icon => Image ? "Image" : Files ? "Files" : Text || Pdf ? "Text" : "Database";
+    public string Icon => Image ? "Image" : Files ? "Files" : Pdf ? "Pdf" : Url ? "Link" : Text ? "Text" : "Database";
     public string Category => Pdf ? "PDF" : Image ? "图像" : Files ? "文件列表" : Id == 16 ? "区域设置" :
         Url ? "网址" : Name == "HTML Format" ? "HTML" : Name == "Rich Text Format" ? "RTF" :
         Text ? "文本" : Memory ? "二进制" : "系统对象";

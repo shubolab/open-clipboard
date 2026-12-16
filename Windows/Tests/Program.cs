@@ -38,7 +38,7 @@ internal static partial class Program
                 return 0;
             }
             CheckPdfRendering();
-            CheckPdfHistory(Path.Combine(temp, "documents"));
+            CheckPdfHistory(Path.Combine(temp, "documents"), args.Contains("--screenshots"));
             if (args.Contains("--pdf"))
             {
                 Console.WriteLine($"PASS native PDF ({checks} assertions)");

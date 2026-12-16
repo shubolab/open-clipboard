@@ -13,6 +13,7 @@ public partial class DetailPage
 
     internal void BindContent(MainWindow panel, Row row)
     {
+        if (!Editing && row.Clip.Kind == Kind.Pdf) { BindDocument(panel, row.Clip); return; }
         Local?.Bind(panel, row.Clip);
         if (Editing || !row.Clip.HasFormatting || Paged || targets != null || !row.Clip.Editable ||
             row.Clip.Kind == Kind.Color) return;

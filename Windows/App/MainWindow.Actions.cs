@@ -473,7 +473,7 @@ public partial class MainWindow
             Add("检查数据格式…", "Inspect");
             if (row.Targets is { Count: > 0 } targets)
                 Add((targets.Files ? "定位文件" : "浏览器打开") + (targets.Count > 1 ? "…" : ""), "Open", "Ctrl+O");
-            Add(row.Clip.Kind == Kind.Image ? "保存图片…" : "保存文本…", "Save", "Ctrl+S");
+            Add(Exports.Label(row.Clip), "Save", "Ctrl+S");
             menu.Items.Add(MembershipChoices([row.Clip], Run));
             Add(row.Clip.Pinned ? "取消置顶" : "置顶", "Pin", "Ctrl+P");
             Add("修改标题", "Title", "Ctrl+T");

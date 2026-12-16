@@ -87,6 +87,8 @@
                      IsInactiveSelectionHighlightEnabled="True" IsDocumentEnabled="False"/>
       </Border>
       <TextBlock x:Name="Hint" Text="在这里输入内容…" Margin="15,15" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
+      <Border x:Name="PdfCard" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}"
+              BorderThickness="1" CornerRadius="11" Visibility="Collapsed" Padding="5"/>
       <Border x:Name="ImageContainer" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}"
               BorderThickness="1" CornerRadius="11" Visibility="Collapsed" Padding="10">
         <Image x:Name="Picture" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>

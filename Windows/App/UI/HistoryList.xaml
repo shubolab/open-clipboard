@@ -87,6 +87,10 @@
               <Setter TargetName="Tile" Property="Background" Value="{DynamicResource FilesTile}"/>
               <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource FilesIcon}"/>
             </DataTrigger>
+            <DataTrigger Binding="{Binding Type}" Value="Pdf">
+              <Setter TargetName="Tile" Property="Background" Value="{DynamicResource PdfTile}"/>
+              <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource PdfIcon}"/>
+            </DataTrigger>
             <DataTrigger Binding="{Binding Type}" Value="Color">
               <Setter TargetName="Tile" Property="Visibility" Value="Visible"/>
               <Setter TargetName="Tile" Property="Background" Value="{Binding Swatch}"/>
@@ -187,6 +191,9 @@
             </DataTrigger>
             <DataTrigger Binding="{Binding Type}" Value="Files">
               <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource FilesIcon}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Type}" Value="Pdf">
+              <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource PdfIcon}"/>
             </DataTrigger>
             <DataTrigger Binding="{Binding Type}" Value="Image">
               <Setter TargetName="Media" Property="Visibility" Value="Visible"/>

@@ -108,12 +108,12 @@ public partial class MainWindow
                     }
 
                     bool plain = preferences.PlainText;
-                    byte[] ImageBytes(Clip image, bool dib) =>
-                        worker.Run(() => DragData.ReadImage(history, image, dib)).GetAwaiter().GetResult();
+                    byte[] AttachmentBytes(Clip attachment, bool dib) =>
+                        worker.Run(() => DragData.ReadAttachment(history, attachment, dib)).GetAwaiter().GetResult();
                     bool needsRead = !plain && selected.All(c => c.Editable) && selected.Any(c => c.HasFormatting);
                     using var data = needsRead
-                        ? await worker.Run(() => DragData.Prepare(history, selected, plain, Valid, ImageBytes))
-                        : DragData.FromSnapshot(selected, plain, Valid, ImageBytes);
+                        ? await worker.Run(() => DragData.Prepare(history, selected, plain, Valid, AttachmentBytes))
+                        : DragData.FromSnapshot(selected, plain, Valid, AttachmentBytes);
                     if (!Valid() || needsRead && Mouse.LeftButton != MouseButtonState.Pressed) return;
                     using var cue = new DragCue(Surface, row, ids.Length, plain);
                     NativeDrag.Copy(data, Valid, cue.Position);

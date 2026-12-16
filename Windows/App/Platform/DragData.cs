@@ -11,7 +11,7 @@ using OpenClipboard.Core;
 namespace OpenClipboard.Platform;
 
 // OLE transfer object. Only advertise formats that can be provided completely.
-// The FileGroupDescriptorW/FileContents pair exposes in-memory PNGs to the
+// The FileGroupDescriptorW/FileContents pair exposes in-memory PNG and PDF files to the
 // Windows shell without depositing plaintext temporary files on the machine.
 [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
 internal sealed class DragData : IDataObject, IDisposable
@@ -31,24 +31,24 @@ internal sealed class DragData : IDataObject, IDisposable
     internal static bool Supports(Clip[] selected) => selected.Length is > 0 and <= 10000 &&
         (selected.All(c => c.Editable) && selected.Sum(c => (long)c.Text.Length + 2) - 2 <= Clip.MaxText ||
          selected.All(c => c.Kind == Kind.Files) && selected.Sum(c => (long)c.Paths.Length) <= 10000 ||
-         selected.All(c => c.Kind == Kind.Image));
+         selected.All(c => c.Binary));
 
     internal static DragData Prepare(History history, Clip[] selected, bool plain, Func<bool> valid,
-        Func<Clip, bool, byte[]> loadImage)
+        Func<Clip, bool, byte[]> readAttachment)
     {
         var items = history.Items.ToDictionary(c => c.Id);
         if (selected.Any(c => !items.TryGetValue(c.Id, out var item) || c.Digest != item.Digest))
             throw new InvalidOperationException("选区已变化，请重新选择。");
-        return FromSnapshot(selected, plain, valid, loadImage, () => history.GetSelection(selected.Select(c => c.Id).ToArray()));
+        return FromSnapshot(selected, plain, valid, readAttachment, () => history.GetSelection(selected.Select(c => c.Id).ToArray()));
     }
 
     // A first drag can cross the entire list before the I/O queue runs.
     // Enter OLE immediately for formats known from immutable row metadata.
     // Only the original rich formats have to be discovered on the worker.
     internal static DragData FromSnapshot(Clip[] selected, bool plain, Func<bool> valid,
-        Func<Clip, bool, byte[]> loadImage, Func<Entry>? rich = null)
+        Func<Clip, bool, byte[]> readAttachment, Func<Entry>? rich = null)
     {
-        if (!Supports(selected)) throw new InvalidOperationException("请选择同一类型的文字、图片或文件。");
+        if (!Supports(selected)) throw new InvalidOperationException("请选择多条文字、多组文件或图片与 PDF。");
         if (selected.Select(c => c.Id).Distinct().Count() != selected.Length)
             throw new InvalidOperationException("选区已变化，请重新选择。");
         var result = new DragData(valid);
@@ -72,17 +72,22 @@ internal sealed class DragData : IDataObject, IDisposable
         }
         else
         {
-            var descriptors = new Lazy<byte[]>(() => ImageDescriptors(selected));
+            var descriptors = new Lazy<byte[]>(() => FileDescriptors(selected));
             result.parts.Add((Descriptor, -1), () => descriptors.Value);
             for (int i = 0; i < selected.Length; i++)
             {
-                var image = selected[i];
-                result.parts.Add((Contents, i), () => loadImage(image, false));
+                var file = selected[i];
+                result.parts.Add((Contents, i), () => readAttachment(file, false));
             }
-            if (selected.Length == 1)
+            if (selected.Length == 1 && selected[0].Kind == Kind.Pdf)
             {
-                result.parts.Add((Png, -1), () => loadImage(selected[0], false));
-                result.parts.Add((8, -1), () => loadImage(selected[0], true));
+                foreach (uint format in SystemClipboard.PdfOutputFormats(selected[0], true))
+                    result.parts.Add((format, -1), () => readAttachment(selected[0], false));
+            }
+            else if (selected.Length == 1)
+            {
+                result.parts.Add((Png, -1), () => readAttachment(selected[0], false));
+                result.parts.Add((8, -1), () => readAttachment(selected[0], true));
             }
         }
         // Only offer COPY even if the source and target are on the same drive.
@@ -90,28 +95,30 @@ internal sealed class DragData : IDataObject, IDisposable
         return result;
     }
 
-    internal static byte[] ReadImage(History history, Clip expected, bool dib)
+    internal static byte[] ReadAttachment(History history, Clip expected, bool dib)
     {
         var entry = history.Get(expected.Id);
-        if (entry.Image == null || entry.Item.Digest != expected.Digest || entry.Image.Length != expected.Cost)
-            throw new InvalidOperationException("待拖出的图片已更改。");
-        return dib ? Pictures.AsDib(entry.Image) : entry.Image;
+        var bytes = entry.Image ?? entry.Pdf;
+        if (bytes == null || entry.Item.Digest != expected.Digest || bytes.Length != expected.Cost ||
+            entry.Item.Kind != expected.Kind || dib && entry.Image == null)
+            throw new InvalidOperationException("待拖出的内容已更改。");
+        return dib ? Pictures.AsDib(bytes) : bytes;
     }
 
-    private static byte[] ImageDescriptors(Clip[] images)
+    private static byte[] FileDescriptors(Clip[] files)
     {
         const int descriptorSize = 592; // FILEDESCRIPTORW, including 260 UTF-16 filename characters.
-        byte[] values = new byte[4 + descriptorSize * images.Length];
-        BitConverter.GetBytes(images.Length).CopyTo(values, 0);
-        for (int i = 0; i < images.Length; ++i)
+        byte[] values = new byte[4 + descriptorSize * files.Length];
+        BitConverter.GetBytes(files.Length).CopyTo(values, 0);
+        for (int i = 0; i < files.Length; ++i)
         {
             int at = 4 + i * descriptorSize;
-            var image = images[i];
-            string name = "Open Clipboard " + image.CopiedUtc.ToLocalTime().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
-                + "-" + (i + 1).ToString("D2", CultureInfo.InvariantCulture) + ".png";
+            var file = files[i];
+            string name = "Open Clipboard " + file.CopiedUtc.ToLocalTime().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
+                + "-" + (i + 1).ToString("D2", CultureInfo.InvariantCulture) + Exports.Suffix(file);
             BitConverter.GetBytes(0x80000044u).CopyTo(values, at); // FD_UNICODE | FD_FILESIZE | FD_ATTRIBUTES
             BitConverter.GetBytes(0x80).CopyTo(values, at + 36); // FILE_ATTRIBUTE_NORMAL
-            BitConverter.GetBytes(image.Cost).CopyTo(values, at + 68);
+            BitConverter.GetBytes(file.Cost).CopyTo(values, at + 68);
             Encoding.Unicode.GetBytes(name).CopyTo(values, at + 72);
         }
         return values;

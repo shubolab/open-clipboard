@@ -132,6 +132,33 @@ internal static partial class Program
         panel.ShowHistory();
         Pump();
 
+        var sample = Entry.FromPdf(SamplePdf(), "reader", PdfData.Mime);
+        var native = io.Run(() => history.Add(new Entry(sample.Item.With(sample: true), sample.Pdf))).Result;
+        row = new Row(native, [], DateTime.Now);
+        panel.Detail(row, false);
+        Pump();
+        detail = (DetailPage)panel.Page.Content;
+        WaitFor(() => detail.Pdf?.Current?.Page == 0, "history PDF directly shows page one");
+        Check(!detail.Body.IsVisible && !detail.Edit.IsVisible && !detail.FindButton.IsVisible &&
+            detail.Export.IsVisible && detail.Pdf!.CopyPage.IsVisible && detail.Local == null &&
+            detail.Commit.ToolTip.ToString()!.Contains("整份 PDF"), "no spurious path, edit or text tools");
+        render("native-pdf");
+        KeyDown(panel, Key.Right);
+        WaitFor(() => detail.Pdf?.Current?.Page == 1, "turn history PDF");
+        var detachedDoc = new PinnedPreview(panel, row, detail)
+            { Left = -24000, Top = -24000, ShowInTaskbar = false, ShowActivated = false, Width = 380, Height = 368 };
+        detachedDoc.Show();
+        WaitFor(() => detachedDoc.Detail.Pdf?.Current?.Page == 1, "detached history PDF resumes on selected page");
+        KeyDown(detachedDoc, Key.Left);
+        WaitFor(() => detachedDoc.Detail.Pdf?.Current?.Page == 0, "detached history PDF can turn pages");
+        Check(detail.Pdf?.Current?.Page == 1 && detachedDoc.Detail.Pdf!.CopyPage.IsVisible,
+            "pinned PDF has its own position and copy action");
+        detachedDoc.Close();
+        panel.ShowHistory();
+        Pump();
+        Check(detail.Pdf!.Current == null && detachedDoc.Detail.Pdf!.Current == null, "both history PDF views release frames");
+        io.Run(() => history.Delete(native.Id)).Wait();
+
         var stored = io.Run(() => history.Add(new Entry(clip.With(sample: true), snapshots: [new FileSnapshot(1, lake, image)]))).Result;
         File.WriteAllBytes(lake, Pixels());
         row = new Row(stored, ["湖光"], DateTime.Now);

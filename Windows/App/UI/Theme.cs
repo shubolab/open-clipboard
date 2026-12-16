@@ -22,6 +22,7 @@ internal static class Theme
         ("TextIcon", "#635AE2", "#B6AFFF"), ("TextTile", "#EEECFF", "#403A64"),
         ("LinkIcon", "#087887", "#66DED3"), ("LinkTile", "#E1F6F5", "#20464C"),
         ("FilesIcon", "#C68019", "#FED481"), ("FilesTile", "#FFF2DA", "#524129"),
+        ("PdfIcon", "#BA414C", "#FFA9AE"), ("PdfTile", "#FFE9EA", "#55343E"),
         ("ImageIcon", "#3074D7", "#88C1FF"), ("ImageTile", "#E7F1FF", "#283E60")
     ];
 

@@ -57,6 +57,16 @@ public partial class MainWindow
         return Pictures.Decode(entry.Image, 1920);
     });
 
+    internal Task<byte[]> LoadPdf(Core.Clip item, CancellationToken token) => worker.Run(() =>
+    {
+        token.ThrowIfCancellationRequested();
+        var entry = history.Get(item.Id);
+        if (entry.Item.Digest != item.Digest || entry.Pdf == null)
+            throw new InvalidOperationException("PDF 已变化，请重新选择。");
+        token.ThrowIfCancellationRequested();
+        return entry.Pdf;
+    });
+
     internal async Task CopyLibrary(Core.Clip[] selected, bool? plain, OutputFormat? style, CancellationToken token)
     {
         if (writing) throw new InvalidOperationException("正在使用剪贴板，请稍后再试。");
