@@ -26,7 +26,8 @@ internal static class Results
     internal static (int Start, int Length) Match(string text, string[] terms, int origin, bool previous)
     {
         if (text.Length == 0 || terms.Length == 0) return (-1, 0);
-        int best = -1, length = 0;
+        int best = -1;
+        string word = "";
         for (int pass = 0; pass < 2 && best < 0; ++pass)
         {
             if (origin >= 0 && origin < text.Length)
@@ -39,14 +40,14 @@ internal static class Results
                         : Index(text, term, origin);
                     if (match < 0 || match >= text.Length || (best >= 0 && (previous ? match < best : match > best)))
                         continue;
-                    if (match == best && length >= term.Length) continue;
+                    if (match == best && word.Length >= term.Length) continue;
                     best = match;
-                    length = Math.Min(term.Length, text.Length - match);
+                    word = term;
                 }
             }
             origin = previous ? text.Length - 1 : 0;
         }
-        return (best, length);
+        return (best, best < 0 ? 0 : SmartRule.MatchedLength(text, best, word));
     }
 
     public static Row[] Find(IEnumerable<Clip> items, string key, string query, DateTime now) =>
@@ -198,21 +199,60 @@ internal sealed class Row : INotifyPropertyChanged
 
     public static string DisplaySource(string process) => SmartRule.SourceName(process);
 
-    internal static (int Start, int Length) SnippetRange(string value, string[] terms)
+    // Bound the pre-layout excerpt, even if the terms occur hundreds of
+    // thousands of characters apart. Rich and plain captions share offsets.
+    internal static IEnumerable<(int Start, int Length)> Snippets(string value, string[] terms)
     {
-        int first = terms.Select(term => Results.Index(value, term)).Where(i => i >= 0).DefaultIfEmpty(0).Min();
+        const int max = 250;
+        if (value.Length <= max) { yield return (0, value.Length); yield break; }
+        var hits = terms.Take(CaptionLayout.MaxTerms).Select(word => (At: Results.Index(value, word), word.Length))
+            .Where(hit => hit.At >= 0 && hit.At < value.Length).OrderBy(hit => hit.At).ToArray();
+        int first = hits.Length == 0 ? 0 : hits[0].At;
         int start = first > 24 ? first - 10 : 0;
-        if (start > 0 && char.IsLowSurrogate(value[start])) start--;
-        int length = Math.Min(value.Length - start, 250);
-        if (length > 0 && char.IsHighSurrogate(value[start + length - 1])) length--;
-        return (start, length);
+        (int, int) Range(int a, int b)
+        {
+            int earliest = Math.Max(0, a - 24), latest = Math.Min(value.Length, b + 24);
+            while (a > earliest && !CaptionLayout.SafeBreak(value, a)) --a;
+            while (b < latest && !CaptionLayout.SafeBreak(value, b)) ++b;
+            if (a > 0 && char.IsLowSurrogate(value[a])) --a;
+            if (b < value.Length && char.IsLowSurrogate(value[b])) ++b;
+            return (a, b - a);
+        }
+        int end = Math.Min(start + max, value.Length);
+        if (hits.All(hit => hit.At + hit.Length <= end))
+        {
+            yield return Range(start, end);
+            yield break;
+        }
+
+        int budget = Math.Max(0, max - hits.Sum(hit => Math.Min(max, hit.Length))) / hits.Length;
+        int left = -1, right = 0;
+        foreach (var hit in hits)
+        {
+            int a = Math.Max(0, hit.At - Math.Min(10, budget / 3));
+            int b = Math.Min(value.Length, a + Math.Min(max, hit.Length) + budget);
+            if (left < 0 || a > right)
+            {
+                if (left >= 0) yield return Range(left, right);
+                left = a;
+            }
+            right = Math.Max(right, b);
+        }
+        if (left >= 0) yield return Range(left, right);
     }
 
     private static string Snippet(string value, string[] terms)
     {
-        var (start, length) = SnippetRange(value, terms);
-        string text = White.Replace(value.Substring(start, length), " ").Trim();
-        return (start == 0 ? "" : "…") + text + (start + length < value.Length ? "…" : "");
+        var result = new System.Text.StringBuilder();
+        int end = 0;
+        foreach (var (start, length) in Snippets(value, terms))
+        {
+            if (start != 0) result.Append("…");
+            result.Append(White.Replace(value.Substring(start, length), " ").Trim());
+            end = start + length;
+        }
+        if (end < value.Length) result.Append("…");
+        return result.ToString();
     }
 }
 
@@ -222,19 +262,32 @@ public sealed partial class CaptionBlock : TextBlock
         typeof(Brush), typeof(CaptionBlock));
     public Brush? Paper { get => (Brush?)GetValue(PaperProperty); internal set => SetValue(PaperProperty, value); }
 
+    private StyledText? styles;
+    public bool FitSearch { get; set; }
+
     public CaptionBlock()
     {
-        DataContextChanged += (_, e) => Render(e.NewValue as Row);
+        DataContextChanged += (_, e) =>
+        {
+            styles = null;
+            var row = e.NewValue as Row;
+            Render(row);
+            if (IsLoaded) LoadStyles(row);
+        };
         Loaded += (_, _) =>
         {
-            if (HistoryCard && DataContext is Row { Clip.Kind: Kind.Files } file) Render(file);
-            else LoadStyles(DataContext as Row);
+            if (DataContext is not Row row) return;
+            if (Adaptive(row)) Render(row);
+            LoadStyles(row);
         };
         SizeChanged += (_, e) =>
         {
-            if (HistoryCard && e.WidthChanged && DataContext is Row { Clip.Kind: Kind.Files } file) Render(file);
+            if (e.WidthChanged && DataContext is Row row && Adaptive(row)) Render(row);
         };
     }
+
+    private bool Adaptive(Row row) => HistoryCard && row.Clip.Kind == Kind.Files ||
+        (HistoryCard || FitSearch) && row.Terms.Length > 0;
 
     private async void LoadStyles(Row? row)
     {
@@ -249,61 +302,48 @@ public sealed partial class CaptionBlock : TextBlock
             if (DataContext != row || !IsVisible || !value.Styled) return;
             var preview = new StyledText.Builder();
             if (row.Clip.Title != "") preview.Add(row.Clip.Title + "  ·  ");
-            bool space = false, first = true;
-            var (start, length) = Row.SnippetRange(value.Text, row.Terms);
-            if (start > 0) preview.Add("…");
-            foreach (var (part, style) in value.Slice(start, length).Pieces)
+            int end = 0;
+            foreach (var (start, length) in Row.Snippets(value.Text, row.Terms))
             {
-                foreach (char c in part)
+                bool space = false, first = true;
+                if (start > 0) preview.Add("…");
+                foreach (var (part, style) in value.Slice(start, length).Pieces)
                 {
-                    if (char.IsWhiteSpace(c)) { space = !first; continue; }
-                    if (space) preview.Add(" ");
-                    space = first = false;
-                    preview.Add(c, style);
+                    foreach (char c in part)
+                    {
+                        if (char.IsWhiteSpace(c)) { space = !first; continue; }
+                        if (space) preview.Add(" ");
+                        space = first = false;
+                        preview.Add(c, style);
+                    }
                 }
+                end = start + length;
             }
-            if (start + length < value.Text.Length) preview.Add("…");
+            if (end < value.Text.Length) preview.Add("…");
             var snippet = preview.Build();
             if (snippet.Text != row.Caption || snippet.Pieces.Count > 96) return;
-            if (row.Terms.Length > 0) snippet = HighlightSnippet(snippet, row.Terms);
-            Inlines.Clear();
-            PreviewColors.Bind(this, Inlines, snippet);
+            styles = snippet;
+            Render(row);
         }
         catch (Exception) { /* A stale attachment must leave the ordinary caption usable. */ }
-    }
-
-    internal static StyledText HighlightSnippet(StyledText snippet, string[] terms)
-    {
-        var result = new StyledText.Builder();
-        int next = 0;
-        while (next < snippet.Text.Length)
-        {
-            var (start, length) = Results.Match(snippet.Text, terms, next, false);
-            if (start < next || length == 0) break;
-            if (start + length < snippet.Text.Length && char.IsLowSurrogate(snippet.Text[start + length])) length++;
-            result.Add(snippet.Slice(next, start - next));
-            foreach (var (part, style) in snippet.Slice(start, length).Pieces)
-            {
-                var marked = style;
-                marked.Paper = 0xFFE8A0;
-                marked.Ink = 0x54360A;
-                result.Add(part, marked);
-            }
-            next = start + length;
-        }
-        if (next == 0) return snippet;
-        result.Add(snippet.Slice(next, snippet.Text.Length - next));
-        return result.Build();
     }
 
     private void Render(Row? row)
     {
         PreviewColors.Clear(this);
         Inlines.Clear();
-        if (HistoryCard && ToolTip is TextBlock) ClearValue(ToolTipProperty);
+        if ((HistoryCard || FitSearch) && ToolTip is TextBlock) ClearValue(ToolTipProperty);
         if (row == null || RenderFile(row)) return;
-        if (IsLoaded) LoadStyles(row);
-        AppendMatches(row.Caption, row.Terms);
+        var terms = row.Terms.Length <= CaptionLayout.MaxTerms ? row.Terms : row.Terms.Take(CaptionLayout.MaxTerms).ToArray();
+        var display = styles;
+        if (Adaptive(row))
+        {
+            var full = styles ?? StyledText.Plain(row.Caption);
+            display = CaptionLayout.Fit(this, full, terms);
+            if (display != full) ToolTip = FileLabel.Tip(row.Caption);
+        }
+        if (styles == null) AppendMatches(display?.Text ?? row.Caption, terms);
+        else if (display != null) PreviewColors.Bind(this, Inlines, display, terms);
     }
 
     private void AppendMatches(string text, string[] terms, bool secondary = false) =>
@@ -315,23 +355,16 @@ public sealed partial class CaptionBlock : TextBlock
         {
             var run = new Run(label);
             if (secondary && !highlighted) run.SetResourceReference(ForegroundProperty, "Secondary");
-            if (highlighted) run.SetResourceReference(BackgroundProperty, "Highlight");
+            if (highlighted) PreviewColors.Highlight(run);
             target.Inlines.Add(run);
         }
-        while (text.Length > 0)
+        int next = 0;
+        foreach (var (start, length) in CaptionLayout.Marks(text, terms))
         {
-            var next = terms.Select(term => (Index: Results.Index(text, term), term.Length))
-                .Where(match => match.Index >= 0 && match.Index < text.Length).OrderBy(match => match.Index).FirstOrDefault();
-            if (next.Length == 0)
-            {
-                Part(text);
-                break;
-            }
-            if (next.Index > 0) Part(text.Substring(0, next.Index));
-            int length = Math.Min(next.Length, text.Length - next.Index);
-            if (length < text.Length - next.Index && char.IsHighSurrogate(text[next.Index + length - 1])) length++;
-            Part(text.Substring(next.Index, length), true);
-            text = text.Substring(next.Index + length);
+            if (start > next) Part(text.Substring(next, start - next));
+            Part(text.Substring(start, length), true);
+            next = start + length;
         }
+        if (next < text.Length) Part(text.Substring(next));
     }
 }

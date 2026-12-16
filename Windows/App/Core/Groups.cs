@@ -21,6 +21,22 @@ internal sealed class SmartRule
     public static int Index(string text, string term, int start = 0) => Compare.IndexOf(text, term, start, Flags);
     public static int LastIndex(string text, string term, int start) => Compare.LastIndexOf(text, term, start, Flags);
 
+    // IndexOf ignores accents and width, so an occurrence can occupy a
+    // different number of UTF-16 units than the search word (e.g. résumé).
+    internal static int MatchedLength(string text, int start, string term)
+    {
+        int available = text.Length - start;
+        int expected = Math.Min(available, term.Length);
+        bool Same(int size) => Compare.Compare(text, start, size, term, 0, term.Length, Flags) == 0;
+        if (Same(expected)) return expected;
+        for (int delta = 1; delta <= 16; delta++)
+        {
+            if (delta < expected && Same(expected - delta)) return expected - delta;
+            if (delta <= available - expected && Same(expected + delta)) return expected + delta;
+        }
+        return expected;
+    }
+
     public SmartRule(RuleField field, string value)
     {
         Field = field;

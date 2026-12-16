@@ -23,8 +23,9 @@ internal static partial class Program
         Dispatcher.PushFrame(frame);
     }
 
-    private static void CheckUi(string path, bool screenshots, SerialWorker worker, bool richOnly, bool cardsOnly, bool restartOnly)
+    private static void CheckUi(string path, SerialWorker worker, string[] options)
     {
+        bool screenshots = options.Contains("--screenshots");
         var screen = new System.Drawing.Rectangle(-1920, -50, 1920, 1040);
         var size = new System.Drawing.Size(545, 920);
         var topLeft = new System.Drawing.Point(-1910, -40);
@@ -42,12 +43,17 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
-        if (restartOnly)
+        if (options.Contains("--captions"))
+        {
+            CheckSearchCaptions(worker, screenshots);
+            return;
+        }
+        if (options.Contains("--restart"))
         {
             CheckRestartPanel(path, worker, screenshots);
             return;
         }
-        if (cardsOnly)
+        if (options.Contains("--cards"))
         {
             if (screenshots) Directory.CreateDirectory(".build/previews");
             CheckSourceIcons(worker, screenshots);
@@ -86,7 +92,7 @@ internal static partial class Program
         CheckIntroductionUi(panel, history, worker, Render);
         panel.AddSamples();
         WaitFor(() => panel.CanUndoSamples && panel.List.Items.Count == 8, "sample batch undo offered");
-        if (richOnly)
+        if (options.Contains("--rich"))
         {
             CheckRichView(panel, history, worker, Render);
             panel.Hide();
@@ -484,6 +490,7 @@ internal static partial class Program
         CheckTitlePanel(worker);
         CheckTargetOpener(path, worker);
         CheckFileLabels(worker, screenshots);
+        CheckSearchCaptions(worker, screenshots);
         CheckBulkGroups(worker, screenshots);
         CheckMany(history, worker);
         CheckImageSetPanel(Path.Combine(path, "图片组"), screenshots);

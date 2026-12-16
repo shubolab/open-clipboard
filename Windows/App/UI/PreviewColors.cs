@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -86,7 +87,7 @@ internal static class PreviewColors
         if (!mode.Equals(resources[ModeKey])) resources[ModeKey] = mode;
     }
 
-    private sealed class Preview(StyledText value, Run[] runs, int? uniform)
+    private sealed class Preview(List<(Run, LetterStyle)> runs, int? uniform)
     {
         internal void Paint(FrameworkElement element, Mode mode)
         {
@@ -97,10 +98,8 @@ internal static class PreviewColors
             int ink = mode == Mode.Light ? 0x202236 : 0xF3F4FD;
             // Also allow for the slightly lighter selected-row background.
             int surface = element is CaptionBlock ? 0x34314D : 0x232530;
-            for (int i = 0; i < runs.Length; i++)
+            foreach (var (run, style) in runs)
             {
-                var run = runs[i];
-                var (_, style) = value.Pieces[i];
                 if (uniform == null && style.Ink == null && style.Paper == null) continue;
                 int? paper = canvas != null ? null : adjust ? DarkPaper(style.Paper, 0x232530) : style.Paper;
                 int behind = canvas ?? paper ?? surface;
@@ -118,17 +117,39 @@ internal static class PreviewColors
     private static void Changed(DependencyObject obj, DependencyPropertyChangedEventArgs args) =>
         (obj.GetValue(ContentProperty) as Preview)?.Paint((FrameworkElement)obj, (Mode)args.NewValue);
 
-    internal static void Bind(FrameworkElement element, InlineCollection inlines, StyledText value)
+    internal static void Highlight(Run run)
+    {
+        run.SetResourceReference(TextElement.ForegroundProperty, "HighlightInk");
+        run.SetResourceReference(TextElement.BackgroundProperty, "Highlight");
+    }
+
+    internal static void Bind(FrameworkElement element, InlineCollection inlines, StyledText value, string[]? terms = null)
     {
         Clear(element);
-        var runs = new Run[value.Pieces.Count];
-        for (int i = 0; i < runs.Length; i++)
+        var runs = new List<(Run, LetterStyle)>(value.Pieces.Count);
+        void Append(StyledText segment, bool match)
         {
-            var (part, style) = value.Pieces[i];
-            runs[i] = RichFlow.Create(part, style, dark: false, compact: element is TextBlock, preview: true);
-            inlines.Add(runs[i]);
+            foreach (var (part, style) in segment.Pieces)
+            {
+                var run = RichFlow.Create(part, style, dark: false, compact: element is TextBlock, preview: true);
+                if (match) Highlight(run);
+                else runs.Add((run, style));
+                inlines.Add(run);
+            }
         }
-        var preview = new Preview(value, runs, element is CaptionBlock { HistoryCard: true } ? UniformPaper(value) : null);
+        int next = 0;
+        if (terms is { Length: > 0 })
+        {
+            foreach (var (start, length) in CaptionLayout.Marks(value.Text, terms))
+            {
+                if (start > next) Append(value.Slice(next, start - next), false);
+                Append(value.Slice(start, length), true);
+                next = start + length;
+            }
+        }
+        if (next == 0) Append(value, false);
+        else if (next < value.Text.Length) Append(value.Slice(next, value.Text.Length - next), false);
+        var preview = new Preview(runs, element is CaptionBlock { HistoryCard: true } ? UniformPaper(value) : null);
         element.SetResourceReference(ModeProperty, ModeKey);
         var initial = (Mode)element.GetValue(ModeProperty);
         element.SetValue(ContentProperty, preview);
