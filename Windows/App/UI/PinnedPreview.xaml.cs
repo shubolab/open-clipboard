@@ -28,7 +28,8 @@ public partial class PinnedPreview : Window
         Number.Text = "#" + row.Clip.Id;
         Title = "独立预览 " + Number.Text + " · Open Clipboard";
         Detail = new DetailPage(row, false, from);
-        Detail.Edit.Visibility = Visibility.Collapsed;
+        if (row.Clip.Kind == Kind.Image) Detail.EditRequested += () => panel.EditImage(this.row, this);
+        else Detail.Edit.Visibility = Visibility.Collapsed;
         Detail.TakeRequested += (plain, _) => Copy(plain);
         Detail.ConvertRequested += format => Copy(true, format);
         Detail.ExportRequested += () => panel.ExportItem(this.row, this);
@@ -47,15 +48,21 @@ public partial class PinnedPreview : Window
         if (row.Clip.Kind == Kind.Image) Loaded += LoadPicture;
     }
 
-    private async void LoadPicture(object sender, RoutedEventArgs e)
+    private void LoadPicture(object sender, RoutedEventArgs e)
     {
         Loaded -= LoadPicture;
+        LoadCurrent();
+    }
+
+    private async void LoadCurrent()
+    {
+        var requested = row.Clip;
         try
         {
-            var picture = await panel.LoadPicture(row.Clip);
-            if (!closed) Detail.ShowImage(picture);
+            var picture = await panel.LoadPicture(requested);
+            if (!closed && requested.Digest == row.Clip.Digest) Detail.ShowImage(picture);
         }
-        catch (Exception error) { Notice(MainWindow.FailureMessage(error)); }
+        catch (Exception error) { if (requested.Digest == row.Clip.Digest) Notice(MainWindow.FailureMessage(error)); }
     }
 
     private IntPtr Message(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -68,10 +75,13 @@ public partial class PinnedPreview : Window
     internal void Refresh(Core.Clip? item)
     {
         if (closed) return;
-        if (item == null || item.Digest != row.Clip.Digest) { Close(); return; }
+        if (item == null) { Close(); return; }
+        bool changed = item.Digest != row.Clip.Digest;
+        if (changed && (item.Kind != Kind.Image || row.Clip.Kind != Kind.Image)) { Close(); return; }
         if (item == row.Clip) return;
         row = new Row(item, row.Terms, DateTime.Now);
         Detail.UpdateInfo(row);
+        if (changed) { Detail.UpdateImage(row); LoadCurrent(); }
     }
 
     internal void Notice(string message)
@@ -124,6 +134,7 @@ public partial class PinnedPreview : Window
                  key == Key.Enter && (bare || shift) && Keyboard.FocusedElement is not Button)
         { if (!e.IsRepeat) Copy(shifted || shift); }
         else if (ctrl && key == Key.S) { if (!e.IsRepeat) Detail.ExportItem(); }
+        else if (ctrl && key == Key.E) { if (!e.IsRepeat) Detail.EditItem(); }
         else if (ctrl && key == Key.O) { if (!e.IsRepeat) Detail.OpenTarget(); }
         else if (key == Key.F3 && (bare || shift) || key == Key.G && (ctrl || shifted)) Detail.Jump(shift || shifted);
         else if (bare && key is Key.Left or Key.Right && Detail.Paged) Detail.Flip(key == Key.Left ? -1 : 1);

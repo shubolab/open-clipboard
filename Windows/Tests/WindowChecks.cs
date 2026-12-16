@@ -32,7 +32,7 @@ internal static partial class Program
         var image = Offscreen(imageRow);
         var color = Offscreen(colorRow);
         WaitFor(() => image.Detail.Picture.Source is BitmapSource { PixelWidth: 1280 }, "detached preview renders the original image");
-        Check(image.IsVisible && color.IsVisible && color.Detail.HexCode.Text == "#7164E8" && image.Detail.Edit.Visibility == Visibility.Collapsed,
+        Check(image.IsVisible && color.IsVisible && color.Detail.HexCode.Text == "#7164E8" && image.Detail.Edit.IsVisible,
             "separate interactive windows for pictures and color samples");
         if (screenshots)
         {
@@ -42,6 +42,7 @@ internal static partial class Program
         }
         color.Stay.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(!color.Topmost && image.Topmost, "toggle always-on-top on just one preview");
+        CheckImageEditor(panel, history, imageRow, image, screenshots);
         KeyDown(image, Key.Escape);
         Check(!image.IsVisible && image.Detail.Picture.Source == null && color.IsVisible, "closing a preview releases its image only");
         var clip = colorRow.Clip;

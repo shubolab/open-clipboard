@@ -105,6 +105,7 @@ public partial class MainWindow
 
     internal async void Detail(Row? row, bool edit)
     {
+        if (edit && row?.Clip.Kind == Kind.Image) { EditImage(row); return; }
         if (edit && row != null && !row.Clip.Editable) return;
         var destination = ActiveGroup;
         var detail = new DetailPage(row, edit);
@@ -141,10 +142,10 @@ public partial class MainWindow
         {
             try
             {
-                var image = await worker.Run(() => Pictures.Decode(history.Get(row.Clip.Id).Image!, 1920));
+                var image = await LoadPicture(row.Clip);
                 if (Page.Content == detail) detail.ShowImage(image);
             }
-            catch (Exception error) { ShowFailure(error); }
+            catch (Exception error) { if (Page.Content == detail) ShowFailure(error); }
         }
     }
 

@@ -190,6 +190,7 @@ public partial class DatabaseWindow
         {
             Add("预览记录", ShowPreview, "Space");
             Add("在独立窗口预览", () => DetachClicked(this, new RoutedEventArgs()), "Ctrl+Shift+P");
+            if (selected[0].Clip.Kind == Kind.Image) Add("标记图片", () => panel.EditImage(selected[0].Row, this), "Ctrl+E");
         }
         Add("复制", () => Copy(false), "Ctrl+C");
         Add(selected.All(r => r.Clip.Pinned) ? "取消置顶" : "置顶", () => SetMembership(Filter.Pinned), "Ctrl+P");
@@ -239,7 +240,9 @@ public partial class DatabaseWindow
         if (Selected is not DatabaseRow current) return;
         InspectorTitle.Text = "记录 #" + current.Id;
         var detail = new DetailPage(current.Row, false);
-        detail.Edit.Visibility = Visibility.Collapsed;
+        if (current.Clip.Kind == Kind.Image)
+            detail.EditRequested += () => { if (Ready && Selected == current) panel.EditImage(current.Row, this); };
+        else detail.Edit.Visibility = Visibility.Collapsed;
         detail.TakeRequested += (plain, _) => { if (Selected == current) Copy(plain); };
         detail.ConvertRequested += format => { if (Selected == current) Copy(true, format); };
         detail.ExportRequested += () => { if (Selected == current) panel.ExportItem(current.Row, this); };

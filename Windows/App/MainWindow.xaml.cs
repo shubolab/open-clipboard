@@ -218,6 +218,7 @@ public partial class MainWindow : Window
 
     private void OnShortcut(GlobalAction action)
     {
+        if (markup != null && action == GlobalAction.History) { ActivateEditor(); return; }
         if (exiting || choosingFile || menuOpen) return;
         if (Page.Content is ShortcutPage { Recording: true } listener && IsActive)
         {
@@ -237,7 +238,7 @@ public partial class MainWindow : Window
 
     private void Toggle(bool fromKeyboard)
     {
-        if (choosingFile) return;
+        if (ActivateEditor() || choosingFile) return;
         if (IsVisible && IsActive && !inEditor && !Topmost)
         {
             Dismiss();
@@ -249,7 +250,7 @@ public partial class MainWindow : Window
 
     internal void Open(bool rememberTarget = false, bool fromTray = false, bool forcePointer = false)
     {
-        if (exiting) return;
+        if (exiting || ActivateEditor()) return;
         if (choosingFile) { if (TransferHost.Content != null) Activate(); else database?.ActivateTransfer(); return; }
         pending?.Cancel();
         transient = rememberTarget || fromTray;
@@ -330,6 +331,12 @@ public partial class MainWindow : Window
 
     internal void Exit()
     {
+        if (markup != null)
+        {
+            var editor = markup;
+            editor.Close();
+            if (editor.IsVisible) return;
+        }
         if (TransferHost.Content is TransferSheet sheet) { sheet.RequestCancel(); return; }
         if (!MayDiscard()) return;
         exiting = true;

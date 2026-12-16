@@ -18,7 +18,7 @@ public partial class DetailPage : UserControl
     private bool autoSelected;
     internal bool HasManualSelection => !autoSelected && Body.SelectionLength > 0;
     internal long? ItemId { get; }
-    internal string? Digest { get; }
+    internal string? Digest { get; private set; }
     internal bool Paged => sections.Count > 1;
     internal bool Editing { get; }
     internal bool Dirty => Editing && Body.Text != initial;
@@ -96,8 +96,10 @@ public partial class DetailPage : UserControl
         if (row?.Thumbnail != null)
         {
             ImageContainer.Visibility = Visibility.Visible;
-            Length.Text = row.Caption;
-            Picture.Source = row.Thumbnail;
+            Edit.Visibility = Visibility.Visible;
+            Edit.Content = "标记";
+            Edit.ToolTip = "标记图片  Ctrl+E";
+            UpdateImage(row);
             Body.Visibility = Visibility.Collapsed;
         }
         FindButton.Visibility = Body.Visibility;
@@ -130,6 +132,13 @@ public partial class DetailPage : UserControl
     }
 
     internal void ShowImage(ImageSource image) => Picture.Source = image;
+
+    internal void UpdateImage(Row row)
+    {
+        Digest = row.Clip.Digest;
+        Length.Text = row.Original;
+        Picture.Source = row.Thumbnail;
+    }
 
     private void Previous(object sender, RoutedEventArgs e) => Jump(true);
     private void Next(object sender, RoutedEventArgs e) => Jump(false);

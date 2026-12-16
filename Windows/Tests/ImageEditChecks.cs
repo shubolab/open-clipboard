@@ -2,14 +2,69 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using OpenClipboard.Core;
+using OpenClipboard.UI;
 
 namespace OpenClipboard.Tests;
 
 internal static partial class Program
 {
+    private static void CheckImageEditor(MainWindow panel, History history, Row row, PinnedPreview preview, bool screenshots)
+    {
+        var editor = panel.CreateMarkup(row);
+        editor.WindowStartupLocation = WindowStartupLocation.Manual;
+        editor.Left = editor.Top = -24000;
+        editor.ShowActivated = editor.ShowInTaskbar = false;
+        editor.Show();
+        WaitFor(() => editor.Page != null, "load editor from encrypted original");
+        void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void Render(string name)
+        {
+            Pump();
+            editor.UpdateLayout();
+            if (!screenshots) return;
+            var bitmap = new RenderTargetBitmap((int)editor.ActualWidth, (int)editor.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(editor.Surface);
+            File.WriteAllBytes(".build/previews/" + name + ".png", Pictures.AsPng(bitmap));
+        }
+
+        Pump();
+        Check(editor.Canvas.ActualWidth > 300 && !editor.Undo.IsEnabled && !editor.Save.IsEnabled, "editor starts fitted and clean");
+        Click((Button)editor.ToolBar.Children[7]);
+        Check(editor.Page!.Height == 1280 && editor.Save.IsEnabled, "rotate from toolbar");
+        Click(editor.Undo);
+        Check(editor.Page.Width == 1280 && !editor.Save.IsEnabled && editor.Redo.IsEnabled, "editor undo and redo controls");
+        Click(editor.Redo);
+        Click(editor.Undo);
+        var page = editor.Page;
+        var arrow = page.Mark(MarkTool.Arrow, [new Point(797, 480), new Point(720, 320)], Colors.White, 10);
+        var label = page.Mark(MarkTool.Label, [new Point(756, 488)], Color.FromRgb(117, 85, 254), 7, "落日的倒影");
+        editor.Apply(page.Add(arrow).Add(label));
+        Check(!editor.Redo.IsEnabled && editor.Save.IsEnabled, "edit replaces redo branch");
+        Render("markup");
+        editor.Width = editor.MinWidth;
+        editor.Height = editor.MinHeight;
+        editor.Choose(MarkTool.Label);
+        editor.LabelText.Text = "落日的倒影";
+        Theme.Apply("Dark");
+        Render("markup-small");
+        Check(editor.ToolBar.DesiredSize.Width < editor.Width - 46 && editor.Options.DesiredSize.Width < editor.Width - 56 &&
+            editor.LabelText.IsVisible && editor.Canvas.ActualHeight > 160, "markup toolbars fit narrow window");
+        Theme.Apply("Light");
+        editor.Choose(MarkTool.Crop);
+        editor.Apply(editor.Page.Crop(new Point(100, 90), new Point(1044, 700)));
+        Click(editor.Save);
+        WaitFor(() => !editor.IsVisible && editor.Saved, "encode on STA and commit edits");
+        WaitFor(() => preview.IsVisible && preview.Detail.Picture.Source is BitmapSource { PixelWidth: 944, PixelHeight: 610 },
+            "update detached preview after local image edit");
+        var item = history.Get(row.Clip.Id);
+        Check(item.Item.Width == 944 && item.Item.Height == 610 && item.Item.Digest == preview.Detail.Digest &&
+            panel.List.Items.Cast<Row>().Any(r => r.Clip.Digest == item.Item.Digest), "preview, stored PNG and browser stay in sync");
+    }
+
     private static BitmapSource SampleBitmap()
     {
         var data = new byte[120 * 80 * 4];

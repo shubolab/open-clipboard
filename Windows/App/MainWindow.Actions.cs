@@ -268,7 +268,7 @@ public partial class MainWindow
             case "Save": ExportItem(row); break;
             case "Title": Rename(row); break;
             case "Groups": PickGroup(SelectionFor(row)); break;
-            case "Edit": if (row.Clip.Editable) Detail(row, true); break;
+            case "Edit": Detail(row, true); break;
             case "More": ShowMenu(row, anchor); break;
             case "Reveal":
                 var revealIds = SelectionFor(row);
@@ -392,6 +392,7 @@ public partial class MainWindow
             Add(row.Clip.Pinned ? "取消置顶" : "置顶", "Pin", "Ctrl+P");
             Add("修改标题", "Title", "Ctrl+T");
             if (row.Clip.Editable) Add("编辑文本", "Edit", "Ctrl+E");
+            if (row.Clip.Kind == Kind.Image) Add("标记图片", "Edit", "Ctrl+E");
             AddExclusions(menu, row, Run);
             if (row.Clip.Hidden) Add("在首页显示", "Reveal");
             Add(OnHome && row.Clip.Groups.Length > 0 ? "从首页隐藏" : "删除", "Delete", "Del");
