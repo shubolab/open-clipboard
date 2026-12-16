@@ -28,6 +28,7 @@ public partial class DetailPage : UserControl
     internal event Action<string>? Save;
     internal event Action? EditRequested;
     internal event Action<bool, bool>? TakeRequested;
+    internal event Action? PasteRequested;
     internal event Action<OutputFormat>? ConvertRequested;
     internal event Action? ExportRequested;
     internal event Action<string, bool>? OpenRequested;
@@ -138,6 +139,11 @@ public partial class DetailPage : UserControl
             FindBar.Visibility = Visibility.Visible;
             FindStatus.Text = from.FindStatus.Text;
         }
+        SizeChanged += (_, _) => FitActions();
+        // Keep the residual column in layout so growing the window can bring
+        // the count back without an ellipsis squeezed between two buttons.
+        Length.SizeChanged += (_, _) => Length.Visibility = Length.ActualWidth < 48 ? Visibility.Hidden : Visibility.Visible;
+        Matches.IsVisibleChanged += (_, _) => FitActions();
         Unloaded += (_, _) => ++findVersion;
         Loaded += (_, _) =>
         {
@@ -152,6 +158,36 @@ public partial class DetailPage : UserControl
             }
             else Jump(false);
         };
+    }
+
+    // Only the temporary history panel has a destination. Detached previews
+    // and database details always keep their original single copy button.
+    private string? targetName;
+
+    internal void SetDestination(string? name)
+    {
+        if (Editing) return;
+        targetName = name;
+        bool paste = name != null;
+        PasteRecord.Visibility = CopyRecord.Visibility = paste ? Visibility.Visible : Visibility.Collapsed;
+        Commit.Visibility = paste ? Visibility.Collapsed : Visibility.Visible;
+        PasteRecord.ToolTip = paste ? "粘贴至 " + name + "  Enter" : null;
+        System.Windows.Automation.AutomationProperties.SetName(PasteRecord, paste ? "粘贴至 " + name : "");
+        FitActions();
+    }
+
+    private void FitActions()
+    {
+        if (targetName == null) { Destination.Text = ""; return; }
+        double available = ActualWidth - (Matches.IsVisible ? 78 : 0) -
+            (Edit.Visibility == Visibility.Visible ? 60 : 0) - (FindButton.Visibility == Visibility.Visible ? 43 : 0);
+        Destination.MaxWidth = Math.Max(46, Math.Min(174, available - 191));
+        Destination.Text = Destination.MaxWidth < 85 ? "粘贴" : "粘贴至 " + targetName;
+    }
+
+    private void PasteClicked(object sender, RoutedEventArgs e)
+    {
+        if (targetName != null) PasteRequested?.Invoke();
     }
 
     private void FitFileView()

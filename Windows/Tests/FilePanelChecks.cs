@@ -93,6 +93,11 @@ internal static partial class Program
             detail.CurrentTarget == pdf, "page copy is distinct from original file");
         detail.Body.Text = @"D:\旅行笔记\山海手记.pdf";
         render("local-pdf");
+        detail.SetDestination("文件资源管理器");
+        render("paste-file");
+        Check(detail.Destination.Text == "粘贴至 文件资源管理器" && detail.CopyRecord.IsVisible &&
+            pane.Pdf.CopyPage.IsVisible && !detail.Commit.IsVisible, "distinct PDF page and whole-file actions");
+        detail.SetDestination(null);
         detail.Body.Text = pdf;
         KeyDown(panel, Key.Right);
         WaitFor(() => pane.Pdf.Current?.Page == 1, "single PDF arrows");

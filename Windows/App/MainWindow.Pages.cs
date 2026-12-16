@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using OpenClipboard.Core;
 using OpenClipboard.UI;
 
@@ -144,6 +145,18 @@ public partial class MainWindow
         if (row != null && !edit)
         {
             detail.BindContent(this, row);
+            detail.SetDestination(CanPaste ? TargetName : null);
+            detail.PasteRequested += () =>
+            {
+                if (Page.Content != detail) return;
+                if (!CanPaste)
+                {
+                    UpdateStatus();
+                    Notice("粘贴目标已不可用，请重新呼出面板");
+                    return;
+                }
+                Confirm(row, asText: PasteKeys.ForPointer(Keyboard.Modifiers));
+            };
             detail.OpenRequested += (address, file) => OpenTarget(row, address, file);
             detail.ConvertRequested += style => TakeFormat(row, true, style);
             detail.ExportRequested += () => ExportItem(row);

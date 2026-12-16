@@ -35,7 +35,7 @@ public partial class MainWindow : Window
     private Row? Selected => List.SelectedItem as Row;
     private long? SelectedId => Selected?.Clip.Id;
     private string Shortcut => desktop?.Shortcut ?? preferences.HotKey;
-    private bool CanPaste => (editorTarget?.CanInsert == true || target?.Available == true) && preferences.AutoPaste;
+    private bool CanPaste => !standalone && (editorTarget?.CanInsert == true || target?.Available == true) && preferences.AutoPaste;
     private string TargetName => editorTarget != null ? "文本编辑器" : Row.DisplaySource(SystemClipboard.ProcessName(target?.Handle ?? IntPtr.Zero)) is { Length: > 0 } name ? name : "上一个应用";
     private Tray? tray;
     private Desktop? desktop;
@@ -429,8 +429,10 @@ public partial class MainWindow : Window
         if (Page.Content is ShortcutPage shortcuts) shortcuts.Sync(preferences);
         if (Page.Content is PrivacyPage rules) rules.Sync(preferences);
         if (Page.Content is GuidePage guide) guide.Sync(preferences);
-        ConfirmVerb.Text = CanPaste ? "粘贴至 " + TargetName : "复制";
-        ConfirmVerb.ToolTip = CanPaste ? ConfirmVerb.Text : "复制到剪贴板";
+        string? destination = CanPaste ? TargetName : null;
+        ConfirmVerb.Text = destination == null ? "复制" : "粘贴至 " + destination;
+        ConfirmVerb.ToolTip = destination == null ? "复制到剪贴板" : ConfirmVerb.Text;
+        if (Page.Content is DetailPage detail) detail.SetDestination(destination);
         if (Topmost) StayButton.SetResourceReference(BackgroundProperty, "AccentSoft"); else StayButton.ClearValue(BackgroundProperty);
         StayButton.SetResourceReference(ForegroundProperty, Topmost ? "Accent" : "Secondary");
         StayButton.ToolTip = Topmost ? "取消固定窗口" : "固定窗口";
@@ -598,7 +600,14 @@ public partial class MainWindow : Window
         if (Page.Content == null) Search.Focus();
     }
     private void BackClicked(object sender, RoutedEventArgs e) => Back();
-    private void PauseClicked(object sender, RoutedEventArgs e) => TogglePause();
+    private void PauseClicked(object sender, RoutedEventArgs e)
+    {
+        // After a mouse click, Space should return to preview and Enter to
+        // paste. Tab users can continue operating the focused toggle.
+        if (InputManager.Current.MostRecentInputDevice is MouseDevice or StylusDevice && Page.Content == null)
+            FocusBrowser();
+        TogglePause();
+    }
     private void NewClicked(object sender, RoutedEventArgs e) => NewMenu();
     private void SettingsClicked(object sender, RoutedEventArgs e) => Settings();
     private void UndoClicked(object sender, RoutedEventArgs e)

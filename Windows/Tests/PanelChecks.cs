@@ -173,6 +173,29 @@ internal static partial class Program
         Render("match");
         var detail = (DetailPage)panel.Page.Content;
         Check(detail.Body.SelectedText == "设计" && detail.Body.VerticalOffset > 0, "preview scrolls to first match");
+        Check(!detail.PasteRecord.IsVisible && detail.Commit.IsVisible, "no phantom paste in a standalone preview");
+        detail.SetDestination("企业浏览器 · 编辑器窗口");
+        panel.Width = 366;
+        Render("paste-compact");
+        Check(detail.Matches.IsVisible && !detail.Commit.IsVisible && detail.CopyRecord.IsVisible &&
+            detail.PasteRecord.IsVisible && detail.PasteRecord.ActualWidth >= 64 &&
+            detail.PasteRecord.ToolTip.ToString().Contains("企业浏览器") && detail.FindButton.ActualWidth > 30 &&
+            detail.Matches.ActualWidth >= 65 && !detail.Length.IsVisible, "compact preview keeps controls without a lone ellipsis");
+        detail.SetDestination(null);
+        panel.Width = 436;
+        Pump();
+        Check(detail.Commit.IsVisible && !detail.PasteRecord.IsVisible && !detail.CopyRecord.IsVisible && detail.Length.IsVisible &&
+            detail.Destination.Text.Length == 0, "drop stale destination and restore standalone copy");
+        var actions = new DetailPage(row, false);
+        int pasteClicks = 0, copyClicks = 0;
+        actions.PasteRequested += () => ++pasteClicks;
+        actions.TakeRequested += (plain, copy) => { if (copy && !plain) ++copyClicks; };
+        actions.SetDestination("记事本");
+        actions.PasteRecord.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        actions.CopyRecord.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        actions.SetDestination(null);
+        actions.PasteRecord.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(pasteClicks == 1 && copyClicks == 1, "paste and original-format copy use distinct actions");
         var start = detail.Body.SelectionStart;
         KeyDown(panel, Key.F3);
         Check(detail.Body.SelectionStart > start && detail.Body.SelectedText == "设计", "preview next match");
