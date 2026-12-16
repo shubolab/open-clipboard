@@ -148,6 +148,14 @@ internal sealed class Clip
         clips.All(c => c.Kind == Kind.Files) && clips.Sum(c => (long)c.FileCount) <= MaxFiles &&
         clips.Sum(c => (long)c.Text.Length + 2) - 2 <= TextOutput.MaxBytes / 2;
 
+    internal static Clip TextSelection(Clip[] clips, bool plain, System.Threading.CancellationToken token)
+    {
+        string text = plain ? TextOutput.CombinePlain(clips, token) : TextOutput.Combine(clips, c => c.Text, token);
+        if (text.Length <= MaxText) return FromText(text, "Open Clipboard");
+        token.ThrowIfCancellationRequested();
+        return Create(Kind.Text, text, "Open Clipboard", Encoding.Unicode.GetBytes(text));
+    }
+
     internal static Clip FileSelection(Clip[] clips)
     {
         if (!CanTransferFiles(clips))
@@ -225,6 +233,7 @@ internal sealed class Clip
 
     public byte[] Serialize()
     {
+        if (Editable && Text.Length > MaxText) throw new InvalidDataException("合并结果不能作为单条记录保存。");
         if (Kind == Kind.Files && Text.Length > MaxPathText) throw new InvalidDataException("文件路径合计超过 4 MiB。");
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream, Encoding.UTF8);

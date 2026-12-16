@@ -173,9 +173,16 @@ public partial class MainWindow
             var result = await worker.Run(() =>
             {
                 if (expected != null && !expected.SequenceEqual(history.Items)) throw new OperationCanceledException();
-                var written = format is OutputFormat output
-                    ? SystemClipboard.WriteText(handle, history.ConvertSelection(ids, output, token), sequence, Cancelled)
-                    : SystemClipboard.Write(handle, history.GetSelection(ids, plain, token), sequence, plain, Cancelled);
+                uint written;
+                if (format is OutputFormat output)
+                    written = SystemClipboard.WriteText(handle, history.ConvertSelection(ids, output, token), sequence, Cancelled);
+                else
+                {
+                    var entry = history.GetSelection(ids, plain, token);
+                    if (draft != null && automatic && entry.Item.Editable && entry.Item.Text.Length > Core.Clip.MaxText)
+                        throw new InvalidOperationException("合并结果超过编辑器长度限制，请减少选中的条目。");
+                    written = SystemClipboard.Write(handle, entry, sequence, plain, Cancelled);
+                }
                 wrote = true;
                 history.Used(ids);
                 return (written, history.Items);

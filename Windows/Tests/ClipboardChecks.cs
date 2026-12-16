@@ -188,6 +188,7 @@ internal static partial class Program
             Check(changed != 0 && changed == SystemClipboard.Sequence, "clipboard change notification");
         }
         CheckDragTransport(stationId);
+        CheckLargeClipboardText(owner);
         CheckPanelCapture(io);
         DestroyWindow(owner);
         Console.WriteLine($"PASS isolated Win32 clipboard ({checks} assertions)");

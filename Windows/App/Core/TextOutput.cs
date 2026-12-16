@@ -40,20 +40,28 @@ internal static class TextOutput
     internal static string Plain(Clip item) => item.Bookmarks.Length > 1
         ? string.Join("\r\n", item.Bookmarks.Select(b => b.Plain)) : item.Text;
 
-    internal static string CombinePlain(Clip[] selected, CancellationToken token = default)
+    // Measure the actual output in UTF-8, including CRLF and any URLs
+    // introduced by a plain-text bookmark expansion. Do not allocate the
+    // joined buffer until the entire selection is known to fit.
+    internal static string Combine(Clip[] selected, Func<Clip, string> render,
+        CancellationToken token = default, int limit = MaxBytes)
     {
-        var text = new StringBuilder();
-        foreach (var item in selected)
+        var parts = new string[selected.Length];
+        long remaining = Math.Min(MaxBytes, limit) - 2L * Math.Max(0, selected.Length - 1);
+        for (int i = 0; i < parts.Length; ++i)
         {
             token.ThrowIfCancellationRequested();
-            var part = Plain(item);
-            if (text.Length > 0) text.Append("\r\n");
-            if (part.Length > Clip.MaxText - text.Length)
-                throw new InvalidOperationException("合并文字超过 524,288 个字符，请减少选中的条目。");
-            text.Append(part);
+            string part = render(selected[i]);
+            remaining -= Encoding.UTF8.GetByteCount(part);
+            if (remaining < 0) throw new InvalidOperationException("合并文字超过 32 MiB，请减少选中的条目。");
+            parts[i] = part;
         }
-        return text.ToString();
+        token.ThrowIfCancellationRequested();
+        return string.Join("\r\n", parts);
     }
+
+    internal static string CombinePlain(Clip[] selected, CancellationToken token = default) =>
+        Combine(selected, Plain, token);
 
     public static string[] Links(string text)
     {

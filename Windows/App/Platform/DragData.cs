@@ -31,7 +31,7 @@ internal sealed class DragData : IDataObject, IDisposable
     internal bool Delivered { get; private set; }
 
     internal static bool Supports(Clip[] selected) => selected.Length is > 0 and <= 10000 &&
-        (selected.All(c => c.Editable) && selected.Sum(c => (long)c.Text.Length + 2) - 2 <= Clip.MaxText ||
+        (selected.All(c => c.Editable) && selected.Sum(c => (long)c.Text.Length + 2) - 2 <= TextOutput.MaxBytes ||
          Clip.CanTransferFiles(selected) ||
          selected.All(c => c.Binary));
 
@@ -63,9 +63,8 @@ internal sealed class DragData : IDataObject, IDisposable
         }
         else if (selected[0].Editable)
         {
-            string? group = plain && selected.Any(c => c.Bookmarks.Length > 1) ? TextOutput.CombinePlain(selected) : null;
-            var text = new Lazy<byte[]>(() => Encoding.Unicode.GetBytes(
-                (group ?? string.Join("\r\n", selected.Select(c => c.Text))) + "\0"));
+            string combined = plain ? TextOutput.CombinePlain(selected) : TextOutput.Combine(selected, c => c.Text);
+            var text = new Lazy<byte[]>(() => SystemClipboard.UnicodeBytes(combined));
             result.parts.Add((13, -1), () => text.Value);
         }
         else if (selected[0].Kind == Kind.Files)

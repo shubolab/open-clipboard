@@ -64,7 +64,9 @@ internal static partial class SystemClipboard
             {
                 if (IsClipboardFormatAvailable(UnicodeText))
                 {
-                    byte[]? bytes = ReadBytes(UnicodeText, (Clip.MaxText + 16) * 2);
+                    byte[]? bytes;
+                    try { bytes = ReadBytes(UnicodeText, (Clip.MaxText + 16) * 2); }
+                    catch (InvalidDataException) { return new("文本过长或格式无效，已跳过记录。", input.Formats); }
                     if (bytes == null) return new("无法读取文本", input.Formats);
                     string text = Encoding.Unicode.GetString(bytes);
                     int end = text.IndexOf('\0');
@@ -251,7 +253,7 @@ internal static partial class SystemClipboard
                 if (html != null && Html != 0) formats[Html] = html;
                 if (rtf != null && Rtf != 0) formats[Rtf] = rtf;
             }
-            formats[UnicodeText] = Encoding.Unicode.GetBytes((asText ? TextOutput.Plain(item) : item.Text) + "\0");
+            formats[UnicodeText] = UnicodeBytes(asText ? TextOutput.Plain(item) : item.Text);
         }
         return formats;
     }
@@ -283,10 +285,19 @@ internal static partial class SystemClipboard
         catch { GlobalFree(handle); throw; }
     }
 
+    // The extra pair of zero bytes terminates CF_UNICODETEXT. Appending a
+    // NUL to a large managed string would allocate a second full-size copy.
+    internal static byte[] UnicodeBytes(string text)
+    {
+        var bytes = new byte[checked(2 * (text.Length + 1))];
+        Encoding.Unicode.GetBytes(text, 0, text.Length, bytes, 0);
+        return bytes;
+    }
+
     internal static uint WriteText(IntPtr window, string text, uint sequence, Func<bool> cancelled)
     {
         if (string.IsNullOrEmpty(text) || text.IndexOf('\0') >= 0) throw new InvalidDataException("转换结果无效。");
-        var formats = new Dictionary<uint, byte[]> { [UnicodeText] = Encoding.Unicode.GetBytes(text + "\0") };
+        var formats = new Dictionary<uint, byte[]> { [UnicodeText] = UnicodeBytes(text) };
         return WriteFormats(window, formats, sequence, cancelled);
     }
 

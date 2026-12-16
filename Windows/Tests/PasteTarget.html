@@ -199,6 +199,13 @@
         const value = id === 'rich' ? $('rich').innerText : $(id).value;
         const match = value.startsWith('before[') && value.endsWith(']after') && value !== initial;
         const exact = value === 'before[' + expected + ']after';
+        let large = '';
+        if (raw.startsWith('OC-WIN-621-41 ')) {
+          const body = '清晨的湖面 🌿 2026 · Open Clipboard / '.repeat(4800);
+          const sample = [1, 2, 3, 4].map(i => 'OC-WIN-621-41 第' + i + '段 ' + body + '尾' + i).join('\n');
+          large = ' · ' + (raw === sample && exact ? '长文与原样本完全一致' : '长文有差异') +
+            ' · ' + raw.length + ' 个 UTF-16 单元';
+        }
         // Browsers may preserve CSS without spaces, normalize it to CSSOM
         // or replace spans with equivalent semantic elements. Test rendering.
         const styles = id === 'rich' ? [...$('rich').querySelectorAll('*')]
@@ -214,6 +221,7 @@
               Math.round(step.time - pictureTimes[i].time)).join(' / ') + ' ms' : '') :
             ' · ' + (exact ? '逐字一致' : '请复核目标格式')) +
           (raw === bookmarkLines ? ' · 书签标题、说明及地址全部一致' : '') +
+          large +
           ' · 加粗 ' + styles.some(style => Number(style.fontWeight) >= 600) +
           ' · 斜体 ' + styles.some(style => style.fontStyle === 'italic' || style.fontStyle === 'oblique') +
           ' · 下划线 ' + styles.some(style => style.textDecorationLine.includes('underline')) +

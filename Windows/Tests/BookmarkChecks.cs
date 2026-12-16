@@ -48,8 +48,10 @@ internal static partial class Program
             TextOutput.Format([annotated], OutputFormat.Markdown) == expected, "single, explicit titles and Markdown keep their semantics");
         Check(TextOutput.CombinePlain([group, Text("中间一行").Item, annotated]) ==
             PlainGroup + "\r\n中间一行\r\n" + DescribedGroup, "plain mixed selection follows display order");
-        Fails<InvalidOperationException>(() => TextOutput.CombinePlain([Text(new string('a', Clip.MaxText - 40)).Item, group]),
-            "expanded text length checked before transfer");
+        var wide = new[] { Text(new string('a', Clip.MaxText - 40)).Item, group };
+        Check(TextOutput.CombinePlain(wide).EndsWith("\r\n" + PlainGroup), "expanded link batch crosses the draft limit");
+        Fails<InvalidOperationException>(() => TextOutput.Combine(wide, TextOutput.Plain, limit: Clip.MaxText),
+            "expanded URL bytes count before transfer");
         Fails<OperationCanceledException>(() => TextOutput.CombinePlain([annotated], new System.Threading.CancellationToken(true)),
             "cancel a pending plain link merge");
         var chooser = new TargetList(annotated, ["近湖"]);

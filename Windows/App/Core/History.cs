@@ -254,8 +254,6 @@ internal sealed partial class History : IDisposable
         var selected = Resolve(ids);
         if (selected.All(c => c.Editable))
         {
-            if (selected.Sum(c => (long)c.Text.Length) + 2L * (ids.Length - 1) > Clip.MaxText)
-                throw new InvalidOperationException("合并文字超过 524,288 个字符，请减少选中的条目。");
             if (plain)
             {
                 for (int i = 0; i < selected.Length; i++)
@@ -263,9 +261,10 @@ internal sealed partial class History : IDisposable
                     token.ThrowIfCancellationRequested();
                     selected[i] = PlainSource(selected[i]);
                 }
-                return new Entry(Clip.FromText(TextOutput.CombinePlain(selected, token), "Open Clipboard"));
+                return new Entry(Clip.TextSelection(selected, true, token));
             }
-            if (selected.Any(c => c.HasFormatting))
+            if (selected.Any(c => c.HasFormatting) &&
+                selected.Sum(c => (long)c.Text.Length) + 2L * (ids.Length - 1) <= Clip.MaxText)
             {
                 var content = new StyledText.Builder();
                 try
@@ -280,7 +279,7 @@ internal sealed partial class History : IDisposable
                 }
                 catch (InvalidDataException) { /* Formatting exceeds the budget. Always keep all of the text. */ }
             }
-            return new Entry(Clip.FromText(string.Join("\r\n", selected.Select(c => c.Text)), "Open Clipboard"));
+            return new Entry(Clip.TextSelection(selected, false, token));
         }
         if (selected.All(c => c.Kind == Kind.Files))
             return new Entry(Clip.FileSelection(selected));

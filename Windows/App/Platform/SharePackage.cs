@@ -50,18 +50,10 @@ internal static class SharePackage
                 data.SetWebLink(new Uri(web.Address));
                 if (first.Title == "" && web.Title != "") data.Properties.Title = web.Title;
             }
-            var text = new System.Text.StringBuilder();
-            foreach (var clip in clips)
-            {
-                token.ThrowIfCancellationRequested();
-                if (text.Length > 0) text.Append("\r\n");
-                text.Append(clip.Kind == Kind.Link && clip.Bookmarks.Length <= 1
+            data.SetText(TextOutput.Combine(clips, clip =>
+                clip.Kind == Kind.Link && clip.Bookmarks.Length <= 1
                     ? TextOutput.Format([clip], OutputFormat.WebTitles, token)
-                    : TextOutput.Plain(clip));
-                if (text.Length > Clip.MaxText)
-                    throw new InvalidOperationException("分享的文字过长，请减少选中的条目。");
-            }
-            data.SetText(text.ToString());
+                    : TextOutput.Plain(clip), token));
             return data;
         }
 

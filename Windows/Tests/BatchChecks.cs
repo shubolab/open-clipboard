@@ -41,7 +41,25 @@ internal static partial class Program
             Fails<InvalidOperationException>(() => history.GetSelection([a, b, long.MaxValue]), "no stale selection");
             Fails<InvalidOperationException>(() => history.GetSelection([a, a]), "unique selection");
             var wide = history.Add(Text(new string('x', Clip.MaxText))).Id;
-            Fails<InvalidOperationException>(() => history.GetSelection([wide, third]), "bound batch before joining");
+            var large = history.GetSelection([wide, second, third]);
+            Check(!large.Item.HasFormatting && large.Item.Text == new string('x', Clip.MaxText) +
+                "\r\n二 🌿\r\nhttps://example.test/path" && history.Get(second).Item.HasFormatting,
+                "large rich batch falls back to complete Unicode without touching original");
+            Fails<System.IO.InvalidDataException>(() => large.Item.Serialize(), "transient batch cannot become one stored record");
+            var widePlain = history.GetSelection([second, wide], true);
+            Check(widePlain.Item.Text == "二 🌿\r\n" + new string('x', Clip.MaxText), "explicit plain text above draft limit");
+            var mixed = new[] { first, second, third }.Select(i => history.Get(i).Item).ToArray();
+            int length = System.Text.Encoding.UTF8.GetByteCount(batch.Item.Text);
+            Check(TextOutput.Combine(mixed, c => c.Text, limit: length) == batch.Item.Text, "exact UTF-8 cap");
+            Fails<InvalidOperationException>(() => TextOutput.Combine(mixed, c => c.Text, limit: length - 1),
+                "UTF-8 counts CRLF and supplementary characters");
+            using (var cancel = new System.Threading.CancellationTokenSource())
+                Fails<OperationCanceledException>(() => TextOutput.Combine(mixed, c =>
+                {
+                    if (c.Id == third) cancel.Cancel();
+                    return c.Text;
+                }, cancel.Token), "cancellation before final buffer");
+
             var many = history.Add(new Entry(Clip.FromFiles(Enumerable.Range(0, Clip.MaxFiles).Select(n => @"C:\" + n).ToArray(), "explorer"))).Id;
             Fails<InvalidOperationException>(() => history.GetSelection([many, a]), "bound file count");
             var order = history.Items.Select(c => c.Id).ToArray();

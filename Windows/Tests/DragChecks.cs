@@ -60,6 +60,20 @@ internal static partial class Program
         using var immediate = DragData.FromSnapshot([first, second], true, () => true, NoImageRead);
         Check(SystemClipboard.ImportDrop(immediate, "test", new Preferences()).Text == "OC-634\r\n标题",
             "plain snapshot drags before worker read");
+        var large = history.Add(Text(new string('剪', Clip.MaxText)));
+        using (var transfer = Payload([large, bookmarks, first], true))
+        {
+            var unicode = new FORMATETC { cfFormat = 13, dwAspect = DVASPECT.DVASPECT_CONTENT,
+                lindex = -1, tymed = TYMED.TYMED_HGLOBAL };
+            transfer.GetData(ref unicode, out var full);
+            try
+            {
+                var expected = large.Text + "\r\n" + DescribedGroup + "\r\n" + first.Text + "\0";
+                Check(Encoding.Unicode.GetString(ReadGlobal(full.unionmember, 2 * expected.Length)) == expected,
+                    "large OLE Unicode text includes ordered destinations, CRLF and terminator");
+            }
+            finally { ReleaseStgMedium(ref full); }
+        }
         using var initial = DragData.FromSnapshot([photo], false, () => true, NoImageRead);
         Check(SystemClipboard.CanImportDrop(initial), "native image drag starts without decoding");
         Fails<InvalidOperationException>(() => DragData.FromSnapshot([second], false, () => true, NoImageRead),

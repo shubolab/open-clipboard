@@ -47,6 +47,11 @@ internal static partial class Program
         var sharedGroup = Package([text, bookmarks]).GetView();
         Check(Wait(sharedGroup.GetTextAsync().AsTask()) == text.Text + "\r\n" + DescribedGroup &&
             !sharedGroup.Contains(StandardDataFormats.WebLink), "sharing preserves every group caption, description and URL");
+        var longNote = Text(new string('水', Clip.MaxText)).Item;
+        var many = Package([longNote, bookmarks, text]).GetView();
+        Check(Wait(many.GetTextAsync().AsTask()) == longNote.Text + "\r\n" + DescribedGroup + "\r\n" + text.Text,
+            "WinRT text package above single capture length includes bookmark details");
+        Fails<InvalidOperationException>(() => Package(Enumerable.Repeat(longNote, 22).ToArray()), "share rejects over 32 MiB UTF-8");
         var reference = Package([text], true).GetView();
         var appUri = Wait(reference.GetApplicationLinkAsync().AsTask()).AbsoluteUri;
         Check(appUri == "openclipboard://demo/" + text.Id &&
