@@ -110,7 +110,7 @@ internal static partial class PasteNow
             else
             {
                 if (fallback) result.TextFallbacks++;
-                if (clip.Kind == Kind.Image) images += clip.Cost;
+                if (clip.Binary) images += clip.Cost;
                 else text += clip.Cost;
                 thumbnails += clip.Thumbnail?.Length ?? 0;
                 if (text > History.TextBudget || images > History.ImageBudget || thumbnails > 96L * 1024 * 1024)

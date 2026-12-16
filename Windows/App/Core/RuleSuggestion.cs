@@ -55,6 +55,9 @@ internal sealed class RuleSuggestion(string id, string label, Exclusion rule, bo
         }
         else if (item.Kind == Kind.Image)
             result.Add(new RuleSuggestion("Images", "所有含位图的复制", Images()));
+        else if (item.Kind == Kind.Pdf)
+            Add("Pdf", "所有含 PDF 的复制", ExclusionField.Format, Comparison.Regex,
+                @"\A(?:Portable Document Format|PDF|application/pdf|Adobe PDF|com\.adobe\.pdf)\z", selected: true);
         else
         {
             string sample = Sample(item.Text);

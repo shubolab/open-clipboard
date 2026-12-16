@@ -124,6 +124,7 @@ internal static partial class SystemClipboard
             _ when id == Html => "HTML Format",
             _ when id == Rtf => "Rich Text Format",
             _ when id == Png => "PNG",
+            _ when Array.Find(PdfFormats, type => type.Id == id) is ClipFormat pdf => pdf.Name,
             _ => throw new InvalidDataException("不支持这个历史格式。")
         })).ToArray();
 }

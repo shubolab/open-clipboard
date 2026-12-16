@@ -59,11 +59,17 @@ internal static partial class PasteNow
         plainFallback = false;
         var result = new List<Representation>();
         void Add(string type, byte[] bytes) => result.Add(new Representation { type = type, data = Convert.ToBase64String(bytes) });
-        if (clip.Kind == Kind.Image || clip.HasFormatting)
+        if (clip.Attached)
         {
             var entry = load(clip);
             if (entry.Item.Digest != clip.Digest || entry.Attachment == null)
                 throw new InvalidOperationException("记录已更改或缺少原始数据，请重新导出。");
+            if (clip.Kind == Kind.Pdf)
+            {
+                if (!clip.MatchesPdf(entry.Attachment)) throw PdfData.Invalid();
+                Add(PdfData.Apple, entry.Attachment);
+                return result.ToArray();
+            }
             if (clip.Kind == Kind.Image)
             {
                 Add("public.png", entry.Attachment);
@@ -151,7 +157,7 @@ internal static partial class PasteNow
             if (rows.Count + placements.Count > MaxItems) throw TooLarge();
             var formats = Represent(clip, load, out bool fallback);
             if (fallback) fallbacks++;
-            string? text = clip.Kind == Kind.Image ? null : clip.Text;
+            string? text = clip.Binary ? null : clip.Text;
             string? url = formats.FirstOrDefault(f => f.type == "public.url")?.data;
             string? rtf = formats.FirstOrDefault(f => f.type == "public.rtf")?.data;
             minimum += ((long)formats.Sum(f => f.data.Length) + (text?.Length ?? 0) +

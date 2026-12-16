@@ -36,7 +36,7 @@ internal static partial class SystemClipboard
             new(RegisterClipboardFormat("UniformResourceLocator"), "UniformResourceLocator"),
             new(RegisterClipboardFormat("text/uri-list"), "text/uri-list")
         };
-        foreach (string name in ClipFormat.PdfNames) formats.Add(new ClipFormat(RegisterClipboardFormat(name), name));
+        formats.AddRange(PdfFormats);
         foreach (var format in formats)
         {
             try

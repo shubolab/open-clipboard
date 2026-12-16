@@ -7,22 +7,13 @@ using System.Windows.Media.Imaging;
 
 namespace OpenClipboard.Core;
 
-internal static class PdfData
-{
-    internal const int Limit = 16 * 1024 * 1024;
-    internal static bool Header(byte[] bytes) => bytes.Length is >= 8 and <= Limit &&
-        bytes[0] == '%' && bytes[1] == 'P' && bytes[2] == 'D' && bytes[3] == 'F' && bytes[4] == '-';
-}
-
 internal sealed class ClipFormat(uint id, string name)
 {
     public uint Id { get; } = id;
     public string Name { get; } = name;
     public string Code => $"0x{Id:X4}";
     public bool Image => Id is 8 or 17 || Name is "PNG" or "JFIF" or "image/png" or "image/jpeg";
-    internal static readonly string[] PdfNames = ["Portable Document Format", "PDF", "application/pdf", "Adobe PDF", "com.adobe.pdf"];
-    public bool Pdf => Id is >= 0xc000 and <= 0xffff &&
-        Array.Exists(PdfNames, value => string.Equals(value, Name, StringComparison.OrdinalIgnoreCase));
+    public bool Pdf => Id is >= 0xc000 and <= 0xffff && PdfData.Format(Name) != null;
     public bool Files => Id == 15;
     public bool Url => Id is >= 0xc000 and <= 0xffff && Name is "UniformResourceLocator" or "UniformResourceLocatorW" or "text/uri-list";
     public bool Text => Id is 1 or 7 or 13 || Name is "HTML Format" or "Rich Text Format" or

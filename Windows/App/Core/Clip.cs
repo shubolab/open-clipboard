@@ -8,7 +8,7 @@ using System.Windows.Media.Imaging;
 
 namespace OpenClipboard.Core;
 
-internal enum Kind { Text, Link, Image, Files, Color }
+internal enum Kind { Text, Link, Image, Files, Color, Pdf }
 
 internal sealed class Clip
 {
@@ -55,11 +55,13 @@ internal sealed class Clip
     // The prefix is part of the encrypted v1 digest. Older builds can still
     // read the plain fallback without loading or interpreting the attachment.
     public bool HasFormatting => Editable && Digest.StartsWith("Rich1:", StringComparison.Ordinal);
+    internal bool Binary => Kind is Kind.Image or Kind.Pdf;
+    internal bool Attached => Binary || HasFormatting;
     public bool Editable => Kind is Kind.Text or Kind.Link or Kind.Color;
     public string[] Paths => Kind == Kind.Files ? Text.Split(new[] { "\r\n" }, StringSplitOptions.None) : [];
     public string KindName => Kind switch
     {
-        Kind.Link => "链接", Kind.Files => "文件", Kind.Image => "图片", Kind.Color => "颜色", _ => HasFormatting ? "富文本" : "文本"
+        Kind.Link => "链接", Kind.Files => "文件", Kind.Image => "图片", Kind.Pdf => "PDF", Kind.Color => "颜色", _ => HasFormatting ? "富文本" : "文本"
     };
 
     private static readonly Regex Hex = new(@"\A#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{6})\z");
@@ -121,6 +123,12 @@ internal sealed class Clip
         return clip;
     }
 
+    internal static Clip FromPdf(byte[] bytes, string source, string format)
+    {
+        if (!PdfData.Complete(bytes)) throw PdfData.Invalid();
+        return Create(Kind.Pdf, PdfData.Format(format) ?? throw PdfData.Invalid(), source, bytes);
+    }
+
     private static void ValidateText(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("请输入内容。");
@@ -136,6 +144,9 @@ internal sealed class Clip
 
     internal bool MatchesImage(byte[] data) =>
         Kind == Kind.Image && data.Length == Cost && Digest == Fingerprint(Kind, data);
+
+    internal bool MatchesPdf(byte[] data) =>
+        Kind == Kind.Pdf && data.Length == Cost && PdfData.Complete(data) && Digest == Fingerprint(Kind.Pdf, data);
 
     private static Clip Create(Kind kind, string text, string source, byte[] data)
     {
@@ -170,8 +181,10 @@ internal sealed class Clip
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream, Encoding.UTF8);
         writer.Write((byte)1);
-        // Retain the original body classification and digest for old builds.
-        writer.Write((byte)bodyKind);
+        // Older clients can still open the v1 database. As with Rich1, the
+        // digest identifies the attachment. A legacy reader sees its format
+        // name, never the raw bytes as text or a pretend filesystem path.
+        writer.Write((byte)(bodyKind == Kind.Pdf ? Kind.Text : bodyKind));
         writer.Write(Sample);
         writer.Write(Source);
         writer.Write(Digest);
@@ -197,6 +210,11 @@ internal sealed class Clip
             Width = reader.ReadInt32(), Height = reader.ReadInt32()
         };
         int length = reader.ReadInt32();
+        if (clip.Kind == Kind.Text && clip.Digest.StartsWith("Pdf:", StringComparison.Ordinal))
+            clip.Kind = Kind.Pdf;
+        if (clip.Kind == Kind.Pdf && (clip.Width != 0 || clip.Height != 0 || length != 0 ||
+            PdfData.Format(clip.Text) != clip.Text || clip.Cost > PdfData.HistoryLimit ||
+            !clip.Digest.StartsWith("Pdf:", StringComparison.Ordinal))) throw PdfData.Invalid();
         if (length != stream.Length - stream.Position || length < 0 || clip.Cost <= 0 ||
             clip.Cost > MaxImage || !Enum.IsDefined(typeof(Kind), clip.Kind))
             throw new InvalidDataException();
@@ -211,6 +229,10 @@ internal sealed class Entry(Clip item, byte[]? attachment = null, FileSnapshot[]
     public FileSnapshot[] Snapshots { get; } = snapshots ?? [];
     public byte[]? Attachment { get; } = attachment;
     public byte[]? Image => Item.Kind == Kind.Image ? Attachment : null;
+    public byte[]? Pdf => Item.Kind == Kind.Pdf ? Attachment : null;
+
+    internal static Entry FromPdf(byte[] bytes, string source, string format) =>
+        new(Clip.FromPdf(bytes, source, format), bytes);
 
     public static Entry FromText(string text, string source, byte[]? html, byte[]? rtf)
     {

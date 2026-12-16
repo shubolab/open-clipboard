@@ -74,9 +74,12 @@ internal sealed class SmartRule
                 {
                     "文本" => item.Kind is Kind.Text or Kind.Color,
                     "富文本" => item.HasFormatting,
+                    "文件" => item.Kind is Kind.Files or Kind.Pdf,
                     _ => item.KindName == Value
                 };
             case RuleField.Extension:
+                if (item.Kind == Kind.Pdf)
+                    return Values().Any(v => v.TrimStart('*', '.').Equals("pdf", StringComparison.OrdinalIgnoreCase));
                 if (item.Kind != Kind.Files) return false;
                 var extensions = Values().Select(v => "." + v.TrimStart('*', '.')).ToArray();
                 return item.Paths.Any(p => extensions.Any(ext => ext.Length > 1 && p.EndsWith(ext, StringComparison.OrdinalIgnoreCase)));

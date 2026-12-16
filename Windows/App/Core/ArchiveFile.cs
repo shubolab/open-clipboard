@@ -20,6 +20,7 @@ internal sealed class ArchiveFile
     private static readonly byte[] Magic = Encoding.ASCII.GetBytes("OCWIN\x1a\x01");
     private static readonly byte[] SnapshotMagic = Encoding.ASCII.GetBytes("OCWIN\x1a\x02");
     private static readonly byte[] HintMagic = Encoding.ASCII.GetBytes("OCWIN\x1a\x03");
+    private static readonly byte[] PdfMagic = Encoding.ASCII.GetBytes("OCWIN\x1a\x04");
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public ClipGroup[] Groups { get; }
     public Entry[] Entries { get; }
@@ -96,10 +97,11 @@ internal sealed class ArchiveFile
             throw new InvalidDataException("缩略图总量超过 96 MiB，未生成归档。");
         using var file = new BinaryWriter(output, Utf8, true);
         byte[] salt = Guid.NewGuid().ToByteArray();
-        bool hints = items.Any(c => c.SuggestedFormats.Length != 0);
+        bool documents = items.Any(c => c.Kind == Kind.Pdf);
+        bool hints = documents || items.Any(c => c.SuggestedFormats.Length != 0);
         bool snapshots = hints || items.Any(c => c.FileImages.Length != 0);
         if (items.Sum(c => (long)c.SnapshotBytes) > History.SnapshotBudget) throw FileSnapshot.Invalid();
-        salt = [.. hints ? HintMagic : snapshots ? SnapshotMagic : Magic, .. salt];
+        salt = [.. documents ? PdfMagic : hints ? HintMagic : snapshots ? SnapshotMagic : Magic, .. salt];
         file.Write(salt);
         Pack(file, salt, 0, writer =>
         {
@@ -143,9 +145,10 @@ internal sealed class ArchiveFile
                 Put(writer, item.Text, Clip.MaxText);
                 writer.Write(item.Groups.Length);
                 foreach (string key in item.Groups) Put(writer, key, 64);
-                byte[]? attachment = item.HasFormatting || item.Kind == Kind.Image ? load(item).Attachment : null;
-                if ((item.HasFormatting || item.Kind == Kind.Image) && attachment == null)
+                byte[]? attachment = item.Attached ? load(item).Attachment : null;
+                if (item.Attached && attachment == null)
                     throw new InvalidDataException("缺少原始附件，未生成归档。");
+                if (item.Kind == Kind.Pdf && !item.MatchesPdf(attachment!)) throw PdfData.Invalid();
                 writer.Write(attachment?.Length ?? 0);
                 if (attachment != null) writer.Write(attachment);
                 if (snapshots && item.Kind == Kind.Files)
@@ -183,7 +186,8 @@ internal sealed class ArchiveFile
             if (!stream.CanSeek || stream.Length > MaxFile) throw Bad();
             using var file = new BinaryReader(stream, Utf8, true);
             var header = Bytes(file, Magic.Length);
-            bool hints = header.SequenceEqual(HintMagic);
+            bool documents = header.SequenceEqual(PdfMagic);
+            bool hints = documents || header.SequenceEqual(HintMagic);
             bool snapshots = hints || header.SequenceEqual(SnapshotMagic);
             if (!snapshots && !header.SequenceEqual(Magic)) throw Bad();
             byte[] salt = [.. header, .. Bytes(file, 16)];
@@ -219,10 +223,10 @@ internal sealed class ArchiveFile
             for (int index = 0; index < count; index++)
             {
                 token.ThrowIfCancellationRequested();
-                var entry = Unpack(file, salt, index + 1, block => ReadEntry(block, regular, snapshots, hints, token));
+                var entry = Unpack(file, salt, index + 1, block => ReadEntry(block, regular, snapshots, hints, documents, token));
                 var item = entry.Item;
                 if (ids.ContainsKey(item.Id) || !digests.Add(item.Digest)) throw Bad();
-                if (item.Kind == Kind.Image) images += item.Cost;
+                if (item.Binary) images += item.Cost;
                 else text += item.Cost;
                 thumbnails += item.Thumbnail?.Length ?? 0;
                 fileImages += item.SnapshotBytes;
@@ -244,7 +248,8 @@ internal sealed class ArchiveFile
         }
     }
 
-    private static Entry ReadEntry(BinaryReader reader, HashSet<string> regular, bool snapshots, bool hints, CancellationToken token)
+    private static Entry ReadEntry(BinaryReader reader, HashSet<string> regular, bool snapshots, bool hints,
+        bool documents, CancellationToken token)
     {
         long id = reader.ReadInt64();
         var date = new DateTime(reader.ReadInt64(), DateTimeKind.Utc);
@@ -258,13 +263,16 @@ internal sealed class ArchiveFile
         if (id <= 0 || title.Any(char.IsControl) || source.Any(char.IsControl) ||
             hidden && keys.Length == 0 || keys.Any(key => !regular.Contains(key)) || keys.Distinct().Count() != keys.Length)
             throw Bad();
-        int length = Count(reader, kind == Kind.Image ? Clip.MaxImage : TextFormats.Limit + 5);
+        int length = Count(reader, kind == Kind.Image ? Clip.MaxImage :
+            documents && kind == Kind.Pdf ? PdfData.HistoryLimit : TextFormats.Limit + 5);
         var data = length == 0 ? null : Bytes(reader, length);
         // Recompute identity, cost, classification, dimensions and thumbnails
         // from primary data. No executables, SQL, or CLR type names in files.
         Clip clip;
         if (kind == Kind.Image && data != null && text.Length == 0)
             clip = Clip.FromImage(data, source);
+        else if (documents && kind == Kind.Pdf && data != null)
+            clip = Clip.FromPdf(data, source, text);
         else if (kind == Kind.Files && data == null)
             clip = Clip.FromFiles(text.Split(new[] { "\r\n" }, StringSplitOptions.None), source);
         else if (kind is Kind.Text or Kind.Color or Kind.Link)

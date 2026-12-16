@@ -213,12 +213,13 @@ internal sealed partial class History : IDisposable
 
     private Entry LoadAttachment(Clip clip)
     {
-        // The v1 image column is a lazy, encrypted attachment. For formatted
-        // text it holds the native representations instead of a PNG.
-        if (clip.Kind != Kind.Image && !clip.HasFormatting) return new Entry(clip);
+        // The v1 image column holds encrypted PNG, PDF or native text formats.
+        if (!clip.Attached) return new Entry(clip);
         using var row = db.Prepare("SELECT image FROM history WHERE id=?", clip.Id);
         if (!row.Read()) throw new InvalidOperationException("这条记录已移除。");
-        return new Entry(clip, Unprotect(row.Bytes(0)));
+        byte[] bytes = Unprotect(row.Bytes(0));
+        if (clip.Kind == Kind.Pdf && !clip.MatchesPdf(bytes)) throw PdfData.Invalid();
+        return new Entry(clip, bytes);
     }
 
     // Callers supply display order, not click order. Prepare the entire batch
@@ -261,7 +262,7 @@ internal sealed partial class History : IDisposable
         }
         if (selected.All(c => c.Kind == Kind.Image))
             throw new InvalidOperationException("多张图片可按 Ctrl+S 保存，或一起拖出。");
-        throw new InvalidOperationException("请选择多条文字或多组文件。图片需要单独选取。");
+        throw new InvalidOperationException("请选择多条文字或多组文件。图片和 PDF 需要单独选取。");
     }
 
     public Entry Delete(long id) => DeleteMany([id])[0];
@@ -393,7 +394,8 @@ internal sealed partial class History : IDisposable
     private Clip Upsert(List<Clip> list, Entry entry)
     {
         var clip = entry.Item;
-        if ((clip.Kind == Kind.Image || clip.HasFormatting) != (entry.Attachment != null)) throw new InvalidDataException();
+        if (clip.Attached != (entry.Attachment != null)) throw new InvalidDataException();
+        if (clip.Kind == Kind.Pdf && !clip.MatchesPdf(entry.Attachment!)) throw PdfData.Invalid();
         var existing = list.Find(i => i.Digest == clip.Digest);
         if (entry.Snapshots.Length > 0 && list.Sum(c => (long)c.SnapshotBytes) - (existing?.SnapshotBytes ?? 0) +
             clip.SnapshotBytes > SnapshotBudget)

@@ -18,7 +18,7 @@ internal sealed class StoredFormats
 
     public StoredFormats(Entry entry)
     {
-        if ((entry.Item.HasFormatting || entry.Item.Kind == Kind.Image) && entry.Attachment == null)
+        if (entry.Item.Attached && entry.Attachment == null)
             throw new InvalidOperationException("记录的附件已不可用。");
         native = SystemClipboard.NativeFormats(entry);
         Formats = SystemClipboard.Describe(native);

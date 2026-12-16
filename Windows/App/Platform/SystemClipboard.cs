@@ -18,6 +18,8 @@ internal static partial class SystemClipboard
     private static readonly uint Png = RegisterClipboardFormat("PNG");
     private static readonly uint Html = RegisterClipboardFormat("HTML Format");
     private static readonly uint Rtf = RegisterClipboardFormat("Rich Text Format");
+    private static readonly ClipFormat[] PdfFormats = Array.ConvertAll(PdfData.Names,
+        name => new ClipFormat(RegisterClipboardFormat(name), name));
     private static readonly uint Private = RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
     private static readonly uint HistoryFlag = RegisterClipboardFormat("CanIncludeInClipboardHistory");
     private static readonly uint Ignore = RegisterClipboardFormat("Clipboard Viewer Ignore");
@@ -85,7 +87,14 @@ internal static partial class SystemClipboard
                         }
                     }
                 }
-                if (input.Text == null && (IsClipboardFormatAvailable(Png) || IsClipboardFormatAvailable(Dib)))
+                if (input.Text == null && Array.Find(PdfFormats, f => f.Id != 0 && IsClipboardFormatAvailable(f.Id)) is ClipFormat pdf)
+                {
+                    if (!preferences.Files) return new("未开启文件记录", input.Formats);
+                    byte[]? bytes = ReadBytes(pdf.Id, PdfReadLimit(preferences));
+                    if (bytes == null) return new("无法读取 PDF", input.Formats);
+                    input.Pdf = (pdf.Name, bytes);
+                }
+                if (input.Text == null && input.Pdf == null && (IsClipboardFormatAvailable(Png) || IsClipboardFormatAvailable(Dib)))
                 {
                     if (!preferences.Images) return new("未开启图片记录", input.Formats);
                     if (IsClipboardFormatAvailable(Png)) input.Bitmap = ReadBytes(Png, Clip.MaxImage);
@@ -106,6 +115,9 @@ internal static partial class SystemClipboard
     }
 
     private static string[] FormatNames() => Array.ConvertAll(Formats(), f => f.Name);
+
+    private static int PdfReadLimit(Preferences prefs) => 64 + (prefs.ItemMiB <= 0 ? PdfData.HistoryLimit :
+        Math.Min(PdfData.HistoryLimit / 1048576, prefs.ItemMiB) * 1048576);
 
     private static ClipFormat[] Formats()
     {
@@ -198,13 +210,24 @@ internal static partial class SystemClipboard
     }
 
     public static uint Write(IntPtr window, Entry entry, uint sequence, bool asText = false, Func<bool>? cancelled = null) =>
-        WriteFormats(window, NativeFormats(entry, asText, includeDib: true), sequence, cancelled);
+        WriteFormats(window, NativeFormats(entry, asText, includeDib: true, includePdfAliases: true), sequence, cancelled);
 
-    internal static Dictionary<uint, byte[]> NativeFormats(Entry entry, bool asText = false, bool includeDib = false)
+    internal static Dictionary<uint, byte[]> NativeFormats(Entry entry, bool asText = false, bool includeDib = false,
+        bool includePdfAliases = false)
     {
         var item = entry.Item;
         var formats = new Dictionary<uint, byte[]>();
-        if (entry.Image != null)
+        if (item.Kind == Kind.Pdf)
+        {
+            if (entry.Pdf == null || !item.MatchesPdf(entry.Pdf)) throw PdfData.Invalid();
+            foreach (var type in PdfFormats)
+                if (type.Id != 0 && type.Name == item.Text) formats[type.Id] = entry.Pdf;
+            if (formats.Count == 0) throw PdfData.Invalid();
+            if (includePdfAliases)
+                foreach (var type in PdfFormats)
+                    if (type.Id != 0 && type.Name is PdfData.Native or PdfData.Mime) formats[type.Id] = entry.Pdf;
+        }
+        else if (entry.Image != null)
         {
             formats[Png] = entry.Image;
             if (includeDib) formats[Dib] = Pictures.AsDib(entry.Image);

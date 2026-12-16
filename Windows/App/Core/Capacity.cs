@@ -19,12 +19,12 @@ internal readonly struct Capacity
         for (int i = 0; i < items.Count; ++i)
         {
             var item = items[i];
-            if (item.Kind == Kind.Image) Images += item.Cost;
+            if (item.Binary) Images += item.Cost;
             else Text += item.Cost;
             if (item.Protected)
             {
                 Protected += item.Cost;
-                if (item.Kind != Kind.Image) ProtectedText += item.Cost;
+                if (!item.Binary) ProtectedText += item.Cost;
             }
             else ++Ordinary;
             Snapshots += item.SnapshotBytes;
@@ -50,7 +50,7 @@ internal readonly struct Capacity
         int limit = settings.Limit;
         bool Fits(Clip clip)
         {
-            bool image = clip.Kind == Kind.Image;
+            bool image = clip.Binary;
             long room = image ? imageRoom : textRoom;
             // Ignore an individually impossible item before charging either
             // the count or bytes. Other items keep their chronological order.

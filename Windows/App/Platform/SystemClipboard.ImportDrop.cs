@@ -27,7 +27,7 @@ internal static partial class SystemClipboard
             if (Offers(source, Private) || Offers(source, Ignore) || Offers(source, Internal)) return false;
             return Offers(source, DropFiles) || Offers(source, UnicodeText) || Offers(source, WebUrl) ||
                 Offers(source, Png) || Offers(source, PngMime) || Offers(source, Jpeg) || Offers(source, JpegMime) ||
-                Offers(source, Dib) || Offers(source, 17) || Offers(source, 1);
+                Offers(source, Dib) || Offers(source, 17) || Offers(source, 1) || PdfFormats.Any(f => Offers(source, f.Id));
         }
         catch (Exception error) when (error is COMException or InvalidOperationException or ArgumentException) { return false; }
     }
@@ -143,6 +143,12 @@ internal static partial class SystemClipboard
             return input;
         }
         input.Text = null;
+        if (Array.Find(PdfFormats, f => Offers(source, f.Id)) is ClipFormat pdf)
+        {
+            if (!settings.Files) throw new InvalidOperationException("未开启文件记录。");
+            input.Pdf = (pdf.Name, DropBytes(source, pdf.Id, PdfReadLimit(settings)) ?? throw PdfData.Invalid());
+            return input;
+        }
         if (Offers(source, Png) || Offers(source, PngMime) || Offers(source, Jpeg) || Offers(source, JpegMime) ||
             Offers(source, Dib) || Offers(source, 17))
         {

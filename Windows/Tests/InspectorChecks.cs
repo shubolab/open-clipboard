@@ -51,7 +51,7 @@ internal static partial class Program
         var pdf = new ClipFormat(0xc111, "Application/PDF");
         byte[] sample = SamplePdf();
         Check(pdf.Pdf && pdf.Category == "PDF" && pdf.Limit == PdfData.Limit &&
-            ClipFormat.PdfNames.All(name => new ClipFormat(0xc000, name).Pdf), "registered PDF formats only");
+            PdfData.Names.All(name => new ClipFormat(0xc000, name).Pdf), "registered PDF formats only");
         Check(!new ClipFormat(8, "PDF").Pdf && !new ClipFormat(0xc001, "text/pdf").Pdf, "no PDF guessing");
         Check(FormatPreview.Create(pdf, sample) is { HexOnly: false, PdfBytes: not null, Picture: null },
             "materialize bytes without eagerly rendering");
@@ -67,6 +67,7 @@ internal static partial class Program
 
     private static void CheckInspectorClipboard(IntPtr owner)
     {
+        CheckPdfClipboard(owner);
         var prefs = new Preferences { Paused = true };
         var html = FormattedHtml("<strong>样例</strong>");
         var rich = Entry.FromText("样例", "Chrome", html, Encoding.ASCII.GetBytes(@"{\rtf1 sample}"));

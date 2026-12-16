@@ -83,6 +83,12 @@ internal static partial class PasteNow
         bool file = input.baseUniformType == "public.file-url" || formats.ContainsKey("public.file-url") ||
             formats.ContainsKey("NSFilenamesPboardType");
         bool link = input.baseUniformType == "public.url";
+        if (!file && !link && formats.TryGetValue(PdfData.Apple, out var pdf) &&
+            (input.baseUniformType is PdfData.Apple or "public.image" || formats.Count == 1))
+        {
+            if (!PdfData.Complete(pdf)) return null;
+            return Entry.FromPdf(pdf, source, PdfData.Apple);
+        }
         bool image = input.baseUniformType is "public.image" or "public.png" or "public.jpeg" or "public.tiff"
             or "public.heic" or "com.adobe.pdf";
         if (!file && !link && (image || formats.ContainsKey("public.png") || formats.ContainsKey("public.jpeg")))
