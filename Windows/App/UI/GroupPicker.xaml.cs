@@ -20,6 +20,8 @@ public partial class GroupPicker : UserControl
 
     private readonly Option[] choices;
     private readonly int count;
+    private bool composing;
+    internal bool ComposingText => composing;
     internal event Action<string>? Chosen;
     internal event Action<string>? CreateRequested;
 
@@ -27,9 +29,10 @@ public partial class GroupPicker : UserControl
     {
         InitializeComponent();
         count = selection.Length;
+        var membership = new MembershipIndex(selection);
         var list = groups.Where(g => count == 0 || g.CanAdd).Select(group =>
         {
-            int members = selection.Count(c => group.Matches(c, DateTime.Now));
+            int members = membership.Members(group.Key);
             string state = count > 0 ? members == count ? "✓  已加入" : members > 0 ? "−  部分加入" : ""
                 : group.Key == current ? "当前" : group.Smart ? "智能" : "";
             return new Option(group, state, members);
@@ -37,12 +40,24 @@ public partial class GroupPicker : UserControl
         if (count != 0) list.Add(new Option(null, "取消置顶并移出分组", 0));
         choices = list.ToArray();
         Refresh(count == 0 ? current : null);
+        TextCompositionManager.AddPreviewTextInputStartHandler(Query, (_, _) => Composing(true));
+        Query.AddHandler(TextCompositionManager.TextInputEvent, new TextCompositionEventHandler((_, _) => Composing(false)), true);
+        Query.LostKeyboardFocus += (_, _) => Composing(false);
         Loaded += (_, _) => Query.Focus();
+    }
+
+    internal void Composing(bool active)
+    {
+        if (composing == active) return;
+        composing = active;
+        Options.IsEnabled = Create.IsEnabled = !active;
+        if (active) Status.Text = "输入中…";
+        else Refresh((Options.SelectedItem as Option)?.Key);
     }
 
     private void SearchChanged(object sender, TextChangedEventArgs e)
     {
-        if (choices != null) Refresh((Options.SelectedItem as Option)?.Key);
+        if (!composing && choices != null) Refresh((Options.SelectedItem as Option)?.Key);
     }
 
     private void Refresh(string? retain)
@@ -58,13 +73,18 @@ public partial class GroupPicker : UserControl
 
     private void Selected(object sender, SelectionChangedEventArgs e)
     {
-        if (Options.SelectedItem is not Option option) { Status.Text = "可新建普通分组"; return; }
+        if (Options.SelectedItem is not Option option)
+        {
+            Status.Text = Create.Visibility == Visibility.Visible ? "可新建普通分组" : "试试其他名称";
+            return;
+        }
         Status.Text = count == 0 ? "↑ ↓ 选择   ·   Enter 切换" : option.Key == "" ? "保留所选记录" :
             $"已加入 {option.Members} / {count} 条   ·   Enter " + (option.Members == count ? "移出" : "加入");
     }
 
     private void OnKey(object sender, KeyEventArgs e)
     {
+        if (composing || e.Key is Key.ImeProcessed or Key.DeadCharProcessed || Keyboard.Modifiers != ModifierKeys.None) return;
         if (e.Key is Key.Up or Key.Down && Options.Items.Count > 0)
         {
             Options.SelectedIndex = Math.Min(Options.Items.Count - 1, Math.Max(0, Options.SelectedIndex + (e.Key == Key.Up ? -1 : 1)));
@@ -80,6 +100,7 @@ public partial class GroupPicker : UserControl
 
     private void PickClicked(object sender, MouseButtonEventArgs e)
     {
+        if (composing) return;
         if (ItemsControl.ContainerFromElement(Options, (DependencyObject)e.OriginalSource) is ListBoxItem { DataContext: Option option })
         {
             e.Handled = true;

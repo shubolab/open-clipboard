@@ -432,7 +432,7 @@ public partial class MainWindow
             }
             AddFormats(menu, row, Run);
             if (take || images) menu.Items.Add(new Separator());
-            Add("添加到分组…", "Groups", "Ctrl+M");
+            menu.Items.Add(MembershipChoices(rows.Select(r => r.Clip).ToArray(), Run));
             Add((rows.All(r => r.Clip.Pinned) ? "取消置顶" : "置顶") + suffix, "Pin", "Ctrl+P");
             if (rows.Any(r => r.Clip.Hidden)) Add("在首页显示", "Reveal");
             Add((OnHome && rows.Any(r => r.Clip.Groups.Length > 0) ? "从首页移除" : "删除") + suffix, "Delete", "Del");
@@ -462,7 +462,7 @@ public partial class MainWindow
             if (row.Targets is { Count: > 0 } targets)
                 Add((targets.Files ? "定位文件" : "浏览器打开") + (targets.Count > 1 ? "…" : ""), "Open", "Ctrl+O");
             Add(row.Clip.Kind == Kind.Image ? "保存图片…" : "保存文本…", "Save", "Ctrl+S");
-            Add("添加到分组…", "Groups", "Ctrl+M");
+            menu.Items.Add(MembershipChoices([row.Clip], Run));
             Add(row.Clip.Pinned ? "取消置顶" : "置顶", "Pin", "Ctrl+P");
             Add("修改标题", "Title", "Ctrl+T");
             if (row.Clip.Editable) Add("编辑文本", "Edit", "Ctrl+E");
@@ -530,6 +530,7 @@ public partial class MainWindow
         bool ctrl = mods == ModifierKeys.Control;
         bool shift = mods == ModifierKeys.Shift;
         bool ctrlShift = mods == (ModifierKeys.Control | ModifierKeys.Shift);
+        if (Page.Content is GroupPicker { ComposingText: true }) return;
         if (Page.Content is DetailPage page && page.HandleFindKey(e)) return;
         if (Page.Content is DiagnosticsPage report && report.HandleKey(key, mods, e.IsRepeat)) { e.Handled = true; return; }
         if (Page.Content is SettingsPage settings && settings.HandleKey(key, mods)) { e.Handled = true; return; }

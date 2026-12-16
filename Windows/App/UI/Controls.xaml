@@ -230,7 +230,9 @@
                      AllowsTransparency="True" Focusable="False" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
                 <Border CornerRadius="10" Background="{DynamicResource Card}" Padding="5" BorderThickness="1"
                         BorderBrush="{DynamicResource Edge}" MinWidth="158" TextElement.Foreground="{DynamicResource Ink}">
-                  <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Cycle"/>
+                  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" MaxHeight="480">
+                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Cycle"/>
+                  </ScrollViewer>
                 </Border>
               </Popup>
             </Grid>

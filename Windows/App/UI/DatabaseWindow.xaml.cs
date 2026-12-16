@@ -238,7 +238,10 @@ public partial class DatabaseWindow : Window
 
     private void ScopeClicked(object sender, RoutedEventArgs e)
     {
+        if (groups.Length > 20) { FindGroup(); return; }
         var menu = Menu(Scope);
+        Option(menu, "查找分组…", () => FindGroup());
+        menu.Items.Add(new Separator());
         Option(menu, "全部记录", () => SetScope(Filter.All), scope == Filter.All ? "✓" : "");
         Option(menu, "首页已隐藏", () => SetScope(DatabaseQuery.Hidden), scope == DatabaseQuery.Hidden ? "✓" : "");
         menu.Items.Add(new Separator());

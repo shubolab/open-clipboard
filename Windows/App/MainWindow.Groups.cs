@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
@@ -207,6 +208,12 @@ public partial class MainWindow
         if (group.Key == Filter.All)
         {
             Command(menu, "查找分组…", () => PickGroup(), GroupShortcut);
+            if (groups.Length <= 20)
+            {
+                menu.Items.Add(new Separator());
+                foreach (var item in groups)
+                    Command(menu, item.Name, () => ChangeFilter(item.Key), item.Key == filter ? "✓" : item.Smart ? "智能" : "");
+            }
             OpenPopup(menu);
             return;
         }
@@ -245,17 +252,39 @@ public partial class MainWindow
     internal void PickGroup(long[]? ids = null)
     {
         if (ids != null && Busy) return;
-        var selection = ids == null ? [] : items.Where(c => ids.Contains(c.Id)).ToArray();
+        var chosen = ids == null ? null : new HashSet<long>(ids);
+        var selection = chosen == null ? [] : items.Where(c => chosen.Contains(c.Id)).ToArray();
         if (ids != null && (ids.Length == 0 || selection.Length != ids.Length)) { Notice("请重新选择记录。"); return; }
-        var picker = new GroupPicker(groups, filter, selection);
+        var plan = groups;
+        var picker = new GroupPicker(plan, filter, selection);
+        bool Current()
+        {
+            if (Page.Content != picker) return false;
+            if (ids == null || !Busy && groups == plan && selection.SequenceEqual(items.Where(c => chosen!.Contains(c.Id)))) return true;
+            ShowHistory();
+            Notice("记录或分组已变化，请重新选择。");
+            return false;
+        }
         picker.Chosen += key =>
         {
+            if (!Current()) return;
             ShowHistory();
             if (ids == null) ChangeFilter(key);
             else ApplyMembership(ids, key == "" ? null : key);
         };
-        picker.CreateRequested += name => EditGroup(null, false, name, ids);
+        picker.CreateRequested += name => { if (Current()) EditGroup(null, false, name, ids); };
         ShowPage(picker, ids == null ? "查找分组" : "添加到分组");
+    }
+
+    internal MenuItem MembershipChoices(Core.Clip[] selected, Action<Action> run)
+    {
+        var menu = new MenuItem { Header = "添加到分组" };
+        var ids = selected.Select(c => c.Id).ToArray();
+        new MembershipIndex(selected).Populate(menu, groups,
+            (key, add) => run(() => ApplyMembership(ids, key, add)),
+            () => run(() => PickGroup(ids)),
+            () => run(() => EditGroup(null, false, add: ids)), "Ctrl+M");
+        return menu;
     }
 
     private async void ApplyMembership(long[] ids, string? key, bool? include = null)
@@ -263,7 +292,8 @@ public partial class MainWindow
         bool added = false;
         bool leaving = filter == key || key == null && ActiveGroup.CanAdd;
         string name = groups.FirstOrDefault(g => g.Key == key)?.Name ?? "";
-        if (!await Update(() => added = history.SetMembership(ids, key, include), ids[0], first: leaving)) return;
+        if (!await Update(() => added = history.SetMembership(ids, key, include), ids[0], first: leaving,
+            offset: leaving ? null : Scroller?.VerticalOffset)) return;
         Notice(key == null ? $"已移出所有分组并取消置顶，共 {ids.Length} 条" :
             $"{ids.Length} 条记录已{(added ? "加入" : "移出")}「{name}」");
     }

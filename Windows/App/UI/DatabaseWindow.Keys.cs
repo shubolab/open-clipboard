@@ -11,6 +11,11 @@ public partial class DatabaseWindow
     {
         if (e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (TransferHost.Content is GroupChoiceSheet picker)
+        {
+            if (key == Key.Escape && !picker.Picker.ComposingText) { picker.RequestCancel(); e.Handled = true; }
+            return;
+        }
         if (TransferHost.Content is ImageChoicePage images)
         {
             images.HandleKey(e);

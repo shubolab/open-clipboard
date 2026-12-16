@@ -20,9 +20,10 @@ public partial class MainWindow
         int version = request;
         string group = filter;
         var selected = SelectionFor(row);
+        var active = SelectedId;
         var content = Page.Content;
         return () => !Busy && !writing && IsVisible && version == request && filter == group && Page.Content == content &&
-            selected.SequenceEqual(SelectionFor(row)) && List.Items.Contains(row);
+            active == SelectedId && selected.SequenceEqual(SelectionFor(row)) && List.Items.Contains(row);
     }
 
     private void AddFormats(ContextMenu menu, Row row, Action<Action> run)

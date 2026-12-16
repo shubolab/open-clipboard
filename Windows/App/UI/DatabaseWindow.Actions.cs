@@ -121,13 +121,13 @@ public partial class DatabaseWindow
         Table.Focus();
     }
 
-    private async void SetMembership(string? key)
+    private async void SetMembership(string? key, bool? include = null)
     {
         if (!Ready || Table.SelectedItems.Count == 0) return;
         var ids = Chosen().Select(r => r.Id).ToArray();
         await Change(h =>
         {
-            bool added = h.SetMembership(ids, key);
+            bool added = h.SetMembership(ids, key, include);
             if (key == null) return $"已清除 {ids.Length:N0} 条记录的分组和置顶";
             return $"已{(key == Filter.Pinned ? added ? "置顶" : "取消置顶" : added ? "加入分组" : "移出分组")} {ids.Length:N0} 条";
         });
@@ -146,20 +146,39 @@ public partial class DatabaseWindow
     {
         if (!Ready || Table.SelectedItems.Count == 0) return;
         var selected = Chosen();
+        if (!MembershipIndex.Compact(groups)) { FindGroup(selected); return; }
         var menu = Menu(Membership);
+        MembershipOptions(menu, selected);
+        menu.IsOpen = true;
+    }
+
+    private void MembershipOptions(ItemsControl menu, DatabaseRow[] selected)
+    {
         void Checked(Action action)
         {
             if (Ready && selected.SequenceEqual(Chosen())) action();
+            else Notice("选区已变化，请重新打开菜单。");
         }
-        foreach (var group in groups.Where(g => g.CanAdd))
+        var membership = new MembershipIndex(selected.Select(r => r.Clip).ToArray());
+        membership.Populate(menu, groups,
+            (key, add) => Checked(() => SetMembership(key, add)),
+            () => Checked(() => FindGroup(selected)));
+    }
+
+    internal async void FindGroup(DatabaseRow[]? selected = null)
+    {
+        if (!Ready || selected is { Length: 0 }) return;
+        var plan = groups;
+        var sheet = new GroupChoiceSheet(plan, scope, selected?.Select(r => r.Clip).ToArray() ?? []);
+        string? key = await MainWindow.Present(Workspace, TransferHost, sheet, sheet.Completion);
+        if (closed || key == null) return;
+        if (plan != groups || selected != null && (!Ready || !selected.SequenceEqual(Chosen())))
         {
-            int n = selected.Count(r => group.Matches(r.Clip, DateTime.Now));
-            Option(menu, group.Name, () => Checked(() => SetMembership(group.Key)),
-                n == 0 ? "" : n == selected.Length ? "✓" : $"{n} / {selected.Length}");
+            Notice("记录或分组已变化，请重新选择。");
+            return;
         }
-        menu.Items.Add(new Separator());
-        Option(menu, "无", () => Checked(() => SetMembership(null)));
-        menu.IsOpen = true;
+        if (selected == null) SetScope(key);
+        else SetMembership(key == "" ? null : key);
     }
 
     private void PrepareMenu(object sender, MouseButtonEventArgs e)
@@ -203,7 +222,9 @@ public partial class DatabaseWindow
         if (selected.Length == 1 || selected.All(r => r.Clip.Editable) || selected.All(r => r.Clip.Kind == Kind.Files))
             Add("复制", () => Copy(false), "Ctrl+C");
         Add(selected.All(r => r.Clip.Pinned) ? "取消置顶" : "置顶", () => SetMembership(Filter.Pinned), "Ctrl+P");
-        Add("调整分组…", () => MembersClicked(Membership, new RoutedEventArgs()), "Ctrl+M");
+        var addTo = new MenuItem { Header = "添加到分组" };
+        MembershipOptions(addTo, selected);
+        menu.Items.Add(addTo);
         if (selected.Any(r => r.Clip.Hidden)) Add("在首页显示", RestoreHome);
         menu.Items.Add(new Separator());
         Add($"从数据库删除 {selected.Length:N0} 条…", RequestDelete, "Del", true);
