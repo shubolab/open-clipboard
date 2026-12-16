@@ -12,13 +12,13 @@ internal static partial class SystemClipboard
     // object or allow RichTextBox to prefer XAML, embedded files or images.
     internal static StyledText ReadDraft(uint expected, bool rich)
     {
-        byte[]? html = null, rtf = null;
-        string text;
+        byte[]? html = null, rtf = null, files = null;
+        string text = "";
         Open(IntPtr.Zero);
         try
         {
             if (Sequence != expected) throw new ClipboardChangedException();
-            if (IsClipboardFormatAvailable(DropFiles)) text = string.Join("\r\n", ReadFiles());
+            if (IsClipboardFormatAvailable(DropFiles)) files = ReadFileList();
             else
             {
                 if (!IsClipboardFormatAvailable(UnicodeText)) throw new InvalidDataException("剪贴板里没有可插入的文字。");
@@ -34,6 +34,7 @@ internal static partial class SystemClipboard
             }
         }
         finally { CloseClipboard(); }
+        if (files != null) text = string.Join("\r\n", UnpackPaths(files));
         if (text.Length > Clip.MaxText || text.Length == 0) throw new InvalidDataException("请检查粘贴内容的长度。");
         return (html != null || rtf != null) && !string.IsNullOrWhiteSpace(text)
             ? StyledText.Read(Entry.FromText(text, "", html, rtf)) : StyledText.Plain(text);

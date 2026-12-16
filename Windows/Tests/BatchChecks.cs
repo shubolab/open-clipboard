@@ -42,7 +42,7 @@ internal static partial class Program
             Fails<InvalidOperationException>(() => history.GetSelection([a, a]), "unique selection");
             var wide = history.Add(Text(new string('x', Clip.MaxText))).Id;
             Fails<InvalidOperationException>(() => history.GetSelection([wide, third]), "bound batch before joining");
-            var many = history.Add(new Entry(Clip.FromFiles(Enumerable.Range(0, 512).Select(n => @"C:\" + n).ToArray(), "explorer"))).Id;
+            var many = history.Add(new Entry(Clip.FromFiles(Enumerable.Range(0, Clip.MaxFiles).Select(n => @"C:\" + n).ToArray(), "explorer"))).Id;
             Fails<InvalidOperationException>(() => history.GetSelection([many, a]), "bound file count");
             var order = history.Items.Select(c => c.Id).ToArray();
             Fails<InvalidOperationException>(() => history.Used(first, long.MaxValue), "rollback stale batch");

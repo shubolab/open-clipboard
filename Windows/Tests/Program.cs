@@ -73,6 +73,7 @@ internal static partial class Program
             CheckRichHistory(Path.Combine(temp, "formatted"));
             CheckStyledText(Path.Combine(temp, "styles"));
             CheckBatch(Path.Combine(temp, "batch"));
+            CheckLargeFiles(Path.Combine(temp, "large-files"));
             CheckGroups(Path.Combine(temp, "groups"));
             CheckPinRemoval(Path.Combine(temp, "pin-tab"));
             CheckColorModes(Path.Combine(temp, "hex-display"));

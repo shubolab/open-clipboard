@@ -32,7 +32,7 @@ internal sealed class DragData : IDataObject, IDisposable
 
     internal static bool Supports(Clip[] selected) => selected.Length is > 0 and <= 10000 &&
         (selected.All(c => c.Editable) && selected.Sum(c => (long)c.Text.Length + 2) - 2 <= Clip.MaxText ||
-         selected.All(c => c.Kind == Kind.Files) && selected.Sum(c => (long)c.Paths.Length) <= 10000 ||
+         Clip.CanTransferFiles(selected) ||
          selected.All(c => c.Binary));
 
     internal static DragData Prepare(History history, Clip[] selected, bool plain, Func<bool> valid,

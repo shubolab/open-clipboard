@@ -65,7 +65,7 @@ internal static class SharePackage
             return data;
         }
 
-        if (clips.Sum(c => c.Binary ? 1L : c.Paths.LongLength) > MaxFiles)
+        if (clips.Sum(c => c.Binary ? 1L : c.FileCount) > MaxFiles)
             throw new InvalidOperationException($"一次最多分享 {MaxFiles} 个文件，请分批分享。");
         if (clips.Sum(c => c.Binary ? (long)c.Cost : 0L) > MaxGenerated)
             throw new InvalidOperationException("生成的分享附件合计最多 32 MiB，请分批分享。");

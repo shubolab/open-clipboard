@@ -27,7 +27,7 @@ internal sealed partial class History
         {
             long id = rows.Number(0), slot = rows.Number(1), size = rows.Number(2);
             total += size;
-            if (slot is < 0 or >= 512 || size is <= 0 or > FileSnapshot.MaxImage || total > SnapshotBudget)
+            if (slot is < 0 or >= Clip.MaxFiles || size is <= 0 or > FileSnapshot.MaxImage || total > SnapshotBudget)
                 throw FileSnapshot.Invalid();
             if (!index.TryGetValue(id, out var files)) index.Add(id, files = []);
             files.Add(new FileSlot((int)slot, (int)size));
@@ -37,7 +37,7 @@ internal sealed partial class History
         {
             var clip = items[n];
             if (!index.TryGetValue(clip.Id, out var slots)) continue;
-            if (slots[slots.Count - 1].Index >= clip.Paths.Length || slots.Sum(slot => slot.Size) > FileSnapshot.MaxBatch)
+            if (slots[slots.Count - 1].Index >= clip.FileCount || slots.Sum(slot => slot.Size) > FileSnapshot.MaxBatch)
                 throw FileSnapshot.Invalid();
             items[n] = clip.WithImages(slots.ToArray());
         }

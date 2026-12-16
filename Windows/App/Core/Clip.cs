@@ -13,6 +13,9 @@ internal enum Kind { Text, Link, Image, Files, Color, Pdf }
 internal sealed class Clip
 {
     public const int MaxText = 512 * 1024;
+    // Persist paths as CRLF-separated UTF-16. Count the separators as well,
+    // independent of the limit for prose or editor drafts.
+    internal const int MaxFiles = 10000, MaxPathText = 2 * 1024 * 1024;
     public const int MaxImage = 12 * 1024 * 1024;
     public long Id { get; private set; }
     public DateTime CopiedUtc { get; private set; }
@@ -58,7 +61,8 @@ internal sealed class Clip
     internal bool Binary => Kind is Kind.Image or Kind.Pdf;
     internal bool Attached => Binary || HasFormatting;
     public bool Editable => Kind is Kind.Text or Kind.Link or Kind.Color;
-    public string[] Paths => Kind == Kind.Files ? Text.Split(new[] { "\r\n" }, StringSplitOptions.None) : [];
+    public string[] Paths => Kind == Kind.Files ? Text.Split(["\r\n"], StringSplitOptions.None) : [];
+    public int FileCount { get; private set; }
     public string KindName => Kind switch
     {
         Kind.Link => "链接", Kind.Files => "文件", Kind.Image => "图片", Kind.Pdf => "PDF", Kind.Color => "颜色", _ => HasFormatting ? "富文本" : "文本"
@@ -104,12 +108,34 @@ internal sealed class Clip
 
     public static Clip FromFiles(string[] paths, string source)
     {
-        if (paths.Length is 0 or > 512 ||
-            paths.Any(p => string.IsNullOrWhiteSpace(p) || p.IndexOfAny(['\r', '\n']) >= 0))
+        if (paths.Length is 0 or > MaxFiles ||
+            paths.Any(p => string.IsNullOrWhiteSpace(p) || p.Length > 32768 || p.IndexOfAny(['\r', '\n', '\0']) >= 0))
             throw new InvalidDataException("文件列表不受支持。");
+        if (PathLength(paths) > MaxPathText)
+            throw new InvalidDataException("文件路径合计超过 4 MiB。");
         string text = string.Join("\r\n", paths);
-        ValidateText(text);
-        return Create(Kind.Files, text, source, Encoding.Unicode.GetBytes(text));
+        var item = Create(Kind.Files, text, source, Encoding.Unicode.GetBytes(text));
+        item.FileCount = paths.Length;
+        return item;
+    }
+
+    internal static long PathLength(string[] paths) =>
+        paths.Length == 0 ? 0 : paths.Sum(p => (long)p.Length) + 2L * (paths.Length - 1);
+
+    // Multi-selection is transient. It can be larger than one capture but
+    // must be rejected as a whole before materializing paths or opening OLE.
+    internal static bool CanTransferFiles(Clip[] clips) => clips.Length != 0 &&
+        clips.All(c => c.Kind == Kind.Files) && clips.Sum(c => (long)c.FileCount) <= MaxFiles &&
+        clips.Sum(c => (long)c.Text.Length + 2) - 2 <= TextOutput.MaxBytes / 2;
+
+    internal static Clip FileSelection(Clip[] clips)
+    {
+        if (!CanTransferFiles(clips))
+            throw new InvalidOperationException("一次最多取用 10,000 个文件，路径合计不能超过 32 MiB。");
+        string text = string.Join("\r\n", clips.Select(c => c.Text));
+        var item = Create(Kind.Files, text, "Open Clipboard", Encoding.Unicode.GetBytes(text));
+        item.FileCount = clips.Sum(c => c.FileCount);
+        return item;
     }
 
     public static Clip FromImage(byte[] png, string source)
@@ -178,6 +204,7 @@ internal sealed class Clip
 
     public byte[] Serialize()
     {
+        if (Kind == Kind.Files && Text.Length > MaxPathText) throw new InvalidDataException("文件路径合计超过 4 MiB。");
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream, Encoding.UTF8);
         writer.Write((byte)1);
@@ -219,6 +246,14 @@ internal sealed class Clip
             clip.Cost > MaxImage || !Enum.IsDefined(typeof(Kind), clip.Kind))
             throw new InvalidDataException();
         if (length > 0) clip.Thumbnail = reader.ReadBytes(length);
+        if (clip.Kind == Kind.Files)
+        {
+            if (clip.Text.Length > MaxPathText) throw new InvalidDataException("文件路径合计超过 4 MiB。");
+            int count = 1;
+            for (int i = 0; (i = clip.Text.IndexOf('\n', i)) >= 0; ++i)
+                if (++count > MaxFiles) throw new InvalidDataException("文件超过 10,000 项。");
+            clip.FileCount = count;
+        }
         return clip;
     }
 }

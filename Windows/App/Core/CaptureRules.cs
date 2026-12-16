@@ -136,7 +136,7 @@ internal sealed class CaptureInput(string source, string[] formats)
     public byte[]? Bitmap { get; set; }
     public RasterKind RasterType { get; set; } = RasterKind.Png;
     public long Size => (long)(Text?.Length ?? 0) * 2 + (Html?.Length ?? 0) + (Rtf?.Length ?? 0) +
-        (Bitmap?.Length ?? 0) + (Pdf?.Bytes.Length ?? 0) + Paths.Sum(s => (long)s.Length * 2);
+        (Bitmap?.Length ?? 0) + (Pdf?.Bytes.Length ?? 0) + Clip.PathLength(Paths) * 2;
 
     public CaptureResult Filter(Preferences settings)
     {
@@ -146,8 +146,8 @@ internal sealed class CaptureInput(string source, string[] formats)
         if ((Paths.Length != 0 || Pdf != null) && !settings.Files) return Skip("未开启文件记录");
         if (string.IsNullOrWhiteSpace(Text) && Paths.Length == 0 && Pdf == null && Bitmap != null && !settings.Images)
             return Skip("未开启图片记录");
-        if (Paths.Length > 512) return Skip("文件超过 512 项");
-        if (Paths.Length != 0 && Paths.Sum(s => (long)s.Length) > Clip.MaxText) return Skip("文件路径总长度超出限制");
+        if (Paths.Length > Clip.MaxFiles) return Skip("文件超过 10,000 项");
+        if (Clip.PathLength(Paths) > Clip.MaxPathText) return Skip("文件路径合计超过 4 MiB");
         if (Text?.Length > Clip.MaxText) return Skip("文本长度超出限制");
 
         int skipped = 0;

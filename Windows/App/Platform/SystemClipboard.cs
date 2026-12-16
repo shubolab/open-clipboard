@@ -32,6 +32,7 @@ internal static partial class SystemClipboard
     {
         if (preferences.Paused) return new("记录已暂停", []);
         CaptureInput input;
+        byte[]? fileList = null;
         uint explorer = 0;
         Open(IntPtr.Zero);
         try
@@ -54,7 +55,7 @@ internal static partial class SystemClipboard
             if (IsClipboardFormatAvailable(DropFiles))
             {
                 if (!preferences.Files) return new("未开启文件记录", input.Formats);
-                input.Paths = ReadFiles();
+                fileList = ReadFileList();
                 if (captureFiles && preferences.FileImages && preferences.Images &&
                     process.Equals("explorer", StringComparison.OrdinalIgnoreCase))
                     GetWindowThreadProcessId(owner, out explorer);
@@ -109,6 +110,7 @@ internal static partial class SystemClipboard
         finally { CloseClipboard(); }
 
         // User-supplied patterns and image decoders must never hold the system clipboard lock.
+        if (fileList != null) input.Paths = UnpackPaths(fileList);
         var accepted = input.Filter(preferences);
         return explorer != 0 && accepted.Entries.Length > 0 && FileCapture.Explorer(explorer)
             ? FileCapture.AddSnapshots(accepted, preferences) : accepted;
@@ -190,24 +192,11 @@ internal static partial class SystemClipboard
         finally { GlobalUnlock(handle); }
     }
 
-    private static string[] ReadFiles()
-    {
-        var data = GetClipboardData(DropFiles);
-        uint count = DragQueryFile(data, uint.MaxValue, null, 0);
-        if (count is 0 or > 512) throw new InvalidDataException("文件列表过长或为空。");
-        var paths = new string[count];
-        long total = 0;
-        for (uint i = 0; i < count; i++)
-        {
-            uint size = DragQueryFile(data, i, null, 0);
-            total += size;
-            if (size is 0 or > 32768 || total > Clip.MaxText) throw new InvalidDataException();
-            var path = new StringBuilder((int)size + 1);
-            if (DragQueryFile(data, i, path, size + 1) != size) throw new InvalidDataException();
-            paths[i] = path.ToString();
-        }
-        return paths;
-    }
+    // A single bounded copy while the clipboard is open. Repeated indexed
+    // DragQueryFile calls rescan a variable-width list from its start.
+    private const int MaxDropBytes = 2 * Clip.MaxPathText + 4096;
+    private static byte[] ReadFileList() => ReadBytes(DropFiles, MaxDropBytes) ??
+        throw new InvalidDataException("无法读取文件列表。");
 
     public static uint Write(IntPtr window, Entry entry, uint sequence, bool asText = false, Func<bool>? cancelled = null) =>
         WriteFormats(window, NativeFormats(entry, asText, includeDib: true, includePdfAliases: true), sequence, cancelled);
@@ -371,7 +360,6 @@ internal static partial class SystemClipboard
     [DllImport("user32", SetLastError = true)] private static extern IntPtr SetClipboardData(uint format, IntPtr handle);
     [DllImport("user32")] internal static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32", CharSet = CharSet.Unicode)] internal static extern uint RegisterClipboardFormat(string format);
-    [DllImport("shell32", CharSet = CharSet.Unicode)] private static extern uint DragQueryFile(IntPtr drop, uint index, StringBuilder? path, uint count);
     [DllImport("kernel32")] private static extern UIntPtr GlobalSize(IntPtr memory);
     [DllImport("kernel32")] private static extern IntPtr GlobalAlloc(uint flags, UIntPtr bytes);
     [DllImport("kernel32")] private static extern IntPtr GlobalFree(IntPtr memory);

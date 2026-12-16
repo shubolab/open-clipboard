@@ -122,5 +122,24 @@ internal static partial class Program
         database.Close();
         panel.Disconnect();
         panel.Close();
+
+        var paths = FileSeries(count, Clip.MaxPathText);
+        using var files = new History(Path.Combine(temp, "split"));
+        files.Save(new Preferences { Limit = count, SplitFiles = true });
+        var incoming = new CaptureInput("explorer", ["CF_HDROP"]) { Paths = paths };
+        watch.Restart();
+        var selection = incoming.Filter(files.Settings);
+        Check(selection.Entries.Length == count, "full split file set");
+        Elapsed("filter split files");
+        var stored = files.Accept(selection);
+        Check(stored.Length == count && files.Items.Select(c => c.Text).SequenceEqual(paths), "split file capture order");
+        Elapsed("insert split files");
+        var updated = files.Accept(new CaptureResult("", [], selection.Entries.Reverse().ToArray()));
+        Check(updated.Select(c => c.Id).SequenceEqual(stored.Reverse().Select(c => c.Id)), "file reconciliation preserves identity");
+        Elapsed("re-copy reversed files");
+        var grouped = files.GetSelection(updated.Select(c => c.Id).ToArray());
+        var native = SystemClipboard.NativeFormats(grouped)[15];
+        Check(SystemClipboard.UnpackPaths(native).SequenceEqual(paths.Reverse()), "file batch round trip in reverse order");
+        Elapsed("prepare and read CF_HDROP");
     }
 }

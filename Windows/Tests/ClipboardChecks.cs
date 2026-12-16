@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -165,6 +166,12 @@ internal static partial class Program
         var formatRule = new Exclusion(ExclusionField.Format, Comparison.Exact, "CF_HDROP");
         var excluded = SystemClipboard.Read(beforeProbe, new Preferences { Rules = [formatRule] }, IntPtr.Zero);
         Check(excluded.Entries.Length == 0 && excluded.Match == formatRule.Id, "match native format by name");
+        var bulk = FileSeries(10000, 2097152);
+        Write(new Entry(Clip.FromFiles(bulk, "explorer")), true);
+        Check(Read()?.Item.Paths.SequenceEqual(bulk) == true, "real CF_HDROP at 10,000 paths and 4 MiB");
+        uint unchanged = SystemClipboard.Sequence;
+        Fails<InvalidDataException>(() => SystemClipboard.ReadDraft(unchanged, false), "draft keeps the smaller text limit");
+        Check(unchanged == SystemClipboard.Sequence, "rejecting large draft leaves original group intact");
         Clipboard.SetImage(Pictures.Decode(png));
         Check(Read()?.Item.Width == 2, "capture WPF image");
         using (var source = new HwndSource(new HwndSourceParameters("Clipboard integration") { WindowStyle = 0 }))

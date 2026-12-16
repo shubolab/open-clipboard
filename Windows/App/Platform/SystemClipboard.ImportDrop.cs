@@ -76,20 +76,31 @@ internal static partial class SystemClipboard
 
     internal static string[] UnpackPaths(byte[] bytes)
     {
-        if (bytes.Length < 22) throw new InvalidDataException("文件列表不完整。");
+        if (bytes.Length < 22 || bytes.Length > MaxDropBytes) throw new InvalidDataException("文件列表不完整或超过大小限制。");
         int start = BitConverter.ToInt32(bytes, 0);
         if (start < 20 || start >= bytes.Length) throw new InvalidDataException("文件列表偏移无效。");
         bool wide = BitConverter.ToUInt32(bytes, 16) != 0;
+        if (wide && start % 2 != 0) throw new InvalidDataException("文件列表偏移无效。");
+        // Do not decode padding after the terminating double NUL. Some
+        // providers round the allocation up to a multiple of the block size.
+        int stride = wide ? 2 : 1, end = start, count = 1;
+        bool Zero(int index) => bytes[index] == 0 && (!wide || bytes[index + 1] == 0);
+        for (; end <= bytes.Length - 2 * stride; end += stride)
+        {
+            if (!Zero(end)) continue;
+            if (Zero(end + stride)) break;
+            if (++count > Clip.MaxFiles) throw new InvalidDataException("文件超过 10,000 项。");
+        }
+        if (end == start || end > bytes.Length - 2 * stride) throw new InvalidDataException("文件列表为空或未结束。");
         var encoding = wide ? new UnicodeEncoding(false, false, true) : Encoding.Default;
-        int size = bytes.Length - start;
-        if (wide) size -= size % 2;
-        string text = encoding.GetString(bytes, start, size);
-        int end = text.IndexOf("\0\0", StringComparison.Ordinal);
-        if (end <= 0) throw new InvalidDataException("文件列表为空或未结束。");
-        var result = text.Substring(0, end).Split(['\0'], 513);
-        if (result.Length > 512 || result.Any(s => s.Length is 0 or > 32768 || !Exports.ValidPath(s)) ||
-            result.Sum(s => (long)s.Length) + 2 * (result.Length - 1) > Clip.MaxText)
-            throw new InvalidDataException("请拖入最多 512 个有效的 Windows 文件路径。");
+        string text;
+        try { text = encoding.GetString(bytes, start, end - start); }
+        catch (DecoderFallbackException) { throw new InvalidDataException("无法识别文件路径编码。"); }
+        if (text.Length + count - 1 > Clip.MaxPathText)
+            throw new InvalidDataException("文件路径合计超过 4 MiB。");
+        var result = text.Split('\0');
+        if (result.Length != count || result.Any(s => s.Length is 0 or > 32768 || !Exports.ValidPath(s)))
+            throw new InvalidDataException("文件列表中包含无效的 Windows 路径。");
         return result;
     }
 
@@ -126,7 +137,7 @@ internal static partial class SystemClipboard
         if (Offers(source, DropFiles))
         {
             if (!settings.Files) throw new InvalidOperationException("未开启文件记录。");
-            input.Paths = UnpackPaths(DropBytes(source, DropFiles, 2 * Clip.MaxText + 4096)!);
+            input.Paths = UnpackPaths(DropBytes(source, DropFiles, MaxDropBytes)!);
             return input;
         }
         var unicode = DropBytes(source, UnicodeText, Clip.MaxText * 2 + 64) ??

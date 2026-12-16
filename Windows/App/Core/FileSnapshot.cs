@@ -21,7 +21,7 @@ internal sealed class FileSnapshot
 
     public FileSnapshot(int index, string path, byte[] bytes)
     {
-        if (index is < 0 or >= 512 || bytes.Length is 0 or > MaxImage) throw Invalid();
+        if (index is < 0 or >= Clip.MaxFiles || bytes.Length is 0 or > MaxImage) throw Invalid();
         Format = Identify(bytes);
         if (!Matches(path)) throw Invalid();
         Pictures.Dimensions(bytes);

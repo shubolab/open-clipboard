@@ -127,7 +127,7 @@ internal sealed partial class History : IDisposable
         var nextUsage = hit == null ? Usage : Usage.Hit(hit);
         if (entries.Length > 0)
         {
-            if (entries.Length > 512) throw new InvalidDataException("一次最多接收 512 条记录。");
+            if (entries.Length > Clip.MaxFiles) throw new InvalidDataException("一次最多接收 10,000 条记录。");
             if (entries.Length > 1 && entries.Any(e => e.Item.Kind != Kind.Files))
                 throw new InvalidDataException("不支持的多项内容。");
         }
@@ -135,18 +135,30 @@ internal sealed partial class History : IDisposable
         {
             var now = DateTime.UtcNow;
             long added = 0;
+            // Capture already de-duplicates split paths. Resolve every prior
+            // row before doing any DPAPI work and sort only at commit.
+            Dictionary<string, int>? byDigest = null;
+            if (entries.Length > 8)
+            {
+                byDigest = new Dictionary<string, int>(list.Count, StringComparer.Ordinal);
+                for (int i = 0; i < list.Count; ++i) byDigest.Add(list[i].Digest, i);
+                if (group?.CanAdd != true && entries.Count(e => !e.Item.Protected &&
+                    (!byDigest.TryGetValue(e.Item.Digest, out int index) || !list[index].Protected)) > Settings.Limit)
+                    throw new InvalidOperationException("本批文件超过普通历史上限，请分批复制或调高上限。");
+            }
+            long snapshotBytes = entries.Any(e => e.Snapshots.Length > 0) ? list.Sum(c => (long)c.SnapshotBytes) : 0;
             foreach (var entry in entries)
             {
                 int previous = list.Count;
+                int at = byDigest == null ? list.FindIndex(c => c.Digest == entry.Item.Digest) :
+                    byDigest.TryGetValue(entry.Item.Digest, out int position) ? position : -1;
+                int replaced = at < 0 ? 0 : list[at].SnapshotBytes;
                 var item = Upsert(list, entries.Length == 1 ? entry :
-                    new Entry(entry.Item.With(time: now.AddTicks(-accepted.Count)), entry.Attachment, entry.Snapshots));
+                    new Entry(entry.Item.With(time: now.AddTicks(-accepted.Count)), entry.Attachment, entry.Snapshots),
+                    at, snapshotBytes - replaced, group);
+                snapshotBytes += item.SnapshotBytes - replaced;
+                if (byDigest != null && at < 0) byDigest.Add(item.Digest, previous);
                 if (list.Count > previous && !item.Sample) ++added;
-                if (group?.CanAdd == true)
-                {
-                    var next = Membership(item, group, true);
-                    Replace(list, item, next);
-                    item = next;
-                }
                 accepted.Add(item);
             }
             if (added != 0) nextUsage = nextUsage.With(added: added);
@@ -155,7 +167,7 @@ internal sealed partial class History : IDisposable
             if (accepted.Count(c => !c.Protected) > Settings.Limit)
                 throw new InvalidOperationException("本批文件超过普通历史上限，请分批复制或调高上限。");
             Trim(list, Settings, accepted[0].Id);
-            if (accepted.Any(c => !list.Contains(c)))
+            if (accepted.Count > 8 ? !new HashSet<Clip>(list).IsSupersetOf(accepted) : accepted.Any(c => !list.Contains(c)))
                 throw new InvalidOperationException("历史空间不足，未保存本批内容。");
             if (drop != null && group?.CanAdd == true && (drop.AtRow || group.Order.Length > 0))
             {
@@ -178,7 +190,7 @@ internal sealed partial class History : IDisposable
             foreach (var entry in examples)
             {
                 if (list.Any(c => c.Digest == entry.Item.Digest)) continue;
-                added.Add(Upsert(list, entry));
+                added.Add(Upsert(list, entry, -1, entry.Snapshots.Length == 0 ? 0 : list.Sum(c => (long)c.SnapshotBytes), null));
             }
             if (list.Count(c => !c.Protected) > Settings.Limit || OverBudget(list))
                 throw new InvalidOperationException("历史空间不足，未添加示例。");
@@ -255,11 +267,7 @@ internal sealed partial class History : IDisposable
             return new Entry(Clip.FromText(string.Join("\r\n", selected.Select(c => c.Text)), "Open Clipboard"));
         }
         if (selected.All(c => c.Kind == Kind.Files))
-        {
-            var files = selected.SelectMany(c => c.Paths).Take(513).ToArray();
-            if (files.Length > 512) throw new InvalidOperationException("一次最多粘贴 512 个文件。");
-            return new Entry(Clip.FromFiles(files, "Open Clipboard"));
-        }
+            return new Entry(Clip.FileSelection(selected));
         if (selected.All(c => c.Kind == Kind.Image))
             throw new InvalidOperationException("多张图片可按 Ctrl+S 保存，或一起拖出。");
         throw new InvalidOperationException("请选择多条文字或多组文件。图片和 PDF 需要单独选取。");
@@ -391,14 +399,13 @@ internal sealed partial class History : IDisposable
         });
     }
 
-    private Clip Upsert(List<Clip> list, Entry entry)
+    private Clip Upsert(List<Clip> list, Entry entry, int at, long otherSnapshots, ClipGroup? group)
     {
         var clip = entry.Item;
         if (clip.Attached != (entry.Attachment != null)) throw new InvalidDataException();
         if (clip.Kind == Kind.Pdf && !clip.MatchesPdf(entry.Attachment!)) throw PdfData.Invalid();
-        var existing = list.Find(i => i.Digest == clip.Digest);
-        if (entry.Snapshots.Length > 0 && list.Sum(c => (long)c.SnapshotBytes) - (existing?.SnapshotBytes ?? 0) +
-            clip.SnapshotBytes > SnapshotBudget)
+        var existing = at < 0 ? null : list[at];
+        if (entry.Snapshots.Length > 0 && otherSnapshots + clip.SnapshotBytes > SnapshotBudget)
         {
             // Optional images can never evict a history entry or prevent a
             // normal path capture when their separate allowance is full.
@@ -406,11 +413,13 @@ internal sealed partial class History : IDisposable
             entry = new Entry(clip);
         }
         if (existing != null)
-        {
             clip = clip.With(id: existing.Id, pinned: existing.Pinned || clip.Pinned, title: existing.Title, groups: existing.Groups);
+        if (group?.CanAdd == true) clip = Membership(clip, group, true);
+        if (existing != null)
+        {
             if (entry.Snapshots.Length > 0) ReplaceImages(clip, entry.Snapshots);
             else clip = clip.WithImages(existing.FileImages);
-            return Replace(list, existing, clip);
+            return Replace(list, existing, clip, at);
         }
 
         return Insert(list, clip, entry.Attachment, entry.Snapshots);

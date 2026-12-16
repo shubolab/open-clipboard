@@ -142,7 +142,7 @@ internal sealed class ArchiveFile
                 writer.Write(item.Sample);
                 Put(writer, item.Title, 120);
                 Put(writer, item.Source, 1024);
-                Put(writer, item.Text, Clip.MaxText);
+                Put(writer, item.Text, item.Kind == Kind.Files ? Clip.MaxPathText : Clip.MaxText);
                 writer.Write(item.Groups.Length);
                 foreach (string key in item.Groups) Put(writer, key, 64);
                 byte[]? attachment = item.Attached ? load(item).Attachment : null;
@@ -257,7 +257,7 @@ internal sealed class ArchiveFile
         bool pinned = reader.ReadBoolean(), hidden = reader.ReadBoolean(), sample = reader.ReadBoolean();
         string title = ReadString(reader, 120);
         string source = ReadString(reader, 1024);
-        string text = ReadString(reader, Clip.MaxText);
+        string text = ReadString(reader, kind == Kind.Files ? Clip.MaxPathText : Clip.MaxText);
         var keys = new string[Count(reader, regular.Count)];
         for (int k = 0; k < keys.Length; k++) keys[k] = ReadString(reader, 64);
         if (id <= 0 || title.Any(char.IsControl) || source.Any(char.IsControl) ||
@@ -274,7 +274,7 @@ internal sealed class ArchiveFile
         else if (documents && kind == Kind.Pdf && data != null)
             clip = Clip.FromPdf(data, source, text);
         else if (kind == Kind.Files && data == null)
-            clip = Clip.FromFiles(text.Split(new[] { "\r\n" }, StringSplitOptions.None), source);
+            clip = Clip.FromFiles(text.Split(["\r\n"], Clip.MaxFiles + 1, StringSplitOptions.None), source);
         else if (kind is Kind.Text or Kind.Color or Kind.Link)
         {
             if (data != null)
