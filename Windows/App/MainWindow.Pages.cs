@@ -19,6 +19,8 @@ public partial class MainWindow
     {
         DetailPage { Dirty: true } => Ask("放弃尚未保存的文本吗？"),
         TitlePage { Dirty: true } => Ask("放弃尚未保存的标题吗？"),
+        QuickRulePage { Saving: true } => false,
+        QuickRulePage { Dirty: true } => Ask("放弃尚未保存的排除条件吗？"),
         ExclusionEditor { Dirty: true } => Ask("放弃尚未保存的排除规则吗？"),
         GroupEditor { Dirty: true } => Ask("放弃尚未保存的分组改动吗？"),
         ExcludedAppsPage { Dirty: true } => Ask("放弃尚未添加的进程名吗？"),

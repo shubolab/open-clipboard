@@ -556,6 +556,11 @@ public partial class MainWindow
         }
         if (Page.Content != null)
         {
+            if (Page.Content is QuickRulePage suggestions && ctrl && key is Key.Enter or Key.S)
+            {
+                if (!e.IsRepeat) suggestions.Submit();
+                e.Handled = true;
+            }
             if (Page.Content is ExclusionEditor rule && ctrl && key is Key.Enter or Key.S)
             {
                 if (!e.IsRepeat) rule.Submit();

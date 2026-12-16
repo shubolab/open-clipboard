@@ -25,10 +25,18 @@ internal static class FormatHints
         "CanUploadToCloudClipboard", "Cloud Clipboard", "InShellDragLoop", "UsingDefaultDragImage"
     };
 
-    private static bool Valid(string name) =>
-        !string.IsNullOrWhiteSpace(name) && name.Length <= MaxLength && name.IndexOfAny(['\\', '?', '#', '@']) < 0 &&
-        !name.Contains("://") && !name.Any(char.IsControl) && !name.Any(c => char.GetUnicodeCategory(c) ==
-            System.Globalization.UnicodeCategory.Format) && Encoding.UTF8.GetByteCount(name) <= Exclusion.PatternLimit;
+    private static bool Valid(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > MaxLength || name.IndexOfAny(['\\', '?', '#', '@']) >= 0 ||
+            name.Contains("://")) return false;
+        for (int i = 0; i < name.Length; ++i)
+        {
+            if (char.GetUnicodeCategory(name, i) is System.Globalization.UnicodeCategory.Control or
+                System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.Surrogate) return false;
+            if (char.IsHighSurrogate(name[i])) ++i;
+        }
+        return Encoding.UTF8.GetByteCount(name) <= Exclusion.PatternLimit;
+    }
 
     internal static string[] From(IEnumerable<string> formats) =>
         formats.Where(name => Valid(name) && !name.StartsWith("CF_", StringComparison.OrdinalIgnoreCase) && !Common.Contains(name))

@@ -22,6 +22,8 @@ internal static partial class Program
         Fails<InvalidDataException>(() => FormatHints.Validate(["same", "SAME"]), "case-insensitive duplicate");
         Fails<InvalidDataException>(() => FormatHints.Validate([.. expected, "extra"]), "archive count bounded");
         Fails<InvalidDataException>(() => FormatHints.Validate(["bad\nname"]), "no control characters in archived identifiers");
+        Check(FormatHints.From(["bad\ud83c", "bad\udf31", "format🌱"]).SequenceEqual(["format🌱"]),
+            "preserve supplementary characters and skip malformed custom identifiers");
         var note = new CaptureInput("studio", formats) { Text = "木材纹理" };
         var rule = new Exclusion(ExclusionField.Format, Comparison.Exact, name);
         var skipped = note.Filter(new Preferences { Rules = [rule] });

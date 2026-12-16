@@ -1,9 +1,9 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Microsoft.Win32;
 using OpenClipboard.Core;
 using OpenClipboard.Platform;
@@ -75,37 +75,36 @@ public partial class MainWindow
         ShowPage(new ExclusionEditor(this, preferences.Rules, rule, fromHistory), editing ? "编辑排除规则" : "添加排除规则");
     }
 
-    private void AddExclusions(ContextMenu menu, Row row, Action<Action> run)
+    internal void SuggestRules(Row row)
     {
-        var clip = row.Clip;
-        var options = new MenuItem { Header = "添加排除规则" };
-        void Add(string label, Exclusion rule)
+        if (choosingFile || exiting || Page.Content != null) return;
+        if (preferences.Rules.Length >= Exclusion.Limit)
         {
-            if (Encoding.UTF8.GetByteCount(rule.Pattern) > Exclusion.PatternLimit) return;
-            var item = new MenuItem { Header = new TextBlock { Text = label } };
-            item.Click += (_, _) => run(() => EditExclusion(rule, fromHistory: true));
+            Notice("已有 128 条规则，请先移除不再使用的规则。");
+            return;
+        }
+        var options = RuleSuggestion.For(row.Clip, row.Targets?.Best ?? 0);
+        if (options.Length == 0) { EditExclusion(fromHistory: true); return; }
+        ShowPage(new QuickRulePage(this, preferences.Rules, options, row), "添加排除规则");
+    }
+
+    internal void AddExclusions(ContextMenu menu, Row row, Action<Action> run)
+    {
+        var quick = new MenuItem { Header = "添加排除规则…", ToolTip = "从这条记录勾选多项条件。按住 Alt 打开右键菜单可编辑单项。" };
+        quick.Click += (_, _) => run(() => SuggestRules(row));
+        menu.Items.Add(quick);
+        if ((Keyboard.Modifiers & ModifierKeys.Alt) == 0) return;
+        var options = new MenuItem { Header = "排除规则" };
+        foreach (var candidate in RuleSuggestion.For(row.Clip, row.Targets?.Best ?? 0))
+        {
+            string title = candidate.Id.StartsWith("Format", StringComparison.Ordinal) ?
+                "格式 · " + candidate.Rule.Pattern : candidate.Label;
+            var item = new MenuItem { Header = new TextBlock { Text = title, MaxWidth = 300,
+                TextTrimming = System.Windows.TextTrimming.CharacterEllipsis } };
+            item.Click += (_, _) => run(() => EditExclusion(candidate.Rule, fromHistory: true));
             options.Items.Add(item);
         }
-        if (clip.Source != "") Add("来自 " + Row.DisplaySource(clip.Source),
-            new Exclusion(ExclusionField.Application, Comparison.Exact, clip.Source));
-        if (clip.Kind == Kind.Files)
-        {
-            var path = clip.Paths[0];
-            int separator = Math.Max(path.LastIndexOf('\\'), path.LastIndexOf('/'));
-            var name = path.Substring(separator + 1);
-            if (name.Length != 0) Add("文件名完全相同", new Exclusion(ExclusionField.FileName, Comparison.Exact, name));
-            if (name.LastIndexOf('.') is int dot && dot > 0 && dot < name.Length - 1)
-                Add("同一扩展名", new Exclusion(ExclusionField.FileName, Comparison.EndsWith, name.Substring(dot)));
-            if (separator > 0) Add("所在目录及其子目录", new Exclusion(ExclusionField.Path, Comparison.StartsWith, path.Substring(0, separator + 1)));
-        }
-        else if (clip.Kind == Kind.Image)
-            Add("图片格式", new Exclusion(ExclusionField.Format, Comparison.Regex, @"\A(?:PNG|CF_BITMAP|CF_DIB(?:V5)?)\z", "图片格式"));
-        else
-        {
-            Add("文本完全相同", new Exclusion(ExclusionField.Text, Comparison.Exact, clip.Text));
-            Add("包含关键词…", new Exclusion(ExclusionField.Text, Comparison.Contains, ""));
-        }
-        menu.Items.Add(options);
+        if (options.Items.Count > 0) menu.Items.Add(options);
     }
 
     internal async void InspectHits(PrivacyPage page)

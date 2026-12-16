@@ -43,7 +43,7 @@ public partial class MainWindow : Window
     private bool followTarget, handingOff;
     private long? mouseDownId;
     private bool exiting, writing, loading, menuOpen, transient;
-    private bool inEditor => Page.Content is DetailPage { Editing: true } or TitlePage or GroupEditor or ExclusionEditor;
+    private bool inEditor => Page.Content is DetailPage { Editing: true } or TitlePage or GroupEditor or ExclusionEditor or QuickRulePage;
     private CancellationTokenSource? pending;
     private CancellationTokenSource? searchToken;
     private int reading;
