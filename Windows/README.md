@@ -2,7 +2,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.6.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.6.0-preview/Open-Clipboard-0.6.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.6.0-preview/Open-Clipboard-0.6.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.6.0-preview)
+[下载 0.7.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.7.0-preview/Open-Clipboard-0.7.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.7.0-preview/Open-Clipboard-0.7.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.7.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -119,8 +119,20 @@
 - 单选后按 **空格** 或双击查看，按 **Esc** 收起。支持 Ctrl 或 Shift 跨屏多选，右键调整分组，**Ctrl + C** 只复制。这里删除会从数据库和所有分组移除，每次最多 10,000 条，确认后有 12 秒可以撤销。关闭数据库窗口会结束该窗口的撤销机会。
 - **设置 → 数据管理** 可以刷新数据库占用、在资源管理器中定位数据库文件。内容用量与 SQLite 实际占用分别计算。重置数据库会清空所有记录、自建分组和累计统计，恢复默认分组，保留偏好设置、排除项和系统剪贴板。此操作无法撤销，建议先导出本机归档。
 - 数据库窗口和设置页都可导出或合并 **.ocwin 本机归档**。包含全库记录、标题、成员关系、隐藏和置顶、智能条件与手动排序，忽略当前选区和搜索词。文件记录仅有路径。导入时同内容合并分组与置顶，保留本机标题，采用较新的来源与时间。容量不足或文件损坏会取消整批操作。导入后按本机保留规则清理。
-- 归档使用当前 Windows 账户的 DPAPI 加密，适用于同一台电脑和同一用户配置。换账户或重装系统后可能无法解密。当前格式与 macOS 归档和 PasteNow JSON 不互通。归档上限为 256 MiB、100,000 条内容和 2,048 个分组，缩略图合计最多 96 MiB。
+- 归档使用当前 Windows 账户的 DPAPI 加密，适用于同一台电脑和同一用户配置。换账户或重装系统后可能无法解密。本机归档与 Mac 的 `.ocarchive` 不能互相读取，跨平台迁移请用下方的 JSON。归档上限为 256 MiB、100,000 条内容和 2,048 个分组，缩略图合计最多 96 MiB。
 - 设置底部的本机统计从 0.3.0 开始累计。新收录或手动新建的内容计入新增，重复内容、示例、导入和恢复不增加。取用一批条目只记一次，发出自动粘贴按键计为粘贴，其他成功写入剪贴板的取用计为复制。统计不验证目标应用是否接受按键。偏好和统计不进入归档。
+
+## 在 Windows、Mac 和 PasteNow 之间迁移历史
+
+1. 在 Mac 版用「导出为 PasteNow 格式」生成 JSON。Windows 版按 **Ctrl + D** 打开数据库，选择「导入 → 从 PasteNow 导入」，也可以用「＋」或[设置 → 跨平台迁移](Docs/storage.png)。
+2. 确认页会列出新增、已有、重复、转成文本及跳过的条数。导入会按相同内容合并，不覆盖已有标题。日期、置顶、首页隐藏、来源显示名、分组归属和手动顺序可迁移。为了保护较早的记录，还会集中加入「从 PasteNow 导入的条目」。同名普通分组会复用，已有手动顺序优先。
+3. 从 Windows 迁到 Mac 时，选择「导出 → 导出全部为 PasteNow 格式」。也可在普通分组或置顶列表中仅导出该组，再在 Mac 版选择「从 PasteNow 导入」。单组导出包括整个分组，忽略搜索词和选区，不会带出其他分组归属。全库导出时属于多个分组的条目会按归属生成副本。
+
+**JSON 是明文**，含正文、图片、文件路径和来源等信息，请仅导入可信文件。排除规则和累计统计不会随历史自动迁移。需要本机无损备份时请使用 .ocwin。
+
+- 支持文本、网址、颜色文本、含正文副本的 HTML / RTF、PNG 及 JPEG 转 PNG。跨平台文件引用按文本保留，不访问原路径。Windows 标题最多 120 个字符，分组名最多 40 个字符，过长会缩短。
+- 支持日期、来源及「正文包含」智能条件。来源按显示名映射，跨平台后请复核应用名。无法等价表达的组合、文件扩展名和 Apple 类型标识等会整组跳过。Windows 的「文字包含」也匹配标题，JSON 需要只匹配正文时请选择「正文包含」。
+- 单文件最多 32 MiB、10,000 行、512 个分组，每行原始表示合计不超过 16 MiB。仍受 Windows 当前容量与单项大小限制。图片累计解码限制为 1.6 亿像素。遇到不支持的内容会在确认页计数，损坏或超限时整批取消。
 
 ## [内容排除规则](Docs/privacy.png)
 
