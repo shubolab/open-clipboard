@@ -120,6 +120,13 @@ internal static partial class Program
             counts = history.ImportPasteNow(batch);
             Check(counts.Added == 0 && counts.Merged == 8 && history.Items.Single(c => c.Id == a.Id).Title == "本机标题",
                 "repeated import retains local title");
+            using var stream = new MemoryStream();
+            history.WriteArchive(stream);
+            Check(stream.ToArray()[6] == 11, "new local revision only for multi-kind rules");
+            stream.Position = 0;
+            var backup = ArchiveFile.Read(stream);
+            Check(backup.Entries.Length == 8 && backup.Groups.Single(g => g.Name == "春潮精选")
+                .Rules[1].Value == "链接,图片", "multi-kind rules round trip through a local encrypted archive");
             history.Prune(DateTime.UtcNow);
         }
         using (var history = new History(directory))

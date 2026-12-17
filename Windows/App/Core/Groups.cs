@@ -59,6 +59,7 @@ internal sealed class SmartRule
 
     internal bool NeedsPortableArchive => Field > RuleField.Body ||
         Field == RuleField.Body && (Value.Length > 1024 || Value != Value.Trim());
+    internal bool MultipleKinds => Field == RuleField.Kind && Value.Contains(',');
 
     internal static int ValueLimit(RuleField field) => field == RuleField.Body ? 4096 : 1024;
 

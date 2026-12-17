@@ -1,0 +1,90 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using OpenClipboard.Core;
+using OpenClipboard.Platform;
+using OpenClipboard.UI;
+
+namespace OpenClipboard.Tests;
+
+internal static partial class Program
+{
+    private static void CheckMacPanel(string path, SerialWorker worker, bool screenshots)
+    {
+        if (screenshots) Directory.CreateDirectory(".build/previews");
+        string archive = SwiftArchive(path, "Open Clipboard · Mac.ocarchive");
+        string suffix = Words.IsChinese ? "" : "-en";
+        using var store = new History(Path.Combine(path, "local"));
+        store.Save(new Preferences { WelcomePending = false, Paused = true });
+        store.Add(Text("Clipboard migration"));
+        var panel = new MainWindow(store, worker)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -23000, Top = -22000,
+            Width = 436, Height = 684, ShowInTaskbar = false, ShowActivated = false
+        };
+        panel.Show();
+        WaitFor(() => panel.List.Items.Count == 1 && panel.List.IsHitTestVisible, "open migration panel");
+        TransferSheet Import() => new(Words.ImportMac, archive, "Database", t => panel.PrepareMacImport(archive, t));
+        var sheet = Import();
+        var run = panel.RunTransfer(panel, Words.ImportMac, () => sheet);
+        WaitFor(() => sheet.Apply.IsVisible, "review Swift archive");
+        Check(sheet.Summary.Text == string.Format(Words.ImportSummary, 8, 7) &&
+            sheet.Detail.Text.Contains(string.Format(Words.PlannedContent, 8, 0)) &&
+            sheet.Detail.Text.Contains(string.Format(Words.SkipUnsupported, 1, 0)) &&
+            sheet.Detail.Text.Contains(string.Format(Words.MacStatus, 2, 1)) &&
+            sheet.Hint.Text.Contains(Words.MacGroup) && !sheet.Detail.Text.Contains("雾桥") &&
+            !sheet.RulesCard.IsVisible && store.Items.Length == 1, "counts only, no auto commit or private content");
+        RenderExample(panel, "mac-import" + suffix, screenshots);
+        KeyDown(panel, Key.Escape);
+        WaitFor(() => run.IsCompleted && run.Result == null && panel.Workspace.IsEnabled, "cancel without writing");
+        Check(store.Items.Length == 1 && !store.Groups.Any(g => g.Key == MacArchive.HoldingKey), "no artifacts on cancel");
+        var db = OffscreenDatabase(panel);
+        sheet = Import();
+        run = panel.RunTransfer(db, Words.ImportMac, () => sheet);
+        WaitFor(() => sheet.Apply.IsVisible && sheet.Apply.IsEnabled, "same plan in database");
+        sheet.Apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitFor(() => run.IsCompleted && !db.Searching, "finish Mac import");
+        Check(run.Result != null && store.Items.Length == 9 && store.Settings.Paused &&
+            store.Groups.Single(g => g.Key == MacArchive.HoldingKey).Label == Words.MacGroup, "merge keeps Windows settings intact");
+        db.Close();
+        panel.Width = 360;
+        panel.Height = 474;
+        Theme.Apply("Dark");
+        sheet = Import();
+        run = panel.RunTransfer(panel, Words.ImportMac, () => sheet);
+        WaitFor(() => sheet.Apply.IsVisible && sheet.Apply.IsEnabled, "review second import");
+        panel.UpdateLayout();
+        Check(sheet.Detail.Text.Contains(string.Format(Words.PlannedContent, 0, 8)) &&
+            sheet.Apply.TranslatePoint(new Point(), panel).Y + sheet.Apply.ActualHeight < panel.ActualHeight &&
+            sheet.Review.ActualHeight > 60, "counts and confirmation accessible at compact size");
+        RenderExample(panel, "mac-repeat" + suffix, screenshots);
+        sheet.RequestCancel();
+        WaitFor(() => run.IsCompleted, "close second import");
+        Theme.Apply("Light");
+        panel.Width = 436;
+        panel.Height = 754;
+        panel.EditGroup(store.Groups.Single(g => g.Name == "春潮精选"), true);
+        var groupEditor = (GroupEditor)panel.Page.Content;
+        var editor = (RuleEditor)groupEditor.Rules.Children[1];
+        WaitFor(() => editor.Kinds.IsVisible && groupEditor.Status.Text != Words.Filtering, "kind choices loaded");
+        Check(editor.Rule.Value == "链接,图片" && editor.ValueName.Text ==
+            Words.RuleValue("链接") + " / " + Words.RuleValue("图片"), "combined condition survives the editor");
+        var boxes = editor.Kinds.Children.OfType<CheckBox>().ToArray();
+        Check(!groupEditor.Dirty && boxes.Length == 6 && boxes.Count(b => b.IsChecked == true) == 2 &&
+            boxes.All(b => b.ActualWidth > 70 && b.ActualHeight >= 30), "checked, keyboard reachable kinds");
+        RenderExample(panel, "smart-kinds" + suffix, screenshots);
+        foreach (var box in boxes) box.IsChecked = false;
+        Check(!groupEditor.Commit.IsEnabled && groupEditor.Dirty, "cannot commit a condition with no kinds");
+        boxes[0].IsChecked = true;
+        boxes[2].IsChecked = true;
+        WaitFor(() => groupEditor.Status.Text != Words.Filtering, "recount multi-kind choice");
+        Check(groupEditor.Commit.IsEnabled && editor.Rule.Value == "文本,图片", "checked items form one OR clause");
+        panel.ShowHistory();
+        panel.Hide();
+        panel.Disconnect();
+        panel.Close();
+    }
+}

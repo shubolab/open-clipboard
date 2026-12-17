@@ -8,7 +8,7 @@
     <MediaTemplate EmbedCab="yes"/>
     <Icon Id="OpenClipboard.ico" SourceFile="App/Art/OpenClipboard.ico"/>
     <Property Id="ARPPRODUCTICON" Value="OpenClipboard.ico"/>
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/shubolab/open-clipboard/tree/dev-windows/Windows"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/vibecodingworks/open-clipboard/tree/dev-windows/Windows"/>
     <Property Id="ARPNOMODIFY" Value="1"/>
     <!-- Never claim a URI scheme already assigned to another application. -->
     <Property Id="CURRENT_CLIP_HANDLER">

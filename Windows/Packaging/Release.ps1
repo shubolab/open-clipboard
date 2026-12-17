@@ -5,7 +5,7 @@ param([switch]$Publish)
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
-    $repo = 'shubolab/open-clipboard'
+    $repo = 'vibecodingworks/open-clipboard'
     $version = ([xml](Get-Content -Raw 'App/OpenClipboard.csproj')).Project.PropertyGroup.Version
     if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a Windows version like 0.1.2.' }
     $tag = "windows-$version-preview"

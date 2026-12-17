@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · Windows preview for x64
 
-[Download the 0.80.0 installer](https://github.com/shubolab/open-clipboard/releases/download/windows-0.80.0-preview/Open-Clipboard-0.80.0-Windows-x64.msi) · [ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.80.0-preview/Open-Clipboard-0.80.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.80.0-preview)
+[Download the 0.81.0 installer](https://github.com/vibecodingworks/open-clipboard/releases/download/windows-0.81.0-preview/Open-Clipboard-0.81.0-Windows-x64.msi) · [ZIP](https://github.com/vibecodingworks/open-clipboard/releases/download/windows-0.81.0-preview/Open-Clipboard-0.81.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/vibecodingworks/open-clipboard/releases/tag/windows-0.81.0-preview)
 
 <p align="center">
   <img src="Docs/history-en.png" width="330" alt="Searchable clipboard history with a pinned note, links, an image and a color">
@@ -97,7 +97,11 @@ Images and saved file covers share one background decoder and a cache of up to 3
 - If the database header is invalid or SQLite reports corruption, launch the app directly to choose whether to create an empty history. Quit is the default. You can locate the file first. Permission, lock and settings errors never trigger this switch.
 - A confirmed switch keeps the old files in place. The sibling file `active-history-name` points to a new `history-recovered-<UUID>.sqlite`. Avoid older builds that ignore this file. The new database starts paused. Import a local backup if available, then check exclusions in **Privacy** before resuming. Previous settings and rules don't carry over.
 - In **Settings → Data**, review limits and storage. Use a local `.ocwin` archive for a backup on the same Windows profile and computer. Moving to another account or reinstalling Windows may make it unreadable.
-- Use **Ctrl+D** to import or export PasteNow JSON for transfer between Windows and macOS. **JSON is plain text** and can contain text, images, paths, app names and selected rules. Keep it private. Check the preview for skipped data. The macOS `.ocarchive` format is separate.
+- Choose **+ → Import from Mac**, **Ctrl+D → Import** or **Settings → Data management** to open a local `.ocarchive`. [Review counts](Docs/mac-import-en.png) before merging. Press Esc to cancel. Archives from Mac are unencrypted. Keep them private and import only trusted files.
+- Find older and hidden clips in **Imported from Mac**. Import retains dates, display names, titles, pins, groups and manual order. Existing local titles and positions win. Supports Unicode, common HTML and RTF, URLs, colors, PDF and supported images. Mac files become text references. Unsupported items and conditions are skipped as a whole. App names and Windows content types can affect smart matches. Settings, statistics and exclusions stay local.
+- Select [multiple content types](Docs/smart-kinds-en.png) in a single condition. Any of the selected types satisfies the condition. Windows backups containing such rules use revision 11 and require Windows 0.81.0 or later.
+- One Mac archive can contain up to 512 MiB, 10,000 items, 512 groups and 100,000 memberships. Each binary property list is limited to 32 MiB. Local capacity limits still apply.
+- Use **Ctrl+D** to import or export PasteNow JSON for transfer between Windows and macOS. **JSON is plain text** and can contain text, images, paths, app names and selected rules. Keep it private. Check the preview for skipped data.
 - Web previews and title lookups can contact the sites in your history. Automatic loading and title lookup start off. The help pages and Windows release history work offline.
 
 The [Chinese guide](README.md) includes the format limits, build steps and test procedures.

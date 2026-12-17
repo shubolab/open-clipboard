@@ -20,7 +20,7 @@ internal sealed class ArchiveFile
     private const int LongFrame = 3 * Clip.MaxCapturedText + 3 * 1024 * 1024;
     private const long MaxFile = 256L * 1024 * 1024;
     private static string Invalid => Words.ArchiveInvalid;
-    private enum Revision : byte { Initial = 1, Snapshots, Hints, Pdf, Portable, Vectors, VectorImages, ExtendedImages, ImageGroups, LongText }
+    private enum Revision : byte { Initial = 1, Snapshots, Hints, Pdf, Portable, Vectors, VectorImages, ExtendedImages, ImageGroups, LongText, MultipleKinds }
     private static readonly byte[] Signature = Encoding.ASCII.GetBytes("OCWIN\x1a");
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public ClipGroup[] Groups { get; }
@@ -99,7 +99,8 @@ internal sealed class ArchiveFile
         using var file = new BinaryWriter(output, Utf8, true);
         byte[] salt = Guid.NewGuid().ToByteArray();
         var images = items.Select(SnapshotVersion).DefaultIfEmpty(Revision.Initial).Max();
-        bool longText = items.Any(item => item.LongText);
+        bool multipleKinds = groups.Any(g => g.Rules.Any(r => r.MultipleKinds));
+        bool longText = multipleKinds || items.Any(item => item.LongText);
         bool grouped = items.Any(item => item.IsImageGroup);
         bool extended = images >= Revision.ExtendedImages;
         bool nativeVector = items.Any(item => item.Vector);
@@ -109,7 +110,7 @@ internal sealed class ArchiveFile
         bool hints = documents || items.Any(c => c.SuggestedFormats.Length != 0);
         bool snapshots = hints || items.Any(c => c.FileImages.Length != 0);
         if (items.Sum(c => (long)c.SnapshotBytes) > History.SnapshotBudget) throw FileSnapshot.Invalid();
-        var revision = longText ? Revision.LongText : grouped ? Revision.ImageGroups :
+        var revision = multipleKinds ? Revision.MultipleKinds : longText ? Revision.LongText : grouped ? Revision.ImageGroups :
             extended ? Revision.ExtendedImages : nativeVector ? Revision.VectorImages : vectors ? Revision.Vectors :
             portable ? Revision.Portable : documents ? Revision.Pdf :
             hints ? Revision.Hints : snapshots ? Revision.Snapshots : Revision.Initial;
@@ -226,7 +227,7 @@ internal sealed class ArchiveFile
             using var file = new BinaryReader(stream, Utf8, true);
             if (!Bytes(file, Signature.Length).SequenceEqual(Signature)) throw Bad();
             var revision = (Revision)file.ReadByte();
-            if (revision < Revision.Initial || revision > Revision.LongText) throw Bad();
+            if (revision < Revision.Initial || revision > Revision.MultipleKinds) throw Bad();
             bool portable = revision >= Revision.Portable;
             byte[] salt = [.. Signature, (byte)revision, .. Bytes(file, 16)];
             var (created, count, groups) = Unpack(file, salt, 0, input =>
@@ -246,6 +247,7 @@ internal sealed class ArchiveFile
                         var field = (RuleField)input.ReadByte();
                         rules[r] = new SmartRule(field, ReadString(input, portable ? SmartRule.ValueLimit(field) : 1024));
                         if (!portable && rules[r].NeedsPortableArchive) throw Bad();
+                        if (revision < Revision.MultipleKinds && rules[r].MultipleKinds) throw Bad();
                     }
                     var order = new long[Count(input, size)];
                     for (int j = 0; j < order.Length; j++) order[j] = input.ReadInt64();

@@ -410,6 +410,7 @@ public partial class SettingsPage : UserControl
     private void LocateClicked(object sender, RoutedEventArgs e) => panel.LocateStore();
     private void ResetClicked(object sender, RoutedEventArgs e) => panel.ResetStore(this);
     private async void RestoreClicked(object sender, RoutedEventArgs e) => await panel.ImportArchive(panel);
+    private async void ImportMacClicked(object sender, RoutedEventArgs e) => await panel.ImportMac(panel);
     private async void ExportJsonClicked(object sender, RoutedEventArgs e) => await panel.ExportPortable(panel);
     private async void ImportJsonClicked(object sender, RoutedEventArgs e) => await panel.ImportPortable(panel);
     private void ExitClicked(object sender, RoutedEventArgs e) => panel.Exit();

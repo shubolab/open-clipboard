@@ -499,6 +499,8 @@
                   <ui:Symbol Kind="Database" Width="18" Height="18" Margin="0,0,7,0" Foreground="{DynamicResource Accent}"/>
                   <TextBlock FontWeight="SemiBold" Text="{x:Static res:Words.CrossPlatform}" VerticalAlignment="Center"/>
                 </DockPanel>
+                <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.MacHelp}" Margin="0,0,0,9"/>
+                <Button x:Name="ImportMac" Content="{x:Static res:Words.ImportMacMenu}" Click="ImportMacClicked" Margin="0,0,0,14"/>
                 <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.MigrationHelp}" Margin="0,0,0,10"/>
                 <UniformGrid Columns="2" Margin="0,0,0,6">
                   <Button x:Name="ExportJson" Click="ExportJsonClicked" Content="{x:Static res:Words.ExportJson}" Margin="0,0,4,0"/>

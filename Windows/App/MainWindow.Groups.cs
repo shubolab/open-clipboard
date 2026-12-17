@@ -223,6 +223,7 @@ public partial class MainWindow
         Command(menu, Words.NewRegular, () => EditGroup(null, false), "Ctrl+Shift+N");
         Command(menu, Words.NewSmart, () => EditGroup(null, true));
         Command(menu, Words.ImportLines, async () => await ImportText(this, ActiveGroup), "Ctrl+I");
+        Command(menu, Words.ImportMacMenu, async () => await ImportMac(this));
         Command(menu, Words.ImportPasteNow, async () => await ImportPortable(this));
         if (OnHome || CanUndoSamples)
         {

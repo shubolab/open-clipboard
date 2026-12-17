@@ -59,7 +59,7 @@ internal static partial class Program
         long id = ((DatabaseRow)window.Table.SelectedItem).Id;
         Click(window.Eye);
         Render("database-preview");
-        Check(window.PreviewContent.Content is DetailPage { CurrentTarget: "https://github.com/shubolab/open-clipboard" },
+        Check(window.PreviewContent.Content is DetailPage { CurrentTarget: "https://github.com/vibecodingworks/open-clipboard" },
             "preview inside database without changing main window");
         Check(window.Table.Columns[2].SortDirection == System.ComponentModel.ListSortDirection.Descending,
             "database sort indicator survives replacement search results");

@@ -52,7 +52,8 @@ public partial class RuleEditor : UserControl
         field = rule.Field;
         FieldName.Text = Fields[(int)field];
         bool dropdown = field == RuleField.Kind || field is RuleField.Date or RuleField.PortableDate && SmartRule.Dates.Contains(rule.Value);
-        Choice.Visibility = dropdown ? Visibility.Visible : Visibility.Collapsed;
+        Choice.Visibility = dropdown && field != RuleField.Kind ? Visibility.Visible : Visibility.Collapsed;
+        Kinds.Visibility = field == RuleField.Kind ? Visibility.Visible : Visibility.Collapsed;
         Input.Visibility = dropdown ? Visibility.Collapsed : Visibility.Visible;
         Sources.Visibility = field == RuleField.Source ? Visibility.Visible : Visibility.Collapsed;
         Suggestions.Visibility = field is RuleField.UniformType or RuleField.PastDays ? Visibility.Visible : Visibility.Collapsed;
@@ -63,6 +64,23 @@ public partial class RuleEditor : UserControl
         selectedValue = dropdown ? rule.Value : "";
         ValueName.Text = string.Join(" / ", selectedValue.Split(',').Select(Words.RuleValue));
         ValueName.ToolTip = ValueName.Text;
+        Kinds.Children.Clear();
+        if (field == RuleField.Kind)
+        {
+            var selected = selectedValue.Split(',');
+            foreach (string kind in SmartRule.Kinds)
+            {
+                var box = new CheckBox
+                {
+                    Content = Words.RuleValue(kind), Tag = kind, Style = (Style)FindResource("KindOption"),
+                    IsChecked = selected.Contains(kind)
+                };
+                AutomationProperties.SetName(box, Words.RuleValue(kind));
+                box.Checked += KindChanged;
+                box.Unchecked += KindChanged;
+                Kinds.Children.Add(box);
+            }
+        }
         Hint.Text = field switch
         {
             RuleField.Body => Words.PreserveSpace,
@@ -145,8 +163,19 @@ public partial class RuleEditor : UserControl
 
     private void SuggestionsClicked(object sender, RoutedEventArgs e) => SuggestionMenu().IsOpen = true;
 
+    private void KindsSizeChanged(object sender, SizeChangedEventArgs e) =>
+        Kinds.Columns = e.NewSize.Width < (Words.IsChinese ? 228 : 294) ? 2 : 3;
+
+    private void KindChanged(object sender, RoutedEventArgs e)
+    {
+        var selected = Kinds.Children.OfType<CheckBox>().Where(box => box.IsChecked == true).Select(box => (string)box.Tag).ToArray();
+        selectedValue = string.Join(",", selected);
+        ValueName.Text = string.Join(" / ", selected.Select(Words.RuleValue));
+        Changed?.Invoke();
+    }
+
     private void ValueClicked(object sender, RoutedEventArgs e) =>
-        Pick(Choice, field == RuleField.Kind ? SmartRule.Kinds : [.. SmartRule.Dates, Words.SpecificDate], value =>
+        Pick(Choice, [.. SmartRule.Dates, Words.SpecificDate], value =>
         {
             Set(new SmartRule(field, value == Words.SpecificDate ? DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : value));
             if (Input.IsVisible) { Input.Focus(); Input.SelectAll(); }

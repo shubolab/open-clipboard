@@ -4,7 +4,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.80.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.80.0-preview/Open-Clipboard-0.80.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.80.0-preview/Open-Clipboard-0.80.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.80.0-preview)
+[下载 0.81.0 安装包](https://github.com/vibecodingworks/open-clipboard/releases/download/windows-0.81.0-preview/Open-Clipboard-0.81.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/vibecodingworks/open-clipboard/releases/download/windows-0.81.0-preview/Open-Clipboard-0.81.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/vibecodingworks/open-clipboard/releases/tag/windows-0.81.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -352,11 +352,22 @@ $check.ExitCode
 
 ### 本机归档与统计
 
-- 数据库窗口和设置页都可导出或合并 **.ocwin 本机归档**。包含全部可用记录、标题、成员关系、隐藏和置顶、智能条件与手动排序，忽略当前选区和搜索词。文件记录包含路径和已保留的图片快照。单条文本超过 524,288 个 UTF-16 单元时使用 v10 归档，需 Windows 0.77.0 或以上版本恢复。其余归档中，有图片组时使用 v9 归档，需 Windows 0.70.0 或以上版本恢复。其他含 TIFF 或 ICO 快照的归档需使用 Windows 0.62.0 或以上版本恢复。其余归档中，含原生 SVG 图像记录时需使用 Windows 0.61.0 或以上版本恢复。只含 SVG 文件快照时，需使用 Windows 0.60.0 或以上版本恢复。其他归档中，含 PasteNow 匹配字段、新智能条件或带首尾空格的正文条件时需使用 Windows 0.58.0 或以上版本恢复。不含这些字段时，含原生 PDF 的归档需使用 Windows 0.31.0 或以上版本恢复。其他归档包含自定义格式名时需使用 Windows 0.23.0 或以上版本恢复，仅包含快照且无自定义格式名时需 0.19.0 或以上版本。两者均无时继续使用原格式。导入时同内容合并分组与置顶，保留本机标题，采用较新的来源与时间。容量不足或文件损坏会取消整批操作。导入后按本机保留规则清理。
-- 归档使用当前 Windows 账户的 DPAPI 加密，适用于同一台电脑和同一用户配置。换账户或重装系统后可能无法解密。本机归档与 Mac 的 `.ocarchive` 不能互相读取，跨平台迁移请用下方的 JSON。归档上限为 256 MiB、100,000 条内容和 2,048 个分组，缩略图合计最多 96 MiB。
+- 数据库窗口和设置页都可导出或合并 **.ocwin 本机归档**。包含全部可用记录、标题、成员关系、隐藏和置顶、智能条件与手动排序，忽略当前选区和搜索词。文件记录包含路径和已保留的图片快照。多选内容类型的智能分组使用 v11 归档，需 Windows 0.81.0 或以上版本恢复。其余归档中，单条文本超过 524,288 个 UTF-16 单元时使用 v10 归档，需 Windows 0.77.0 或以上版本恢复。其余归档中，有图片组时使用 v9 归档，需 Windows 0.70.0 或以上版本恢复。其他含 TIFF 或 ICO 快照的归档需使用 Windows 0.62.0 或以上版本恢复。其余归档中，含原生 SVG 图像记录时需使用 Windows 0.61.0 或以上版本恢复。只含 SVG 文件快照时，需使用 Windows 0.60.0 或以上版本恢复。其他归档中，含 PasteNow 匹配字段、新智能条件或带首尾空格的正文条件时需使用 Windows 0.58.0 或以上版本恢复。不含这些字段时，含原生 PDF 的归档需使用 Windows 0.31.0 或以上版本恢复。其他归档包含自定义格式名时需使用 Windows 0.23.0 或以上版本恢复，仅包含快照且无自定义格式名时需 0.19.0 或以上版本。两者均无时继续使用原格式。导入时同内容合并分组与置顶，保留本机标题，采用较新的来源与时间。容量不足或文件损坏会取消整批操作。导入后按本机保留规则清理。
+- 归档使用当前 Windows 账户的 DPAPI 加密，适用于同一台电脑和同一用户配置。换账户或重装系统后可能无法解密。`.ocwin` 仅用于 Windows，本机加密归档与下方的 Mac 归档分开处理。归档上限为 256 MiB、100,000 条内容和 2,048 个分组，缩略图合计最多 96 MiB。
 - 「设置 → 关于」的本机统计从 0.3.0 开始累计。新收录或手动新建的内容计入新增，重复内容、示例、导入和恢复不增加。取用一批条目只记一次，发出自动粘贴按键计为粘贴，其他成功写入剪贴板的取用计为复制。统计不验证目标应用是否接受按键。偏好和统计不进入归档。
 
 ## 在 Windows、Mac 和 PasteNow 之间迁移历史
+
+### 从 Mac 原生归档导入
+
+在 Mac 版导出 `.ocarchive`，将文件复制到本地磁盘。在 Windows 上点 **＋ → 从 Mac 导入**，或打开 **Ctrl + D → 导入** 或 **设置 → 数据管理**。[确认页](Docs/mac-import.png)列出新增、合并、转为文本和跳过数量。按 Esc 取消不会写入。Mac 归档未经加密，请保管好原件，只导入可信文件。
+
+- 在「从 Mac 导入的条目」查看迁入内容。旧记录即使按保留期从「全部」隐藏，也能在这里找到。保留原始复制日期、来源显示名、自定义标题、置顶、隐藏、普通分组及手动顺序。重复内容合并分组和置顶，本地已有的标题和手动顺序优先。
+- 支持 Unicode 文本、常见 HTML 和 RTF、链接与标题、颜色、PDF 及支持的图片。文件仅保留文本引用，不访问对应路径。无法完整读取的多对象选区、私有格式和不支持的智能分组会按整条或整组跳过。来源条件会按归档里的应用名映射，类型依据 Windows 上可用的表示判定，匹配结果可能不同。偏好、统计、排除规则不随归档带入。
+- 在[智能分组](Docs/smart-kinds.png)的同一行可以勾选多个内容类型。满足其中任意一个即符合这一行，再与其他条件按分组设置组合。
+- 单次最多 512 MiB、10,000 条记录、512 个分组、100,000 个成员关系。单条属性列表最多 32 MiB，图片、文本和本机历史容量仍受各自限制。当前使用主线 Swift 核心生成的 v3 归档做兼容测试。
+
+### PasteNow JSON 迁移
 
 1. 在 Mac 版用「导出为 PasteNow 格式」生成 JSON。Windows 版按 **Ctrl + D** 打开数据库，选择「导入 → 从 PasteNow 导入」，也可以用「＋」或[设置 → 数据管理 → 跨平台迁移](Docs/storage.png)。
 2. 确认页会列出新增、已有、重复、转成文本及跳过的条数。导入会按相同内容合并，不覆盖已有标题。日期、置顶、首页隐藏、来源显示名、分组归属和手动顺序可迁移。为了保护较早的记录，还会集中加入「从 PasteNow 导入的条目」。同名普通分组会复用，已有手动顺序优先。

@@ -43,6 +43,11 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--mac"))
+        {
+            CheckMacPanel(Path.Combine(path, "mac"), worker, screenshots);
+            return;
+        }
         if (options.Contains("--memory"))
         {
             CheckMemoryPanel(Path.Combine(path, "memory"), worker, screenshots);
@@ -678,6 +683,7 @@ internal static partial class Program
         CheckLongPanel(worker, screenshots);
         CheckTrayOptions(Path.Combine(path, "tray"), worker, screenshots);
         CheckMemoryPanel(Path.Combine(path, "memory"), worker, screenshots);
+        CheckMacPanel(Path.Combine(path, "mac"), worker, screenshots);
         CheckRecoveryPanel(Path.Combine(path, "recovery"), worker, screenshots);
         CheckInlinePanel(worker, screenshots);
         CheckImageGroupPanel(Path.Combine(path, "多页图片"), worker, screenshots);

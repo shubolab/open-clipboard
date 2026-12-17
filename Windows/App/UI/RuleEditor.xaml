@@ -3,6 +3,42 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:res="clr-namespace:OpenClipboard"
              xmlns:ui="clr-namespace:OpenClipboard.UI" Foreground="{DynamicResource Ink}">
+  <UserControl.Resources>
+    <Style x:Key="KindOption" TargetType="CheckBox">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Border x:Name="Tile" Padding="5,7" Margin="2" BorderThickness="1" CornerRadius="7"
+                    Background="{DynamicResource Overlay}" BorderBrush="Transparent">
+              <DockPanel>
+                <Border x:Name="Box" Width="15" Height="15" CornerRadius="4" VerticalAlignment="Center" Margin="0,0,6,0"
+                        BorderThickness="1" BorderBrush="{DynamicResource Muted}">
+                  <ui:Symbol Kind="Check" x:Name="Tick" Width="12" Height="12" Foreground="White" Visibility="Hidden"/>
+                </Border>
+                <TextBlock Text="{TemplateBinding Content}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              </DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Tile" Property="Background" Value="{DynamicResource AccentSoft}"/>
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource Action}"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Action}"/>
+                <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Focus}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </UserControl.Resources>
   <Border Style="{StaticResource Group}" Padding="12" Margin="0,0,0,10">
     <StackPanel>
       <DockPanel LastChildFill="False" Margin="0,0,0,9">
@@ -19,6 +55,7 @@
         <Button x:Name="Suggestions" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="SuggestionsClicked" FontSize="12" Height="28" Visibility="Collapsed" Padding="5,0"/>
       </DockPanel>
       <Grid>
+        <UniformGrid x:Name="Kinds" Margin="-2,-2" Columns="3" Visibility="Collapsed" SizeChanged="KindsSizeChanged"/>
         <Button x:Name="Choice" Style="{StaticResource Flat}" Background="{DynamicResource Overlay}" Padding="10,0"
                 Click="ValueClicked" HorizontalContentAlignment="Stretch" Height="36">
           <DockPanel>

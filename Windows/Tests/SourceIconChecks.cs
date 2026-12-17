@@ -41,7 +41,7 @@ internal static partial class Program
         history.Add(new Entry(Clip.FromText("#4B74D8", name)));
         var scene = Examples.Create(DateTime.Now).First(e => e.Item.Kind == Kind.Image);
         history.Add(new Entry(Clip.FromImage(scene.Image!, name), scene.Image));
-        history.Add(new Entry(Clip.FromText("https://github.com/shubolab/open-clipboard", name)));
+        history.Add(new Entry(Clip.FromText("https://github.com/vibecodingworks/open-clipboard", name)));
         history.Add(new Entry(Clip.FromText("周末去湖边，带上相机和速写本。", name)));
         var panel = new MainWindow(history, worker, icons: icons)
         {

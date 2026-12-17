@@ -36,7 +36,7 @@ internal static class Examples
             list.Add(new Entry(clip.With(time: now.ToUniversalTime().AddMinutes(-minutes), sample: true, pinned: pin), content));
 
         Add(Clip.FromText(Words.Friday, "notepad"), 1, true);
-        Add(Clip.FromText("https://github.com/shubolab/open-clipboard", "msedge"), 4);
+        Add(Clip.FromText("https://github.com/vibecodingworks/open-clipboard", "msedge"), 4);
         Add(Clip.FromImage(png, "SnippingTool"), 11, content: png);
         Add(Clip.FromText("#7164E8", "Figma"), 16);
         Add(Clip.FromText(Words.Favorite, "WeChat"), 25);

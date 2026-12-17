@@ -281,6 +281,7 @@ public partial class DatabaseWindow : Window
         var menu = Menu(Import);
         Option(menu, Words.ImportLines, Lines, "Ctrl+I");
         Option(menu, Words.ImportBackupMenu, async () => { if (await panel.ImportArchive(this) is string result) Notice(result); });
+        Option(menu, Words.ImportMacMenu, async () => { if (await panel.ImportMac(this) is string result) Notice(result); }, ".ocarchive");
         Option(menu, Words.ImportPasteNow, async () => { if (await panel.ImportPortable(this) is string result) Notice(result); }, "JSON");
         menu.IsOpen = true;
     }
