@@ -1,6 +1,6 @@
 # Open Clipboard · Windows 探索版
 
-[English quick start](README.en.md)
+[English quick start](README.en.md)　·　[从 Mac 换到 Windows，操作对照和验证范围](Docs/Parity.md)
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
@@ -484,4 +484,5 @@ $check.ExitCode
 - `-Web` 用本机 WebView2 运行时和临时回环站点检查网页加载、Cookie 隔离、页内跳转、取消、下载拦截、关闭后释放和 WPF 预览切换。无需登录浏览器或访问历史中的真实网址。 另起独立的本机 HTTPS 站点核对标题请求和解析，用一次性证书测试，不修改系统信任设置。可分别用测试程序的 `--titles`、`--title-tls` 和 `--web` 运行。
 - `-Package` 先运行测试，生成 `Windows\dist` 中的 MSI、ZIP 和 SHA-256。安装版和免安装版使用相同的应用二进制。当前实测环境为 Windows Server 2025 x64。
 - 单独运行 `Windows\Tests\SignInInstaller.ps1` 可验证登录启动的 MSI 功能。需先构建测试程序和 WiX 工具。脚本安装三个使用独立产品编号的测试版本，在本机临时目录检查快捷方式目标、移走源包后的切换、升级迁移和完整卸载。不会写入本机启动文件夹。
+- 本机安装刚打包的版本后，在仓库根目录用 PowerShell 7 运行 `Windows\Packaging\VerifyInstalled.ps1 -Running`，核对 Git 提交、MSI 注册、开始菜单快捷方式、安装文件、ZIP 和当前会话中的运行实例。省略 `-Running` 可在退出后校验。脚本不会启动或修改应用。
 - Windows 版本只在 `dev-windows` 开发，代码、测试和打包独立于 macOS。提交版本号和 `Packaging/Notes/<版本>.md` 后推送分支，使用干净提交重新打包并试装。用 PowerShell 7 运行 `Windows\Packaging\Release.ps1` 做只读检查，显式传入 `-Publish` 才会发布。脚本依赖 GitHub CLI，使用 `windows-<版本>-preview` 标签和 Pre-release 标记，不设为 Latest。

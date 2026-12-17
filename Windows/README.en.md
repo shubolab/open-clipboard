@@ -1,6 +1,6 @@
 # Open Clipboard for Windows
 
-[简体中文](README.md) · Windows preview for x64
+[简体中文](README.md) · Windows preview for x64 · [Mac shortcuts and test coverage (Chinese)](Docs/Parity.md)
 
 [Download the 0.87.0 installer](https://github.com/vibecodingworks/open-clipboard/releases/download/windows-0.87.0-preview/Open-Clipboard-0.87.0-Windows-x64.msi) · [ZIP](https://github.com/vibecodingworks/open-clipboard/releases/download/windows-0.87.0-preview/Open-Clipboard-0.87.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/vibecodingworks/open-clipboard/releases/tag/windows-0.87.0-preview)
 
