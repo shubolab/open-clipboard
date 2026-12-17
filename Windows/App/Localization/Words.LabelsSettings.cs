@@ -147,8 +147,8 @@ public static partial class Words
     public static string Retry => IsChinese ? "重试" : "Retry";
     public static string RichDark => IsChinese ? "深色模式下调整富文本配色" : "Adjust rich text in dark mode";
     public static string RichDarkHelp => IsChinese
-        ? "自动提高文字对比度，减弱亮色底纹。仅用于预览。"
-        : "Improve contrast and tone down bright backgrounds in previews only.";
+        ? "改善预览和编辑时的对比度，保留原始配色。"
+        : "Improve contrast in previews and editors while keeping original colors.";
     public static string RichExample => IsChinese ? "富文本配色示例" : "Rich text example";
     public static string SampleContent => IsChinese ? "示例内容" : "Samples";
     public static string SaveHistory => IsChinese ? "保存到历史" : "Save to history";

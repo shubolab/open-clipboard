@@ -50,8 +50,28 @@ public partial class TextEditorWindow
         var font = Current(TextElement.FontFamilyProperty, Editor.FontFamily);
         FontName.Text = Families.First(f => f.Kind == LetterStyle.DisplayFace(font.Source)).Name;
         Family.ToolTip = Words.FontPrefix + FontName.Text;
-        Swatch.Background = Current(TextElement.ForegroundProperty, Editor.Foreground);
-        Marker.Background = Current(TextElement.BackgroundProperty, (Brush)FindResource("Highlight"));
+        var ink = Current(TextElement.ForegroundProperty, Editor.Foreground);
+        var paper = Current(TextElement.BackgroundProperty, Editor.Background);
+        Swatch.Background = ink;
+        int? source = RichFlow.ColorOf(ink, Editor.Foreground);
+        Ink.ToolTip = Words.TextColor + " · " + (source is int value ? $"#{value:X6}" : Words.AutoColor);
+        int? mark = RichFlow.ColorOf(paper, Editor.Background);
+        Paper.ToolTip = Words.HighlightColor + " · " + (mark is int fill ? $"#{fill:X6}" : Words.ClearHighlight);
+        if (mark is int color)
+        {
+            if (!Equals(Marker.Tag, color))
+            {
+                Marker.Tag = color;
+                Marker.Background = RichFlow.BrushFor(color);
+                MarkerIcon.Foreground = RichFlow.BrushFor(PreviewColors.Readable(0x202236, color));
+            }
+        }
+        else
+        {
+            Marker.Tag = null;
+            Marker.SetResourceReference(BackgroundProperty, "Highlight");
+            MarkerIcon.SetResourceReference(ForegroundProperty, "HighlightInk");
+        }
     }
 
     internal void Toggle(string name)
@@ -130,8 +150,7 @@ public partial class TextEditorWindow
     {
         bool paper = sender == Paper;
         var menu = Menu((Button)sender);
-        Option(menu, paper ? Words.ClearHighlight : Words.AutoColor, () =>
-            Apply(paper ? TextElement.BackgroundProperty : TextElement.ForegroundProperty, paper ? Brushes.Transparent : Editor.Foreground));
+        Option(menu, paper ? Words.ClearHighlight : Words.AutoColor, () => ChangeColor(paper, null));
         menu.Items.Add(new Separator());
         (string Name, int Value)[] colors = paper
             ? [(Words.Apricot, 0xFFE698), (Words.Peach, 0xFFD8AF), (Words.Blossom, 0xFFC9D7), (Words.Lavender, 0xD7CDFF),
@@ -150,22 +169,52 @@ public partial class TextEditorWindow
             label.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
             label.Children.Add(chip);
             var option = new MenuItem { Header = label, ToolTip = "#" + rgb.ToString("X6") };
-            option.Click += (_, _) =>
-            {
-                if (!paper) Apply(TextElement.ForegroundProperty, RichFlow.BrushFor(rgb, RichFlow.Dark ? 0x232530 : 0xFFFFFF));
-                else
-                {
-                    using (Editor.DeclareChangeBlock())
-                    {
-                        if (Current(TextElement.ForegroundProperty, Editor.Foreground) == Editor.Foreground)
-                            Apply(TextElement.ForegroundProperty, RichFlow.BrushFor(0x202236, rgb, automatic: true));
-                        Apply(TextElement.BackgroundProperty, RichFlow.BrushFor(rgb));
-                    }
-                }
-            };
+            option.Click += (_, _) => ChangeColor(paper, rgb);
             menu.Items.Add(option);
         }
         menu.IsOpen = true;
+    }
+
+    // When changing a highlight across differently coloured text, preserve
+    // each run's source ink and recompute its display colour against the
+    // new paper. One change block covers the whole selection.
+    internal void ChangeColor(bool background, int? color)
+    {
+        if (!rich || ClosedOrBusy) return;
+        Editor.Focus();
+        void Paint(TextRange range, int? ink, int? paper)
+        {
+            if (background)
+            {
+                paper = color;
+                range.ApplyPropertyValue(TextElement.BackgroundProperty,
+                    paper is int rgb ? EditorColors.Paper(rgb) : Brushes.Transparent);
+            }
+            else ink = color;
+            range.ApplyPropertyValue(TextElement.ForegroundProperty, EditorColors.Ink(ink, paper));
+        }
+        using (Editor.DeclareChangeBlock())
+        {
+            if (Editor.Selection.IsEmpty)
+            {
+                var ink = RichFlow.ColorOf(Current(TextElement.ForegroundProperty, Editor.Foreground), Editor.Foreground);
+                var paper = RichFlow.ColorOf(Current(TextElement.BackgroundProperty, Editor.Background), Editor.Background);
+                Paint(Editor.Selection, ink, paper);
+            }
+            else
+            {
+                var map = Layout;
+                var (offset, length) = map.Selection(Editor);
+                var spans = map.Value.Slice(offset, length).Pieces.Select(piece =>
+                {
+                    var range = map.Range(offset, piece.Text.Length);
+                    offset += piece.Text.Length;
+                    return (range, piece.Style);
+                }).ToArray();
+                foreach (var (range, style) in spans) Paint(range, style.Ink, style.Paper);
+            }
+        }
+        UpdateTools();
     }
 
     private void ShowMore(object sender, RoutedEventArgs e)

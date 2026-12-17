@@ -49,9 +49,23 @@ internal static class PreviewColors
     {
         if (paper is not int rgb || Light(rgb) <= .35) return paper;
         int r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
-        if (Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)) < 64) return null;
+        int spread = Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b));
+        // Retain the pastel swatches offered by the Windows editor
+        // (including silver) while removing neutral browser paper.
+        if (spread < 16 || spread < 64 && Light(rgb) > .8) return null;
         int Tint(int source, int shift) => (int)Math.Round(.62 * (canvas >> shift & 255) + .38 * source);
         return Tint(r, 16) << 16 | Tint(g, 8) << 8 | Tint(b, 0);
+    }
+
+    // Common browser body text is explicitly near-black. When taking
+    // away the white sheet use the normal reading colour for those runs,
+    // instead of leaving entire paragraphs at the minimum contrast.
+    internal static int DarkInk(int rgb, int behind)
+    {
+        int r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
+        int spread = Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b));
+        if (spread <= 40 && Light(rgb) < .055 && Light(behind) <= .06) rgb = 0xF3F4FD;
+        return Readable(rgb, behind);
     }
 
     internal static int? UniformPaper(StyledText source)
@@ -71,7 +85,7 @@ internal static class PreviewColors
     // One dynamic resource per visible preview. No global event subscriptions,
     // no reconstruction of a document while it has a selection or a scroll offset.
     private const string ModeKey = "RichPreviewMode";
-    private enum Mode { Light, Dark, OriginalDark }
+    internal enum Mode { Light, Dark, OriginalDark }
     private static bool adapt = true;
     private static readonly DependencyProperty ModeProperty = DependencyProperty.RegisterAttached(
         "Mode", typeof(Mode), typeof(PreviewColors), new PropertyMetadata(Mode.Light, Changed));
@@ -85,6 +99,7 @@ internal static class PreviewColors
         var resources = Application.Current.Resources;
         Mode mode = !RichFlow.Dark ? Mode.Light : adapt ? Mode.Dark : Mode.OriginalDark;
         if (!mode.Equals(resources[ModeKey])) resources[ModeKey] = mode;
+        EditorColors.Configure(mode);
     }
 
     private sealed class Preview(List<(Run, LetterStyle)> runs, int? uniform)
@@ -104,7 +119,8 @@ internal static class PreviewColors
                 int? paper = canvas != null ? null : adjust ? DarkPaper(style.Paper, 0x232530) : style.Paper;
                 int behind = canvas ?? paper ?? surface;
                 int foreground = style.Ink ?? (canvas == null ? ink : Light(behind) > .179 ? 0 : 0xFFFFFF);
-                if (adjust || canvas != null || style.Ink == null && paper != null)
+                if (adjust) foreground = DarkInk(foreground, behind);
+                else if (canvas != null || style.Ink == null && paper != null)
                     foreground = Readable(foreground, behind);
                 run.Foreground = RichFlow.BrushFor(style.Ink ?? ink, automatic: style.Ink == null, display: foreground);
                 run.Background = style.Paper is int source
@@ -132,7 +148,7 @@ internal static class PreviewColors
         {
             foreach (var (part, style) in segment.Pieces)
             {
-                var run = RichFlow.Create(part, style, dark: false, compact: element is TextBlock, preview: true);
+                var run = RichFlow.Create(part, style, compact: element is TextBlock, preview: true);
                 if (match) Highlight(run);
                 else runs.Add((run, style));
                 inlines.Add(run);

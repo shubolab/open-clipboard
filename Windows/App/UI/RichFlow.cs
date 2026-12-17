@@ -13,7 +13,7 @@ namespace OpenClipboard.UI;
 // over the safe text model, never a deserialization target for clipboard data.
 internal static class RichFlow
 {
-    internal static Run Create(string text, LetterStyle style, bool dark, bool compact = false, bool preview = false)
+    internal static Run Create(string text, LetterStyle style, bool compact = false, bool preview = false)
     {
         var run = new Run(text);
         if (style.Bold) run.FontWeight = FontWeights.Bold;
@@ -23,12 +23,8 @@ internal static class RichFlow
         if (!compact && style.HalfPoints != 0) run.FontSize = style.HalfPoints / 1.5;
         if (!preview && (style.Ink != null || style.Paper != null))
         {
-            // Contrast adaptation is only for display. Keep the source colour
-            // on the frozen brush so a round trip never saves theme colours.
-            int surface = style.Paper ?? (dark ? 0x232530 : 0xFFFFFF);
-            int foreground = style.Ink ?? (dark ? 0xF3F4FD : 0x202236);
-            run.Foreground = BrushFor(foreground, surface, style.Ink == null);
-            if (style.Paper is int paper) run.Background = BrushFor(paper);
+            run.Foreground = EditorColors.Ink(style.Ink, style.Paper);
+            if (style.Paper is int paper) run.Background = EditorColors.Paper(paper);
         }
         return run;
     }
@@ -38,34 +34,29 @@ internal static class RichFlow
     private static readonly DependencyProperty OriginalColor = DependencyProperty.RegisterAttached("OriginalColor",
         typeof(int), typeof(RichFlow), new PropertyMetadata(-2));
 
-    internal static SolidColorBrush BrushFor(int rgb, int? background = null, bool automatic = false,
+    internal static Color From(int color) => Color.FromRgb((byte)(color >> 16), (byte)(color >> 8), (byte)color);
+
+    internal static T Tagged<T>(T brush, int? rgb) where T : Brush
+    {
+        brush.SetValue(OriginalColor, rgb ?? -1);
+        return brush;
+    }
+
+    internal static SolidColorBrush BrushFor(int rgb, bool automatic = false,
         int? display = null, bool transparent = false)
     {
-        static Color From(int color) => Color.FromRgb((byte)(color >> 16), (byte)(color >> 8), (byte)color);
-        static double Light(Color c) => (.2126 * c.R + .7152 * c.G + .0722 * c.B) / 255;
-        var value = transparent ? Colors.Transparent : From(display ?? rgb);
-        if (background is int behind)
-        {
-            double light = Light(From(behind));
-            if (Math.Abs(light - Light(value)) < 0.34)
-            {
-                int end = light < 0.5 ? 255 : 0;
-                byte Mix(byte channel) => (byte)((channel + 2 * end) / 3);
-                value = Color.FromRgb(Mix(value.R), Mix(value.G), Mix(value.B));
-            }
-        }
-        var brush = new SolidColorBrush(value);
-        brush.SetValue(OriginalColor, automatic ? -1 : rgb);
+        var brush = Tagged(new SolidColorBrush(), automatic ? null : rgb);
+        brush.Color = transparent ? Colors.Transparent : From(display ?? rgb);
         brush.Freeze();
         return brush;
     }
 
-    private static int? ColorOf(Brush? brush, Brush? fallback)
+    internal static int? ColorOf(Brush? brush, Brush? fallback)
     {
-        if (brush is not SolidColorBrush solid || brush == fallback) return null;
-        int original = (int)solid.GetValue(OriginalColor);
+        if (brush == null || brush == fallback) return null;
+        int original = (int)brush.GetValue(OriginalColor);
         if (original != -2) return original == -1 ? null : original;
-        if (solid.Color.A == 0) return null;
+        if (brush is not SolidColorBrush solid || solid.Color.A == 0) return null;
         return solid.Color.R << 16 | solid.Color.G << 8 | solid.Color.B;
     }
 
@@ -89,11 +80,10 @@ internal static class RichFlow
         if (box.IsReadOnly) PreviewColors.Bind(box, paragraph.Inlines, text, pictures: preview);
         else
         {
-            bool dark = Dark;
             void Write(StyledText block, bool _)
             {
                 foreach (var (part, style) in block.Pieces)
-                    paragraph.Inlines.Add(Create(part, style, dark));
+                    paragraph.Inlines.Add(Create(part, style));
             }
             if (preview?.Document.Count > 0) preview.Render(paragraph.Inlines, Write);
             else Write(text, false);

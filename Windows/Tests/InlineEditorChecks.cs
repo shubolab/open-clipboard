@@ -54,6 +54,20 @@ internal static partial class Program
         }
         Snap("inline-editor");
         VisiblePictures(editor, "open");
+        Theme.Apply("Dark");
+        Pump();
+        box.SelectAll();
+        editor.ChangeColor(true, 0xAAEBD6);
+        VisiblePictures(editor, "apply colour across two figures");
+        Check(editor.Draft.Images.Select(p => p.Start).SequenceEqual(expected.Images.Select(p => p.Start)) &&
+            editor.ContentValue.Pieces.Any(p => p.Style.Paper == 0xAAEBD6), "tint crosses images without shifting positions");
+        box.Undo();
+        Check(editor.Draft.SameAs(expected) && !editor.Dirty, "one undo restores all text and both original pictures");
+        editor.Layout.Select(box, 0, 0);
+        WaitFor(() => !editor.Modified.IsVisible, "dark editor becomes clean after undo");
+        Snap("inline-editor-dark");
+        Theme.Apply("Light");
+        Pump();
         int first = expected.Images[0].Start;
         int last = expected.Images[1].Start;
         editor.Layout.Select(box, first, 1);

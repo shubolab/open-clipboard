@@ -225,6 +225,7 @@ internal static partial class Program
         if (options.Contains("--rich"))
         {
             CheckRichView(panel, history, worker, Render);
+            CheckTextEditor(panel, history, screenshots);
             panel.Hide();
             panel.Disconnect();
             panel.Close();

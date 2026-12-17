@@ -53,6 +53,8 @@ Open a [mixed selection](Docs/inline-preview.png) to read text and embedded PNG 
 
 Press **Ctrl+E** to [edit a mixed clip](Docs/inline-editor.png). Rich text supports pictures, mixed paste, cut, undo, redo and replace all. **Ctrl+Shift+V** inserts just the text. Switching to plain text removes pictures and styles. Press **Ctrl+Z** to restore them. Saving checks that the generated clip still has the same images in the right places. The 2 MiB format limit includes embedded pictures. If saving fails, the draft stays open.
 
+[Dark editors](Docs/inline-editor-dark.png) follow the same color preference as previews. Hover over a color tool to see its source value. Switching themes preserves the selection, undo history and original colors for saving and copying.
+
 Select multiple articles to copy, paste or drag them with inline pictures intact. The order follows the history list, with a line break between clips. In a rich draft, open history with **Ctrl+Alt+V**, choose text, images or both, and press **Enter** to insert them together. **Ctrl+Z** undoes the entire insertion. Use smaller batches if the combined draft would exceed the format limit.
 
 Press **Enter** with a paste target to send each image about a second apart. Typing, switching apps or copying something else interrupts the sequence. **Ctrl+C** copies the whole group as a rich document. **Ctrl+S** [saves numbered files](Docs/grouped-export.png). Dragging out and sharing also include every image.

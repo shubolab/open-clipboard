@@ -124,7 +124,7 @@
                   </Button>
                   <Button x:Name="Paper" Style="{StaticResource Tool}" ToolTip="{x:Static res:Words.HighlightColor}" Click="ChooseColor">
                     <Border x:Name="Marker" Width="20" Height="21" CornerRadius="4" Background="{DynamicResource Highlight}">
-                      <ui:Symbol Kind="Edit" Width="14" Height="14"/>
+                      <ui:Symbol x:Name="MarkerIcon" Kind="Edit" Width="14" Height="14"/>
                     </Border>
                   </Button>
                 </WrapPanel>
