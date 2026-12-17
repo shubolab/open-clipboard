@@ -157,7 +157,7 @@ public static partial class Words
     public static string ShowInspector => IsChinese ? "打开剪贴板查看器" : "Open inspector";
     public static string ShowNumbers => IsChinese
         ? "按住 {0} 查看编号，1–9 和 0 选取前十条。"
-        : "Hold {0} to see numbers. Press 1–9 or 0 to select a top ten clip.";
+        : "Hold {0} to see numbers. Press 1–9 or 0 to pick a clip.";
     public static string StyleCount => IsChinese ? "图文样式过多，请减少选中的条目。" : "Too many styles. Select fewer clips.";
     public static string SvgSize => IsChinese ? "SVG 尺寸超过预览上限。" : "SVG dimensions exceed the preview limit.";
     public static string TemporaryFiles => IsChinese ? "临时文件" : "Temporary files";

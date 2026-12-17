@@ -59,7 +59,7 @@ internal readonly struct PasteKeys(Preferences settings)
         {
             string label = HotKeys.ModifierName(Digits);
             string format = Shared ? string.Format(Words.UsesQuickFormat, Alternate) : Switch != 0 ? string.Format(Words.UseFormat, Name, Alternate) : Words.DefaultFormat;
-            return string.Format(Words.ShowNumbers, label) + format;
+            return string.Format(Words.ShowNumbers, label) + (Words.IsChinese ? "" : " ") + format;
         }
     }
 }

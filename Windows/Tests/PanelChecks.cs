@@ -43,6 +43,24 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--keyboard"))
+        {
+            using var sandbox = History.Demo(Examples.Create(DateTime.Now));
+            sandbox.Save(new Preferences { QuickKey = "Ctrl + Alt + Shift + V", QuickFromView = true, Paused = true });
+            var host = new MainWindow(sandbox, worker)
+            {
+                Left = -22000, Top = -22000, ShowActivated = false, ShowInTaskbar = false,
+                Width = 436, Height = 736, WindowStartupLocation = WindowStartupLocation.Manual
+            };
+            host.Show();
+            WaitFor(() => host.List.Items.Count == 8 && host.List.IsHitTestVisible, "open keyboard panel");
+            host.Shortcuts();
+            CheckPanelRecording(host, (ShortcutPage)host.Page.Content, sandbox,
+                name => RenderExample(host, name + (Words.IsChinese ? "" : "-en"), screenshots));
+            host.Disconnect();
+            host.Close();
+            return;
+        }
         if (options.Contains("--mac"))
         {
             CheckMacPanel(Path.Combine(path, "mac"), worker, screenshots);

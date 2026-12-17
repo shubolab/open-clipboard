@@ -123,13 +123,13 @@ public partial class ShortcutPage : UserControl
             : Words.ShortcutInstructions;
         Select(Latest, !prefs.QuickFromView);
         Select(Current, prefs.QuickFromView);
-        SourceNote.Text = (prefs.QuickFromView ? Words.QuickCurrent
-            : Words.QuickRecent) +
+        var gap = Words.IsChinese ? "" : " ";
+        SourceNote.Text = (prefs.QuickFromView ? Words.QuickCurrent : Words.QuickRecent) + gap +
             (prefs.AutoPaste ? Words.QuickHint : Words.QuickCopy);
         Select(Alt, prefs.Numbers == NumberModifier.Alt);
         Select(Ctrl, prefs.Numbers == NumberModifier.Control);
         Select(Both, prefs.Numbers == NumberModifier.ControlAlt);
-        NumberNote.Text = prefs.PasteKeys.DigitHint +
+        NumberNote.Text = prefs.PasteKeys.DigitHint + gap +
             (prefs.Numbers == NumberModifier.Control ? Words.LayoutAlt : Words.NumericPad);
     }
 

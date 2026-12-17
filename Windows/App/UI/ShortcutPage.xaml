@@ -65,10 +65,10 @@
         </StackPanel>
       </Border>
       </StackPanel>
-      <StackPanel Orientation="Horizontal" Margin="4,0,3,2">
-        <ui:Symbol Kind="Shield" Width="15" Height="15" Margin="0,0,5,0" Foreground="{DynamicResource Muted}"/>
-        <TextBlock Text="{x:Static res:Words.ReservedKeys}" Style="{StaticResource Small}"/>
-      </StackPanel>
+      <DockPanel Margin="4,0,3,2">
+        <ui:Symbol Kind="Shield" Width="15" Height="15" VerticalAlignment="Top" Margin="0,2,5,0" Foreground="{DynamicResource Muted}"/>
+        <TextBlock x:Name="ReservedNote" Text="{x:Static res:Words.ReservedKeys}" Style="{StaticResource Small}"/>
+      </DockPanel>
       </StackPanel>
     </ScrollViewer>
   </DockPanel>

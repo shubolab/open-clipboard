@@ -24,15 +24,27 @@ internal static partial class Program
         Click(keys.PanelTab);
         Pump();
         Check(keys.PanelSection.IsVisible && !keys.GlobalSection.IsVisible && keys.Ctrl.IsVisible, "show local key preferences");
+        Check(!Get("DefaultPanelChoose").IsVisible && !Get("ClearPanelChoose").IsEnabled &&
+            !panel.GroupButton.ToolTip.ToString().Contains("Ctrl+J"), "picker is available without a forced shortcut");
+        render("panel-keys-default");
+        Click(Get("BindPanelChoose"));
+        keys.CaptureKey(ModifierKeys.Control, Key.J);
+        Updated(PanelAction.Choose, "Ctrl + J");
+        Check(Get("ClearPanelChoose").IsEnabled && panel.GroupButton.ToolTip.ToString().Contains("Ctrl+J"),
+            "optional key can be assigned");
         Click(Get("BindPanelNext"));
         keys.CaptureKey(ModifierKeys.Control, Key.C);
-        Check(keys.Recording && keys.LocalTip.Text.Contains("受保护"), "leave ordinary copy alone");
+        Check(keys.Recording && keys.LocalTip.Text == Words.ReservedPanel, "leave ordinary copy alone");
         keys.CaptureKey(ModifierKeys.Control, Key.J);
-        Check(keys.Recording && keys.LocalTip.Text.Contains("快速选择分组"), "conflict with panel");
+        Check(keys.Recording && keys.LocalTip.Text.Contains(Words.QuickGroup), "conflict with panel");
         keys.CaptureBinding(HotKeys.Default);
-        Check(keys.Recording && keys.LocalTip.Text.Contains("全局"), "active WM_HOTKEY cannot change application state when recording");
+        Check(keys.Recording && keys.LocalTip.Text == Words.InUseGlobal, "active WM_HOTKEY cannot change application state when recording");
         keys.CaptureKey(ModifierKeys.None, Key.F6);
         Updated(PanelAction.Next, "F6");
+        Click(Get("ClearPanelChoose"));
+        Updated(PanelAction.Choose, "");
+        Check(!Get("ClearPanelChoose").IsEnabled && !panel.GroupButton.ToolTip.ToString().Contains("Ctrl+J"),
+            "clear removes picker hint");
         Click(Get("BindPanelChoose"));
         keys.CaptureKey(ModifierKeys.Alt, Key.J);
         Updated(PanelAction.Choose, "Alt + J");
@@ -49,9 +61,13 @@ internal static partial class Program
         Click(keys.Ctrl);
         WaitFor(() => history.Settings.Numbers == NumberModifier.Control, "change digits");
         Pump();
-        Check(keys.LocalActions.Children.OfType<TextBlock>().Any(t => t.IsVisible && t.Text.Contains("已暂停")), "suspension is visible");
+        Check(keys.LocalActions.Children.OfType<TextBlock>().Any(t => t.IsVisible && t.Text == Words.PausedKey), "suspension is visible");
         panel.Width = 366;
         render("panel-keys-small");
+        Check(keys.ReservedNote.IsVisible && keys.ReservedNote.ActualWidth < panel.ActualWidth - 40 &&
+            (Words.IsChinese || keys.ReservedNote.ActualHeight >= 36 &&
+                !keys.NumberNote.Text.Contains(".Add") && !keys.NumberNote.Text.Contains(".Layouts") &&
+                !keys.SourceNote.Text.Contains(".Use")), "narrow shortcut notes wrap and separate sentences");
         panel.Width = 436;
         Click(keys.Alt);
         WaitFor(() => history.Settings.Numbers == NumberModifier.Alt, "free digits");
@@ -81,7 +97,8 @@ internal static partial class Program
         Click(keys.RestorePanel);
         WaitFor(() => history.Settings.PanelBindings == null, "restore default panel bindings");
         Pump();
-        Check(PanelKeys.Get(history.Settings, PanelAction.Next) == "Ctrl + Tab" && history.Settings.QuickKey != "" &&
+        Check(PanelKeys.Get(history.Settings, PanelAction.Choose) == "" &&
+            PanelKeys.Get(history.Settings, PanelAction.Next) == "Ctrl + Tab" && history.Settings.QuickKey != "" &&
             history.Settings.QuickFromView && !keys.RestorePanel.IsEnabled, "restore preserves global actions, quick paste source and digit modifier");
         return keys;
     }

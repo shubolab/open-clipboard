@@ -36,7 +36,9 @@ public partial class ShortcutPage
         AutomationProperties.SetAutomationId(clear, "ClearPanel" + action);
         AutomationProperties.SetName(clear, (string)clear.ToolTip);
         var (key, reset, state) = MakeRow(LocalActions, "Panel" + action, label, true, clear);
-        reset.ToolTip += "  " + PanelKeys.Default(action);
+        // When clearing is already the default, leave just one action.
+        if (PanelKeys.Default(action) == "") reset.Visibility = Visibility.Hidden;
+        else reset.ToolTip += "  " + PanelKeys.Default(action);
         localRows.Add(action, (key, reset, clear, state));
         key.Click += (_, _) =>
         {

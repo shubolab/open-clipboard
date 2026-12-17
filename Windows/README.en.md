@@ -33,7 +33,7 @@ To explore without adding to local history, quit the app and run `OpenClipboard.
 | Show the group sidebar or the preview list | Ctrl+B |
 | Switch between floating panel and main window | Ctrl+Shift+Space |
 | Switch between rich list, compact list and grid | Ctrl+1, Ctrl+2, Ctrl+3 |
-| Find a group or add selected clips to groups | Ctrl+J, Ctrl+M |
+| [Find a group](Docs/panel-keys-default-en.png) or add selected clips to groups | Assign a key or use the group arrow, Ctrl+M |
 | Pin or unpin a clip | Ctrl+P |
 | Select adjacent clips in the list | Shift+↑ or Shift+↓ |
 | Scroll without changing the selection | Home, End, Page Up, Page Down |
@@ -42,6 +42,8 @@ To explore without adding to local history, quit the app and run `OpenClipboard.
 | Open a supported file or locate it in Explorer | Ctrl+O, Ctrl+Shift+O |
 | Open the [database](Docs/database-en.png) or clipboard inspector | Ctrl+D, Ctrl+Shift+I |
 | Open [settings](Docs/settings-en.png) | Ctrl+, |
+
+In **Settings → Shortcuts → History panel**, choose a shortcut for **Find group**. New installations leave this key unassigned. Upgrades keep Ctrl+J, a custom key or a cleared shortcut. Resetting panel keys clears the group shortcut.
 
 When a selected clip scrolls out of view, click **Show selection** in the footer. With multiple clips selected, click the [offscreen count](Docs/selection-en.png) to jump to a selected clip outside the current view. The keyboard anchor and paste order stay the same.
 

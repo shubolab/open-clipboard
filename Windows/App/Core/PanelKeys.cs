@@ -24,8 +24,14 @@ internal static class PanelKeys
     internal static string Default(PanelAction action) => action switch
     {
         PanelAction.Previous => "Ctrl + Shift + Tab", PanelAction.Next => "Ctrl + Tab",
-        PanelAction.Choose => "Ctrl + J", _ => "Ctrl + R"
+        PanelAction.Choose => "", _ => "Ctrl + R"
     };
+
+    internal static void KeepLegacyGroupShortcut(Preferences p)
+    {
+        if (p.PanelBindings?.ContainsKey(nameof(PanelAction.Choose)) != true)
+            Set(p, PanelAction.Choose, "Ctrl + J");
+    }
 
     private static string Alias(PanelAction action) => action switch
     {

@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Runtime.Serialization.Json;
+using System.Text;
 using System.Windows.Input;
 using OpenClipboard.Core;
 using OpenClipboard.Platform;
@@ -15,7 +18,32 @@ internal static partial class Program
         PanelAction? Resolve(ModifierKeys mods, Key key) => PanelKeys.Resolve(p, mods, key);
         Check(Resolve(ctrl, Key.Tab) == PanelAction.Next && Resolve(ctrl | shift, Key.Tab) == PanelAction.Previous &&
             Resolve(ctrl | shift, Key.OemCloseBrackets) == PanelAction.Next && Resolve(ctrl | shift, Key.OemOpenBrackets) == PanelAction.Previous &&
-            Resolve(ctrl, Key.J) == PanelAction.Choose && Resolve(ctrl, Key.R) == PanelAction.Reset, "Windows local defaults and aliases");
+            Resolve(ctrl, Key.J) == null && Resolve(ctrl, Key.R) == PanelAction.Reset, "Windows local defaults and aliases");
+        using (var db = new History(path))
+            Check(PanelKeys.Get(db.Settings, PanelAction.Choose) == "", "new profile leaves picker unassigned");
+        using (var db = new History(path))
+            Check(PanelKeys.Get(db.Settings, PanelAction.Choose) == "", "reopening does not restore obsolete default");
+        foreach (string? old in new string?[] { null, "", "Alt + J" })
+        {
+            string json = old == null ? "{}" :
+                "{\"PanelBindings\":[{\"Key\":\"Choose\",\"Value\":\"" + old + "\"}]}";
+            using var bytes = new MemoryStream(Encoding.UTF8.GetBytes(json));
+            var prefs = (Preferences)new DataContractJsonSerializer(typeof(Preferences)).ReadObject(bytes);
+            prefs.Validate();
+            Check(PanelKeys.Get(prefs, PanelAction.Choose) == (old ?? "Ctrl + J"), "migrate legacy picker binding");
+            using (var db = new History(path)) db.Save(prefs);
+            using (var db = new History(path))
+            {
+                Check(PanelKeys.Get(db.Settings, PanelAction.Choose) == (old ?? "Ctrl + J"), "keep assigned or cleared after upgrade");
+                var cleared = db.Settings.Clone();
+                PanelKeys.Set(cleared, PanelAction.Choose, "");
+                db.Save(cleared);
+            }
+            using (var db = new History(path))
+                Check(PanelKeys.Get(db.Settings, PanelAction.Choose) == "", "clear after migration survives reopening");
+        }
+        Check(PanelKeys.Conflict(p, PanelAction.Reset, "Ctrl + J") == null, "unclaimed chord is available for other actions");
+        PanelKeys.Set(p, PanelAction.Choose, "Ctrl + J");
         foreach (var value in new[] { "Ctrl + C", "Ctrl + Shift + C", "Ctrl + Shift + V", "Ctrl + X", "Ctrl + Z", "Ctrl + A",
             "Ctrl + Shift + Space", "Ctrl + F", "Ctrl + E", "Ctrl + P", "Ctrl + S", "Ctrl + Shift + N", "Ctrl + ,", "Ctrl + Delete",
             "Ctrl + Shift + I", "Alt + Space", "Alt + Tab", "Alt + F4", "Windows + J", "Shift + J", "J", "F1", "F10",
@@ -56,8 +84,8 @@ internal static partial class Program
             ["Choose"] = "Ctrl + Tab", ["future"] = "Ctrl + R", ["Reset"] = null! };
         p.Validate();
         Check(Resolve(ctrl | alt, Key.V) == null && Resolve(ctrl, Key.Tab) == PanelAction.Next && Resolve(ctrl, Key.R) == PanelAction.Reset &&
-            PanelKeys.Get(p, PanelAction.Choose) == "" && p.PanelBindings?.Count == 2, "normalize conflicting or malformed legacy input");
+            PanelKeys.Get(p, PanelAction.Choose) == "" && p.PanelBindings?.Count == 1, "normalize conflicting or malformed legacy input");
         foreach (var action in PanelKeys.Actions) PanelKeys.Set(p, action, PanelKeys.Default(action));
-        Check(p.PanelBindings == null && Resolve(ctrl, Key.J) == PanelAction.Choose, "restore all defaults");
+        Check(p.PanelBindings == null && Resolve(ctrl, Key.J) == null, "restore all defaults");
     }
 }

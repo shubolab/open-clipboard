@@ -135,7 +135,7 @@ public static partial class Words
         : "Common editing and system shortcuts stay with the current app.";
     public static string ResetDatabase => IsChinese ? "重置数据库…" : "Reset database…";
     public static string ResetLabel => IsChinese ? "重置" : "Reset";
-    public static string ResetPanelHelp => IsChinese ? "恢复四个面板操作的默认快捷键" : "Restore the four default panel shortcuts";
+    public static string ResetPanelHelp => IsChinese ? "恢复面板默认快捷键，清除快速选择分组键" : "Reset panel shortcuts and clear the Find group key";
     public static string ResetRestartHint => IsChinese ? "恢复异常退出建议" : "Show restart suggestion again";
     public static string ResetWarning => IsChinese ? "删除所有记录、分组及使用统计" : "Delete all clips, groups and usage counts";
     public static string RestoreDefaults => IsChinese ? "恢复默认" : "Reset";

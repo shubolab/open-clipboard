@@ -107,6 +107,9 @@ internal sealed class Preferences
     [DataMember] public string InspectorKey { get; set; } = "";
     // Absence inherits the Windows bindings. An empty value turns off one action.
     [DataMember(EmitDefaultValue = false)] public Dictionary<string, string>? PanelBindings { get; set; }
+    // The data contract serializer bypasses field initializers on load.
+    // Pre-0.83 profiles inherited Ctrl+J unless explicitly cleared or remapped.
+    [DataMember] private bool optionalGroupShortcut = true;
     [DataMember] public NumberModifier Numbers { get; set; }
     [DataMember] public bool QuickFromView { get; set; }
     [DataMember] public string Exclusions { get; set; } = "1Password, KeePass, KeePassXC, Bitwarden, Enpass, LastPass";
@@ -149,6 +152,11 @@ internal sealed class Preferences
         if (!Enum.IsDefined(typeof(NumberModifier), Numbers)) Numbers = NumberModifier.Alt;
         if (!Enum.IsDefined(typeof(TextModifier), FormatKey)) FormatKey = TextModifier.Shift;
         HotKeys.Normalize(this);
+        if (!optionalGroupShortcut)
+        {
+            PanelKeys.KeepLegacyGroupShortcut(this);
+            optionalGroupShortcut = true;
+        }
         PanelKeys.Normalize(this);
         Exclusions ??= "";
         Rules ??= [];

@@ -115,7 +115,7 @@ public static partial class Words
         : "Shortcuts unavailable. Open history from the tray.";
     public static string NotificationsOff => IsChinese ? "系统通知不可用。" : "System notifications unavailable.";
     public static string NoTimeLimit => IsChinese ? "不按时间清理" : "No expiry";
-    public static string NumericPad => IsChinese ? "支持数字小键盘。" : " Numpad supported.";
+    public static string NumericPad => IsChinese ? "支持数字小键盘。" : "Numpad supported.";
     public static string OffHelp => IsChinese
         ? "Shift + Enter 可粘贴纯文本。也可以从右键菜单选择格式。"
         : "Shift + Enter pastes plain text. You can also right-click to choose a format.";

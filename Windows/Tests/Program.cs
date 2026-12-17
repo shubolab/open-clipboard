@@ -35,6 +35,14 @@ internal static partial class Program
                 Console.WriteLine($"PASS capture commands ({checks} assertions)");
                 return 0;
             }
+            if (args.Contains("--keyboard") && !args.Contains("--panel"))
+            {
+                CheckPanelKeys(Path.Combine(temp, "panel-keys"));
+                CheckShortcuts(Path.Combine(temp, "keys"));
+                CheckDelivery();
+                Console.WriteLine($"PASS keyboard and delivery ({checks} assertions)");
+                return 0;
+            }
             if (args.Contains("--recovery") && !args.Contains("--panel"))
             {
                 CheckRecovery(Path.Combine(temp, "recovery"));

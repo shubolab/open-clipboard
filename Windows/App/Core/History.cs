@@ -76,6 +76,7 @@ internal sealed partial class History : IDisposable
                     Settings.Validate();
                 }
             }
+            if (!firstRun && !hasPreferences && !IsDemo) PanelKeys.KeepLegacyGroupShortcut(Settings);
             ReadLibrary(hasPreferences);
             // An older client can create pins while the navigation tab is absent.
             if (Groups.Any(g => g.Removed) && items.Any(c => c.Pinned)) SaveGroups(Groups);
