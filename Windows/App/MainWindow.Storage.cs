@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Controls;
 using OpenClipboard.Core;
 using OpenClipboard.Platform;
@@ -11,6 +12,26 @@ namespace OpenClipboard;
 public partial class MainWindow
 {
     internal Capacity CurrentUsage => new(items);
+    private bool recoveryShown;
+
+    internal bool ShowRecoveryNotice()
+    {
+        if (history.Unavailable == 0 || recoveryShown || !IsVisible || Page.Content != null) return false;
+        recoveryShown = true;
+        Notice(string.Format(Words.UnavailableClips, history.Unavailable));
+        RecoveryDetails.Visibility = Visibility.Visible;
+        toastTimer.Interval = TimeSpan.FromSeconds(12);
+        return true;
+    }
+
+    private void RecoveryClicked(object sender, RoutedEventArgs e)
+    {
+        ClearNotice();
+        if (history.Unavailable == 0) return;
+        lastSettings.Current = SettingsSection.Data;
+        lastSettings.Offsets[(int)SettingsSection.Data] = 0;
+        Settings();
+    }
 
     private async Task<bool> ReviewCapacity(Clip[] snapshot, Preferences next)
     {
@@ -50,6 +71,8 @@ public partial class MainWindow
     internal async void InspectStorage(SettingsPage page)
     {
         if (exiting) return;
+        page.RecoveryCard.Visibility = history.Unavailable > 0 ? Visibility.Visible : Visibility.Collapsed;
+        page.RecoveryCount.Text = string.Format(Words.UnavailableClips, history.Unavailable);
         try
         {
             var (counts, bytes, path) = await worker.Run(history.Inspect);
@@ -179,15 +202,17 @@ public partial class MainWindow
             {
                 var snapshot = items;
                 var plan = groups;
-                return Task.FromResult(new TransferPlan(string.Format(Words.DeleteEverything, snapshot.Length),
-                    Words.ResetDetails,
+                int unavailable = history.Unavailable;
+                return Task.FromResult(new TransferPlan(string.Format(Words.DeleteEverything, snapshot.Length + unavailable),
+                    unavailable == 0 ? Words.ResetDetails :
+                        string.Format(Words.ResetUnavailable, unavailable) + "\n" + Words.ResetDetails,
                     Words.ResetHelp,
                     Words.DeleteForever, async token =>
                     {
                         await ModifyLibrary(h =>
                         {
                             token.ThrowIfCancellationRequested();
-                            if (!System.Linq.Enumerable.SequenceEqual(snapshot, h.Items) || plan != h.Groups)
+                            if (!snapshot.SequenceEqual(h.Items) || plan != h.Groups || unavailable != h.Unavailable)
                                 throw new InvalidOperationException(Words.CheckBeforeReset);
                             h.Reset();
                             return true;

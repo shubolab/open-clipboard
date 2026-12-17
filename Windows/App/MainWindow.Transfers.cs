@@ -197,26 +197,29 @@ public partial class MainWindow
             Title = Words.ExportLocal, Filter = ArchiveFilter, DefaultExt = ".ocwin", AddExtension = true,
             OverwritePrompt = true, FileName = "Open Clipboard " + DateTime.Now.ToString("yyyy-MM-dd HHmmss") + ".ocwin"
         };
-        var result = await Transfer(owner, dialog, "Shield", (path, _) =>
-        {
-            if (!path.EndsWith(".ocwin", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(Words.BackupExtension);
-            bool replace = File.Exists(path);
-            var clips = items;
-            var plan = groups;
-            var count = clips.Length;
-            return Task.FromResult(new TransferPlan(string.Format(Words.BackupSummary, count, plan.Length),
-                string.Format(Words.BackupDetails, clips.Count(c => c.Pinned), clips.Count(c => c.Hidden), clips.Sum(c => c.FileImages.Length)),
-                Words.BackupSecurity,
-                Words.ConfirmExport, async token =>
-                {
-                    await Task.Run(() => Exports.WriteFile(path, replace, stream =>
-                        ArchiveFile.Write(stream, plan, clips, ExportAttachment, token)), token);
-                    return string.Format(Words.ExportedCount, count);
-                }));
-        });
+        var result = await Transfer(owner, dialog, "Shield", (path, _) => Task.FromResult(PrepareArchiveExport(path)));
         if (result != null && owner == this && !exiting) Notice(result);
         return result;
+    }
+
+    internal TransferPlan PrepareArchiveExport(string path)
+    {
+        if (!path.EndsWith(".ocwin", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException(Words.BackupExtension);
+        bool replace = File.Exists(path);
+        var clips = items;
+        var plan = groups;
+        var count = clips.Length;
+        var excluded = history.Unavailable == 0 ? "" : string.Format(Words.ExcludedFromExport, history.Unavailable) + "\n";
+        return new TransferPlan(string.Format(Words.BackupSummary, count, plan.Length),
+            excluded + string.Format(Words.BackupDetails, clips.Count(c => c.Pinned), clips.Count(c => c.Hidden), clips.Sum(c => c.FileImages.Length)),
+            Words.BackupSecurity,
+            Words.ConfirmExport, async token =>
+            {
+                await Task.Run(() => Exports.WriteFile(path, replace, stream =>
+                    ArchiveFile.Write(stream, plan, clips, ExportAttachment, token)), token);
+                return string.Format(Words.ExportedCount, count);
+            });
     }
 
     internal async Task<string?> ImportArchive(Window owner)

@@ -116,10 +116,12 @@ public partial class MainWindow
         var review = group == null ? PasteNow.ReviewExport(preferences) : null;
         var batch = await Task.Run(() => PasteNow.Export(definitions, snapshot, group?.Key, ExportAttachment, token, review), token);
         var lines = new List<string>();
+        if (history.Unavailable > 0) lines.Add(string.Format(Words.ExcludedFromExport, history.Unavailable));
         if (batch.Count == 0) lines.Add(Words.EmptyHistoryExport);
         else
         {
-            lines.Add(group == null ? Words.AllHistoryScope : string.Format(Words.GroupScope, group.Label));
+            lines.Add(group != null ? string.Format(Words.GroupScope, group.Label) :
+                history.Unavailable == 0 ? Words.AllHistoryScope : Words.ReadableHistory);
             lines.Add(string.Format(Words.ExportGroupCounts, batch.Groups, batch.Hidden));
         }
         if (batch.ImageGroups > 0) lines.Add(string.Format(Words.SplitImages, batch.ImageGroups, batch.GroupPictures));

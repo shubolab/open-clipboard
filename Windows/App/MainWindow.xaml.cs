@@ -434,6 +434,7 @@ public partial class MainWindow : Window
         if (retryKeys.IsEnabled) RegisterShortcuts(preferences);
         UpdateStatus();
         if (link != null) return;
+        if (ShowRecoveryNotice()) return;
         if (Shortcut != preferences.HotKey)
             Notice(Shortcut == "" ? Words.HotkeyConflict : Words.FallbackKey + Shortcut);
         else if (history.IsDemo && !transient) Notice(Words.DemoToast);
@@ -771,6 +772,7 @@ public partial class MainWindow : Window
     {
         toastTimer.Stop();
         Toast.Visibility = Visibility.Collapsed;
+        RecoveryDetails.Visibility = Visibility.Collapsed;
         undo = null;
         confirmingDelete = null;
     }

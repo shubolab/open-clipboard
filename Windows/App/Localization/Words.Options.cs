@@ -192,8 +192,8 @@ public static partial class Words
         ? "快照总计最多 64 MiB，空间用完后只保留文件路径"
         : "Snapshots use up to 64 MiB. Once full, only paths are saved.";
     public static string SnapshotUsage => IsChinese
-        ? "\n文件快照另计 {0} / 64 MiB"
-        : "\nFile snapshots {0} / 64 MiB separately";
+        ? "文件快照另计 {0} / 64 MiB"
+        : "File snapshots {0} / 64 MiB separately";
     public static string StandaloneHelp => IsChinese
         ? "按 Ctrl + Shift + Space 切回浮窗粘贴。单击托盘图标可隐藏或还原独立窗口。"
         : "Press Ctrl + Shift + Space to return to the panel for pasting. Click the tray icon to hide or restore the main window.";
@@ -209,9 +209,8 @@ public static partial class Words
     public static string TwoWeeks => IsChinese ? "2 周" : "2 weeks";
     public static string Unset => IsChinese ? "未设置" : "Not set";
     public static string UpdatingLogin => IsChinese ? "正在更改启动项…" : "Updating startup settings…";
-    public static string UsageDetails => IsChinese
-        ? "文字与路径 {0} / 24 MiB　图片与 PDF {1} / 128 MiB"
-        : "Text & paths {0} / 24 MiB  ·  Images & PDF {1} / 128 MiB";
+    public static string TextUsage => IsChinese ? "文字与路径 {0} / 24 MiB" : "Text & paths {0} / 24 MiB";
+    public static string MediaUsage => IsChinese ? "图片与 PDF {0} / 128 MiB" : "Images & PDF {0} / 128 MiB";
     public static string UsedCapacity => IsChinese ? "已用 {0} / {1}" : "Used {0} / {1}";
     public static string UsingFallback => IsChinese ? " 暂不可用，正使用备用组合。" : " is unavailable. Using a backup shortcut.";
     public static string WinPreview => IsChinese ? "Windows 探索版   " : "Windows Preview   ";

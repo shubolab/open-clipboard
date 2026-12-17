@@ -24,8 +24,10 @@ public partial class SettingsPage
         ProtectedPortion.Width = new GridLength(usage.Protected, GridUnitType.Star);
         RegularPortion.Width = new GridLength(usage.Total - usage.Protected, GridUnitType.Star);
         FreePortion.Width = new GridLength(Math.Max(0, budget - usage.Total), GridUnitType.Star);
-        UsageHint.Text = string.Format(Words.UsageDetails, DatabaseRow.Size(usage.Text), DatabaseRow.Size(usage.Images)) +
-            (usage.Snapshots > 0 || prefs.FileImages ? string.Format(Words.SnapshotUsage, DatabaseRow.Size(usage.Snapshots)) : "");
+        TextUsage.Text = string.Format(Words.TextUsage, DatabaseRow.Size(usage.Text));
+        MediaUsage.Text = string.Format(Words.MediaUsage, DatabaseRow.Size(usage.Images));
+        SnapshotUsage.Text = string.Format(Words.SnapshotUsage, DatabaseRow.Size(usage.Snapshots));
+        SnapshotUsage.Visibility = usage.Snapshots > 0 || prefs.FileImages ? Visibility.Visible : Visibility.Collapsed;
         Meter.ToolTip = Words.CapacityHelp;
     }
 

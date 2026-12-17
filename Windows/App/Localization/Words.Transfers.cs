@@ -80,8 +80,8 @@ public static partial class Words
     public static string DeleteForever => IsChinese ? "永久删除" : "Delete permanently";
     public static string EditExclusion => IsChinese ? "编辑排除规则" : "Edit exclusion rule";
     public static string EmptyHistoryExport => IsChinese
-        ? "当前没有历史记录。本次只导出兼容的排除规则。"
-        : "History is empty. Only compatible rules will be exported.";
+        ? "没有可导出的记录。本次只导出兼容的排除规则。"
+        : "No clips are available for export. Only compatible rules will be exported.";
     public static string Exclusions => IsChinese ? "排除规则" : "Exclusion rules";
     public static string ExclusionSaved => IsChinese ? "排除规则已保存" : "Exclusion rule saved";
     public static string ExecutableFilter => IsChinese ? "Windows 应用程序 (*.exe)|*.exe" : "Windows apps (*.exe)|*.exe";

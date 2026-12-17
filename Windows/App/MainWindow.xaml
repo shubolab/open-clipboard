@@ -337,6 +337,8 @@
         <DockPanel>
           <Button x:Name="UndoButton" DockPanel.Dock="Right" Style="{StaticResource Flat}" Foreground="{DynamicResource Card}"
                   FontWeight="SemiBold" Height="22" Margin="9,0,0,0" Click="UndoClicked" Content="{x:Static res:Words.Undo}"/>
+          <Button x:Name="RecoveryDetails" DockPanel.Dock="Right" Style="{StaticResource Flat}" Foreground="{DynamicResource Card}"
+                  FontWeight="SemiBold" Height="26" Margin="8,0,0,0" Click="RecoveryClicked" Content="{x:Static res:Words.Details}" Visibility="Collapsed"/>
           <TextBlock x:Name="ToastText" Foreground="{DynamicResource Card}" VerticalAlignment="Center" TextWrapping="Wrap"/>
         </DockPanel>
       </Border>

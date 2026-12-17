@@ -308,6 +308,18 @@
           </Border>
         </StackPanel>
         <StackPanel x:Name="Data" Visibility="Collapsed">
+          <Border x:Name="RecoveryCard" Style="{StaticResource Group}" Margin="0,0,0,8" Visibility="Collapsed">
+            <StackPanel>
+              <DockPanel Margin="0,2,0,9">
+                <Button DockPanel.Dock="Right" Click="LocateClicked" Content="{x:Static res:Words.ShowFile}" Height="28"
+                        Style="{StaticResource Flat}" Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}"/>
+                <ui:Symbol Kind="Shield" Width="18" Height="18" Margin="0,0,8,0" Foreground="{DynamicResource Accent}"/>
+                <TextBlock x:Name="RecoveryCount" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,5,0"/>
+              </DockPanel>
+              <TextBlock Text="{x:Static res:Words.RecoveryInfo}" TextWrapping="Wrap" LineHeight="21"/>
+              <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.RecoveryAdvice}" Margin="0,6,0,4"/>
+            </StackPanel>
+          </Border>
           <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.Retention}"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
@@ -367,7 +379,11 @@
                       <TextBlock x:Name="UsageOrdinary" Style="{StaticResource Small}"/>
                     </StackPanel>
                   </WrapPanel>
-                  <TextBlock x:Name="UsageHint" Style="{StaticResource Small}" Margin="0,3,0,0"/>
+                  <WrapPanel x:Name="UsageHint" Margin="0,3,0,0">
+                    <TextBlock x:Name="TextUsage" Style="{StaticResource Small}" Margin="0,0,12,0"/>
+                    <TextBlock x:Name="MediaUsage" Style="{StaticResource Small}"/>
+                  </WrapPanel>
+                  <TextBlock x:Name="SnapshotUsage" Style="{StaticResource Small}" Visibility="Collapsed"/>
                 </StackPanel>
               </Border>
               <DockPanel Margin="0,3,0,5">
