@@ -43,6 +43,14 @@ public partial class MainWindow
 
     private bool applyingPortableRules;
 
+    private static void ExplainUnsupported(List<string> lines, PasteNow.Incoming batch)
+    {
+        if (batch.SkippedGroups > 0)
+            lines.Add(string.Format(Words.SkipUnsupported, batch.Unsupported, batch.SkippedGroups));
+        else if (batch.Unsupported > 0)
+            lines.Add(string.Format(Words.UnsupportedClips, batch.Unsupported));
+    }
+
     internal async Task<TransferPlan> PreparePortableImport(string path, CancellationToken token, Action? selectGroup = null)
     {
         var batch = await Task.Run(() =>
@@ -63,8 +71,7 @@ public partial class MainWindow
             if (extra > 0) lines.Add(string.Format(Words.ExtraMatchText, extra));
         }
         else lines.Add(Words.NoHistoryChanges);
-        if (batch.Skipped + batch.SkippedGroups > 0)
-            lines.Add(string.Format(Words.SkipUnsupported, batch.Skipped, batch.SkippedGroups));
+        ExplainUnsupported(lines, batch);
         string target = groups.FirstOrDefault(g => g.Key == PasteNow.HoldingKey)?.Label ?? Words.ImportedGroup;
         int groupsIncluded = batch.Groups.Count(g => !g.SystemGroup && g.Key != PasteNow.HoldingKey);
         string heading = batch.HasLibrary ? string.Format(Words.ImportSummary, count, groupsIncluded) : Words.RulesOnlyImport;
@@ -90,7 +97,7 @@ public partial class MainWindow
             option = new TransferRules(review, !batch.HasLibrary, review.Included.Length > 0 ? WithRules : null);
         }
         return new TransferPlan(heading, string.Join("\n", lines), hint, Words.ConfirmImport,
-            cancel => ApplyImport(() => history.ImportPasteNow(batch, cancel)), option);
+            cancel => ApplyImport(() => history.ImportPasteNow(batch, cancel)), option, privateSkipped: batch.PrivateSkipped);
     }
 
     internal async Task<string?> ExportPortable(Window owner, ClipGroup? group = null)

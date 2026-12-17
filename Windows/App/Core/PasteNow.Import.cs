@@ -17,6 +17,10 @@ internal static partial class PasteNow
         public ClipGroup[] Groups { get; internal set; } = [];
         public int Repeated { get; internal set; }
         public int Skipped { get; internal set; }
+        internal int PrivateSkipped { get; set; }
+        internal int Unsupported => Skipped - PrivateSkipped;
+        internal string EmptyMessage => PrivateSkipped == 0 ? Words.NothingToImport :
+            Words.NothingToImport + "\n" + string.Format(Words.MarkedClips, PrivateSkipped);
         public int TextFallbacks { get; internal set; }
         public int SkippedGroups { get; internal set; }
         internal int LocalViews { get; set; }
@@ -109,7 +113,16 @@ internal static partial class PasteNow
             DateTime date = Date(input.timestamp);
             string source = input.appBundleID is string bundle && names.TryGetValue(bundle, out var name) && name != ""
                 ? name : Label(input.appBundleID, 256);
-            var entry = ConvertItem(input, source.Length == 0 ? "PasteNow" : source, budget, token, out bool fallback);
+            var formats = Representations(input);
+            if (PrivacyMarkers.BlocksImport(input.baseUniformType) || PrivacyMarkers.BlocksImport(input.secondaryUniformType) ||
+                formats.Keys.Any(PrivacyMarkers.BlocksImport))
+            {
+                result.Skipped++;
+                result.PrivateSkipped++;
+                continue;
+            }
+            var entry = ConvertFormats(formats, input.baseUniformType, input.text, source.Length == 0 ? "PasteNow" : source,
+                budget, token, out bool fallback);
             if (entry == null) { result.Skipped++; continue; }
             var fields = PasteNowFields.Import(entry.Item, input.baseUniformType, input.secondaryUniformType, input.text);
             var clip = entry.Item.With(portable: fields);
@@ -153,7 +166,7 @@ internal static partial class PasteNow
         if (result.Entries.Length > 0) definitions.Insert(0, new ClipGroup("从 PasteNow 导入的条目", key: HoldingKey));
         result.Groups = definitions.ToArray();
         if (!result.HasLibrary && result.Exclusions == 0)
-            throw new InvalidDataException(Words.NothingToImport);
+            throw new InvalidDataException(result.EmptyMessage);
         token.ThrowIfCancellationRequested();
         return result;
     }

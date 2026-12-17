@@ -66,7 +66,7 @@ internal static partial class MacArchive
             }).ToArray();
             result.Groups = groups.ToArray();
             token.ThrowIfCancellationRequested();
-            if (!result.HasLibrary) throw new InvalidDataException(Words.NothingToImport);
+            if (!result.HasLibrary) throw new InvalidDataException(result.EmptyMessage);
             return result;
         }
 
@@ -106,7 +106,6 @@ internal static partial class MacArchive
                 string bundle = row.String(4, 4096, true);
                 if (source.Length == 0) source = PasteNow.Label(bundle, 256);
                 if (source.Length == 0) source = "Mac";
-                if (bundle != "") names[bundle] = source;
                 var copied = Unix.AddTicks(checked((long)Math.Round(row.Real(5) * TimeSpan.TicksPerSecond)));
                 bool pin = row.Flag(6), custom = row.Flag(7), invisible = row.Flag(8);
                 if (pin) pinned.Add(id);
@@ -114,10 +113,18 @@ internal static partial class MacArchive
                 bool fallback = false;
                 try
                 {
-                    entry = row.Missing(13) || PrivacyMarkers.BlocksImport(row.String(9, 512, true)) ||
-                        PrivacyMarkers.BlocksImport(row.String(10, 512, true)) ? null :
-                        ConvertPayload(row.Blob(13, PropertyList.ArchiveLimit), kind,
-                        source, budget, token, legacy, out fallback);
+                    // Check the type index and all objects before converting any part.
+                    bool blocked = PrivacyMarkers.BlocksImport(row.String(9, 512, true)) ||
+                        PrivacyMarkers.BlocksImport(row.String(10, 512, true));
+                    var objects = blocked || row.Missing(13) ? null :
+                        PropertyList.ClipboardItems(row.Blob(13, PropertyList.ArchiveLimit), token);
+                    if (blocked || objects != null && objects.Any(item => item.Keys.Any(PrivacyMarkers.BlocksImport)))
+                    {
+                        result.Skipped++;
+                        result.PrivateSkipped++;
+                        continue;
+                    }
+                    entry = objects == null ? null : ConvertPayload(objects, kind, source, budget, token, legacy, out fallback);
                     if (entry == null) { result.Skipped++; continue; }
                 }
                 catch (Exception e) when (e is InvalidDataException or ArgumentException or OverflowException or FormatException)
@@ -125,6 +132,7 @@ internal static partial class MacArchive
                     result.Skipped++;
                     continue;
                 }
+                if (bundle != "") names[bundle] = source;
                 var item = entry.Item.With(portable: MatchFields(row, entry.Item, kind));
                 if (!custom && item.Editable && !fallback && (item.Text.StartsWith(title, StringComparison.Ordinal) ||
                     item.Bookmarks.Any(b => b.Title == title))) title = "";

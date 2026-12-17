@@ -99,8 +99,8 @@ public static partial class Words
     public static string ExportToPasteNow => IsChinese ? "导出为 PasteNow 格式" : "Export to PasteNow";
     public static string ExtraCopies => IsChinese ? "多重分组会生成 {0:N0} 个副本。" : "Extra copies for multiple groups · {0:N0}";
     public static string ExtraMatchText => IsChinese
-        ? "其中 {0:N0} 条另存 PasteNow 匹配文本，供智能分组使用。"
-        : "Clips with separate PasteNow matching text for smart groups · {0:N0}";
+        ? "有 {0:N0} 条保留了智能分组所用的 PasteNow 匹配文本。"
+        : "Clips retaining PasteNow text for smart groups · {0:N0}";
     public static string FileDuplicates => IsChinese
         ? "文件内重复 {0:N0} 条，转为文本 {1:N0} 条。"
         : "Duplicates in file {0:N0} · Converted to text {1:N0}";
@@ -217,8 +217,8 @@ public static partial class Words
     public static string PreparingShare => IsChinese ? "正在准备共享…" : "Preparing to share…";
     public static string PreviewChanged => IsChinese ? "预览的记录已变化，请重新选择。" : "This clip changed. Select it again.";
     public static string HideWarning => IsChinese
-        ? "按本机保留期，预计 {0:N0} 条会在下次清理时从「全部」隐藏，仍可在分组中查看。"
-        : "At the next cleanup, your retention settings will hide an estimated {0:N0} clips from All. They’ll stay in their groups.";
+        ? "下次清理预计从「全部」隐藏 {0:N0} 条，分组中仍可查看。"
+        : "Next cleanup may hide {0:N0} clips from All. They’ll stay in their groups.";
     public static string PurgeWarning => IsChinese
         ? "其中 {0:N0} 条已超过保留时长，下次清理将被移除。"
         : " Clips older than the retention period ({0:N0}) will be removed on the next cleanup.";
@@ -287,6 +287,12 @@ public static partial class Words
     public static string SkipUnsupported => IsChinese
         ? "将跳过 {0:N0} 条不支持的记录和 {1:N0} 个分组。"
         : "Will skip unsupported clips ({0:N0}) and groups ({1:N0}).";
+    public static string MarkedClips => IsChinese
+        ? "已按隐私或临时标记过滤 {0:N0} 条。"
+        : "Filtered private or temporary clips · {0:N0}";
+    public static string UnsupportedClips => IsChinese
+        ? "已跳过 {0:N0} 条格式不支持或不完整的记录。"
+        : "Unsupported or incomplete clips · {0:N0}";
     public static string SmartGroupsSkipped => IsChinese
         ? "不兼容的 {0:N0} 个智能分组将跳过。"
         : "Incompatible smart groups to skip · {0:N0}";

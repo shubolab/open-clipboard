@@ -96,6 +96,7 @@ internal static partial class Program
             }
             var batch = MacArchive.Read(path);
             Check(batch.Entries.All(e => e.Item.Id > 3) && batch.Skipped == 4 && batch.Entries.Length == 5 &&
+                batch.PrivateSkipped == 3 && batch.Unsupported == 1 &&
                 batch.Groups.All(g => g.Order.All(id => id > 3)), "no partial clips or orphaned positions " + marker);
         }
     }

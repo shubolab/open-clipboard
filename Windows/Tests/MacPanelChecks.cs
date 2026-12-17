@@ -33,7 +33,7 @@ internal static partial class Program
         WaitFor(() => sheet.Apply.IsVisible, "review Swift archive");
         Check(sheet.Summary.Text == string.Format(Words.ImportSummary, 8, 7) &&
             sheet.Detail.Text.Contains(string.Format(Words.PlannedContent, 8, 0)) &&
-            sheet.Detail.Text.Contains(string.Format(Words.SkipUnsupported, 1, 0)) &&
+            sheet.Detail.Text.Contains(string.Format(Words.UnsupportedClips, 1)) && !sheet.PrivacyRow.IsVisible &&
             sheet.Detail.Text.Contains(string.Format(Words.MacStatus, 2, 1)) &&
             sheet.Detail.Text.Contains(string.Format(Words.HideWarning, 5)) &&
             sheet.Hint.Text.Contains(Words.MacGroup) && !sheet.Detail.Text.Contains("雾桥") &&
@@ -64,6 +64,60 @@ internal static partial class Program
         RenderExample(panel, "mac-repeat" + suffix, screenshots);
         sheet.RequestCancel();
         WaitFor(() => run.IsCompleted, "close second import");
+        var marked = SwiftArchive(path, "Selection.ocarchive", "selection");
+        sheet = new TransferSheet(Words.ImportMac, marked, "Database", t => panel.PrepareMacImport(marked, t));
+        run = panel.RunTransfer(panel, Words.ImportMac, () => sheet);
+        WaitFor(() => sheet.Apply.IsVisible && sheet.Apply.IsEnabled, "review mixed and concealed entries");
+        panel.UpdateLayout();
+        Check(sheet.PrivateSummary.IsVisible && sheet.PrivateSummary.Text == string.Format(Words.MarkedClips, 1)
+            && sheet.Detail.Text.Contains(string.Format(Words.UnsupportedClips, 2)) &&
+            !sheet.Detail.Text.Contains("Private") && !sheet.PrivateSummary.Text.Contains("私有数据") &&
+            sheet.Apply.TranslatePoint(new Point(), panel).Y + sheet.Apply.ActualHeight < panel.ActualHeight,
+            "anonymous marked count is separate from malformed data in the small window");
+        sheet.Review.ScrollToBottom();
+        Pump();
+        Check(sheet.PrivacyRow.TranslatePoint(new Point(), sheet.Review).Y >= -1 &&
+            sheet.PrivateSummary.ActualWidth >= 150, "marked summary fits inside scrolled review");
+        RenderExample(panel, "mac-marked-small" + suffix, screenshots);
+        panel.Height = 684;
+        panel.Width = 436;
+        Theme.Apply("Light");
+        sheet.Review.ScrollToTop();
+        Pump();
+        RenderExample(panel, "mac-marked" + suffix, screenshots);
+        KeyDown(panel, Key.Escape);
+        WaitFor(() => run.IsCompleted && panel.Workspace.IsEnabled, "cancel marked review");
+        string portable = Path.Combine(path, "Privacy.json");
+        const string tagged = """
+            {"checksum":"test","baseUniformType":"public.text","timestamp":0,"text":"hidden sample",
+             "pasteItemDataStructArray":[{"type":"net.antelle.keeweb","data":""}]}
+            """;
+        const string valid = """
+            {"checksum":"test2","baseUniformType":"public.text","timestamp":1,"text":"allowed","pasteItemDataStructArray":[]}
+            """;
+        TransferSheet Portable() => new(Words.ImportFromPasteNow, portable, "Database", t => panel.PreparePortableImport(portable, t));
+        void Write(string clips) => File.WriteAllText(portable,
+            "{\"items\":[" + clips + "],\"lists\":[],\"applications\":[],\"excludeRules\":[]}");
+        Write(tagged + "," + valid);
+        sheet = Portable();
+        run = panel.RunTransfer(panel, Words.ImportFromPasteNow, () => sheet);
+        WaitFor(() => sheet.Apply.IsVisible, "review imported marker with regular data");
+        Check(sheet.PrivateSummary.IsVisible && sheet.PrivateSummary.Text == string.Format(Words.MarkedClips, 1)
+            && sheet.Detail.Text.Contains(string.Format(Words.PlannedContent, 1, 0))
+            && !sheet.Detail.Text.Contains("hidden sample"), "PasteNow counts only readable entries");
+        sheet.RequestCancel();
+        WaitFor(() => run.IsCompleted, "cancel portable counts");
+        Write(tagged);
+        sheet = Portable();
+        run = panel.RunTransfer(panel, Words.ImportFromPasteNow, () => sheet);
+        WaitFor(() => sheet.Summary.Text == Words.Incomplete, "no importable clips after filtering");
+        Check(!sheet.Apply.IsVisible && sheet.Detail.Text.Contains(string.Format(Words.MarkedClips, 1)) &&
+            !sheet.Detail.Text.Contains("hidden sample") && !sheet.Detail.Text.Contains("keeweb") && store.Items.Length == 9,
+            "all marked is read-only and anonymous");
+        sheet.RequestCancel();
+        WaitFor(() => run.IsCompleted, "exit read-only marked report");
+        panel.Width = 360;
+        Theme.Apply("Dark");
         panel.Height = 590;
         panel.EditGroup(store.Groups.Single(g => g.Key == "Image"), true);
         var active = (GroupEditor)panel.Page.Content;

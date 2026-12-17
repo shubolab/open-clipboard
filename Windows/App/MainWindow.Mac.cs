@@ -89,16 +89,15 @@ public partial class MainWindow
             string.Format(Words.MacStatus, batch.Entries.Count(e => e.Item.Pinned), batch.Entries.Count(e => e.Item.Hidden)),
             string.Format(Words.FileDuplicates, batch.Repeated, batch.TextFallbacks)
         };
-        if (hidden > 0) lines.Add(string.Format(Words.HideWarning, hidden));
-        if (batch.LocalViews > 0) lines.Add(string.Format(Words.MacLocalViews, batch.LocalViews));
-        if (batch.Skipped + batch.SkippedGroups != 0)
-            lines.Add(string.Format(Words.SkipUnsupported, batch.Skipped, batch.SkippedGroups));
         int extra = batch.Entries.Count(e => e.Item.Portable?.Alternate is { Length: > 0 });
         if (extra > 0) lines.Add(string.Format(Words.ExtraMatchText, extra));
+        if (hidden > 0) lines.Add(string.Format(Words.HideWarning, hidden));
+        if (batch.LocalViews > 0) lines.Add(string.Format(Words.MacLocalViews, batch.LocalViews));
+        ExplainUnsupported(lines, batch);
         string target = groups.FirstOrDefault(g => g.Key == MacArchive.HoldingKey)?.Label ?? Words.MacGroup;
         int included = batch.Groups.Count(g => !g.SystemGroup && g.Key != MacArchive.HoldingKey);
         return new TransferPlan(string.Format(Words.ImportSummary, count, included), string.Join("\n", lines),
             count > 0 ? string.Format(Words.MacImportHint, target) : Words.ImportGroupsOnly, Words.ConfirmImport,
-            cancel => ApplyImport(() => history.ImportPasteNow(batch, cancel)));
+            cancel => ApplyImport(() => history.ImportPasteNow(batch, cancel)), privateSkipped: batch.PrivateSkipped);
     }
 }

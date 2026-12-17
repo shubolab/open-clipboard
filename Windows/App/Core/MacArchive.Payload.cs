@@ -54,13 +54,10 @@ internal static partial class MacArchive
         catch (Exception e) when (e is XmlException or DecoderFallbackException) { return fragment; }
     }
 
-    private static Entry? ConvertPayload(byte[] bytes, string kind, string source, PasteNow.ImageBudget budget,
+    private static Entry? ConvertPayload(Dictionary<string, byte[]>[] items, string kind, string source, PasteNow.ImageBudget budget,
         CancellationToken token, ILookup<string, string> legacy, out bool fallback)
     {
         fallback = false;
-        var items = PropertyList.ClipboardItems(bytes, token);
-        // Inspect every item before converting any image or recovering text.
-        if (items.Any(item => item.Keys.Any(PrivacyMarkers.BlocksImport))) return null;
         var entries = new List<Entry>();
         long total = 0;
         foreach (var formats in items)

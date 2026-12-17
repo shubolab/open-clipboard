@@ -150,15 +150,6 @@ internal static partial class PasteNow
         return null;
     }
 
-    private static Entry? ConvertItem(Item input, string source, ImageBudget budget, CancellationToken token, out bool downgraded)
-    {
-        var formats = Representations(input);
-        downgraded = false;
-        if (PrivacyMarkers.BlocksImport(input.baseUniformType) || PrivacyMarkers.BlocksImport(input.secondaryUniformType) ||
-            formats.Keys.Any(PrivacyMarkers.BlocksImport)) return null;
-        return ConvertFormats(formats, input.baseUniformType, input.text, source, budget, token, out downgraded);
-    }
-
     internal static Entry? ConvertFormats(Dictionary<string, byte[]> formats, string primary, string? fallback,
         string source, ImageBudget budget, CancellationToken token, out bool downgraded, bool preferText = false)
     {

@@ -61,7 +61,8 @@ internal static partial class Program
                 .Replace("\"type\":\"public.file-url\"", "\"type\":\"" + marker + "\",\"data\":\"\"},{\"type\":\"public.file-url\"")
                 .Replace("\"baseUniformType\":\"public.image\"", "\"baseUniformType\":\"" + marker + "\"");
             var filtered = Read(tagged);
-            Check(filtered.Entries.Length == 3 && filtered.Skipped == 4 && filtered.Entries.All(e =>
+            Check(filtered.Entries.Length == 3 && filtered.Skipped == 4 && filtered.PrivateSkipped == 3 &&
+                filtered.Unsupported == 1 && filtered.Entries.All(e =>
                 e.Item.Kind is not (Kind.Image or Kind.Color) && !e.Item.Text.StartsWith("file://")),
                 "skip opt-outs in payload, primary type and secondary type including text-only fallback: " + marker);
         }

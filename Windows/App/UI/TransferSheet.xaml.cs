@@ -10,7 +10,7 @@ using OpenClipboard.Core;
 namespace OpenClipboard.UI;
 
 internal sealed class TransferPlan(string summary, string detail, string hint, string command,
-    Func<CancellationToken, Task<string>> commit, TransferRules? rules = null, bool sensitive = false)
+    Func<CancellationToken, Task<string>> commit, TransferRules? rules = null, bool sensitive = false, int privateSkipped = 0)
 {
     public string Summary { get; } = summary;
     public string Detail { get; } = detail;
@@ -19,6 +19,7 @@ internal sealed class TransferPlan(string summary, string detail, string hint, s
     public Func<CancellationToken, Task<string>> Commit { get; } = commit;
     internal TransferRules? Rules { get; } = rules;
     internal bool Sensitive { get; } = sensitive;
+    internal int PrivateSkipped { get; } = privateSkipped;
 }
 
 internal interface ISheet
@@ -59,6 +60,11 @@ public partial class TransferSheet : UserControl, ISheet
                 plan = next;
                 Summary.Text = next.Summary;
                 Detail.Text = next.Detail;
+                if (next.PrivateSkipped > 0)
+                {
+                    PrivateSummary.Text = string.Format(Words.MarkedClips, next.PrivateSkipped);
+                    PrivacyRow.Visibility = Visibility.Visible;
+                }
                 Hint.Text = next.Hint;
                 if (next.Sensitive) Hint.SetResourceReference(ForegroundProperty, "WarningText");
                 Apply.Content = next.Command;
@@ -118,6 +124,7 @@ public partial class TransferSheet : UserControl, ISheet
             _ => Words.CheckFile
         };
         Hint.Text = Words.Uncommitted;
+        PrivacyRow.Visibility = Visibility.Collapsed;
         HideRules();
         Apply.Visibility = Visibility.Collapsed;
         plan = null;

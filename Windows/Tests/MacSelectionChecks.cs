@@ -14,7 +14,7 @@ internal static partial class Program
         CheckLegacyFileNames();
         string original = SwiftArchive(temp, "selections.ocarchive", "selection");
         var batch = MacArchive.Read(original);
-        Check(batch.Entries.Length == 8 && batch.Skipped == 3 && batch.Repeated == 0 &&
+        Check(batch.Entries.Length == 8 && batch.Skipped == 3 && batch.PrivateSkipped == 1 && batch.Unsupported == 2 && batch.Repeated == 0 &&
             batch.TextFallbacks == 2 && batch.Groups.All(group => !group.Smart),
             $"Swift selection counts {batch.Entries.Length}/{batch.Skipped}/{batch.TextFallbacks} " +
             string.Join(", ", batch.Entries.Select(e => e.Item.Title + "/" + e.Item.Kind)));
