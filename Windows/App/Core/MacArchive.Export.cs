@@ -19,13 +19,13 @@ internal static partial class MacArchive
         internal int Skipped { get; }
         internal int Hidden { get; }
         internal int Files { get; }
-        internal int Snapshots { get; }
         internal int MatchTexts { get; }
         internal int ImageSets { get; }
         internal string? GroupName { get; }
 
-        internal ExportPlan(ClipGroup[] groups, Clip[] clips, ClipGroup? selected = null)
+        internal ExportPlan(ClipGroup[] groups, Clip[] clips, ClipGroup? selected = null, CancellationToken token = default)
         {
+            token.ThrowIfCancellationRequested();
             if (selected != null && (!selected.CanAdd || !groups.Contains(selected)))
                 throw new InvalidOperationException(Words.ChooseGroup);
             GroupName = selected?.Label;
@@ -33,8 +33,7 @@ internal static partial class MacArchive
             if (items.Length == 0) throw new InvalidOperationException(Words.EmptyExport);
             if (items.Length > PasteNow.MaxItems) throw TooMany();
             Hidden = items.Count(c => c.Hidden);
-            Files = items.Count(c => c.Kind == Kind.Files);
-            Snapshots = items.Sum(c => c.FileImages.Length);
+            Files = items.Count(c => c.Kind == Kind.Files || c.Portable?.Primary == "public.file-url");
             MatchTexts = items.Count(c => c.Portable?.Alternate is { Length: > 0 });
             ImageSets = items.Count(c => c.IsImageGroup);
             if (selected == null || selected.Key == "Pinned") pins = groups.SingleOrDefault(g => g.Key == "Pinned");
@@ -50,14 +49,15 @@ internal static partial class MacArchive
             }
             foreach (var group in groups)
             {
+                token.ThrowIfCancellationRequested();
                 if (group.SystemGroup || selected != null && group != selected ||
                     selected == null && group.Key == HoldingKey) continue;
                 var rule = group.Smart ? EncodeRule(group, sources) : null;
                 if (group.Smart && rule == null) { Skipped++; continue; }
+                if (definitions.Count == PasteNow.MaxLists) throw TooMany();
                 definitions.Add((group, rule));
             }
-            if (definitions.Count > PasteNow.MaxLists ||
-                (selected == null ? items.Sum(c => (long)c.Groups.Length) : items.Length) > 100000) throw TooMany();
+            if ((selected == null ? items.Sum(c => (long)c.Groups.Length) : items.Length) > 100000) throw TooMany();
         }
 
         internal void Save(string destination, bool replace, Func<Clip,Entry> load, CancellationToken token = default)
@@ -65,6 +65,13 @@ internal static partial class MacArchive
             token.ThrowIfCancellationRequested();
             if (!destination.EndsWith(".ocarchive", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException(Words.MacExtension);
+            void CheckDestination()
+            {
+                token.ThrowIfCancellationRequested();
+                if (File.Exists(destination + "-wal") || File.Exists(destination + "-shm") || File.Exists(destination + "-journal"))
+                    throw new InvalidDataException(Words.MacInUse);
+            }
+            CheckDestination();
             Exports.WriteDatabase(destination, replace, path =>
             {
                 using var db = new Database(path);
@@ -90,7 +97,7 @@ internal static partial class MacArchive
                 });
                 using var size = db.Prepare("SELECT page_count*page_size FROM pragma_page_count,pragma_page_size");
                 if (!size.Read() || size.Integer(0) > 512L * 1024 * 1024) throw new InvalidDataException(Words.MacArchiveLimit);
-            }, token.ThrowIfCancellationRequested);
+            }, CheckDestination);
         }
     }
 

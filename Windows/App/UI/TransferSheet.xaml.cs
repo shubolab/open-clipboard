@@ -10,7 +10,7 @@ using OpenClipboard.Core;
 namespace OpenClipboard.UI;
 
 internal sealed class TransferPlan(string summary, string detail, string hint, string command,
-    Func<CancellationToken, Task<string>> commit, TransferRules? rules = null)
+    Func<CancellationToken, Task<string>> commit, TransferRules? rules = null, bool sensitive = false)
 {
     public string Summary { get; } = summary;
     public string Detail { get; } = detail;
@@ -18,6 +18,7 @@ internal sealed class TransferPlan(string summary, string detail, string hint, s
     public string Command { get; } = command;
     public Func<CancellationToken, Task<string>> Commit { get; } = commit;
     internal TransferRules? Rules { get; } = rules;
+    internal bool Sensitive { get; } = sensitive;
 }
 
 internal interface ISheet
@@ -59,6 +60,7 @@ public partial class TransferSheet : UserControl, ISheet
                 Summary.Text = next.Summary;
                 Detail.Text = next.Detail;
                 Hint.Text = next.Hint;
+                if (next.Sensitive) Hint.SetResourceReference(ForegroundProperty, "WarningText");
                 Apply.Content = next.Command;
                 Apply.Visibility = Visibility.Visible;
                 if (next.Rules != null) ShowRuleOption(next.Rules);

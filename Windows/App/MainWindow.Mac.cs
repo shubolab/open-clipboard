@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +13,45 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
+    internal async Task<string?> ExportMac(Window owner, ClipGroup? group = null)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = group == null ? Words.ExportMac : Words.ExportMacGroup,
+            Filter = Words.MacArchiveFilter, DefaultExt = ".ocarchive", AddExtension = true, OverwritePrompt = true,
+            FileName = "Open Clipboard " + (group == null ? "" : "Group ") + DateTime.Now.ToString("yyyy-MM-dd HHmmss") + ".ocarchive"
+        };
+        var result = await Transfer(owner, dialog, "Save", (path, token) => PrepareMacExport(path, group, token));
+        if (result != null && owner == this && !exiting) Notice(result);
+        return result;
+    }
+
+    internal async Task<TransferPlan> PrepareMacExport(string path, ClipGroup? group, CancellationToken token)
+    {
+        if (!path.EndsWith(".ocarchive", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException(Words.MacExtension);
+        bool replace = File.Exists(path);
+        var snapshot = items;
+        var definitions = groups;
+        int unavailable = history.Unavailable;
+        var plan = await Task.Run(() => new MacArchive.ExportPlan(definitions, snapshot, group, token), token);
+        var lines = new List<string>();
+        if (unavailable != 0) lines.Add(string.Format(Words.ExcludedFromExport, unavailable));
+        lines.Add(plan.GroupName is string name ? string.Format(Words.GroupScope, name) :
+            unavailable == 0 ? Words.AllHistoryScope : Words.ReadableHistory);
+        lines.Add(string.Format(Words.ExportGroupCounts, plan.Groups, plan.Hidden));
+        if (plan.Files != 0) lines.Add(string.Format(Words.MacFileCount, plan.Files));
+        if (plan.ImageSets != 0) lines.Add(string.Format(Words.MacImageSets, plan.ImageSets));
+        if (plan.Skipped != 0) lines.Add(string.Format(Words.SmartGroupsSkipped, plan.Skipped));
+        if (plan.MatchTexts != 0) lines.Add(string.Format(Words.MatchTexts, plan.MatchTexts));
+        return new TransferPlan(string.Format(Words.ExportSummary, plan.Count), string.Join("\n", lines),
+            Words.MacPlainWarning, Words.ExportMacPlain, async cancel =>
+            {
+                await Task.Run(() => plan.Save(path, replace, ExportAttachment, cancel), cancel);
+                return string.Format(Words.ExportedCount, plan.Count);
+            }, sensitive: true);
+    }
+
     internal async Task<string?> ImportMac(Window owner)
     {
         var dialog = new OpenFileDialog

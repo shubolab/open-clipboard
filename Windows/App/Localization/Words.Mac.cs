@@ -3,6 +3,25 @@ namespace OpenClipboard;
 public static partial class Words
 {
     public static string MacExtension => IsChinese ? "请使用 .ocarchive 文件扩展名。" : "Use the .ocarchive extension.";
+    public static string MacInUse => IsChinese
+        ? "目标归档旁存在数据库日志，请使用新的文件名。"
+        : "A database journal exists next to this archive. Choose a new file name.";
+    public static string ExportMac => IsChinese ? "导出给 Mac" : "Export for Mac";
+    public static string ExportMacMenu => ExportMac + "…";
+    public static string ExportMacHistory => IsChinese ? "导出全部给 Mac…" : "Export all for Mac…";
+    public static string ExportMacGroup => IsChinese ? "导出此分组给 Mac" : "Export group for Mac";
+    public static string ExportMacGroupMenu => ExportMacGroup + "…";
+    public static string ExportMacNamed => IsChinese ? "导出「{0}」给 Mac…" : "Export “{0}” for Mac…";
+    public static string ExportMacPlain => IsChinese ? "导出明文归档" : "Export unencrypted";
+    public static string MacFileCount => IsChinese
+        ? "文件记录 {0:N0} 条，仅导出路径文字。不会附带文件或图片快照。"
+        : "File clips ({0:N0}) include paths as text. Files and image snapshots are excluded.";
+    public static string MacImageSets => IsChinese
+        ? "{0:N0} 组图片将按原顺序整组保留。"
+        : "Image sets kept together in order · {0:N0}";
+    public static string MacPlainWarning => IsChinese
+        ? "归档未加密，拿到文件的人可读取内容、路径和来源。请妥善保管。设置、排除规则和统计不会导出。"
+        : "Anyone with the unencrypted archive can read its contents, paths and sources. Keep it private. Settings, exclusions and usage counts stay local.";
     public static string ImportMac => IsChinese ? "从 Mac 导入" : "Import from Mac";
     public static string ImportMacMenu => ImportMac + "…";
     public static string MacArchiveFilter => IsChinese
@@ -10,8 +29,8 @@ public static partial class Words
         : "Open Clipboard Mac archive (*.ocarchive)|*.ocarchive";
     public static string MacGroup => IsChinese ? "从 Mac 导入的条目" : "Imported from Mac";
     public static string MacHelp => IsChinese
-        ? "直接读取 Mac 版导出的 .ocarchive。导入前可核对记录和分组数量。"
-        : "Open a .ocarchive exported on Mac. Review clip and group counts before importing.";
+        ? "用 .ocarchive 与 Mac 版互相迁移记录和分组，保留图片组。归档未加密，可在数据库中只导出一个分组。"
+        : "Transfer clips, groups and image sets using an unencrypted .ocarchive. Export individual groups in the database.";
     public static string MacStatus => IsChinese
         ? "置顶 {0:N0} 条，已在历史中隐藏 {1:N0} 条。"
         : "Pinned {0:N0} · Hidden from history {1:N0}";

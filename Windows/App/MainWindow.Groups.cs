@@ -293,6 +293,7 @@ public partial class MainWindow
                 });
             Command(menu, Words.NewTextHere, () => { ChangeFilter(group.Key); EditText(null); });
             Command(menu, Words.ImportLinesHere, async () => await ImportText(this, group));
+            Command(menu, Words.ExportMacGroupMenu, async () => await ExportMac(this, group));
             Command(menu, Words.ExportGroupPortable, async () => await ExportPortable(this, group));
         }
         var plan = visibleGroups;

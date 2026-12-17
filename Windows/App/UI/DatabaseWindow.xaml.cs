@@ -297,6 +297,12 @@ public partial class DatabaseWindow : Window
         var menu = Menu(Export);
         Option(menu, Words.ExportBackupMenu, async () => { if (await panel.ExportArchive(this) is string result) Notice(result); });
         menu.Items.Add(new Separator());
+        Option(menu, Words.ExportMacHistory, async () =>
+            { if (await panel.ExportMac(this) is string result) Notice(result); }, ".ocarchive");
+        if (groups.FirstOrDefault(g => g.Key == scope && g.CanAdd) is ClipGroup selected)
+            Option(menu, string.Format(Words.ExportMacNamed, selected.Label), async () =>
+                { if (await panel.ExportMac(this, selected) is string result) Notice(result); }, ".ocarchive");
+        menu.Items.Add(new Separator());
         Option(menu, Words.ExportHistoryMenu, async () =>
             { if (await panel.ExportPortable(this) is string result) Notice(result); }, "JSON");
         if (groups.FirstOrDefault(g => g.Key == scope && g.CanAdd) is ClipGroup group)

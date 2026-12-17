@@ -31,19 +31,26 @@ internal static partial class Program
         history.Add(Entry.FromPdf(SamplePdf(), "reader", PdfData.Apple));
         history.Add(ImageGroup.Create([Pixels(),Pixels()], "camera"));
         history.SaveGroup(new ClipGroup("本地排除", [new SmartRule(RuleField.Excludes, "PRIVATE-RULE")]));
+        history.SaveGroup(new ClipGroup("空后缀分段", [new SmartRule(RuleField.Extension, "a..b,tar.gz")]));
+        history.SaveGroup(new ClipGroup("隐藏控制符", [new SmartRule(RuleField.Extension, "p\u200bdf")]));
         history.SaveGroup(new ClipGroup("日期选择", [
             new SmartRule(RuleField.Date, "本周"), new SmartRule(RuleField.Date, "2023-11-15"),
             new SmartRule(RuleField.PortableDate, "2023-11-15"), new SmartRule(RuleField.Body, "潮\"🌿"),
             new SmartRule(RuleField.FileSuffix, "docx")], true));
         history.SaveGroup(new ClipGroup("尾部查找", [new SmartRule(RuleField.HistorySearch, "TailNeedle")]));
         var plan = new MacArchive.ExportPlan(history.Groups, history.Items);
-        Check(plan.Count == 12 && plan.Skipped == 1 && plan.Hidden == 1 && plan.ImageSets == 1 && plan.Files == 1,
+        Check(plan.Count == 12 && plan.Skipped == 3 && plan.Hidden == 1 && plan.ImageSets == 1 && plan.Files == 2,
             "separate fallback, hidden and group counts");
         Check(!File.Exists(path), "planning creates no plaintext file");
         RejectMac<OperationCanceledException>(() => plan.Save(path, false, history.GetFull, new(true)), "cancel before write");
         RejectMac<InvalidDataException>(() => plan.Save(path + ".ocwin", false, history.GetFull), "never use a local backup suffix");
         var existing = Encoding.UTF8.GetBytes("PREVIOUS");
         File.WriteAllBytes(path, existing);
+        File.WriteAllText(path + "-journal", "LIVE");
+        RejectMac<InvalidDataException>(() => plan.Save(path, true, history.GetFull), "never replace an open database");
+        Check(File.ReadAllBytes(path).SequenceEqual(existing) && File.ReadAllText(path + "-journal") == "LIVE",
+            "preserve neighboring files");
+        File.Delete(path + "-journal");
         RejectMac<IOException>(() => plan.Save(path, false, history.GetFull), "late destination collision");
         RejectMac<InvalidOperationException>(() => plan.Save(path, true, _ => throw new InvalidOperationException()), "attachment changed");
         using var cancel = new CancellationTokenSource();
@@ -84,7 +91,8 @@ internal static partial class Program
             back.Groups.Single(g => g.Name == "雾桥资料").Order.Length == 3, "manual positions and flags");
         Check(back.Entries.Any(e => e.Item.ImageCount == 2 && e.PictureBytes(1).Length > 0) &&
             back.Entries.Any(e => e.Pdf?.SequenceEqual(SamplePdf()) == true), "image groups and PDF");
-        Check(back.Groups.All(g => g.Name != "本地排除") && back.Groups.Single(g => g.Name == "日期选择").Rules.Length == 5,
+        Check(back.Groups.All(g => g.Name is not ("本地排除" or "空后缀分段" or "隐藏控制符")) &&
+            back.Groups.Single(g => g.Name == "日期选择").Rules.Length == 5,
             "only complete rules, preserving nested dates, quotes and emoji");
         Check(back.Entries.Single(e => e.Item.Text.EndsWith("只保留文字.txt")).Item.Kind == Kind.Text,
             "never construct a file drop across platforms");

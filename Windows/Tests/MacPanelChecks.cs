@@ -83,8 +83,51 @@ internal static partial class Program
         WaitFor(() => groupEditor.Status.Text != Words.Filtering, "recount multi-kind choice");
         Check(groupEditor.Commit.IsEnabled && editor.Rule.Value == "文本,图片", "checked items form one OR clause");
         panel.ShowHistory();
+        CheckMacExportPanel(path, panel, store, screenshots, suffix);
         panel.Hide();
         panel.Disconnect();
         panel.Close();
+    }
+
+    private static void CheckMacExportPanel(string path, MainWindow panel, History store, bool screenshots, string suffix)
+    {
+        var output = Path.Combine(path, "Open Clipboard · Windows.ocarchive");
+        panel.Width = 436;
+        panel.Height = 656;
+        panel.Search.Text = "旧编码";
+        WaitFor(() => panel.List.Items.Count == 1, "export scope is independent of current search");
+        TransferSheet Export(ClipGroup? selected) => new(selected == null ? Words.ExportMac : Words.ExportMacGroup,
+            output, "Save", t => panel.PrepareMacExport(output, selected, t));
+        var sheet = Export(null);
+        var run = panel.RunTransfer(panel, sheet.Heading.Text, () => sheet);
+        WaitFor(() => sheet.Apply.IsVisible, "review Mac archive output");
+        Check(sheet.Summary.Text == string.Format(Words.ExportSummary, 9) && sheet.Hint.Text == Words.MacPlainWarning &&
+            sheet.Detail.Text.Contains(Words.AllHistoryScope) && (string)sheet.Apply.Content == Words.ExportMacPlain &&
+            sheet.Apply.TranslatePoint(new Point(), panel).X + sheet.Apply.ActualWidth < panel.ActualWidth &&
+            !File.Exists(output), "plaintext and scope warning before touching disk");
+        RenderExample(panel, "mac-export" + suffix, screenshots);
+        KeyDown(panel, Key.Escape);
+        WaitFor(() => run.IsCompleted && run.Result == null, "cancel Mac export review");
+        Check(!File.Exists(output), "no staging on cancelled preview");
+        var selected = store.Groups.Single(g => g.Name == "雾桥资料");
+        panel.Width = 360;
+        panel.Height = 484;
+        Theme.Apply("Dark");
+        sheet = Export(selected);
+        run = panel.RunTransfer(panel, sheet.Heading.Text, () => sheet);
+        WaitFor(() => sheet.Apply.IsVisible && sheet.Apply.IsEnabled, "review group output");
+        panel.UpdateLayout();
+        Check(sheet.Summary.Text == string.Format(Words.ExportSummary, 3) &&
+            sheet.Detail.Text.Contains(string.Format(Words.GroupScope, selected.Label)) &&
+            sheet.Apply.TranslatePoint(new Point(), panel).X + sheet.Apply.ActualWidth < panel.ActualWidth &&
+            sheet.Cancel.TranslatePoint(new Point(), panel).X >= 0, "show the chosen list and both actions at compact size");
+        RenderExample(panel, "mac-export-group" + suffix, screenshots);
+        sheet.Apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitFor(() => run.IsCompleted || (string)sheet.Cancel.Content == Words.Close, "export from real worker");
+        Check(run.IsCompleted && run.Result == string.Format(Words.ExportedCount, 3), "export committed " + sheet.Detail.Text);
+        var migrated = MacArchive.Read(output);
+        Check(migrated.Entries.Length == 3 && migrated.Groups.Any(g => g.Name == selected.Name) &&
+            migrated.Entries.All(e => e.Item.Text != "旧编码"), "individual group scope unaffected by search");
+        Theme.Apply("Light");
     }
 }

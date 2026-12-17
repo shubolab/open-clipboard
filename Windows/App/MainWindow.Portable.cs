@@ -151,6 +151,6 @@ public partial class MainWindow
                 batch.BytesWithRules is { } bytes ? Title(bytes) : null);
         return new TransferPlan(Title(batch.Bytes), string.Join("\n", lines),
             Words.PlainJsonWarning,
-            Words.ExportPlainJson, cancel => Save(cancel, false), option);
+            Words.ExportPlainJson, cancel => Save(cancel, false), option, sensitive: true);
     }
 }

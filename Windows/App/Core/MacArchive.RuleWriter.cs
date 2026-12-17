@@ -47,9 +47,11 @@ internal static partial class MacArchive
                 case RuleField.Extension:
                     var suffixes = value.Split([',','，',';','；','\n'], StringSplitOptions.RemoveEmptyEntries)
                         .Select(s => s.Trim().TrimStart('*', '.')).Distinct().ToArray();
-                    if (suffixes.Length is < 1 or > 64 || suffixes.Any(s => s.Length == 0 ||
-                        Encoding.UTF8.GetByteCount(s) > 1024 || s.Any(c => char.IsControl(c) || char.IsWhiteSpace(c) ||
-                        "/\\*?".Contains(c)))) return null;
+                    if (suffixes.Length is < 1 or > 64 || suffixes.Any(s => s.Split('.').Any(part => part.Length == 0) ||
+                        Encoding.UTF8.GetByteCount(s) > 1024 ||
+                        Encoding.UTF8.GetByteCount(s.ToLowerInvariant().Normalize()) > 1024 ||
+                        s.Any(c => char.IsControl(c) || char.IsWhiteSpace(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format ||
+                            "/\\*?".Contains(c)))) return null;
                     conditions.Add(Tagged("fileExtensions", ArrayOf(suffixes)));
                     break;
                 case RuleField.PastDays:
