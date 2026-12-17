@@ -34,6 +34,12 @@ internal static partial class Program
                 Console.WriteLine($"PASS capture commands ({checks} assertions)");
                 return 0;
             }
+            if (args.Contains("--recovery") && !args.Contains("--panel"))
+            {
+                CheckRecovery(Path.Combine(temp, "recovery"));
+                Console.WriteLine($"PASS history recovery ({checks} assertions)");
+                return 0;
+            }
             if (args.Contains("--long") && !args.Contains("--panel"))
             {
                 CheckLongCaptures(Path.Combine(temp, "long"));
@@ -204,6 +210,7 @@ internal static partial class Program
             CheckPortableRules(Path.Combine(temp, "portable-rules"));
             CheckDatabaseSearch();
             CheckStorage(Path.Combine(temp, "storage"));
+            CheckRecovery(Path.Combine(temp, "recovery"));
             CheckShare(Path.Combine(temp, "share"));
             CheckOutputs();
             CheckBookmarks(Path.Combine(temp, "bookmarks"));

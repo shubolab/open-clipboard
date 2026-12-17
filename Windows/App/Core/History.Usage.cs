@@ -97,11 +97,13 @@ internal sealed partial class History
             // Do not reset the autoincrement sequence. A stale row ID from a
             // previous view must never be reassigned to newly captured data.
             db.Execute("DELETE FROM history");
+            db.Execute("DELETE FROM file_images");
             db.Execute("DELETE FROM annotations");
             db.Execute("DELETE FROM library");
             db.Execute("DELETE FROM totals");
         });
         items = [];
+        Unavailable = 0;
         Groups = defaults;
         Usage = new Usage();
     }

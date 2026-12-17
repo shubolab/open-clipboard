@@ -50,18 +50,28 @@ internal sealed partial class History
         Groups = groups;
     }
 
-    private void ReadAnnotations()
+    private void ReadAnnotations(HashSet<long> unavailable)
     {
         var indices = items.Select((c, i) => (c.Id, Index: i)).ToDictionary(v => v.Id, v => v.Index);
         using var query = db.Prepare("SELECT id, data FROM annotations");
         while (query.Read())
         {
             if (!indices.TryGetValue(query.Number(0), out int index)) continue;
-            var note = Decode<Annotation>(query.Bytes(1));
-            items[index] = items[index].With(title: note.Title, groups: ActiveGroups(note.Groups), hidden: note.Hidden,
-                suggestedFormats: FormatHints.Validate(note.SuggestedFormats ?? []),
-                linkIndex: note.LinkIndex != null && items[index].HasFormatting ? Bookmark.Validated(note.LinkIndex) : null,
-                linkConflict: note.LinkConflict, portable: note.Portable?.Validate());
+            try
+            {
+                var note = Decode<Annotation>(query.Bytes(1));
+                if (note?.Groups == null || note.Title == null || note.Groups.Any(string.IsNullOrEmpty))
+                    throw new InvalidDataException();
+                var groups = ActiveGroups(note.Groups);
+                // A malformed or orphaned membership must never reveal a
+                // previously hidden clip in All or make it eligible for pruning.
+                if (note.Hidden && groups.Length == 0) throw new InvalidDataException();
+                items[index] = items[index].With(title: note.Title, groups: groups, hidden: note.Hidden,
+                    suggestedFormats: FormatHints.Validate(note.SuggestedFormats ?? []),
+                    linkIndex: note.LinkIndex != null && items[index].HasFormatting ? Bookmark.Validated(note.LinkIndex) : null,
+                    linkConflict: note.LinkConflict, portable: note.Portable?.Validate());
+            }
+            catch (Exception error) when (UnreadableRow(error)) { unavailable.Add(items[index].Id); }
         }
     }
 
@@ -126,9 +136,13 @@ internal sealed partial class History
         {
             // Pin state is a column. Never read or rewrite the underlying
             // payloads, annotations or attachments when removing this tab.
-            db.Execute("UPDATE history SET pinned=0 WHERE pinned=1");
+            using var update = db.Prepare("UPDATE history SET pinned=? WHERE id=?");
             for (int i = 0; i < list.Count; ++i)
-                if (list[i].Pinned) list[i] = list[i].With(pinned: false);
+                if (list[i].Pinned)
+                {
+                    update.ExecutePair(0, list[i].Id);
+                    list[i] = list[i].With(pinned: false);
+                }
         });
     }
 

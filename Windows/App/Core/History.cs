@@ -55,21 +55,18 @@ internal sealed partial class History : IDisposable
             PrepareGroups();
             PrepareLayout();
             PrepareUsage(demo ? null : path);
+            bool hasPreferences;
             using (var query = db.Prepare("SELECT data FROM preferences WHERE id=1"))
             {
-                if (query.Read())
+                hasPreferences = query.Read();
+                if (hasPreferences)
                 {
                     using var stream = new MemoryStream(Unprotect(query.Bytes(0)));
                     Settings = (Preferences)new DataContractJsonSerializer(typeof(Preferences)).ReadObject(stream);
                     Settings.Validate();
                 }
             }
-            using (var rows = db.Prepare("SELECT id, copied, pinned, info FROM history ORDER BY copied DESC, id DESC"))
-                while (rows.Read())
-                    items.Add(Clip.Deserialize(Unprotect(rows.Bytes(3)), rows.Number(0), rows.Number(1), rows.Number(2) != 0)
-                        .WithColors(Settings.HexMode));
-            ReadAnnotations();
-            PrepareFileImages();
+            ReadLibrary(hasPreferences);
             // An older client can create pins while the navigation tab is absent.
             if (Groups.Any(g => g.Removed) && items.Any(c => c.Pinned)) SaveGroups(Groups);
             // No silent time-based deletion on upgrades, including pre-settings builds.

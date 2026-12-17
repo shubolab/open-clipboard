@@ -12,7 +12,7 @@ internal sealed partial class History
 {
     internal const long SnapshotBudget = 64L * 1024 * 1024;
 
-    private void PrepareFileImages()
+    private void PrepareFileImages(HashSet<long> unavailable)
     {
         db.Execute("CREATE TABLE IF NOT EXISTS file_images (id INTEGER NOT NULL, slot INTEGER NOT NULL," +
             " size INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(id,slot))");
@@ -22,23 +22,32 @@ internal sealed partial class History
             " DELETE FROM file_images WHERE id=OLD.id; END");
         using var rows = db.Prepare("SELECT id, slot, size FROM file_images ORDER BY id, slot");
         var index = new Dictionary<long, List<FileSlot>>();
-        long total = 0;
+        var known = new HashSet<long>(items.Select(c => c.Id));
         while (rows.Read())
         {
             long id = rows.Number(0), slot = rows.Number(1), size = rows.Number(2);
-            total += size;
-            if (slot is < 0 or >= Clip.MaxFiles || size is <= 0 or > FileSnapshot.MaxImage || total > SnapshotBudget)
-                throw FileSnapshot.Invalid();
+            if (unavailable.Contains(id) || !known.Contains(id)) continue;
+            if (slot is < 0 or >= Clip.MaxFiles || size is <= 0 or > FileSnapshot.MaxImage)
+            {
+                unavailable.Add(id);
+                continue;
+            }
             if (!index.TryGetValue(id, out var files)) index.Add(id, files = []);
             files.Add(new FileSlot((int)slot, (int)size));
         }
         if (index.Count == 0) return;
+        long total = 0;
         for (int n = 0; n < items.Count; ++n)
         {
             var clip = items[n];
-            if (!index.TryGetValue(clip.Id, out var slots)) continue;
-            if (slots[slots.Count - 1].Index >= clip.FileCount || slots.Sum(slot => slot.Size) > FileSnapshot.MaxBatch)
-                throw FileSnapshot.Invalid();
+            if (unavailable.Contains(clip.Id) || !index.TryGetValue(clip.Id, out var slots)) continue;
+            long bytes = slots.Sum(slot => (long)slot.Size);
+            if (slots[slots.Count - 1].Index >= clip.FileCount || bytes > FileSnapshot.MaxBatch || total + bytes > SnapshotBudget)
+            {
+                unavailable.Add(clip.Id);
+                continue;
+            }
+            total += bytes;
             items[n] = clip.WithImages(slots.ToArray());
         }
     }
