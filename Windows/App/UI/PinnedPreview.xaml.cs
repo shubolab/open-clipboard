@@ -42,15 +42,15 @@ public partial class PinnedPreview : Window
         if (row.Clip.Kind == Kind.Image) Loaded += LoadPicture;
     }
 
-    private DetailPage PreviewPage(DetailPage? from = null)
+    private DetailPage PreviewPage(DetailPage? from = null, int? textOffset = null)
     {
-        var page = new DetailPage(row, false, from == null ? null : new DetailPage.ReadingPosition(from));
+        var page = new DetailPage(row, false, from == null ? null : new DetailPage.ReadingPosition(from), textOffset: textOffset);
         page.BindContent(panel, row);
         if (row.Clip.Kind == Kind.Image) page.EditRequested += () => panel.EditImage(row, this, page.ImageIndex);
         else if (row.Clip.Editable) page.EditRequested += () => panel.EditText(row, this);
         else page.Edit.Visibility = Visibility.Collapsed;
-        page.TakeRequested += (plain, _) => Copy(plain);
-        page.ConvertRequested += format => Copy(true, format);
+        page.TakeRequested += (plain, _) => { if (page == Detail) Copy(plain); };
+        page.ConvertRequested += format => { if (page == Detail) Copy(true, format); };
         page.ExportRequested += () => panel.ExportItem(row, this);
         page.ShareRequested += () => panel.ShareItems(this, [row.Clip], () => !closed && page == Detail);
         page.OpenRequested += (value, action) => _ = panel.OpenTarget(row, value, action, this, page);
@@ -83,6 +83,15 @@ public partial class PinnedPreview : Window
         if (closed) return;
         if (item == null) { Close(); return; }
         bool changed = item.Digest != row.Clip.Digest;
+        if (changed && row.Clip.LongText && item.Kind == Kind.Text && !item.HasFormatting)
+        {
+            int caret = Detail.TextPosition.Start;
+            copying?.Cancel();
+            Detail.ReleasePreview();
+            row = new Row(item, row.Terms, DateTime.Now);
+            Host.Content = Detail = PreviewPage(textOffset: caret);
+            return;
+        }
         if (changed && (item.Kind != Kind.Image || row.Clip.Kind != Kind.Image)) { Close(); return; }
         if (item == row.Clip) return;
         bool reclassified = item.Kind != row.Clip.Kind || item.IsImageGroup != row.Clip.IsImageGroup;

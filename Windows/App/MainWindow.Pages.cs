@@ -164,12 +164,13 @@ public partial class MainWindow
         RefreshLogin();
     }
 
-    internal async void Detail(Row? row, bool edit, DetailPage.ReadingPosition? readingPosition = null, int imageIndex = 0)
+    internal async void Detail(Row? row, bool edit, DetailPage.ReadingPosition? readingPosition = null,
+        int imageIndex = 0, int? textOffset = null)
     {
         if (edit && row?.Clip.Kind == Kind.Image) { EditImage(row); return; }
         if (edit && row != null) { EditText(row); return; }
         var destination = ActiveGroup;
-        var detail = new DetailPage(row, edit, readingPosition, imageIndex);
+        var detail = new DetailPage(row, edit, readingPosition, imageIndex, textOffset);
         if (row != null && !edit)
         {
             BindDetach(detail);

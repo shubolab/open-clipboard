@@ -73,7 +73,7 @@ public partial class MainWindow
         catch (Exception error) { if (!exiting) ReportExport(origin, FailureMessage(error)); }
     }
 
-    internal async Task SaveDraft(Clip? source, InlineDocument value, string? group)
+    internal async Task SaveDraft(Clip? source, InlineDocument value, string? group, int? caret = null)
     {
         var saved = await ModifyLibrary(store =>
         {
@@ -88,7 +88,7 @@ public partial class MainWindow
         // the editor should be visible on the next invocation, just like a copy.
         if (source == null) ++revision;
         if (Page.Content is DetailPage { Editing: false } preview && preview.ItemId == saved.Id)
-            Detail(new Row(saved, Results.Terms(Search.Text), DateTime.Now), false);
+            Detail(new Row(saved, Results.Terms(Search.Text), DateTime.Now), false, textOffset: caret);
         if (IsVisible)
         {
             if (Page.Content == null && source == null && Search.Text.Length == 0 && (group == null || group == ActiveGroup.Key))

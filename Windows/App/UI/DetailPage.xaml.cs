@@ -138,7 +138,7 @@ public partial class DetailPage : UserControl
         }
     }
 
-    internal DetailPage(Row? row, bool editing, ReadingPosition? from = null, int imageIndex = 0)
+    internal DetailPage(Row? row, bool editing, ReadingPosition? from = null, int imageIndex = 0, int? textOffset = null)
     {
         InitializeComponent();
         ItemId = row?.Clip.Id;
@@ -193,6 +193,12 @@ public partial class DetailPage : UserControl
         (int start, int length) = resume ? from!.Selection : (0, 0);
         double offset = resume ? from!.Offset : 0;
         bool automatic = resume && from!.Automatic;
+        // The old digest no longer matches after an edit. Use only a bounded
+        // caret, never a range selected against another revision of the text.
+        int caret = !resume && !editing && row?.Clip.Kind == Kind.Text && !row.Clip.HasFormatting &&
+            textOffset is int at ? Math.Min(Math.Max(0, at), fullText.Length) : -1;
+        if (caret > 0 && caret < fullText.Length && (char.IsLowSurrogate(fullText[caret]) ||
+            fullText[caret - 1] == '\r' && fullText[caret] == '\n')) --caret;
         if (resume)
         {
             useStyle = from!.Styled;
@@ -202,7 +208,7 @@ public partial class DetailPage : UserControl
             Display(page, sections.Start(page) + start + length);
             Matches.Visibility = from.Matches;
         }
-        else Display(targets?.Best ?? 0);
+        else Display(caret >= 0 ? sections.SectionAt(caret) : targets?.Best ?? 0);
         // Assigning a document moves the inactive rich view's caret. It must
         // not turn a pending automatic search hit into a manual selection.
         Body.SelectionChanged += (_, _) => { if (!FormattedView) autoSelected = false; };
@@ -279,6 +285,11 @@ public partial class DetailPage : UserControl
                 Body.Select(start, length);
                 autoSelected = automatic;
                 Body.ScrollToVerticalOffset(offset);
+            }
+            else if (caret >= 0)
+            {
+                Body.CaretIndex = caret - sections.Start(current);
+                ScrollToText(Body.CaretIndex);
             }
             else Jump(false);
             MarkMatches();
@@ -380,6 +391,11 @@ public partial class DetailPage : UserControl
         autoSelected = true;
         MarkMatches();
         if (FormattedView) { RevealSelection(); return; }
+        ScrollToText(local);
+    }
+
+    private void ScrollToText(int local)
+    {
         Body.UpdateLayout();
         int line = Body.GetLineIndexFromCharacterIndex(local);
         if (line >= 0) Body.ScrollToLine(Math.Max(0, line - 2));

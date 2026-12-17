@@ -239,7 +239,8 @@ public partial class TextEditorWindow : Window
             Saving = true;
             Workspace.IsEnabled = false;
             Status.Text = Words.Saving;
-            await panel.SaveDraft(copy ? null : source, draft, copy ? null : destination);
+            int? caret = !copy && book != null ? book.Start + Layout.Selection(Editor).Start : null;
+            await panel.SaveDraft(copy ? null : source, draft, copy ? null : destination, caret);
             saved = true;
             return true;
         }

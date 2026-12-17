@@ -361,7 +361,9 @@ public partial class DatabaseWindow
             return;
         }
         int page = PreviewContent.Content is DetailPage previous && previous.ItemId == current.Id ? previous.ImageIndex : 0;
-        var detail = new DetailPage(current.Row, false, imageIndex: page);
+        int? caret = PreviewContent.Content is DetailPage last && last.ItemId == current.Id &&
+            last.DisplayedRow?.Clip.LongText == true ? last.TextPosition.Start : null;
+        var detail = new DetailPage(current.Row, false, imageIndex: page, textOffset: caret);
         bool Current() => PreviewContent.Content == detail && Selected is { } actual &&
             actual.Id == current.Id && actual.Clip.Digest == current.Clip.Digest;
         detail.BindContent(panel, current.Row);

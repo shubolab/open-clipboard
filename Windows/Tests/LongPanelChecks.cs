@@ -52,6 +52,13 @@ internal static partial class Program
         WaitFor(() => page.Body.SelectedText == "出发前" && !page.FirstPage.IsEnabled, "new local search wins");
         page.FindBox.Text = "北岸";
         WaitFor(() => page.Body.SelectedText == "北岸" && !page.LastPage.IsEnabled, "search across all segments");
+        var pinned = host.GetPreview(row, page);
+        pinned.Left = pinned.Top = -24000;
+        pinned.ShowActivated = pinned.ShowInTaskbar = false;
+        pinned.Show();
+        Pump();
+        var oldPage = pinned.Detail;
+        Check(!oldPage.LastPage.IsEnabled, "pin current section before editing");
         host.EditText(row);
         Pump();
         var editor = Application.Current.Windows.OfType<TextEditorWindow>().Single(w => w.ItemId == row.Clip.Id);
@@ -106,13 +113,25 @@ internal static partial class Program
             "section controls on narrow window");
         Snap("long-editor-dark");
         Theme.Apply("Light");
+        editor.Query.Text = "东岸";
+        Check(editor.Editor.Selection.Text == "东岸", "select new last-page text before saving");
+        var offset = editor.Layout.Selection(editor.Editor);
+        Check(offset.Length == 2 && offset.Start > 0, "end match is an editor selection");
         var save = editor.Save();
         WaitFor(() => save.IsCompleted && !editor.IsVisible, "commit long document");
         var changed = history.Get(row.Clip.Id).Item;
         string final = text.Replace("北岸", "东岸").Replace("出发前", "旅行前").Replace("旧码头", "新码头");
         Check(changed.Text == final && changed.LongText && history.Items.Length == 1, "save once preserving untouched line endings");
-        page.Body.Select(2, 3);
-        Check(page.HasManualSelection, "manually selected part stays independent of whole record");
+        var updated = (DetailPage)host.Page.Content;
+        WaitFor(() => updated.IsLoaded && pinned.Detail.IsLoaded, "all readers loaded the updated document");
+        Check(updated.TextPosition == (final.IndexOf("东岸", StringComparison.Ordinal), 0) && !updated.LastPage.IsEnabled &&
+            !updated.HasManualSelection, "main reader shows saved caret on last section, without stale selection");
+        Check(pinned.IsVisible && pinned.Detail != oldPage && !pinned.Detail.LastPage.IsEnabled &&
+            pinned.Detail.Body.Text.Contains("东岸") && pinned.Detail.TextPosition.Length == 0,
+            "pinned long reader reloads content at its own current position");
+        pinned.Close();
+        updated.Body.Select(2, 3);
+        Check(updated.HasManualSelection, "manually selected part stays independent of whole record");
         host.ShowHistory();
         host.Hide();
         host.Disconnect();
