@@ -45,7 +45,9 @@ internal static class Results
                     word = term;
                 }
             }
-            origin = previous ? text.Length - 1 : 0;
+            int edge = previous ? text.Length - 1 : 0;
+            if (origin == edge) break;
+            origin = edge;
         }
         return (best, best < 0 ? 0 : SmartRule.MatchedLength(text, best, word));
     }

@@ -344,13 +344,20 @@ public partial class DetailPage : UserControl
     private void Previous(object sender, RoutedEventArgs e) => Jump(true);
     private void Next(object sender, RoutedEventArgs e) => Jump(false);
 
-    internal void Jump(bool previous)
+    internal async void Jump(bool previous)
     {
         if (FindBar.IsVisible) { FindLocal(previous, false); return; }
         if (terms.Length == 0) return;
         if (!ActiveText.IsVisible) return;
         int start = SearchOrigin(previous);
-        ShowHit(Results.Match(fullText, terms, start, previous));
+        if (fullText.Length <= Core.Clip.MaxText) { ShowHit(Results.Match(fullText, terms, start, previous)); return; }
+        // A folded search over millions of code units can take longer than
+        // the next keypress. The user's new page, selection or query wins.
+        int version = ++findVersion;
+        var before = PreviewSelection;
+        var match = await Task.Run(() => Results.Match(fullText, terms, start, previous));
+        if (version == findVersion && IsLoaded && ActiveText.IsVisible && !FindBar.IsVisible &&
+            PreviewSelection == before) ShowHit(match);
     }
 
     private void ShowHit((int Start, int Length) match)
@@ -372,6 +379,7 @@ public partial class DetailPage : UserControl
 
     private void Display(int page, int through = 0)
     {
+        ++findVersion;
         ++targetVersion;
         current = Math.Max(0, Math.Min(page, sections.Count - 1));
         FirstPage.IsEnabled = PrevPage.IsEnabled = current > 0;

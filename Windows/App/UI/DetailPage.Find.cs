@@ -129,10 +129,11 @@ public partial class DetailPage
         (int Start, int Length) match;
         if (text.Length > TextSections.Size * 2)
         {
+            var before = PreviewSelection;
             if (restart) await Task.Delay(70);
             if (version != findVersion || !FindBar.IsVisible) return;
             match = await Task.Run(Find);
-            if (version != findVersion || !FindBar.IsVisible) return;
+            if (version != findVersion || !FindBar.IsVisible || PreviewSelection != before) return;
         }
         else match = Find();
         FindStatus.Text = match.Start < 0 ? Words.NoMatch : "";

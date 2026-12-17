@@ -43,6 +43,11 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--long"))
+        {
+            CheckLongPanel(worker, screenshots);
+            return;
+        }
         if (options.Contains("--word"))
         {
             CheckWordPaste(worker);
@@ -655,6 +660,7 @@ internal static partial class Program
         CheckSearchCaptions(worker, screenshots);
         CheckBulkGroups(worker, screenshots);
         CheckMany(history, worker);
+        CheckLongPanel(worker, screenshots);
         CheckInlinePanel(worker, screenshots);
         CheckImageGroupPanel(Path.Combine(path, "多页图片"), worker, screenshots);
         CheckImageSetPanel(Path.Combine(path, "图片组"), screenshots);
