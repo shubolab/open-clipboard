@@ -9,11 +9,11 @@ defer { try? FileManager.default.removeItem(at: temp) }
 let store = try HistoryStore(url: temp.appendingPathComponent("test.sqlite"))
 let archive = URL(fileURLWithPath: CommandLine.arguments[1])
 if CommandLine.arguments.dropFirst(2).first == "--check" {
-    let summary = try store.importArchive(from: archive)
+    try store.importArchive(from: archive)
     let rows = try store.entries(limit: 10000)
     let visible = try store.entries(limit: 10000, excludingHiddenFromHistory: true)
     let pins = try store.entries(pinnedOnly: true)
-    print("Added \(summary.addedCount), merged \(summary.mergedCount), visible \(visible.count)")
+    print("Total", rows.count, "visible", visible.count)
     print("Pins", try store.pinnedSortMode(), pins.map(\.title))
     for list in try store.lists() {
         let entries = try store.entries(listID: list.id)
@@ -64,6 +64,9 @@ if CommandLine.arguments.dropFirst(2).first == "--check" {
         .containsText("春潮"), .kinds([.link,.image]), .sourceApps(["com.apple.Notes"])]))
     _ = try store.createList(name: "雾桥文档", rule: .init(matchMode: .all, conditions: [
         .fileExtensions(["doc","txt"]), .pastDays(14)]))
+    if CommandLine.arguments.contains("--legacy") {
+        _ = try store.createList(name: "雾桥检索", rule: .init(search: "春潮", kinds: [.text,.richText], sourceBundleIDs: ["com.apple.Notes"], maxAgeDays: 3650))
+    }
     _ = try store.installDefaultSmartLists(named: [.text:"Mac 文本",.image:"Mac 图片",.today:"Mac 今天",.link:"Mac 链接"])
-    print("Exported", try store.exportArchive(to: archive))
+    try store.exportArchive(to: archive)
 }

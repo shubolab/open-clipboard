@@ -14,6 +14,35 @@ internal static partial class MacArchive
 {
     private static readonly string[] MacKinds = ["text", "richText", "image", "link", "file", "color"];
 
+    // Main still writes this compact shape whenever the modern condition
+    // array is representable in the old editor. Normalize into the same
+    // checked nodes before mapping; never ignore an unknown property.
+    private static XElement ExpandSimple(XElement root)
+    {
+        if ((string?)root.Attribute("type") != "object" ||
+            root.Elements().GroupBy(node => node.Name).Any(set => set.Count() != 1) ||
+            root.Elements().Any(node => node.Name.NamespaceName.Length != 0 || node.Name.LocalName is not
+                ("search" or "kinds" or "sourceBundleIDs" or "maxAgeDays" or "fileExtensions"))) throw Bad();
+        static XElement Element(string name, string type, object value) =>
+            new(name, new XAttribute("type", type), value);
+        var array = Element("conditions", "array", "");
+        void Add(string from, string name, string type, bool optional = false)
+        {
+            var node = root.Element(from);
+            if (optional && (node == null || (string?)node.Attribute("type") == "null")) return;
+            if (node == null || (string?)node.Attribute("type") != type) throw Bad();
+            if (type == "string" && node.Value.Length == 0 || type == "array" && !node.HasElements) return;
+            var value = new XElement(node) { Name = "_0" };
+            array.Add(Element("item", "object", Element(name, "object", value)));
+        }
+        Add("search", "historySearch", "string");
+        Add("kinds", "kinds", "array");
+        Add("sourceBundleIDs", "sourceApps", "array");
+        Add("maxAgeDays", "pastDays", "number", true);
+        Add("fileExtensions", "fileExtensions", "array", true);
+        return Element("root", "object", new[] { Element("matchMode", "string", "all"), array });
+    }
+
     // Read Swift Codable's associated-value objects. If any condition has
     // no equivalent, skip the entire group, never weaken an AND or an OR.
     private static ClipGroup? Filter(string name, byte[] data, Dictionary<string, string> names)
@@ -29,6 +58,7 @@ internal static partial class MacArchive
             using var input = JsonReaderWriterFactory.CreateJsonReader(data, start, data.Length - start,
                 Encoding.UTF8, quotas, null);
             var root = XElement.Load(input, LoadOptions.PreserveWhitespace);
+            if (root.Element("conditions") == null && root.Element("matchMode") == null) root = ExpandSimple(root);
             static XElement Need(XElement? node, string type) =>
                 node != null && (string?)node.Attribute("type") == type ? node : throw Bad();
             static XElement Only(XElement node) => Need(node, "object").Elements().Count() == 1

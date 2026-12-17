@@ -13,6 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Compatibility/main-0.19.69.ocarchive.gz" LogicalName="main.ocarchive.gz" />
+    <EmbeddedResource Include="Compatibility/stable-0.19.66.ocarchive.gz" LogicalName="stable.ocarchive.gz" />
     <ProjectReference Include="../App/OpenClipboard.csproj" />
     <PackageReference Include="Microsoft.Windows.SDK.Contracts" Version="10.0.17763.1000" PrivateAssets="all" />
     <Reference Include="System.Security"/>

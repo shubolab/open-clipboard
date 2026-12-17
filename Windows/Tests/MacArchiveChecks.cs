@@ -12,11 +12,11 @@ internal static partial class Program
 {
     // The compressed resource is a real HistoryStore.exportArchive result
     // produced with the Swift fixture at origin/main 6a8045e.
-    private static string SwiftArchive(string temp, string name = "雾桥 #100%23.ocarchive")
+    private static string SwiftArchive(string temp, string name = "雾桥 #100%23.ocarchive", string resource = "main")
     {
         Directory.CreateDirectory(temp);
         string path = Path.Combine(temp, name);
-        using var embedded = typeof(Program).Assembly.GetManifestResourceStream("main.ocarchive.gz")!;
+        using var embedded = typeof(Program).Assembly.GetManifestResourceStream(resource + ".ocarchive.gz")!;
         using var gzip = new GZipStream(embedded, CompressionMode.Decompress);
         using var file = File.Create(path);
         gzip.CopyTo(file);
@@ -79,6 +79,13 @@ internal static partial class Program
 
     private static void CheckMacMerge(string temp)
     {
+        var stable = MacArchive.Read(SwiftArchive(temp, "stable.ocarchive", "stable"));
+        Check(stable.SkippedGroups == 0 && stable.Entries.Length == 8, "stable Swift fixture");
+        var legacy = stable.Groups.Single(g => g.Name == "雾桥检索");
+        Check(!legacy.Any && legacy.Rules.Length == 4 && legacy.Rules[0].Field == RuleField.HistorySearch &&
+            legacy.Rules[1].Value == "文本,富文本" && legacy.Rules[2].Value == "Notes" &&
+            legacy.Rules[3].Value == "3650" && stable.Entries.Count(e => legacy.Matches(e.Item, new DateTime(2026,12,17))) == 2,
+            "legacy encoding of a simple smart list matches Swift search, kinds, source and rolling window");
         var path = SwiftArchive(temp, "real.ocarchive");
         var batch = MacArchive.Read(path);
         Check(batch.Entries.Length == 8 && batch.Skipped == 1 && batch.SkippedGroups == 0 && batch.TextFallbacks == 1,
