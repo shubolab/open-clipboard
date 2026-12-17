@@ -174,7 +174,7 @@ public partial class MainWindow
         {
             BindDetach(detail);
             detail.BindContent(this, row);
-            detail.SetDestination(PreviewDestination(detail));
+            SetPreviewDestination(detail);
             detail.PasteRequested += () =>
             {
                 if (Page.Content != detail) return;

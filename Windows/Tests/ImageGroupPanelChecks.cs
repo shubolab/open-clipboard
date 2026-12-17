@@ -54,6 +54,13 @@ internal static partial class Program
         WaitFor(() => Viewing(detail, 1, 800), "full second image");
         Check(detail.Position.Text.Contains("2") && detail.Length.Text.Contains("800"), "second image dimensions");
         RenderExample(panel, "grouped-preview", screenshots);
+        detail.SetDestination(Words.TextEditor, separatePictures: false);
+        Check(detail.PasteRecord.IsVisible && ((string)detail.PasteRecord.ToolTip).StartsWith(Words.PasteToPrefix) &&
+            !detail.Destination.Text.Contains("逐张"), "group is inserted together in the rich editor");
+        detail.SetDestination("Chrome");
+        Check(((string)detail.PasteRecord.ToolTip).StartsWith(Words.PasteSequenceTo),
+            "external app still receives image-only series");
+        detail.SetDestination(null);
         var pinned = panel.GetPreview(row, detail);
         pinned.Left = pinned.Top = -22000;
         pinned.ShowActivated = pinned.ShowInTaskbar = false;

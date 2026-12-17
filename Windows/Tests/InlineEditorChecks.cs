@@ -148,6 +148,18 @@ internal static partial class Program
         Check(compose.Draft.SameAs(line), "64 adjacent picture symbols preserve every entry");
         compose.Editor.Undo();
         Check(!compose.Dirty, "undo a whole line of pictures");
+        var rows = panel.List.Items.Cast<Row>().Select(r => r.Clip).ToArray();
+        var owner = new System.Windows.Interop.WindowInteropHelper(panel).Handle;
+        SystemClipboard.WriteSelection(owner, history, rows.Select(c => c.Id).ToArray(), SystemClipboard.Sequence,
+            false, true, () => false, default, richEditor: true);
+        compose.Layout.Select(compose.Editor, 2, 2);
+        paste = compose.Paste(false);
+        WaitFor(() => paste.IsCompleted, "handoff two articles to an independent rich editor");
+        Check(compose.Draft.Count == 4 && compose.ContentValue.Text.StartsWith("左[") &&
+            compose.ContentValue.Text.EndsWith("]右") && compose.ContentValue.Text.Contains("湖畔手记") &&
+            compose.ContentValue.Text.Contains("开始\uFFFC中间\uFFFC结束"), "insert both articles and all four images");
+        compose.Editor.Undo();
+        Check(!compose.Dirty && compose.ContentValue.Text == "左[替换]右", "one undo for a rich batch");
         compose.Close();
         Check(!compose.IsVisible, "no dirty state after undoing paste as plain text");
         int title = expected.Value.Text.IndexOf("傍晚", StringComparison.Ordinal);

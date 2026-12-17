@@ -138,8 +138,8 @@ public static partial class Words
     public static string NoContent => IsChinese ? "没有支持的内容" : "No supported content";
     public static string NoData => IsChinese ? "这个格式没有可读取的数据。" : "No readable data in this format.";
     public static string NoEditorImages => IsChinese
-        ? "编辑器暂不支持嵌入图片。可按 Ctrl+C 合并复制到外部应用。"
-        : "The editor cannot embed images. Use Ctrl+C to copy the selection into another app.";
+        ? "请先在编辑器点「使用富文本」，再插入图片。"
+        : "Switch the editor to rich text to insert images.";
     public static string NoImports => IsChinese ? "没有可导入的记录、分组或新规则。" : "No clips, groups or new rules to import.";
     public static string NoLines => IsChinese ? "文件中没有可导入的非空行。" : "No nonempty lines to import.";
     public static string NoReadableText => IsChinese ? "无法从剪贴板格式提取有效文字" : "No readable text in clipboard formats";

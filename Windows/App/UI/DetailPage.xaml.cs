@@ -280,15 +280,17 @@ public partial class DetailPage : UserControl
     // Only the temporary history panel has a destination. Detached previews
     // and database details always keep their original single copy button.
     private string? targetName;
+    private bool sequence;
 
-    internal void SetDestination(string? name)
+    internal void SetDestination(string? name, bool separatePictures = true)
     {
         if (Editing) return;
         targetName = name;
+        sequence = GroupedImage && separatePictures;
         bool paste = name != null;
         PasteRecord.Visibility = CopyRecord.Visibility = paste ? Visibility.Visible : Visibility.Collapsed;
         Commit.Visibility = paste ? Visibility.Collapsed : Visibility.Visible;
-        string action = paste ? (GroupedImage ? Words.PasteSequenceTo : Words.PasteToPrefix) + name : "";
+        string action = paste ? (sequence ? Words.PasteSequenceTo : Words.PasteToPrefix) + name : "";
         PasteRecord.ToolTip = paste ? action + "  Enter" : null;
         System.Windows.Automation.AutomationProperties.SetName(PasteRecord, action);
         FitActions();
@@ -318,7 +320,7 @@ public partial class DetailPage : UserControl
             (FindButton.Visibility == Visibility.Visible ? icon : 0) - 3 * icon;
         Destination.MaxWidth = Math.Max(46, Math.Min(174, available - 25));
         Destination.Text = Destination.MaxWidth < 85 ? Words.Paste :
-            (GroupedImage && Destination.MaxWidth >= 135 ? Words.PasteSequenceTo : Words.PasteToPrefix) + targetName;
+            (sequence && Destination.MaxWidth >= 135 ? Words.PasteSequenceTo : Words.PasteToPrefix) + targetName;
     }
 
     private void PasteClicked(object sender, RoutedEventArgs e)

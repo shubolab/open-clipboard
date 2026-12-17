@@ -61,6 +61,7 @@ public partial class MainWindow
 
     private void UpdateCount()
     {
+        if (editorTarget != null) SetConfirmation();
         Count.Text = Multiple ? string.Format(Words.SelectedCount, List.SelectedItems.Count) : string.Format(Words.ClipCount, List.Items.Count);
         bool images = Multiple ? selectedImages == List.SelectedItems.Count : Selected?.Clip.IsImageGroup == true;
         bool mixed = Multiple && !images && (selectedImages + selectedDocuments > 0 || selectedFiles > 0 && selectedFiles != List.SelectedItems.Count);

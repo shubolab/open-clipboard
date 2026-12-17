@@ -534,11 +534,9 @@ public partial class MainWindow : Window
         if (Page.Content is ShortcutPage shortcuts) shortcuts.Sync(preferences);
         if (Page.Content is PrivacyPage rules) rules.Sync(preferences);
         if (Page.Content is GuidePage guide) guide.Sync(preferences);
-        string? destination = CanPaste ? TargetName : null;
-        ConfirmVerb.Text = destination == null ? Words.Copy : Words.PasteToPrefix + destination;
-        ConfirmVerb.ToolTip = destination == null ? Words.CopyClipboard : ConfirmVerb.Text;
+        SetConfirmation();
         FitFooter();
-        if (Page.Content is DetailPage detail) detail.SetDestination(PreviewDestination(detail));
+        if (Page.Content is DetailPage detail) SetPreviewDestination(detail);
         if (Topmost) StayButton.SetResourceReference(BackgroundProperty, "AccentSoft"); else StayButton.ClearValue(BackgroundProperty);
         StayButton.SetResourceReference(ForegroundProperty, Topmost ? "Accent" : "Secondary");
         StayButton.ToolTip = standalone ? (Topmost ? Words.UnpinWindow : Words.PinnedWindow) :

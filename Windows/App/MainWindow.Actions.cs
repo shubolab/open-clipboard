@@ -169,15 +169,14 @@ public partial class MainWindow
         {
             var selected = new HashSet<long>(ids);
             displayed = List.Items.Cast<Row>().Where(r => selected.Contains(r.Clip.Id)).Select(r => r.Clip).ToArray();
-            if (!copyOnly && format == null && editorTarget != null)
-                copyOnly = displayed.Any(c => c.Kind == Kind.Image);
         }
         if (!ids.SequenceEqual(displayed.Select(c => c.Id)))
         {
             Notice(Words.SelectionChanged);
             return;
         }
-        if (row.Clip.IsImageGroup && editorTarget != null && format == null) copyOnly = true;
+        if (editorTarget is { Rich: false } && format == null && displayed.Any(c => c.Kind == Kind.Image))
+            copyOnly = true;
         if (!copyOnly && (ids.Length > 1 || row.Clip.IsImageGroup) && format == null && CanPastePictures && target != null &&
             displayed.All(c => c.Kind == Kind.Image))
         {
@@ -198,6 +197,7 @@ public partial class MainWindow
         var token = cancellation.Token;
         bool automatic = preferences.AutoPaste;
         var draft = !direct && !copyOnly && destination == null ? editorTarget : null;
+        bool richEditor = draft?.Rich == true;
         int revisionAtOpen = editorRevision;
         bool Cancelled() => token.IsCancellationRequested || interrupted?.Invoke() == true;
         bool wrote = false, pasted = false;
@@ -211,7 +211,7 @@ public partial class MainWindow
                 if (displayed != null) history.VerifySelection(displayed, format);
                 if (expected != null && !expected.SequenceEqual(history.Items)) throw new OperationCanceledException();
                 uint written = SystemClipboard.WriteSelection(handle, history, ids, sequence, plain,
-                    draft != null && automatic, Cancelled, token, format);
+                    draft != null && automatic, Cancelled, token, format, richEditor);
                 wrote = true;
                 history.Used(ids);
                 return (written, history.Items);
@@ -527,18 +527,19 @@ public partial class MainWindow
             {
                 int total = rows.Sum(r => r.Clip.ImageCount);
                 if (CanPastePictures) Add(string.Format(Words.PasteSeries, TargetName, total), "Confirm", "Enter");
+                else if (CanPasteDocument) Add(Words.PasteToPrefix + TargetName + suffix, "Confirm", "Enter");
                 Add(Words.CopyImages, "Copy", "Ctrl+C");
                 Add(Words.ChooseImage, "Edit", "Ctrl+E");
                 Add(string.Format(Words.SaveImages, total), "Save", "Ctrl+S");
             }
             if (illustrated)
             {
-                if (CanPastePictures) Add(Words.PasteMixedPrefix + TargetName, "Confirm", "Enter");
+                if (CanPasteDocument) Add(Words.PasteMixedPrefix + TargetName, "Confirm", "Enter");
                 Add(Words.CopyMixed, "Copy", "Ctrl+C");
             }
             if (take && CanPaste) Add(Words.PasteToPrefix + TargetName + suffix, "Confirm", "Enter");
             bool rich = (text || illustrated) && rows.Any(r => r.Clip.HasFormatting);
-            if (CanPaste && rich && (!illustrated || CanPastePictures))
+            if (CanPaste && rich && (!illustrated || CanPasteDocument))
             {
                 if (illustrated) Add(preferences.PlainText ? Words.PasteMixedStyled : Words.PasteMixedPlain,
                     preferences.PlainText ? "Original" : "Plain", PasteKeys.EnterHint);
@@ -566,7 +567,7 @@ public partial class MainWindow
         {
             if (row.Clip.IsImageGroup && CanPastePictures)
                 Add(string.Format(Words.PasteSeries, TargetName, row.Clip.ImageCount), "Confirm", "Enter");
-            else if (CanPaste && !row.Clip.IsImageGroup)
+            else if (CanSend(row.Clip))
             {
                 Add(Words.PasteToPrefix + TargetName, "Confirm", "Enter");
                 if (row.Clip.HasFormatting)

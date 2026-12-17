@@ -57,7 +57,11 @@ internal static partial class Program
         uint seq = SystemClipboard.Sequence;
         uint Send(long[] ids, bool editor = false) => SystemClipboard.WriteSelection(owner, history, ids,
             seq, false, editor, () => false, default);
-        Fails<InvalidOperationException>(() => Send(selection, true), "internal editor cannot drop images");
+        Fails<InvalidOperationException>(() => Send(selection, true), "plain editor does not accept pictures");
+        Fails<InvalidOperationException>(() => SystemClipboard.WriteSelection(owner, history, selection, seq, false, true,
+            () => false, default, richEditor: true), "reject oversized combined rich edit before changing clipboard");
+        Fails<InvalidOperationException>(() => SystemClipboard.WriteSelection(owner, history, [b.Id], seq, false, true,
+            () => false, default, richEditor: true), "reject oversized single picture before changing clipboard");
         Fails<InvalidOperationException>(() => Send([a.Id, file.Id]), "file lists cannot become embedded pictures");
         Fails<OperationCanceledException>(() => history.PrepareOutput(selection, false, false, new(true)), "cancel mixed batch");
         Fails<OperationCanceledException>(() => SystemClipboard.WriteSelection(owner, history, selection, seq,

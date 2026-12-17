@@ -13,9 +13,18 @@ public partial class MainWindow
 {
     private string? pasteProgress;
     private bool CanPastePictures => !standalone && editorTarget == null && target?.Available == true && preferences.AutoPaste;
+    private bool CanPasteDocument => CanPastePictures || editorTarget?.Rich == true && CanPaste;
+    private bool CanSend(Clip? clip) => clip?.Kind == Kind.Image ? CanPasteDocument : CanPaste;
 
-    private string? PreviewDestination(DetailPage page) =>
-        (page.DisplayedRow?.Clip.IsImageGroup == true ? CanPastePictures : CanPaste) ? TargetName : null;
+    private void SetPreviewDestination(DetailPage page) =>
+        page.SetDestination(CanSend(page.DisplayedRow?.Clip) ? TargetName : null, CanPastePictures);
+
+    private void SetConfirmation()
+    {
+        string? destination = CanSend(Selected?.Clip) ? TargetName : null;
+        ConfirmVerb.Text = destination == null ? Words.Copy : Words.PasteToPrefix + destination;
+        ConfirmVerb.ToolTip = destination == null ? Words.CopyClipboard : ConfirmVerb.Text;
+    }
 
     private void PastePicturesClicked(object sender, RoutedEventArgs e)
     {

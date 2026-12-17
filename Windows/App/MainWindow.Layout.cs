@@ -199,10 +199,10 @@ public partial class MainWindow
         bool series = images && CanPastePictures;
         ChooseImage.Visibility = images && ResultsSurface.ActualWidth >= (locating ? 710 : 586) ? Visibility.Visible : Visibility.Collapsed;
         SavePictures.Visibility = images && ResultsSurface.ActualWidth >= (locating ? 610 : 500) ? Visibility.Visible : Visibility.Collapsed;
-        string label = CanPastePictures ? (series ? Words.PasteSequenceTo : Words.PasteMixedPrefix) + TargetName :
+        string label = CanPasteDocument ? (series ? Words.PasteSequenceTo : images ? Words.PasteToPrefix : Words.PasteMixedPrefix) + TargetName :
             images ? Words.CopyImages : Words.CopyMixed;
         PicturesVerb.Text = Words.IsChinese ? label :
-            CanPastePictures ? Words.PasteToPrefix + TargetName : Words.CopyTogether;
+            CanPasteDocument ? Words.PasteToPrefix + TargetName : Words.CopyTogether;
         PastePictures.ToolTip = label + "  Enter\n" + (series ?
             Words.SequenceHelp :
             Words.PasteDocumentHelp);

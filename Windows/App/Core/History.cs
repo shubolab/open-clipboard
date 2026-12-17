@@ -295,7 +295,7 @@ internal sealed partial class History : IDisposable
                     }
                 }
                 // A single file should paste into image-only targets too.
-                if (blocks.Count == 1) return (expanded[blocks[0]], null);
+                if (blocks.Count == 1) return Single(expanded[blocks[0]]);
                 selected = blocks.ToArray();
             }
             Entry Load(Clip clip)
@@ -310,9 +310,16 @@ internal sealed partial class History : IDisposable
         }
         var (value, document) = MergeSelection(selected, plain, token);
         if (document != null) return Document(document);
-        if (editor && value!.Item.Editable && value.Item.Text.Length > Clip.MaxText)
-            throw new InvalidOperationException(Words.EditorBatchLimit);
-        return (value, null);
+        return Single(value!);
+
+        (Entry?, PictureDocument?) Single(Entry item)
+        {
+            if (editor && item.Item.Editable && item.Item.Text.Length > Clip.MaxText)
+                throw new InvalidOperationException(Words.EditorBatchLimit);
+            if (editor && richEditor && item.Item.Kind == Kind.Image && item.Item.PngBytes * 4L / 3 >= TextFormats.Limit)
+                throw new InvalidOperationException(Words.InlineLimit);
+            return (item, null);
+        }
 
         (Entry?, PictureDocument?) Document(PictureDocument result)
         {

@@ -64,7 +64,7 @@ public partial class MainWindow
                     if (text || files) sub.Items.Add(new Separator());
                 }
                 if (files) Add(OutputFormat.Paths);
-                if (pictures && (copy || CanPastePictures))
+                if (pictures && (copy || CanPasteDocument))
                 {
                     if (current) Add(OutputFormat.FilePictures);
                     if (snapshots) Add(OutputFormat.SnapshotPictures);
@@ -108,7 +108,7 @@ public partial class MainWindow
             return sub;
         }
         menu.Items.Add(Submenu(true));
-        if (CanPaste && (text || files || pictures && CanPastePictures)) menu.Items.Add(Submenu(false));
+        if (CanPaste && (text || files || pictures && CanPasteDocument)) menu.Items.Add(Submenu(false));
     }
 
     private void KeyboardMenu(bool extended)
