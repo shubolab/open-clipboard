@@ -28,12 +28,15 @@ internal static partial class Program
         Fails<InvalidOperationException>(() => SystemClipboard.ImportDrop((ComData)text, "KeePass", settings), "exclude dragging process");
         Fails<InvalidOperationException>(() => SystemClipboard.ImportDrop((ComData)text, "", settings), "unknown process fails closed");
         foreach (string marker in new[] { "ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore",
-                     "CanIncludeInClipboardHistory", "OpenClipboard.InternalMove" })
+                     "CanIncludeInClipboardHistory", "OpenClipboard.InternalMove" }.Concat(MacNoHistory))
         {
             var source = new DataObject();
             source.SetText("private");
             source.SetData(marker, new MemoryStream(new byte[4]), false);
             Fails<InvalidOperationException>(() => SystemClipboard.ImportDrop((ComData)source, "test", settings), "respect drag marker " + marker);
+            if (marker != "CanIncludeInClipboardHistory")
+                Check(!SystemClipboard.CanImportDrop((ComData)source), "hover rejects private format " + marker);
+            Fails<InvalidOperationException>(() => SystemClipboard.InspectDrop((ComData)source), "inspection rejects " + marker);
         }
 
         var dropped = new DataObject();

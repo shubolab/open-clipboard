@@ -114,7 +114,9 @@ internal static partial class MacArchive
                 bool fallback = false;
                 try
                 {
-                    entry = row.Missing(13) ? null : ConvertPayload(row.Blob(13, PropertyList.ArchiveLimit), kind,
+                    entry = row.Missing(13) || PrivacyMarkers.BlocksImport(row.String(9, 512, true)) ||
+                        PrivacyMarkers.BlocksImport(row.String(10, 512, true)) ? null :
+                        ConvertPayload(row.Blob(13, PropertyList.ArchiveLimit), kind,
                         source, budget, token, legacy, out fallback);
                     if (entry == null) { result.Skipped++; continue; }
                 }

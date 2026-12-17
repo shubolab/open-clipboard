@@ -21,7 +21,7 @@ internal static partial class SystemClipboard
     {
         try
         {
-            if (Offers(source, Private) || Offers(source, Ignore) || Offers(source, Internal)) return false;
+            if (MarkedPrivate(id => Offers(source, id)) || Offers(source, Internal)) return false;
             return Offers(source, DropFiles) || Offers(source, UnicodeText) || Offers(source, WebUrl) ||
                 OffersImage(id => Offers(source, id)) || Offers(source, 1) || PdfFormats.Any(f => Offers(source, f.Id)) ||
                 OffersTextAlternative(id => Offers(source, id)) || WebKitType(id => Offers(source, id)) != 0 || Offers(source, UriList) ||
@@ -54,7 +54,7 @@ internal static partial class SystemClipboard
         finally { ReleaseStgMedium(ref medium); }
     }
 
-    private static string[] DragFormats(IDataObject source)
+    private static string[] DragFormats(IDataObject source, bool inspecting = false)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var iterator = source.EnumFormatEtc(DATADIR.DATADIR_GET);
@@ -68,8 +68,8 @@ internal static partial class SystemClipboard
             uint id = unchecked((ushort)next[0].cfFormat);
             if (next[0].ptd != IntPtr.Zero) Marshal.FreeCoTaskMem(next[0].ptd);
             if (i >= 512 || id == 0) throw new InvalidDataException(Words.BadDropFormats);
-            if (id == Private || id == Ignore || id == Internal)
-                throw new InvalidOperationException(Words.AppSkip);
+            if (Array.IndexOf(PrivateFormats, id) >= 0 || id == Internal || inspecting && id == HistoryFlag)
+                throw new InvalidOperationException(inspecting ? Words.PrivateSource : Words.AppSkip);
             names.Add(FormatName(id));
         }
         if (names.Count == 0) throw new InvalidDataException(Words.NoFormats);
@@ -127,7 +127,7 @@ internal static partial class SystemClipboard
         var names = DragFormats(source);
         byte[]? flag = DropBytes(source, HistoryFlag, 64);
         if (flag != null && (flag.Length < 4 || BitConverter.ToUInt32(flag, 0) == 0) ||
-            flag == null && names.Contains("CanIncludeInClipboardHistory", StringComparer.OrdinalIgnoreCase))
+            flag == null && names.Contains(PrivacyMarkers.HistoryFlag, StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException(Words.AppOptOut);
 
         byte[]? Optional(uint id, int max)

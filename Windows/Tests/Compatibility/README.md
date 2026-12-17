@@ -73,4 +73,6 @@ foreach ($revision in '6a8045e', 'v0.19.66') {
 .\Windows\Tests\bin\Release\net48\OpenClipboard.Tests.exe --mixed-in .\Windows\.build\mixed-back.ocarchive
 ```
 
+若要验证过滤行为，运行 `./selection privacy.ocarchive --privacy`。归档会多出 8 条演示数据，每条的最后一个对象带有零字节标记。连同原有 3 条跳过项，预期 19 条中 8 条有效、11 条跳过。重新导入时预计合并 8 条。`--mac` 还会核对仅出现在类型索引中的标记、手动排序、中英界面转换和 0.86.0 旧格式匹配。
+
 这些检查覆盖主线存储和归档逻辑。AppKit 粘贴目标的具体渲染效果还需要在 Mac 桌面验证。

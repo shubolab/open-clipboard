@@ -21,9 +21,15 @@ internal static partial class SystemClipboard
     private static readonly uint Rtf = RegisterClipboardFormat("Rich Text Format");
     private static readonly ClipFormat[] PdfFormats = Array.ConvertAll(PdfData.Names,
         name => new ClipFormat(RegisterClipboardFormat(name), name));
-    private static readonly uint Private = RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
-    private static readonly uint HistoryFlag = RegisterClipboardFormat("CanIncludeInClipboardHistory");
-    private static readonly uint Ignore = RegisterClipboardFormat("Clipboard Viewer Ignore");
+    private static readonly uint[] PrivateFormats = Array.ConvertAll(PrivacyMarkers.Names, RegisterClipboardFormat);
+    private static readonly uint HistoryFlag = RegisterClipboardFormat(PrivacyMarkers.HistoryFlag);
+
+    private static bool MarkedPrivate(Func<uint, bool> available)
+    {
+        foreach (uint id in PrivateFormats)
+            if (id != 0 && available(id)) return true;
+        return false;
+    }
 
     public static uint Sequence => GetClipboardSequenceNumber();
     public static bool OwnedBy(IntPtr handle) => handle != IntPtr.Zero && GetClipboardOwner() == handle;
@@ -42,7 +48,7 @@ internal static partial class SystemClipboard
         try
         {
             if (Sequence != sequence) return new(Words.ClipboardChanged, []);
-            if (IsClipboardFormatAvailable(Private) || IsClipboardFormatAvailable(Ignore))
+            if (MarkedPrivate(IsClipboardFormatAvailable))
                 return new(Words.SourceOptOut, []);
             if (IsClipboardFormatAvailable(HistoryFlag))
             {

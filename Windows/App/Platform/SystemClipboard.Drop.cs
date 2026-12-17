@@ -25,8 +25,10 @@ internal static partial class SystemClipboard
     // for serialized objects, virtual files, streams or filesystem metadata.
     internal static DroppedFormats InspectDrop(IDataObject source)
     {
-        if (Offers(source, Private) || Offers(source, Ignore) || Offers(source, HistoryFlag))
+        if (MarkedPrivate(id => Offers(source, id)) || Offers(source, HistoryFlag) || Offers(source, Internal))
             throw new InvalidOperationException(Words.PrivateSource);
+        // Some sources list a marker without offering an HGLOBAL for it.
+        DragFormats(source, inspecting: true);
         var snapshot = new DroppedFormats();
         var formats = new List<ClipFormat>
         {

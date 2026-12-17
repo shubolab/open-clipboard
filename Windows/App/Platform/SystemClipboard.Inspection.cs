@@ -21,7 +21,7 @@ internal static partial class SystemClipboard
 {
     private static void Inspectable(bool reading)
     {
-        if (IsClipboardFormatAvailable(Private) || IsClipboardFormatAvailable(Ignore))
+        if (MarkedPrivate(IsClipboardFormatAvailable))
             throw new InvalidOperationException(Words.PrivateMarker);
         // Enumeration never forces the source to render a data object.
         if (reading && IsClipboardFormatAvailable(HistoryFlag))

@@ -75,7 +75,29 @@ internal static partial class Program
         File.WriteAllBytes(path, original);
         RejectMac<InvalidDataException>(() => Database.OpenMac(path, default).Dispose(), "newer schema");
         CheckMacMerge(temp);
+        CheckMacPrivacy(temp);
         CheckMacSelections(temp);
+    }
+
+    private static void CheckMacPrivacy(string temp)
+    {
+        var path = SwiftArchive(temp, "privacy.ocarchive");
+        foreach (string marker in MacNoHistory.Concat(new[] { "COM.AGILEBITS.ONEPASSWORD", "Clipboard Viewer Ignore" }))
+        {
+            byte[] payload = PropertyList.EncodeClipboard([
+                [("public.text", Encoding.UTF8.GetBytes("first"))],
+                [("public.text", Encoding.UTF8.GetBytes("last")), (marker, Array.Empty<byte>())]], default);
+            Check(PropertyList.ClipboardItems(payload, default)[1][marker].Length == 0, "real zero-length marker");
+            using (var db = new Database(path))
+            {
+                db.Execute("UPDATE clip_payloads SET data=? WHERE clip_id=1", payload);
+                db.Execute("UPDATE clip_pastenow_types SET primary_type=? WHERE clip_id=2", marker);
+                db.Execute("UPDATE clip_pastenow_types SET secondary_type=? WHERE clip_id=3", marker);
+            }
+            var batch = MacArchive.Read(path);
+            Check(batch.Entries.All(e => e.Item.Id > 3) && batch.Skipped == 4 && batch.Entries.Length == 5 &&
+                batch.Groups.All(g => g.Order.All(id => id > 3)), "no partial clips or orphaned positions " + marker);
+        }
     }
 
     private static void CheckMacMerge(string temp)

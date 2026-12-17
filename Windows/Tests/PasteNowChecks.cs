@@ -54,6 +54,17 @@ internal static partial class Program
         static PasteNow.Incoming Read(string json) => PasteNow.Read(new MemoryStream(Encoding.UTF8.GetBytes(json)));
         string example = MacExample();
         var data = Read("\uFEFF" + example);
+        foreach (var marker in MacNoHistory.Concat(new[] { "COM.AGILEBITS.ONEPASSWORD", "ExcludeClipboardContentFromMonitorProcessing",
+                     "Clipboard Viewer Ignore", "CanIncludeInClipboardHistory" }))
+        {
+            var tagged = example.Replace("\"timestamp\":47", "\"timestamp\":47,\"secondaryUniformType\":\"" + marker + "\"")
+                .Replace("\"type\":\"public.file-url\"", "\"type\":\"" + marker + "\",\"data\":\"\"},{\"type\":\"public.file-url\"")
+                .Replace("\"baseUniformType\":\"public.image\"", "\"baseUniformType\":\"" + marker + "\"");
+            var filtered = Read(tagged);
+            Check(filtered.Entries.Length == 3 && filtered.Skipped == 4 && filtered.Entries.All(e =>
+                e.Item.Kind is not (Kind.Image or Kind.Color) && !e.Item.Text.StartsWith("file://")),
+                "skip opt-outs in payload, primary type and secondary type including text-only fallback: " + marker);
+        }
         Check(data.Entries.Length == 6 && data.Repeated == 1 && data.Skipped == 1 && data.TextFallbacks == 1, "migration counts");
         Check(data.Exclusions == 1 && data.SkippedGroups == 1, "incompatible options disclosed");
         var note = data.Entries.Single(e => e.Item.Title == "备忘").Item;
