@@ -46,9 +46,14 @@ internal static partial class Program
         WaitFor(() => original.HasFileThumbnail, "one request for both list containers");
         Check(loads == 1 && cache.Active == 1 && cache.Cached == 1 && offscreen.FileThumbnail == null &&
             original.FileThumbnail is { IsFrozen: true, PixelWidth: SnapshotThumbnail.Edge } &&
-            original.Thumbnail == null && original.FileImage!.IsFrozen, "quick scroll cancels before decrypt and caps detached copy");
+            original.Thumbnail == null && original.FileImage!.ImageSource == original.FileThumbnail,
+            "quick scroll cancels before decrypt and caps detached copy");
+        var retiredCover = original.FileImage!;
+        var continuingDrag = new DragCard(original, 1, false);
         cache.Detach(original);
-        Check(original.FileImage == null && original.FileThumbnail == null && cache.Active == 0, "recycled row releases cover");
+        Check(original.FileImage == null && original.FileThumbnail == null && cache.Active == 0 &&
+            retiredCover.ImageSource == null && continuingDrag.Tile.Background is ImageBrush { ImageSource: not null },
+            "recycled row releases its last frame while a drag retains its own brush");
         cache.Attach(original);
         Check(original.HasFileThumbnail && loads == 1, "visible again without rereading");
         cache.Attach(offscreen);
@@ -91,7 +96,8 @@ internal static partial class Program
             ((Border)Part(file, "Tile")).Background is ImageBrush && Part(text, "Mark").IsVisible,
             "rich list keeps file identity and path-only fallback");
         var drag = new DragCard(file, 1, false);
-        Check(drag.Tile.Background == file.FileImage && !file.Clip.Editable, "drag feedback retains the file thumbnail");
+        Check(drag.Tile.Background is ImageBrush { ImageSource: not null } cover && cover != file.FileImage &&
+            cover.ImageSource == file.FileThumbnail && !file.Clip.Editable, "drag shares only frozen thumbnail pixels");
         RenderExample(panel, "file-thumbnails", screenshots);
         panel.SwitchView(ViewMode.Compact);
         Pump();
@@ -193,7 +199,7 @@ internal static partial class Program
         WaitFor(() => panel.List.Items.Count == 80 && cards.Active > 0, "recycled image rows");
         Row At(int i) => (Row)panel.List.Items[i];
         Row[] Rendered() => panel.List.Items.Cast<Row>().Where(r => r.HasCardThumbnail).ToArray();
-        bool Current() => Rendered().All(row => row.CardImage is { IsFrozen: true, ImageSource: BitmapSource source } &&
+        bool Current() => Rendered().All(row => row.CardImage is { ImageSource: BitmapSource source } &&
             source.IsFrozen && source.PixelWidth == row.Clip.Width && source.PixelHeight == row.Clip.Height);
         foreach (var mode in new[] { ViewMode.Rich, ViewMode.Compact, ViewMode.Grid })
         {
@@ -210,9 +216,11 @@ internal static partial class Program
             low.Set();
             WaitFor(() => panel.ConservingMemory == true && cards.Cached == 0, "clear and pause " + mode);
             Check(At(79).HasCardThumbnail && cards.Bytes == 0, "retain visible brush " + mode);
+            var retired = At(79).CardImage!;
             panel.List.Reveal(0);
             Pump();
-            Check(Rendered().Length == 0 && cards.Active > 0 && cards.Loading == 0 && At(0).Thumbnail != null,
+            Check(Rendered().Length == 0 && retired.ImageSource == null && cards.Active > 0 &&
+                cards.Loading == 0 && At(0).Thumbnail != null,
                 "pause background decodes, keep explicit preview " + mode);
             low.Reset();
             high.Set();

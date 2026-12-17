@@ -20,11 +20,12 @@ internal partial class DragCard : UserControl
         {
             Glyph.Visibility = Origin.Visibility = Visibility.Collapsed;
             if (row.Icon.Available) SmallOrigin.Visibility = Visibility.Visible;
-            if (row.FileThumbnail is { })
+            if (row.FileThumbnail is { } cover)
             {
                 Tile.Width = 64;
                 Tile.Height = 48;
-                Tile.Background = row.FileImage;
+                Tile.Background = new ImageBrush(cover) { Stretch = Stretch.Uniform };
+                RenderOptions.SetBitmapScalingMode(Tile.Background, BitmapScalingMode.HighQuality);
             }
             else if (row.Thumbnail is { } image)
             {

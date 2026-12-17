@@ -17,6 +17,9 @@ internal static partial class Program
     private static (string Label, WeakReference Weak)[] OpenForSuspension(MainWindow panel, int mode)
     {
         var picture = panel.List.Items.Cast<Row>().Single(r => r.Clip.Kind == Kind.Image);
+        panel.List.Reveal(panel.List.Items.IndexOf(picture));
+        WaitFor(() => picture.HasCardThumbnail, "exercise a realized thumbnail, not a fallback decode");
+        var poster = picture.CardImage!.ImageSource;
         var styled = panel.List.Items.Cast<Row>().Single(r => r.Clip.HasFormatting);
         var styles = panel.ReadStyles(styled.Clip);
         var row = mode == 2 ? styled : picture;
@@ -31,7 +34,7 @@ internal static partial class Program
         if (mode == 2) reader.RichBody.Focus();
         var values = new (string Label, WeakReference Weak)[]
         {
-            ("row", new(row)), ("thumbnail", new(picture.Thumbnail)), ("styles", new(styles)),
+            ("row", new(row)), ("thumbnail", new(poster)), ("styles", new(styles)),
             ("list", new(panel.List.ItemsSource)),
             ("content", new(mode == 2 ? ((Paragraph)reader.RichBody.Document.Blocks.FirstBlock).Inlines.FirstInline : reader.Picture.Source))
         };

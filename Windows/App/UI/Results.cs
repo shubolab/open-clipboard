@@ -113,12 +113,12 @@ internal sealed class Row : INotifyPropertyChanged
     {
         if (FileThumbnail == source) return;
         FileThumbnail = source;
+        if (FileImage is { IsFrozen: false }) FileImage.ImageSource = null;
         FileImage = null;
         if (source != null)
         {
             var brush = new ImageBrush(source) { Stretch = Stretch.Uniform };
             RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
-            brush.Freeze();
             FileImage = brush;
         }
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FileImage)));
@@ -183,12 +183,15 @@ internal sealed class Row : INotifyPropertyChanged
     internal void SetCardThumbnail(BitmapSource? image)
     {
         if (CardImage?.ImageSource == image) return;
+        // The decoder shares frozen pixels, not brushes. A recycled WPF
+        // visual can hold its last brush after the binding is gone. Sever
+        // that reference while allowing an independent reader to keep it.
+        if (CardImage is { IsFrozen: false }) CardImage.ImageSource = null;
         CardImage = null;
         if (image != null)
         {
             var brush = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
             RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
-            brush.Freeze();
             CardImage = brush;
         }
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CardImage)));
