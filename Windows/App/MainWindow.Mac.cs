@@ -78,7 +78,8 @@ public partial class MainWindow
 
     internal async Task<TransferPlan> PrepareMacImport(string path, CancellationToken token, Action? selectGroup = null)
     {
-        var batch = await Task.Run(() => MacArchive.Read(path, token), token);
+        var snapshot = items;
+        var batch = await Task.Run(() => MacArchive.Read(path, token, snapshot), token);
         var (merged, hidden, _) = History.EstimateImport(items, batch.Entries, preferences.Cutoff(DateTime.UtcNow));
         int count = batch.Entries.Length;
         if (count != 0) selectGroup?.Invoke();

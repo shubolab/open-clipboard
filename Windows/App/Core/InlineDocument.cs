@@ -17,6 +17,7 @@ internal sealed class InlinePicture(int start, int length, string alt, byte[] pn
     internal int Width { get; } = width;
     internal int Height { get; } = height;
     internal string Alt { get; } = alt;
+    internal bool UsableAlt => Alt.Length != 0 && Alt.IndexOfAny(['\r', '\n', '\0', '\uFFFC']) < 0;
     internal byte[] Png { get; } = png;
     internal InlinePicture Shift(int delta) => new(Start + delta, Length, Alt, Png, Width, Height);
     internal InlinePicture AtSymbol(int position) => new(position, 1, Alt, Png, Width, Height);

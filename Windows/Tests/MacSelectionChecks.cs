@@ -32,6 +32,38 @@ internal static partial class Program
         Check(History.EstimateImport(reopened.Items, batch.Entries, reopened.Settings.Cutoff(DateTime.UtcNow)) == (8, 8, 0),
             "merging a visible old copy brings it back until the next cleanup");
         Verify(reopened.Items.Select(reopened.GetFull).ToArray());
+        var mixedEntry = batch.Entries.Single(e => e.Item.Title == "图文手记");
+        Check(mixedEntry.Item.Text == "[2 × 1 px]\r\n沿着堤岸\r\n[2 × 1 px]", "stable dimension labels for unlabeled images");
+        var language = Words.IsChinese ? UiLanguage.Chinese : UiLanguage.English;
+        try
+        {
+            Words.Configure(Words.IsChinese ? UiLanguage.English : UiLanguage.Chinese);
+            var switched = MacArchive.Read(original);
+            var estimate = History.EstimateImport(reopened.Items, switched.Entries, DateTime.MinValue);
+            var other = switched.Entries.Single(e => e.Item.Title == "图文手记").Item;
+            Check(estimate.Merged == 8, $"switching languages merged {estimate.Merged} of 8. " +
+                $"Mixed selection plain text: {other.Text}");
+            Check(reopened.ImportPasteNow(switched).Added == 0, "language switch never duplicates a mixed clip");
+            var content = StyledText.ReadInline(mixedEntry).Symbols();
+            var oldDocument = new InlineDocument(content.Value, content.Images.Select(p =>
+                new InlinePicture(p.Start, p.Length, "", p.Png, p.Width, p.Height)).ToArray());
+            foreach (var previous in new[] { UiLanguage.Chinese, UiLanguage.English })
+            {
+                Words.Configure(previous);
+                var old = oldDocument.Encode("Notes");
+                Check(old.Item.Text.StartsWith(Words.IsChinese ? "[图片 2" : "[Image 2"), "simulate 0.86 fallback");
+                Words.Configure(previous == UiLanguage.Chinese ? UiLanguage.English : UiLanguage.Chinese);
+                var again = MacArchive.Read(original, local: [old.Item]);
+                var retained = again.Entries.Single(e => e.Item.Title == "图文手记");
+                Check(retained.Item.Digest == old.Item.Digest && retained.Attachment!.SequenceEqual(old.Attachment!),
+                    "preserve exact bytes of the prior localized selection");
+                var different = Entry.FromText(old.Item.Text, "Notes", TextFormats.Html(Encoding.UTF8.GetBytes("unrelated")), null);
+                var collision = MacArchive.Read(original, local: [different.Item]);
+                Check(different.Item.HasFormatting && collision.Entries.Single(e =>
+                    e.Item.Title == "图文手记").Item.Digest == mixedEntry.Item.Digest, "same plain text cannot force a legacy match");
+            }
+        }
+        finally { Words.Configure(language); }
         string transfer = output ?? Path.Combine(temp, "selected-back.ocarchive");
         var plan = new MacArchive.ExportPlan(reopened.Groups, reopened.Items);
         Check(plan.Files == 2, "preview counts inert file references");

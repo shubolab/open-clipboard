@@ -15,7 +15,7 @@ internal static partial class MacArchive
     private static InvalidDataException TooMany() => new(Words.MacImportLimit);
     private static readonly DateTime Unix = new(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    internal static PasteNow.Incoming Read(string path, CancellationToken token = default)
+    internal static PasteNow.Incoming Read(string path, CancellationToken token = default, Clip[]? local = null)
     {
         try
         {
@@ -32,7 +32,7 @@ internal static partial class MacArchive
                 tables.Contains("pinned_collection_state") != tables.Contains("pinned_order")) throw Bad();
             using var version = db.Prepare("PRAGMA user_version");
             if (!version.Read()) throw Bad();
-            return new Reader(db, tables, token).Collect(version.Integer(0));
+            return new Reader(db, tables, token).Collect(version.Integer(0), local);
         }
         catch (Exception error) when (error is DatabaseFailure or ArgumentException or FormatException or OverflowException)
         {
@@ -52,9 +52,9 @@ internal static partial class MacArchive
         private readonly List<ClipGroup> groups = [];
         private readonly HashSet<string> keys = [];
 
-        public PasteNow.Incoming Collect(long version)
+        public PasteNow.Incoming Collect(long version, Clip[]? local)
         {
-            ReadClips();
+            ReadClips(local);
             if (records.Count > 0) groups.Add(new ClipGroup("从 Mac 导入的条目", key: HoldingKey));
             ReadPins();
             ReadLists(version);
@@ -70,9 +70,11 @@ internal static partial class MacArchive
             return result;
         }
 
-        private void ReadClips()
+        private void ReadClips(Clip[]? local)
         {
             var budget = new PasteNow.ImageBudget();
+            var legacy = (local ?? []).Where(c => c.HasFormatting &&
+                (c.Text.Contains("[图片 ") || c.Text.Contains("[Image "))).ToLookup(c => c.Text, c => c.Digest, StringComparer.Ordinal);
             long images = 0, text = 0, previews = 0;
             bool hidden = tables.Contains("hidden_from_history");
             bool types = tables.Contains("clip_pastenow_types");
@@ -113,7 +115,7 @@ internal static partial class MacArchive
                 try
                 {
                     entry = row.Missing(13) ? null : ConvertPayload(row.Blob(13, PropertyList.ArchiveLimit), kind,
-                        source, budget, token, out fallback);
+                        source, budget, token, legacy, out fallback);
                     if (entry == null) { result.Skipped++; continue; }
                 }
                 catch (Exception e) when (e is InvalidDataException or ArgumentException or OverflowException or FormatException)

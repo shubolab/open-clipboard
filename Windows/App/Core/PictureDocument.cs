@@ -66,7 +66,7 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
                 (pixels += (long)image.Width * image.Height) > MaxPixels)
                 throw new InvalidOperationException(Words.EmbeddedImageLimit);
             TextUntil(image.Start);
-            string label = retainAlt && image.Alt.Length != 0 && image.Alt.IndexOfAny(['\r', '\n', '\0', '\uFFFC']) < 0
+            string label = retainAlt && image.UsableAlt
                 ? image.Alt : string.Format(System.Globalization.CultureInfo.InvariantCulture, Words.ImageMarker, image.Width, image.Height);
             pictures.Add(new Figure(image.Width, image.Height, label, image.Png));
             blocks.Add(null);

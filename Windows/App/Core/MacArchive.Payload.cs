@@ -55,7 +55,7 @@ internal static partial class MacArchive
     }
 
     private static Entry? ConvertPayload(byte[] bytes, string kind, string source, PasteNow.ImageBudget budget,
-        CancellationToken token, out bool fallback)
+        CancellationToken token, ILookup<string, string> legacy, out bool fallback)
     {
         fallback = false;
         var items = PropertyList.ClipboardItems(bytes, token);
@@ -121,10 +121,43 @@ internal static partial class MacArchive
                 try { batch.Append(part, false, token); }
                 catch (InvalidOperationException) { return null; }
             }
-            try { return batch.Build().Symbols().Encode(source); }
+            try { return EncodeSelection(batch.Build().Symbols(), source, legacy, token); }
             catch (InvalidOperationException) { return null; }
         }
         return new Entry(Clip.FromPlainText(string.Join("\r\n", entries.Select(e => e.Item.Text)), source));
+    }
+
+    // A synthesized alt is part of the plaintext and the CF_HTML bytes.
+    // Keep both stable across UI languages. Match 0.86 imports against
+    // their complete digest, never just matching dimensions or captions.
+    private static Entry EncodeSelection(InlineDocument document, string source, ILookup<string, string> legacy,
+        CancellationToken token)
+    {
+        if (document.Images.All(image => image.UsableAlt)) return document.Encode(source);
+        InlineDocument Labeled(string marker) => new(document.Value, document.Images.Select(p => p.UsableAlt ? p :
+            new InlinePicture(p.Start, p.Length, string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                marker, p.Width, p.Height), p.Png, p.Width, p.Height)).ToArray());
+        if (legacy.Count > 0)
+        {
+            foreach (string marker in new[] { "[图片 {0} × {1}]", "[Image {0} × {1}]" })
+            {
+                token.ThrowIfCancellationRequested();
+                var candidate = Labeled(marker);
+                var text = new StringBuilder();
+                int previous = 0;
+                foreach (var picture in candidate.Images)
+                {
+                    text.Append(candidate.Value.Text, previous, picture.Start - previous).Append(picture.Alt);
+                    previous = picture.Start + picture.Length;
+                }
+                text.Append(candidate.Value.Text, previous, candidate.Value.Text.Length - previous);
+                string plain = text.ToString();
+                if (!legacy.Contains(plain)) continue;
+                var encoded = candidate.Encode(source);
+                if (legacy[plain].Contains(encoded.Item.Digest)) return encoded;
+            }
+        }
+        return Labeled("[{0} × {1} px]").Encode(source);
     }
 
     private static PasteNowFields? MatchFields(Database.Statement row, Clip item, string kind)
