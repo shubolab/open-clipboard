@@ -82,6 +82,8 @@
 &lt;key&gt;pinned&lt;/key&gt;&lt;true/&gt;&lt;key&gt;bytes&lt;/key&gt;&lt;data&gt;AQI=&lt;/data&gt;
 &lt;/dict&gt;&lt;/plist&gt;</textarea>
   <button id="selectPlist">选中属性列表 XML</button>
+  <p id="mixedStory"><b>OC-WIN-621-72 湖光</b><br><img id="embeddedFirst" alt="浅蓝"><br><i>晨光落在湖面。</i><br><img id="embeddedSecond" alt="夕照"><br>尾注 · 返程</p>
+  <button id="selectMixedStory">选中带图片的文章</button>
 </section>
 <script>
   const $ = id => document.getElementById(id);
@@ -175,6 +177,7 @@
   $('selectBookmarks').onclick = () => getSelection().selectAllChildren($('bookmarks'));
   $('selectHex').onclick = () => { $('hexSource').focus(); $('hexSource').select(); };
   $('selectPlist').onclick = () => { $('plistSource').focus(); $('plistSource').select(); };
+  $('selectMixedStory').onclick = () => getSelection().selectAllChildren($('mixedStory'));
   // Exercise the browser's own Copy image and paste commands. Only
   // sample the fixed-size test image after the user actually pastes.
   const sample = document.createElement('canvas');
@@ -200,6 +203,8 @@
   brushes.font = '600 19px Segoe UI';
   brushes.fillText('216 × 84', 92, 49);
   $('secondSource').src = second.toDataURL('image/png');
+  $('embeddedFirst').src = $('alphaSource').src;
+  $('embeddedSecond').src = $('secondSource').src;
   function reportImage(image) {
     const size = image.naturalWidth + ' × ' + image.naturalHeight;
     if (size !== '192 × 72') return size;

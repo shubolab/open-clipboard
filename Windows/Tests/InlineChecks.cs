@@ -54,6 +54,30 @@ internal static partial class Program
         var remote = StyledText.ReadInline(InlineEntry("来源", first + "来源<img src='https://example.invalid/hidden'>"));
         Check(remote.Count == 0 && remote.Value.Text == "来源", "no partial rendering when an image cannot be read locally");
         Fails<OperationCanceledException>(() => StyledText.ReadInline(sample, new(true)), "cancel before assembling a preview");
+        var jpeg = EncodedRaster(RasterKind.Jpeg, 6);
+        var original = new CaptureInput("chrome", ["HTML Format", "Rich Text Format"])
+        {
+            Text = "正文", Html = FormattedHtml("<b>正</b>" + first.Replace("data:image/png", "DATA:IMAGE/PNG") + "文"),
+            Rtf = RtfDoc("AB" + RtfImage(jpeg, "jpeg"))
+        };
+        long bytes = original.Size;
+        foreach (var rule in new[] { RuleSuggestion.Images(), new Exclusion(ExclusionField.Format, Comparison.Exact, "image/jpeg"),
+            PasteNowCondition.Presets().Single(r => r.Pattern == "public.image"), new Exclusion(ExclusionField.Format, Comparison.Exact, "PNG") })
+        {
+            var blocked = original.Filter(new() { Rules = [rule] });
+            Check(blocked.Match == rule.Id && blocked.Formats.Length == 2 && blocked.Entries.Length == 0,
+                "image rules see either alternative even when the preview chooses HTML");
+        }
+        Check(original.Filter(new() { Images = false }).Entries.Single() is
+            { Item.Text: "正文", Item.HasFormatting: false, Attachment: null }, "no image bytes in mixed capture when images disabled");
+        Check(bytes == original.Size && StyledText.ReadInline(original.Filter(new()).Entries.Single()).Count == 1,
+            "policy check never mutates queued mixed formats");
+        original.Html = null;
+        Check(original.Filter(new() { Images = false }).Entries.Single().Attachment == null, "RTF-only images opt-out");
+        original.Rtf = null;
+        original.Html = FormattedHtml("<b>正文</b>");
+        Check(original.Filter(new() { Images = false, Rules = [RuleSuggestion.Images()] }).Entries.Single().Item.HasFormatting,
+            "unrelated formatting still captured");
     }
 
     private static void CheckNativeInline(IntPtr owner)

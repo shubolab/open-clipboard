@@ -18,8 +18,55 @@ internal sealed class EmbeddedPictures
     internal int Offset(int index) => images[index].Offset;
     internal string Alt(int index) => images[index].Alt;
     internal int Count => images.Count;
+    private static readonly string[] PngNames = ["PNG", "image/png"];
+    private static readonly string[] JpegNames = ["JPEG", "image/jpeg", "image/jpg", "JFIF"];
     internal IEnumerable<string> FormatNames => images.Select(p => p.Kind).Distinct()
-        .SelectMany(k => k == RasterKind.Png ? new[] { "PNG", "image/png" } : new[] { "JPEG", "image/jpeg", "image/jpg", "JFIF" });
+        .SelectMany(k => k == RasterKind.Png ? PngNames : JpegNames);
+
+    // Check both rich alternatives, even if only one will be displayed.
+    // A picture can also occur outside the selected fragment or behind a
+    // malformed/unsupported element. No base64 or pixel decoder runs here.
+    internal static (bool HasImages, string[] Formats) Indicators(byte[]? html, byte[]? rtf)
+    {
+        bool any = false, png = false, jpeg = false;
+        if (html != null)
+        {
+            for (int i = 0; i < html.Length; ++i)
+            {
+                if ((html[i] | 32) != 'd' || !At(html, i, "data:image/")) continue;
+                any = true;
+                int start = i + 11;
+                png |= At(html, start, "png;");
+                jpeg |= At(html, start, "jpeg;") || At(html, start, "jpg;");
+                if (png && jpeg) break;
+            }
+        }
+        if (rtf != null && !(png && jpeg))
+        {
+            for (int i = 0; i < rtf.Length; ++i)
+            {
+                if (rtf[i] != '\\') continue;
+                any |= At(rtf, i + 1, "pict");
+                png |= At(rtf, i + 1, "pngblip");
+                jpeg |= At(rtf, i + 1, "jpegblip");
+                if (png && jpeg) break;
+            }
+        }
+        return (any || png || jpeg, png && jpeg ? [.. PngNames, .. JpegNames] :
+            png ? PngNames : jpeg ? JpegNames : []);
+
+        static bool At(byte[] bytes, int position, string value)
+        {
+            if (position + value.Length > bytes.Length) return false;
+            for (int i = 0; i < value.Length; ++i)
+            {
+                int b = bytes[position + i];
+                if (b is >= 'A' and <= 'Z') b += 32;
+                if (b != value[i]) return false;
+            }
+            return true;
+        }
+    }
 
     internal void Image(IEnumerable<(string Key, string Value)> attributes, int offset)
     {

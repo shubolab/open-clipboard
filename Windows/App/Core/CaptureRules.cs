@@ -230,6 +230,20 @@ internal sealed class CaptureInput(string source, string[] formats)
             return new CaptureInput(Source, Formats) { Embedded = selected, Text = Text }.Filter(settings);
         }
 
+        // Selection-only history still stores the provider's rich formats.
+        // When image capture is off, keep only the original Unicode text of
+        // mixed content. Never change the queued input or diagnostic names.
+        bool stripImages = false;
+        var ruleInput = this;
+        if (!compactSheet && Embedded == null && Paths.Length == 0 && !string.IsNullOrWhiteSpace(Text) &&
+            (Html != null || Rtf != null) &&
+            (!settings.Images || settings.Rules.Any(r => r.Enabled && r.Field == ExclusionField.Format)))
+        {
+            var (hasImages, types) = EmbeddedPictures.Indicators(Html, Rtf);
+            stripImages = !settings.Images && hasImages;
+            if (types.Length != 0)
+                ruleInput = new CaptureInput(Source, [.. Formats, .. types]) { Text = Text };
+        }
         int skipped = 0;
         Exclusion? first = null;
         var saved = new List<Entry>();
@@ -240,7 +254,7 @@ internal sealed class CaptureInput(string source, string[] formats)
             {
                 if (!rule.Enabled) continue;
                 if (timer.ElapsedMilliseconds > 500) throw new TimeoutException();
-                if (!rule.Matches(this, paths)) continue;
+                if (!rule.Matches(ruleInput, paths)) continue;
                 first ??= rule;
                 skipped++;
                 return true;
@@ -275,7 +289,8 @@ internal sealed class CaptureInput(string source, string[] formats)
                 }
                 else if (!string.IsNullOrWhiteSpace(Text))
                 {
-                    entry = compactSheet ? new Entry(Clip.FromText(Text!, Source)) : Entry.FromText(Text!, Source, Html, Rtf);
+                    entry = compactSheet || stripImages ? new Entry(Clip.FromText(Text!, Source)) :
+                        Entry.FromText(Text!, Source, Html, Rtf);
                 }
                 else if (Pdf is { } document)
                 {
