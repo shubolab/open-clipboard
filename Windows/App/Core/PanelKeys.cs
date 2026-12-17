@@ -33,7 +33,7 @@ internal static class PanelKeys
             Set(p, PanelAction.Choose, "Ctrl + J");
     }
 
-    private static string Alias(PanelAction action) => action switch
+    internal static string Alias(PanelAction action) => action switch
     {
         PanelAction.Previous => "Ctrl + Shift + [", PanelAction.Next => "Ctrl + Shift + ]", _ => ""
     };

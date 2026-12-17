@@ -252,6 +252,8 @@ public partial class MainWindow : Window
         desktop = new Desktop(handle, listen);
         desktop.Configure(preferences);
         desktop.SettingsKey += SettingsFromKeyboard;
+        desktop.KeyboardLayoutChanged += () => Dispatcher.BeginInvoke(new Action(RefreshKeyboardLabels));
+        RefreshKeyboardLabels();
         desktop.Resized += SaveWindowSize;
         desktop.Moved += SaveWindowOrigin;
         desktop.Changed += sequence => Capture(sequence, false);
@@ -514,6 +516,18 @@ public partial class MainWindow : Window
     }
 
     private readonly DiagnosticLog diagnostics = new();
+
+    internal void RefreshKeyboardLabels()
+    {
+        if (exiting) return;
+        string comma = KeyboardLayout.Display("Ctrl+,");
+        System.Windows.Automation.AutomationProperties.SetAcceleratorKey(SettingsButton, comma);
+        SettingsButton.ToolTip = Words.SettingsTip.Replace("Ctrl+,", comma);
+        UpdateGroupKeys();
+        if (Page.Content is SettingsPage settings) settings.ShowFooter.ToolTip = KeyboardLayout.Display("Ctrl + /");
+        if (Page.Content is ShortcutPage shortcuts) shortcuts.Sync(preferences);
+        if (Page.Content is GuidePage guide) guide.Sync(preferences);
+    }
 
     private void UpdateStatus()
     {

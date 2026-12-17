@@ -192,6 +192,7 @@ public partial class SettingsPage : UserControl
         };
         Vim.IsChecked = prefs.Vim;
         ShowFooter.IsChecked = !prefs.HideFooter;
+        ShowFooter.ToolTip = KeyboardLayout.Display("Ctrl + /");
         FloatInTaskbar.IsChecked = prefs.FloatInTaskbar;
         ExtraGroups.IsChecked = !prefs.HideExtraGroups;
         RecallStandalone.IsChecked = prefs.RecallStandalone;

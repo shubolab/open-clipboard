@@ -13,6 +13,7 @@ internal static partial class Program
 {
     private static void CheckPanelKeys(string path)
     {
+        CheckLayoutKeys();
         const ModifierKeys ctrl = ModifierKeys.Control, alt = ModifierKeys.Alt, shift = ModifierKeys.Shift;
         var p = new Preferences();
         PanelAction? Resolve(ModifierKeys mods, Key key) => PanelKeys.Resolve(p, mods, key);

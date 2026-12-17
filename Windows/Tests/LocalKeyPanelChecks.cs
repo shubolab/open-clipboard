@@ -33,6 +33,9 @@ internal static partial class Program
         Check(Get("ClearPanelChoose").IsEnabled && panel.GroupButton.ToolTip.ToString().Contains("Ctrl+J"),
             "optional key can be assigned");
         Click(Get("BindPanelNext"));
+        panel.RefreshKeyboardLabels();
+        Check(keys.Recording && Get("BindPanelNext").ToolTip.ToString().Contains(
+            Platform.KeyboardLayout.Display("Ctrl + Shift + ]")), "layout refresh keeps recording and describes actual alias");
         keys.CaptureKey(ModifierKeys.Control, Key.C);
         Check(keys.Recording && keys.LocalTip.Text == Words.ReservedPanel, "leave ordinary copy alone");
         keys.CaptureKey(ModifierKeys.Control, Key.J);
@@ -41,6 +44,7 @@ internal static partial class Program
         Check(keys.Recording && keys.LocalTip.Text == Words.InUseGlobal, "active WM_HOTKEY cannot change application state when recording");
         keys.CaptureKey(ModifierKeys.None, Key.F6);
         Updated(PanelAction.Next, "F6");
+        Check(!Get("BindPanelNext").ToolTip.ToString().Contains("Ctrl"), "discontinued alias disappears on reassignment");
         Click(Get("ClearPanelChoose"));
         Updated(PanelAction.Choose, "");
         Check(!Get("ClearPanelChoose").IsEnabled && !panel.GroupButton.ToolTip.ToString().Contains("Ctrl+J"),
@@ -49,6 +53,17 @@ internal static partial class Program
         keys.CaptureKey(ModifierKeys.Alt, Key.J);
         Updated(PanelAction.Choose, "Alt + J");
         Check(panel.GroupButton.ToolTip.ToString().Contains("Alt+J"), "chooser hint reflects actual key");
+        Click(Get("BindPanelChoose"));
+        keys.CaptureKey(ModifierKeys.Alt, Key.OemOpenBrackets);
+        Updated(PanelAction.Choose, "Alt + [");
+        panel.RefreshKeyboardLabels();
+        string displayed = Platform.KeyboardLayout.Display("Alt+[");
+        Check(AutomationProperties.GetName(Get("BindPanelChoose")).EndsWith(displayed) &&
+            panel.GroupButton.ToolTip.ToString().Contains(displayed) &&
+            PanelKeys.Get(history.Settings, PanelAction.Choose) == "Alt + [", "layout-aware labels separate from saved binding");
+        Click(Get("BindPanelChoose"));
+        keys.CaptureKey(ModifierKeys.Alt, Key.J);
+        Updated(PanelAction.Choose, "Alt + J");
         Click(Get("ClearPanelPrevious"));
         Updated(PanelAction.Previous, "");
         Check(!Get("ClearPanelPrevious").IsEnabled && Get("DefaultPanelPrevious").IsEnabled, "clear and reset are independent");

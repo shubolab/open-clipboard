@@ -251,9 +251,15 @@
     else $('demoLink').removeAttribute('href');
   });
   for (const id of fields) {
-    // Observe only native Enter inside this disposable local target.
-    // Never prevent default, log characters or transmit input.
+    // Count only Enter and the paste command in this disposable local target.
+    // Never prevent default, log arbitrary input or transmit clipboard data.
+    let pasteKey = '';
+    $(id).addEventListener('blur', () => { pasteKey = ''; });
+    $(id).addEventListener('keyup', () => { pasteKey = ''; });
     $(id).addEventListener('keydown', event => {
+      pasteKey = event.isTrusted && event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey &&
+        !event.repeat && event.keyCode === 86 ?
+        (event.code === 'KeyV' ? 'Ctrl+V / KeyV' : event.code === 'Period' ? 'Ctrl+V / Period' : 'Ctrl+V / 其他位置') : '';
       if (event.isTrusted && event.key === 'Enter') {
         ++returns;
         showReturnCount();
@@ -261,6 +267,8 @@
     });
     $(id).addEventListener('paste', event => {
       const eventId = ++count;
+      const command = pasteKey;
+      pasteKey = '';
       const trusted = event.isTrusted;
       if (id === 'rich' && [...event.clipboardData.files].some(file => file.type.startsWith('image/')))
         pictureTimes.push({ time: performance.now(), trusted });
@@ -328,6 +336,7 @@
         $('status').textContent = '粘贴次数 ' + count + ' · ' + id + ' · ' + (trusted ? '原生事件' : '模拟事件') + ' · ' + (match ? '两侧保留' : '请核对');
         showReturnCount();
         $('trace').textContent = '格式 ' + formats + ' · 焦点 ' + document.activeElement.id +
+          (command ? ' · ' + command : '') +
           ' · 剪贴板 ' + raw.split('\n').length + ' 行 · 输入框 ' + value.split(/\r\n|\r|\n/).length + ' 行' +
           (images.length ? ' · 图片 ' + images.length + ' 张 · ' +
             images.map(reportImage).join(', ') + ' · 原生图片事件 ' +

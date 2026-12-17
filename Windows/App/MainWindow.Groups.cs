@@ -141,7 +141,7 @@ public partial class MainWindow
         return true;
     }
 
-    private string GroupShortcut => PanelKeys.Active(preferences, PanelAction.Choose).Replace(" + ", "+");
+    private string GroupShortcut => Platform.KeyboardLayout.Display(PanelKeys.Active(preferences, PanelAction.Choose)).Replace(" + ", "+");
 
     private void UpdateGroupKeys()
     {

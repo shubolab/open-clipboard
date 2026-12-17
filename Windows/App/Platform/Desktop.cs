@@ -21,6 +21,7 @@ internal sealed class Desktop : IDisposable
     public event Action<GlobalAction>? ShortcutPressed;
     public event Action<uint>? Changed;
     public event Action? ThemeChanged;
+    internal event Action? KeyboardLayoutChanged;
     public event Action? TimeChanged;
     public event Action<IntPtr>? Activating;
     public event Action? Resized;
@@ -96,6 +97,9 @@ internal sealed class Desktop : IDisposable
         if (message == 0x0232) moving = false;
         switch (message)
         {
+            case 0x0051: // WM_INPUTLANGCHANGE
+                KeyboardLayoutChanged?.Invoke();
+                break;
             case 0x0021: // WM_MOUSEACTIVATE, before the previous control loses focus.
                 Activating?.Invoke(Foreground);
                 break;
@@ -253,10 +257,20 @@ internal sealed class Desktop : IDisposable
             public Task Wait(CancellationToken token) => Task.Delay(paragraph ? 80 : 16, token);
             public bool Send()
             {
-                if (paragraph && (!direct || uninterrupted == null || !target.WordDocument || !Ready)) return false;
-                Input[] keys = paragraph ? [Key(0x0D), Key(0x0D, true)]
-                    : [Key(0x11), Key(0x56), Key(0x56, true), Key(0x11, true)];
-                return IsCurrent && target.StillFocused && uninterrupted?.Invoke() != false &&
+                Input[] keys;
+                if (paragraph)
+                {
+                    if (!direct || uninterrupted == null || !target.WordDocument) return false;
+                    keys = [Key(0x0D), Key(0x0D, true)];
+                }
+                else
+                {
+                    // Resolve the target's input layout after focus has returned.
+                    // A missing or ambiguous V mapping leaves a manual copy.
+                    if (!KeyboardLayout.ForPaste(target.thread, out ushort ctrl, out ushort paste)) return false;
+                    keys = [Key(0x11, scan: ctrl), Key(0x56, scan: paste), Key(0x56, true, paste), Key(0x11, true, ctrl)];
+                }
+                return IsCurrent && target.StillFocused && Ready && uninterrupted?.Invoke() != false &&
                     SendInput((uint)keys.Length, keys, Marshal.SizeOf(typeof(Input))) == keys.Length;
             }
         }
@@ -292,9 +306,9 @@ internal sealed class Desktop : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private struct Mouse { public int x, y; public uint data, flags, time; public UIntPtr extra; }
 
-    private static Input Key(ushort vk, bool released = false) => new()
+    private static Input Key(ushort vk, bool released = false, ushort scan = 0) => new()
     {
-        type = 1, data = new InputUnion { keyboard = new Keyboard { vk = vk, flags = released ? 2u : 0u } }
+        type = 1, data = new InputUnion { keyboard = new Keyboard { vk = vk, scan = scan, flags = released ? 2u : 0u } }
     };
 
     [DllImport("user32", SetLastError = true)] private static extern bool AddClipboardFormatListener(IntPtr window);

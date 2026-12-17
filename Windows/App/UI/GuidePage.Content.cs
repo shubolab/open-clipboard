@@ -78,17 +78,17 @@ public partial class GuidePage
         foreach (var action in PanelKeys.Actions)
         {
             string active = PanelKeys.Active(settings, action);
-            if (active != "") Row(nav, PanelKeys.Label(action), active);
+            if (active != "") Row(nav, PanelKeys.Label(action), Platform.KeyboardLayout.Display(active));
             else if (PanelKeys.Get(settings, action) != "") Row(nav, PanelKeys.Label(action), Words.PausedShort);
         }
         Row(nav, Words.ChangeLayout, (settings.Numbers == NumberModifier.Control ? "Alt" : "Ctrl") + " + 1 / 2 / 3");
         Row(nav, Words.SwapWindows, "Ctrl + Shift + Space");
         Row(nav, Words.ToggleGroupBar, "Ctrl + B");
-        Row(nav, Words.ToggleStatus, "Ctrl + /");
+        Row(nav, Words.ToggleStatus, Platform.KeyboardLayout.Display("Ctrl + /"));
         Row(nav, Words.LayoutMore, Words.RightClickSettings);
         Row(nav, Words.ViewDb, "Ctrl + D");
         Row(nav, Words.CheckFormats, "Ctrl + Shift + I");
-        Row(nav, Words.OpenSettings, "Ctrl + ,");
+        Row(nav, Words.OpenSettings, Platform.KeyboardLayout.Display("Ctrl + ,"));
         Row(nav, Words.CommonActions, "F1");
         if (settings.Vim)
         {

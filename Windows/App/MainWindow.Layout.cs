@@ -104,7 +104,7 @@ public partial class MainWindow
         }
         menu.Items.Add(new Separator());
         if (RoomForSidebar) Command(menu, ShowSidebar ? Words.HideSidebar : Words.ShowSidebar, ToggleSidebar, "Ctrl+B");
-        Command(menu, preferences.HideFooter ? Words.ShowFooter : Words.HideFooter, ToggleFooter, "Ctrl+/");
+        Command(menu, preferences.HideFooter ? Words.ShowFooter : Words.HideFooter, ToggleFooter, Platform.KeyboardLayout.Display("Ctrl+/"));
         if (more)
         {
             ExtraGroupsOption(menu);
@@ -116,7 +116,7 @@ public partial class MainWindow
             Command(menu, Words.SaveClipboardNow, SaveCurrent);
             Command(menu, Words.ClearCurrentMenu, () => ConfirmClear(true), ActiveBinding(GlobalAction.ClearClipboard));
             menu.Items.Add(new Separator());
-            Command(menu, Words.Settings, Settings, "Ctrl+,");
+            Command(menu, Words.Settings, Settings, Platform.KeyboardLayout.Display("Ctrl+,"));
             Command(menu, Words.CommonActions, () => Guide(GuideSection.Keys), "F1");
         }
         return menu;
@@ -152,7 +152,8 @@ public partial class MainWindow
     {
         var next = preferences.Clone();
         next.HideFooter = !next.HideFooter;
-        if (await SavePreferences(next) && next.HideFooter) Notice(Words.RestoreFooter);
+        if (await SavePreferences(next) && next.HideFooter)
+            Notice(Words.RestoreFooter.Replace("Ctrl + /", Platform.KeyboardLayout.Display("Ctrl + /")));
     }
 
     private void BrowsePage(Key key)

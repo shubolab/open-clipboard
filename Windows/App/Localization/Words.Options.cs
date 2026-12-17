@@ -127,6 +127,7 @@ public static partial class Words
     public static string PanelTip => IsChinese
         ? "只在历史面板生效。点击键位后按新组合，或使用 F6 等功能键。"
         : "Active in history only. Click a shortcut, then enter a combination or a function key such as F6.";
+    public static string AlternateKey => IsChinese ? "也可按 {0}" : "Also available with {0}";
     public static string PausedKey => IsChinese
         ? "数字快选、格式切换或布局优先，已暂停此键。"
         : "Number selection, formatting or layout takes priority. This shortcut is paused.";

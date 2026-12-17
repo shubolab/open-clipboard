@@ -45,6 +45,8 @@ To explore without adding to local history, quit the app and run `OpenClipboard.
 
 In **Settings → Shortcuts → History panel**, choose a shortcut for **Find group**. New installations leave this key unassigned. Upgrades keep Ctrl+J, a custom key or a cleared shortcut. Resetting panel keys clears the group shortcut.
 
+Bracket shortcuts in settings, tooltips and F1 follow the current input layout. Hover over the default previous and next group shortcuts to see their alternate keys. Automatic paste verifies Ctrl+V with the [target keyboard layout](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-getkeyboardlayout) after focus returns. If the [mapping](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-mapvirtualkeyexw) is ambiguous, the clip remains available for manual paste.
+
 When a selected clip scrolls out of view, click **Show selection** in the footer. With multiple clips selected, click the [offscreen count](Docs/selection-en.png) to jump to a selected clip outside the current view. The keyboard anchor and paste order stay the same.
 
 ## Long text

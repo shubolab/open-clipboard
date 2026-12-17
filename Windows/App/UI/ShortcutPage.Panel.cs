@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using OpenClipboard.Core;
+using OpenClipboard.Platform;
 
 namespace OpenClipboard.UI;
 
@@ -57,7 +58,12 @@ public partial class ShortcutPage
         {
             var (key, reset, clear, state) = localRows[action];
             string name = PanelKeys.Get(prefs, action);
-            Keycap(key, PanelKeys.Label(action), name, localRecording == action);
+            string label = PanelKeys.Label(action);
+            string alias = name == PanelKeys.Default(action) ? KeyboardLayout.Display(PanelKeys.Alias(action)) : "";
+            Keycap(key, label, KeyboardLayout.Display(name), localRecording == action);
+            key.ToolTip = Words.RecordKeyPrefix + label + Words.KeySuffix +
+                (alias == "" ? "" : "\n" + string.Format(Words.AlternateKey, alias));
+            AutomationProperties.SetHelpText(key, (string)key.ToolTip);
             reset.IsEnabled = name != PanelKeys.Default(action);
             clear.IsEnabled = name != "";
             state.Text = PanelKeys.Reserved(prefs, name) ? Words.PausedKey : "";
