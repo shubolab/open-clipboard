@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · Windows preview for x64
 
-[Download the 0.77.0 installer](https://github.com/shubolab/open-clipboard/releases/download/windows-0.77.0-preview/Open-Clipboard-0.77.0-Windows-x64.msi) · [ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.77.0-preview/Open-Clipboard-0.77.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.77.0-preview)
+[Download the 0.78.0 installer](https://github.com/shubolab/open-clipboard/releases/download/windows-0.78.0-preview/Open-Clipboard-0.78.0-Windows-x64.msi) · [ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.78.0-preview/Open-Clipboard-0.78.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.78.0-preview)
 
 <p align="center">
   <img src="Docs/history-en.png" width="330" alt="Searchable clipboard history with a pinned note, links, an image and a color">
