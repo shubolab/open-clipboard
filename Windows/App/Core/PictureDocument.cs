@@ -22,7 +22,7 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
         rows.Any(c => c.Kind == Kind.Image) &&
         rows.All(c => c.Kind == Kind.Image || c.Editable);
 
-    internal static PictureDocument Create(Clip[] rows, Func<Clip, Entry> load, CancellationToken token)
+    internal static PictureDocument Create(Clip[] rows, Func<Clip, Entry> load, CancellationToken token, bool plain = false)
     {
         token.ThrowIfCancellationRequested();
         if (!Supports(rows)) throw new InvalidOperationException(Words.IllustratedOnly);
@@ -33,48 +33,16 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
         if (rows.Length * 2L + rows.Sum(c => c.Editable ? (long)c.Text.Length : 0) > Clip.MaxText + 2)
             throw new InvalidOperationException(Words.EmbeddedTextLimit);
 
-        var text = new StringBuilder();
-        var blocks = new List<StyledText?>();
-        var pictures = new List<Figure>();
-        int runs = 0;
-        long pixels = 0;
+        var batch = new InlineBatch();
         foreach (var clip in rows)
         {
             token.ThrowIfCancellationRequested();
             var entry = load(clip);
-            if (blocks.Count > 0) text.Append("\r\n");
-            if (clip.Kind == Kind.Image)
-            {
-                if (entry.Item.Digest != clip.Digest) throw new InvalidDataException(Words.SelectImageAgain);
-                for (int page = 0; page < clip.ImageCount; ++page)
-                {
-                    token.ThrowIfCancellationRequested();
-                    var png = entry.PictureBytes(page);
-                    if (Raster.Identify(png) != RasterKind.Png) throw new InvalidDataException(Words.SelectImageAgain);
-                    var (width, height) = Pictures.Dimensions(png);
-                    if (page == 0 && (width != clip.Width || height != clip.Height))
-                        throw new InvalidDataException(Words.SelectImageAgain);
-                    if ((pixels += (long)width * height) > MaxPixels) throw new InvalidOperationException(Words.EmbeddedImageLimit);
-                    string label = string.Format(System.Globalization.CultureInfo.InvariantCulture, Words.ImageMarker, width, height);
-                    if (page > 0) text.Append("\r\n");
-                    text.Append(label);
-                    blocks.Add(null);
-                    pictures.Add(new Figure(width, height, label, png));
-                }
-            }
-            else
-            {
-                var block = StyledText.Read(entry);
-                text.Append(block.Text);
-                blocks.Add(block);
-                runs += block.Pieces.Count;
-            }
-            if (text.Length > Clip.MaxText) throw new InvalidOperationException(Words.EmbeddedTextLimit);
-            if (runs + blocks.Count - 1 > StyledText.MaxPieces)
-                throw new InvalidDataException(Words.StyleCount);
+            if (clip.Kind == Kind.Image && entry.Item.Digest != clip.Digest)
+                throw new InvalidDataException(Words.SelectImageAgain);
+            batch.Append(entry, plain, token);
         }
-
-        return Render(text.ToString(), blocks, pictures, true, token);
+        return FromInline(batch.Build(), token, retainAlt: true);
     }
 
     internal static PictureDocument FromInline(InlineDocument value, CancellationToken token, bool retainAlt = false)
@@ -107,15 +75,15 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
         }
         TextUntil(value.Value.Text.Length);
         if (plain.Length > Clip.MaxText) throw new InvalidOperationException(Words.EmbeddedTextLimit);
-        return Render(plain.ToString(), blocks, pictures, false, token);
+        return Render(plain.ToString(), blocks, pictures, token);
     }
 
-    private static PictureDocument Render(string text, List<StyledText?> blocks, List<Figure> pictures, bool separate,
+    private static PictureDocument Render(string text, List<StyledText?> blocks, List<Figure> pictures,
         CancellationToken token)
     {
         var htmlPositions = new List<int>();
         var rtfPositions = new List<int>();
-        var (html, rtf) = StyledText.RenderDocument(blocks, htmlPositions, rtfPositions, separate);
+        var (html, rtf) = StyledText.RenderDocument(blocks, htmlPositions, rtfPositions);
         token.ThrowIfCancellationRequested();
         byte[] body = TextFormats.WriteHtml(Encoding.UTF8.GetByteCount(html) + pictures.Sum(p => p.HtmlLength),
             (bytes, start) => Fill(html, htmlPositions, pictures, bytes, start, true, token), 36 * 1024 * 1024)

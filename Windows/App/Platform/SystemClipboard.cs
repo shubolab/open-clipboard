@@ -244,13 +244,14 @@ internal static partial class SystemClipboard
     }
 
     internal static uint WriteSelection(IntPtr owner, History history, long[] ids, uint sequence,
-        bool plain, bool editor, Func<bool> cancelled, CancellationToken token, OutputFormat? format = null)
+        bool plain, bool editor, Func<bool> cancelled, CancellationToken token, OutputFormat? format = null,
+        bool richEditor = false)
     {
         if (format is OutputFormat output && !FilePictures.Embeds(output))
             return WriteText(owner, history.ConvertSelection(ids, output, token), sequence, cancelled);
         var (value, document) = history.PrepareOutput(ids, plain, editor, token,
             format == null ? null : selected => FilePictures.Read(history, selected,
-                format == OutputFormat.SnapshotPictures, token));
+                format == OutputFormat.SnapshotPictures, token), richEditor);
         if (document == null) return Write(owner, value!, sequence, plain, cancelled);
         return WriteFormats(owner, DocumentFormats(document), sequence, cancelled);
     }
@@ -268,7 +269,7 @@ internal static partial class SystemClipboard
         return WriteFormats(owner, DocumentFormats(document), sequence, () => token.IsCancellationRequested);
     }
 
-    private static Dictionary<uint, byte[]> DocumentFormats(PictureDocument document)
+    internal static Dictionary<uint, byte[]> DocumentFormats(PictureDocument document)
     {
         if (Html == 0 || Rtf == 0) throw new InvalidOperationException(Words.CannotCreateRich);
         return new Dictionary<uint, byte[]>

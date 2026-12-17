@@ -60,6 +60,9 @@ public static partial class Words
         : "Only text and images can be combined into a document.";
     public static string ImageFormat => IsChinese ? "图片格式" : "Image format";
     public static string ImageMarker => IsChinese ? "[图片 {0} × {1}]" : "[Image {0} × {1}]";
+    public static string IllustratedTextLimit => IsChinese
+        ? "这组图文过长或样式过多。请分批复制，也可以选择复制纯文本。"
+        : "Too much text or formatting to keep the pictures. Copy fewer clips or choose plain text.";
     public static string ImageTooWide => IsChinese ? "图片尺寸过大。" : "Image dimensions are too large.";
     public static string IncludeRules => IsChinese ? "请选择一并导出排除规则。" : "Include exclusion rules in the export.";
     public static string IncompletePdf => IsChinese

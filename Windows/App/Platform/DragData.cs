@@ -71,14 +71,18 @@ internal sealed class DragData : IDataObject, IDisposable
         if (selected.Any(c => !items.TryGetValue(c.Id, out var item) || c.Digest != item.Digest))
             throw new InvalidOperationException(Words.SelectionChanged);
         if (plain && selected.Any(c => c.NeedsBookmarkIndex)) selected = selected.Select(history.PlainSource).ToArray();
-        return FromSnapshot(selected, plain, valid, readAttachment, () => history.GetSelection(selected.Select(c => c.Id).ToArray()));
+        return FromSnapshot(selected, plain, valid, readAttachment, () =>
+        {
+            var (value, document) = history.PrepareOutput(selected.Select(c => c.Id).ToArray(), false, false, default);
+            return document == null ? SystemClipboard.NativeFormats(value!) : SystemClipboard.DocumentFormats(document);
+        });
     }
 
     // A first drag can cross the entire list before the I/O queue runs.
     // Enter OLE immediately for formats known from immutable row metadata.
     // Only the original rich formats have to be discovered on the worker.
     internal static DragData FromSnapshot(Clip[] selected, bool plain, Func<bool> valid,
-        Read readAttachment, Func<Entry>? rich = null)
+        Read readAttachment, Func<Dictionary<uint, byte[]>>? rich = null)
     {
         if (!Supports(selected)) throw new InvalidOperationException(Words.DragTypes);
         if (selected.Select(c => c.Id).Distinct().Count() != selected.Length)
@@ -86,8 +90,8 @@ internal sealed class DragData : IDataObject, IDisposable
         var result = new DragData(valid);
         if (selected[0].Editable && !plain && selected.Any(c => c.HasFormatting))
         {
-            var entry = rich?.Invoke() ?? throw new InvalidOperationException(Words.CannotReadFormat);
-            foreach (var pair in SystemClipboard.NativeFormats(entry))
+            var formats = rich?.Invoke() ?? throw new InvalidOperationException(Words.CannotReadFormat);
+            foreach (var pair in formats)
                 result.parts.Add((pair.Key, -1), () => pair.Value);
         }
         else if (selected[0].Editable)

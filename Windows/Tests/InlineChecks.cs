@@ -137,5 +137,6 @@ internal static partial class Program
             "clipboard rich fragment is readable with images and text styles");
         Fails<OperationCanceledException>(() => SystemClipboard.WriteInline(owner, pair, stamp, new(true)), "cancel copy before writing");
         Check(SystemClipboard.Sequence == stamp, "cancelled inline copy never changes the clipboard");
+        CheckInlineBatches(owner, a, b);
     }
 }

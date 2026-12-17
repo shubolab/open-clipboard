@@ -48,6 +48,7 @@ internal sealed class InlineDocument(StyledText value, InlinePicture[] pictures,
             token.ThrowIfCancellationRequested();
             if (i != 0) text.Add("\r\n");
             byte[] png = entry.PictureBytes(i);
+            if (Raster.Identify(png) != RasterKind.Png) throw new InvalidDataException(Words.SelectImageAgain);
             var (width, height) = Pictures.Dimensions(png);
             images[i] = new InlinePicture(text.Length, 1, "", png, width, height);
             text.Add("\uFFFC");

@@ -244,12 +244,11 @@ internal sealed partial class StyledText
     // Empty runs exist only in this temporary layout. Record their positions
     // outside the markup, so no text from a copied page can act as a marker.
     internal static (string Html, string Rtf) RenderDocument(IReadOnlyList<StyledText?> blocks,
-        List<int> htmlImages, List<int> rtfImages, bool separate = true)
+        List<int> htmlImages, List<int> rtfImages)
     {
         var runs = new List<(string, LetterStyle)>();
         foreach (var block in blocks)
         {
-            if (separate && runs.Count > 0) runs.Add(("\r\n", default));
             if (block == null) runs.Add(("", default));
             else runs.AddRange(block.Pieces);
             if (runs.Count > MaxPieces) throw new InvalidDataException(Words.StyleCount);

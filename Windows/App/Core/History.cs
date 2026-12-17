@@ -263,17 +263,20 @@ internal sealed partial class History : IDisposable
     public Entry GetSelection(long[] ids, bool plain = false, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        return MergeSelection(Resolve(ids), plain, token);
+        var (value, document) = MergeSelection(Resolve(ids), plain, token);
+        if (document == null) return value!;
+        if (document.Html.Length >= TextFormats.Limit) throw new InvalidDataException(Words.LargeRich);
+        return Entry.FromText(document.Text, "Open Clipboard", document.Html, document.Rtf);
     }
 
     internal (Entry? Value, PictureDocument? Document) PrepareOutput(long[] ids, bool plain, bool editor, CancellationToken token,
-        Func<Clip[], Dictionary<Clip, Entry[]>>? readPictures = null)
+        Func<Clip[], Dictionary<Clip, Entry[]>>? readPictures = null, bool richEditor = false)
     {
         token.ThrowIfCancellationRequested();
         var selected = Resolve(ids);
         if (readPictures != null || PictureDocument.Supports(selected))
         {
-            if (editor) throw new InvalidOperationException(Words.NoEditorImages);
+            if (editor && !richEditor) throw new InvalidOperationException(Words.NoEditorImages);
             Dictionary<Clip, Entry>? expanded = null;
             if (readPictures != null)
             {
@@ -298,25 +301,34 @@ internal sealed partial class History : IDisposable
             Entry Load(Clip clip)
             {
                 if (expanded != null && expanded.TryGetValue(clip, out var image)) return image;
-                if (plain && clip.Editable)
-                    return new Entry(Clip.FromText(TextOutput.Plain(PlainSource(clip)), clip.Source));
-                return LoadAttachment(clip);
+                var entry = LoadAttachment(clip);
+                if (plain && clip.NeedsBookmarkIndex && entry.Attachment is { } data)
+                    return new Entry(clip.IndexBookmarks(data), data);
+                return entry;
             }
-            return (null, PictureDocument.Create(selected, Load, token));
+            return Document(PictureDocument.Create(selected, Load, token, plain));
         }
-        var value = MergeSelection(selected, plain, token);
-        if (editor && value.Item.Editable && value.Item.Text.Length > Clip.MaxText)
+        var (value, document) = MergeSelection(selected, plain, token);
+        if (document != null) return Document(document);
+        if (editor && value!.Item.Editable && value.Item.Text.Length > Clip.MaxText)
             throw new InvalidOperationException(Words.EditorBatchLimit);
         return (value, null);
+
+        (Entry?, PictureDocument?) Document(PictureDocument result)
+        {
+            if (editor && richEditor && result.Html.Length >= TextFormats.Limit)
+                throw new InvalidOperationException(Words.InlineLimit);
+            return (null, result);
+        }
     }
 
-    private Entry MergeSelection(Clip[] selected, bool plain, CancellationToken token)
+    private (Entry? Value, PictureDocument? Document) MergeSelection(Clip[] selected, bool plain, CancellationToken token)
     {
         if (selected.Length == 1)
         {
             var item = selected[0];
-            return plain && item.HasFormatting
-                ? new Entry(Clip.FromText(TextOutput.Plain(PlainSource(item)), item.Source)) : LoadAttachment(item);
+            return (plain && item.HasFormatting
+                ? new Entry(Clip.FromText(TextOutput.Plain(PlainSource(item)), item.Source)) : LoadAttachment(item), null);
         }
         if (selected.All(c => c.Editable))
         {
@@ -327,28 +339,41 @@ internal sealed partial class History : IDisposable
                     token.ThrowIfCancellationRequested();
                     selected[i] = PlainSource(selected[i]);
                 }
-                return new Entry(Clip.TextSelection(selected, true, token));
+                return (new Entry(Clip.TextSelection(selected, true, token)), null);
             }
             if (selected.Any(c => c.HasFormatting) &&
                 selected.Sum(c => (long)c.Text.Length) + 2L * (selected.Length - 1) <= Clip.MaxText)
             {
-                var content = new StyledText.Builder();
+                var content = new InlineBatch();
                 try
                 {
                     for (int i = 0; i < selected.Length; ++i)
                     {
                         token.ThrowIfCancellationRequested();
-                        if (i > 0) content.Add("\r\n");
-                        content.Add(StyledText.Read(LoadAttachment(selected[i])));
+                        content.Append(LoadAttachment(selected[i]), false, token);
                     }
-                    return content.Build().Encode("Open Clipboard");
+                    var merged = content.Build();
+                    if (merged.Count != 0)
+                        return (null, PictureDocument.FromInline(merged, token, retainAlt: true));
+                    return (merged.Value.Encode("Open Clipboard"), null);
                 }
-                catch (InvalidDataException) { /* Formatting exceeds the budget. Always keep all of the text. */ }
+                catch (InvalidDataException) when (!content.HasPictures) { /* Plain fallback for text styles only. */ }
             }
-            return new Entry(Clip.TextSelection(selected, false, token));
+            // The text-only transport can exceed a single draft's limits.
+            // A style overflow, even before the first picture, must not turn
+            // a selection containing embedded media into a partial copy.
+            foreach (var item in selected)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!item.HasFormatting || LoadAttachment(item).Attachment is not { } data) continue;
+                if (EmbeddedPictures.HasPict(data) || EmbeddedPictures.HasImageTag(data) &&
+                    EmbeddedPictures.Indicators(data, null).HasImages)
+                    throw new InvalidOperationException(Words.IllustratedTextLimit);
+            }
+            return (new Entry(Clip.TextSelection(selected, false, token)), null);
         }
         if (selected.All(c => c.Kind == Kind.Files))
-            return new Entry(Clip.FileSelection(selected));
+            return (new Entry(Clip.FileSelection(selected)), null);
         throw new InvalidOperationException(Words.BatchMedia);
     }
 
