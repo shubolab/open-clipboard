@@ -236,6 +236,7 @@ internal sealed partial class History : IDisposable
         {
             var item = items[current[i]];
             if (item.Digest != displayed[i].Digest ||
+                style == OutputFormat.Markdown && item.Title != displayed[i].Title ||
                 style == OutputFormat.SnapshotPictures && item.FileImages != displayed[i].FileImages)
                 throw new InvalidOperationException(Words.ContentSelectionChanged);
         }

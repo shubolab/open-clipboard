@@ -197,15 +197,16 @@ public partial class MainWindow
         if (ImageTools.Visibility != Visibility.Visible) return;
         bool images = selectedImages == List.SelectedItems.Count;
         bool series = images && CanPastePictures;
+        bool word = !images && WordTarget;
         ChooseImage.Visibility = images && ResultsSurface.ActualWidth >= (locating ? 710 : 586) ? Visibility.Visible : Visibility.Collapsed;
         SavePictures.Visibility = images && ResultsSurface.ActualWidth >= (locating ? 610 : 500) ? Visibility.Visible : Visibility.Collapsed;
-        string label = CanPasteDocument ? (series ? Words.PasteSequenceTo : images ? Words.PasteToPrefix : Words.PasteMixedPrefix) + TargetName :
+        string label = word ? Words.WordSeries : CanPasteDocument ? (series ? Words.PasteSequenceTo : images ? Words.PasteToPrefix : Words.PasteMixedPrefix) + TargetName :
             images ? Words.CopyImages : Words.CopyMixed;
         PicturesVerb.Text = Words.IsChinese ? label :
             CanPasteDocument ? Words.PasteToPrefix + TargetName : Words.CopyTogether;
         PastePictures.ToolTip = label + "  Enter\n" + (series ?
             Words.SequenceHelp :
-            Words.PasteDocumentHelp);
+            word ? Words.WordSequenceHelp : Words.PasteDocumentHelp);
         System.Windows.Automation.AutomationProperties.SetName(PastePictures, label);
     }
 }

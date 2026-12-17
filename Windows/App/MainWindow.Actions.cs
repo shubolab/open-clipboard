@@ -183,8 +183,14 @@ public partial class MainWindow
             _ = PasteImages(displayed, target);
             return;
         }
+        bool plain = (ids.Length > 1 || row.Clip.HasFormatting) && (asText ?? preferences.PlainText);
+        if (!copyOnly && WordTarget && target != null && WordBatch(displayed, format))
+        {
+            _ = PasteWord(displayed, target, plain, format);
+            return;
+        }
         _ = WriteSelection(ids, SystemClipboard.Sequence, copyOnly ? null : target,
-            copyOnly, (ids.Length > 1 || row.Clip.HasFormatting) && (asText ?? preferences.PlainText), format,
+            copyOnly, plain, format,
             expected: FilePictures.Embeds(format) ? items : null, displayed: displayed);
     }
 
@@ -534,10 +540,10 @@ public partial class MainWindow
             }
             if (illustrated)
             {
-                if (CanPasteDocument) Add(Words.PasteMixedPrefix + TargetName, "Confirm", "Enter");
+                if (CanPasteDocument) Add(WordTarget ? Words.WordSeries : Words.PasteMixedPrefix + TargetName, "Confirm", "Enter");
                 Add(Words.CopyMixed, "Copy", "Ctrl+C");
             }
-            if (take && CanPaste) Add(Words.PasteToPrefix + TargetName + suffix, "Confirm", "Enter");
+            if (take && CanPaste) Add((WordTarget ? Words.WordSeries : Words.PasteToPrefix + TargetName) + suffix, "Confirm", "Enter");
             bool rich = (text || illustrated) && rows.Any(r => r.Clip.HasFormatting);
             if (CanPaste && rich && (!illustrated || CanPasteDocument))
             {

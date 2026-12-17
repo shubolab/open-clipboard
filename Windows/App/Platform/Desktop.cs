@@ -157,17 +157,19 @@ internal sealed class Desktop : IDisposable
         return name.ToString() is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "WorkerW" or "Progman" or "#32768");
     }
 
-    internal sealed class Destination : IPasteTarget
+    internal sealed class Destination : IWordPasteTarget
     {
         public IntPtr Handle { get; }
         private readonly uint process, thread;
         private readonly IntPtr control;
+        private readonly bool word;
 
         private Destination(IntPtr window)
         {
             Handle = window;
             thread = SystemClipboard.GetWindowThreadProcessId(window, out process);
             control = Foreground == window ? FocusedControl(thread) : IntPtr.Zero;
+            word = WordPane() && SystemClipboard.ProcessName(window).Equals("WINWORD", StringComparison.OrdinalIgnoreCase);
         }
 
         public static Destination? Capture(IntPtr window, IntPtr panel) =>
@@ -181,6 +183,20 @@ internal sealed class Desktop : IDisposable
 
         public bool Available => thread != 0 && process != 0 && IsTarget(Handle, IntPtr.Zero) &&
             SystemClipboard.GetWindowThreadProcessId(Handle, out uint pid) == thread && pid == process;
+
+        // The innermost Word document window is _WwG. Reject the ribbon,
+        // Find, dialogs and panes from other windows of the same process.
+        // https://learn.microsoft.com/windows/win32/api/oleacc/nf-oleacc-accessibleobjectfromwindow
+        private bool WordPane()
+        {
+            if (control == IntPtr.Zero || !IsChild(Handle, control) || !IsWindowVisible(control) ||
+                !IsWindowEnabled(control) || SystemClipboard.GetWindowThreadProcessId(control, out uint pid) != thread ||
+                pid != process) return false;
+            var name = new StringBuilder(64);
+            return GetClassName(control, name, name.Capacity) > 0 && name.ToString() == "_WwG";
+        }
+
+        public bool WordDocument => word && Available && WordPane();
 
         internal bool StillFocused => Foreground == Handle && Available &&
             (control == IntPtr.Zero || FocusedControl(thread) == control);
@@ -209,7 +225,14 @@ internal sealed class Desktop : IDisposable
             bool direct = false, Func<bool>? uninterrupted = null) =>
             PasteDelivery.Complete(new Events(this, panel, sequence, direct, uninterrupted), automatic, token);
 
-        private sealed class Events(Destination target, IntPtr panel, uint sequence, bool direct, Func<bool>? uninterrupted) : IPasteEvents
+        // Recheck the document *after* Ctrl+V. Never queue Enter along
+        // with paste: a modal dialog or user action can intervene.
+        public Task<PasteOutcome> Paragraph(IntPtr panel, uint sequence, CancellationToken token, Func<bool> uninterrupted) =>
+            PasteDelivery.Complete(new Events(this, panel, sequence, true,
+                () => WordDocument && StillFocused && uninterrupted(), paragraph: true), true, token);
+
+        private sealed class Events(Destination target, IntPtr panel, uint sequence, bool direct,
+            Func<bool>? uninterrupted, bool paragraph = false) : IPasteEvents
         {
             public bool IsCurrent => target.Available && SystemClipboard.OwnedBy(panel) && SystemClipboard.Sequence == sequence;
             public PasteFocus Focus
@@ -225,12 +248,14 @@ internal sealed class Desktop : IDisposable
             }
             public bool Ready =>
                 !Held(0x10) && !Held(0x11) && !Held(0x12) && !Held(0x5B) && !Held(0x5C) && !Held(0x56) &&
-                (target.control == IntPtr.Zero || FocusedControl(target.thread) == target.control);
+                (!paragraph || !Held(0x0D)) && (target.control == IntPtr.Zero || FocusedControl(target.thread) == target.control);
             public void Activate() => SetForegroundWindow(target.Handle);
-            public Task Wait(CancellationToken token) => Task.Delay(16, token);
+            public Task Wait(CancellationToken token) => Task.Delay(paragraph ? 80 : 16, token);
             public bool Send()
             {
-                var keys = new[] { Key(0x11), Key(0x56), Key(0x56, true), Key(0x11, true) };
+                if (paragraph && (!direct || uninterrupted == null || !target.WordDocument || !Ready)) return false;
+                Input[] keys = paragraph ? [Key(0x0D), Key(0x0D, true)]
+                    : [Key(0x11), Key(0x56), Key(0x56, true), Key(0x11, true)];
                 return IsCurrent && target.StillFocused && uninterrupted?.Invoke() != false &&
                     SendInput((uint)keys.Length, keys, Marshal.SizeOf(typeof(Input))) == keys.Length;
             }
@@ -278,6 +303,7 @@ internal sealed class Desktop : IDisposable
     [DllImport("user32")] private static extern bool UnregisterHotKey(IntPtr handle, int id);
     [DllImport("user32")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32")] private static extern IntPtr GetShellWindow();
+    [DllImport("user32")] private static extern bool IsChild(IntPtr parent, IntPtr child);
     [DllImport("user32")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32")] private static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32")] private static extern bool IsIconic(IntPtr window);

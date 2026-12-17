@@ -281,6 +281,7 @@ internal static partial class Program
             CheckFallbackWatch(io);
             CheckLiveSounds(io);
             CheckPasteImages(io);
+            CheckWordPaste(io);
         }
         finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
     }

@@ -61,13 +61,14 @@ public partial class MainWindow
 
     private void UpdateCount()
     {
-        if (editorTarget != null) SetConfirmation();
+        if (editorTarget != null || target?.WordDocument == true) SetConfirmation();
         Count.Text = Multiple ? string.Format(Words.SelectedCount, List.SelectedItems.Count) : string.Format(Words.ClipCount, List.Items.Count);
         bool images = Multiple ? selectedImages == List.SelectedItems.Count : Selected?.Clip.IsImageGroup == true;
         bool mixed = Multiple && !images && (selectedImages + selectedDocuments > 0 || selectedFiles > 0 && selectedFiles != List.SelectedItems.Count);
         bool illustrated = mixed && selectedImages > 0 && selectedFiles + selectedDocuments == 0;
         Count.ToolTip = images && CanPastePictures ? Words.SeriesHint :
             images ? Words.ImageSelectionHint :
+            Multiple && (!mixed || illustrated) && WordTarget ? Words.WordSequenceHelp :
             illustrated ? Words.MixedSelectionHint :
             mixed && selectedImages + selectedDocuments == List.SelectedItems.Count ? Words.ImagePdfHint :
             mixed && selectedFiles > 0 && selectedDocuments == 0 ?

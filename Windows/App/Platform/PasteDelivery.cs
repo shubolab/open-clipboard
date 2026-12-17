@@ -7,7 +7,7 @@ namespace OpenClipboard.Platform;
 internal enum PasteOutcome { Unknown, Sent, Manual, Cancelled, Stale, FocusChanged, Timeout, SendFailed }
 internal enum PasteFocus { None, Panel, Destination, Other }
 
-// A series hands foreground to the destination just once. Later images
+// A series hands foreground to the destination just once. Later steps
 // require uninterrupted focus and a fresh input stamp after each Ctrl+V.
 internal interface IPasteTarget
 {
@@ -16,6 +16,14 @@ internal interface IPasteTarget
     Task WaitBetweenChecks(CancellationToken token);
     Task<PasteOutcome> Deliver(IntPtr panel, uint sequence, bool automatic, CancellationToken token,
         bool direct = false, Func<bool>? uninterrupted = null);
+}
+
+// Only the captured Word document pane can receive paragraph breaks.
+// A browser or a generic text field must never receive an extra Enter.
+internal interface IWordPasteTarget : IPasteTarget
+{
+    bool WordDocument { get; }
+    Task<PasteOutcome> Paragraph(IntPtr panel, uint sequence, CancellationToken token, Func<bool> uninterrupted);
 }
 
 internal interface IPasteEvents
