@@ -1,5 +1,7 @@
 # Open Clipboard
 
+**[下载 macOS 最新版（通用 ZIP）](https://vibecodingworks.github.io/.github/?latest=open-clipboard/macos)** · [发布记录与校验和](https://github.com/vibecodingworks/open-clipboard/releases/latest) · [Windows 版](https://github.com/vibecodingworks/open-clipboard-for-windows)
+
 <p align="center">
   <img src="Docs/history-panel.gif" alt="Open Clipboard 原生面板演示，展开分组侧栏搜索设计，查看窄卡片里的命中词，按住 ⌘ 滚动查看候选编号，切换分组，用方向键选择图片，再搜索 swift，在列表和网格里查看匹配的链接、命令和文件名" width="288"><br>
   <sub>macOS 原生面板实录 · 0.19.69 · 使用模拟记录 · <a href="Docs/history-panel.gif">查看原图</a></sub><br>
