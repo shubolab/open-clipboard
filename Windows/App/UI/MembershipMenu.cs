@@ -29,6 +29,14 @@ internal sealed class MembershipIndex
     internal int Members(string key) => counts.TryGetValue(key, out int count) ? count : 0;
     internal static bool Compact(ClipGroup[] groups) => groups.Count(g => g.Regular) <= 20;
 
+    internal (int Count, string Verb, string Help) Describe(ClipGroup group)
+    {
+        int n = Members(group.Key);
+        bool join = n < Total;
+        string verb = group.Key == Filter.Pinned ? join ? Words.Pin : Words.Unpin : join ? Words.JoinGroup : Words.LeaveGroup;
+        return (n, verb, string.Format(Words.GroupMembers, group.Label, n, Total, verb));
+    }
+
     internal void Populate(ItemsControl menu, ClipGroup[] groups, Action<string?, bool?> choose,
         Action find, Action? create = null, string shortcut = "")
     {
@@ -47,12 +55,10 @@ internal sealed class MembershipIndex
 
         void Add(ClipGroup group)
         {
-            int n = Members(group.Key);
+            var (n, _, help) = Describe(group);
             bool join = n < Total;
-            string verb = group.Key == Filter.Pinned ? join ? Words.Pin : Words.Unpin : join ? Words.JoinGroup : Words.LeaveGroup;
             var hint = n == 0 ? "" : join ? $"−  {n:N0} / {Total:N0}" : "✓";
-            Option(group.Label, hint, string.Format(Words.GroupMembers, group.Label, n, Total, verb),
-                () => choose(group.Key, join), group.Key);
+            Option(group.Label, hint, help, () => choose(group.Key, join), group.Key);
         }
 
         Option(Words.FindGroupMenu, shortcut, Words.SearchGroupsHelp, find);

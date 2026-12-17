@@ -79,9 +79,16 @@ internal static partial class Program
         var sheet = Show();
         Check(sheet.Picker.Options.Items.Count == 23 && !sheet.Picker.Create.IsVisible && !data.Workspace.IsEnabled,
             "database opens same picker directly and isolates keyboard actions");
+        sheet.Picker.Query.Text = "Not found";
+        sheet.Picker.Composing(true);
+        sheet.Picker.Composing(false);
+        Check(!sheet.Picker.Choose.IsEnabled && sheet.Picker.Status.Text == Words.AnotherName,
+            "empty database choices do not offer creation after composition");
         sheet.Picker.Query.Text = "旅行资料 2";
+        Check((string)sheet.Picker.Choose.Content == Words.JoinGroup, "database offer to add");
         KeyDown(sheet.Picker.Query, Key.Down);
-        Check(sheet.Picker.Options.Items.Count == 2 && sheet.Picker.Status.Text.Contains("2 / 2"), "database membership count");
+        Check(sheet.Picker.Options.Items.Count == 2 && sheet.Picker.Status.Text.Contains("2 / 2") &&
+            (string)sheet.Picker.Choose.Content == Words.LeaveGroup, "database membership count and removal action");
         Pump();
         if (screenshots)
         {
@@ -96,7 +103,7 @@ internal static partial class Program
         sheet = Show();
         sheet.Picker.Query.Text = "21";
         data.Table.SelectedIndex = 2;
-        KeyDown(sheet.Picker.Query, Key.Enter);
+        sheet.Picker.Choose.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         WaitFor(() => data.TransferHost.Content == null && data.Status.Text.Contains("变化"), "stale database picker cannot modify new selection");
         data.Table.UnselectAll();
         data.Table.SelectedItems.Add(data.Table.Items[0]);
@@ -112,8 +119,9 @@ internal static partial class Program
         Pump();
         sheet = (GroupChoiceSheet)data.TransferHost.Content;
         sheet.Picker.Query.Text = "首页已隐藏";
-        Check(sheet.Picker.Options.Items.Count == 1, "hidden is accessible as a database filter");
-        KeyDown(sheet.Picker.Query, Key.Enter);
+        Check(sheet.Picker.Options.Items.Count == 1 && (string)sheet.Picker.Choose.Content == Words.SwitchGroup,
+            "hidden is accessible as a database filter");
+        sheet.Picker.Choose.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         WaitFor(() => data.TransferHost.Content == null && !data.Searching && data.Table.Items.Count == 0 &&
             data.ScopeName.Text == "首页已隐藏", "switch database scope");
         data.Close();

@@ -27,7 +27,9 @@ public static partial class Words
     public static string ChangeConditionSuffix => IsChinese ? " · 更改条件" : " · Change condition";
     public static string Checklist => IsChinese ? "旅行清单" : "Packing list";
     public static string ChooseAppOrSuffix => IsChinese ? "请填写应用或文件扩展名。" : "Enter an app or file extension.";
-    public static string ChooseGroupKeys => IsChinese ? "↑ ↓ 选择   ·   Enter 切换" : "↑ ↓ Select   ·   Enter Switch";
+    public static string ChooseGroupKeys => IsChinese ? "↑ ↓ 选择   ·   Enter 确认" : "↑ ↓ Select   ·   Enter to choose";
+    public static string FindGroupTip => IsChinese ? "查找分组  Ctrl+F" : "Find a group  Ctrl+F";
+    public static string LeaveEveryGroup => IsChinese ? "移出全部" : "Remove all";
     public static string ChooseHistory => IsChinese ? "从历史中选择" : "Choose from history";
     public static string ChooseKind => IsChinese ? "请选择内容类型。" : "Choose a content type.";
     public static string City => IsChinese ? "城里" : "in town";
@@ -89,7 +91,7 @@ public static partial class Words
     public static string InvalidGroup => IsChinese ? "分组规则无效。" : "Invalid group rules.";
     public static string Items => IsChinese ? "\r\n相机、充电线、移动电源、耳机、" : "\r\nCamera, charger, power bank, headphones, ";
     public static string Joined => IsChinese ? "✓  已加入" : "✓  Added";
-    public static string JoinedStatus => IsChinese ? "已加入 {0} / {1} 条   ·   Enter " : "Added {0} / {1}   ·   Enter ";
+    public static string JoinedStatus => IsChinese ? "已加入 {0:N0} / {1:N0} 条" : "{0:N0} / {1:N0} added";
     public static string KeepSelection => IsChinese ? "保留所选记录" : "Keep selected clips";
     public static string Lakeside => IsChinese ? "湖畔" : "at the lake";
     public static string Link => IsChinese ? "链接" : "Link";

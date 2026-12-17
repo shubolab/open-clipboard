@@ -22,8 +22,7 @@ public partial class GroupChoiceSheet : UserControl, ISheet
         if (selected.Length == 0)
             groups = [new ClipGroup(Words.AllClips, key: Filter.All), new ClipGroup(Words.HiddenHome, key: DatabaseQuery.Hidden),
                 .. groups.Where(g => g.Key != Filter.All)];
-        Picker = new GroupPicker(groups, scope, selected);
-        Picker.Create.Visibility = Visibility.Collapsed;
+        Picker = new GroupPicker(groups, scope, selected, allowCreate: false);
         Picker.Chosen += key => completion.TrySetResult(key);
         Unloaded += (_, _) => RequestCancel();
         Host.Content = Picker;

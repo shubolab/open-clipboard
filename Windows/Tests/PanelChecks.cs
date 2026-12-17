@@ -107,9 +107,16 @@ internal static partial class Program
             CheckSelectionStatus(worker, screenshots);
             return;
         }
+        if (options.Contains("--pick-groups"))
+        {
+            CheckGroupPicker(worker, screenshots);
+            if (!options.Contains("--english")) CheckBulkGroups(worker, screenshots);
+            return;
+        }
         if (options.Contains("--english"))
         {
             CheckEnglishUi(worker, screenshots);
+            CheckGroupPicker(worker, screenshots);
             return;
         }
         if (options.Contains("--plist") || options.Contains("--colors"))
@@ -697,6 +704,7 @@ internal static partial class Program
         CheckRecall(worker, screenshots);
         CheckSearchCaptions(worker, screenshots);
         CheckBulkGroups(worker, screenshots);
+        CheckGroupPicker(worker, screenshots);
         CheckMany(history, worker);
         CheckLongPanel(worker, screenshots);
         CheckTrayOptions(Path.Combine(path, "tray"), worker, screenshots);
