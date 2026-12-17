@@ -14,6 +14,9 @@ internal static partial class SystemClipboard
     private static readonly uint WebKitUrls = RegisterClipboardFormat(PropertyList.Links);
     private static readonly uint DynamicUrls = RegisterClipboardFormat(PropertyList.WebKit);
     private static readonly uint UriList = RegisterClipboardFormat("text/uri-list");
+    private static readonly ClipFormat[] AppleFiles = RegisterText([PropertyList.FileNames, PasteboardReference.File]);
+    private static readonly ClipFormat AppleLink = new(RegisterClipboardFormat(PasteboardReference.Link), PasteboardReference.Link);
+    private static readonly ClipFormat AppleTitle = new(RegisterClipboardFormat(BrowserLinks.Title), BrowserLinks.Title);
     private static readonly uint GtkColor = RegisterClipboardFormat(NativeColor.Gtk);
     private static readonly ClipFormat[] ColorFormats =
     [
@@ -35,6 +38,21 @@ internal static partial class SystemClipboard
 
     private static ClipFormat? Preferred(ClipFormat[] aliases, Func<uint, bool> has) =>
         Array.Find(aliases, f => f.Id != 0 && has(f.Id));
+
+    // A Finder list can be accompanied by just its first path. For a
+    // standalone link keep native text and multi-link formats authoritative.
+    private static ClipFormat? ReferenceType(Func<uint, bool> has) =>
+        Preferred(AppleFiles, has) ?? (AppleLink.Id != 0 && has(AppleLink.Id) &&
+            !has(UnicodeText) && !has(1) && !has(WebUrl) && !has(UriList) ? AppleLink : null);
+
+    private static PasteboardReference ReadReference(ClipFormat format, Func<uint, bool> has,
+        Func<uint, int, byte[]?> read)
+    {
+        int limit = format.Name == PropertyList.FileNames ? PropertyList.Limit : BrowserLinks.Limit;
+        var bytes = read(format.Id, limit) ?? [];
+        var title = format == AppleLink && AppleTitle.Id != 0 && has(AppleTitle.Id) ? read(AppleTitle.Id, 8192) : null;
+        return new PasteboardReference(format.Name, bytes, title);
+    }
 
     private static bool OffersTextAlternative(Func<uint, bool> has) =>
         has(Html) || has(Rtf) || Preferred(PlainAliases, has) != null ||

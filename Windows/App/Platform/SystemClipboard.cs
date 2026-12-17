@@ -76,6 +76,11 @@ internal static partial class SystemClipboard
                 // bookmark. Never fall through to it if the list is broken.
                 input.LinkList = (ReadUrls(list), true);
             }
+            else if (ReferenceType(IsClipboardFormatAvailable) is { } reference)
+            {
+                if (reference != AppleLink && !preferences.Files) return new(Words.NoFiles, input.Formats);
+                input.Reference = ReadReference(reference, IsClipboardFormatAvailable, OptionalBytes);
+            }
             else
             {
                 bool plain = IsClipboardFormatAvailable(UnicodeText);
@@ -190,7 +195,12 @@ internal static partial class SystemClipboard
     private static byte[]? OptionalTextFormat(uint format)
     {
         if (format == 0 || !IsClipboardFormatAvailable(format)) return null;
-        try { return ReadBytes(format, TextFormats.Limit + 16); }
+        return OptionalBytes(format, TextFormats.Limit + 16);
+    }
+
+    private static byte[]? OptionalBytes(uint format, int limit)
+    {
+        try { return ReadBytes(format, limit); }
         catch (Exception error) when (error is InvalidDataException or Win32Exception) { return null; }
     }
 

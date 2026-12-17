@@ -165,6 +165,8 @@ internal sealed class CaptureInput(string source, string[] formats)
     internal string[] PortablePaths => portablePaths ??= PasteNowCondition.TextPaths(PortableText);
     internal AlternativeText? Alternative { get; set; }
     internal (byte[] Bytes, bool WebKit)? LinkList { get; set; }
+    internal PasteboardReference? Reference { get; set; }
+    private string[]? ReferencePaths { get; set; }
     internal (string Name, byte[] Bytes)? ColorData { get; set; }
     public byte[]? Html { get; set; }
     internal bool HtmlFragment { get; set; }
@@ -173,7 +175,7 @@ internal sealed class CaptureInput(string source, string[] formats)
     public byte[]? Bitmap { get; set; }
     public (string Name, byte[] Bytes)? Vector { get; set; }
     public RasterKind RasterType { get; set; } = RasterKind.Png;
-    public long Size => (ColorData?.Bytes.Length ?? 0) + (LinkList?.Bytes.Length ?? 0) +
+    public long Size => (Reference?.Size ?? 0) + (ColorData?.Bytes.Length ?? 0) + (LinkList?.Bytes.Length ?? 0) +
         (Alternative?.Size ?? 0) + (long)(Text?.Length ?? 0) * 2 +
         (Html?.Length ?? 0) + (Rtf?.Length ?? 0) +
         (Bitmap?.Length ?? 0) + (Vector?.Bytes.Length ?? 0) + (Pdf?.Bytes.Length ?? 0) + Clip.PathLength(Paths) * 2;
@@ -183,6 +185,13 @@ internal sealed class CaptureInput(string source, string[] formats)
         CaptureResult Skip(string message) => new(message, Formats);
         if (settings.Paused) return Skip(Words.CaptureStopped);
         if (settings.IsExcluded(Source)) return Skip(Source == "" ? Words.UnknownSource : Words.ExcludedSource);
+        if (Reference != null)
+        {
+            if (Reference.IsFile && !settings.Files) return Skip(Words.NoFiles);
+            if (Reference.Resolve() is not { } value) return Skip(Reference.IsFile ? Words.BadFileList : Words.InvalidLinkList);
+            return new CaptureInput(Source, Formats)
+                { Text = value.Text, Html = value.Html, ReferencePaths = value.Paths }.Filter(settings);
+        }
         bool compactSheet = !settings.KeepLargeExcel && Source.Equals("EXCEL", StringComparison.OrdinalIgnoreCase) &&
             (Html?.Length > 100000 || Html == null && Formats.Any(f => f.Equals("HTML Format", StringComparison.OrdinalIgnoreCase) ||
                 TextRepresentations.Matches(TextRepresentations.Html, f)));
@@ -284,7 +293,9 @@ internal sealed class CaptureInput(string source, string[] formats)
                 foreach (var path in Paths.Distinct(StringComparer.Ordinal))
                     if (!Excluded([path])) saved.Add(new Entry(Clip.FromFiles([path], Source)));
             }
-            else if (!Excluded(Paths))
+            // Check each foreign path against file rules, but always store
+            // and paste the entire list as text, including repeated paths.
+            else if (!Excluded(ReferencePaths ?? Paths))
             {
                 Entry entry;
                 if (Paths.Length != 0) entry = new Entry(Clip.FromFiles(Paths, Source));
@@ -298,7 +309,7 @@ internal sealed class CaptureInput(string source, string[] formats)
                 {
                     if (settings.ItemMiB > 0 && Text!.Length * 2L > settings.ItemMiB * 1024L * 1024L)
                         return Skip(Words.OverClipLimit);
-                    entry = longText || compactSheet || stripImages ? new Entry(Clip.FromPlainText(Text!, Source)) :
+                    entry = ReferencePaths != null || longText || compactSheet || stripImages ? new Entry(Clip.FromPlainText(Text!, Source)) :
                         Entry.FromText(Text!, Source, Html, Rtf);
                 }
                 else if (Pdf is { } document)

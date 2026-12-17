@@ -17,6 +17,7 @@ internal static class FormatHints
         "text/uri-list", "CSV", "XML Spreadsheet", "DataObject",
         "Bitmap", SvgDocument.Mime, "SVG", "image/svg", SvgDocument.Apple, "PNG", "JPEG", "JFIF", "GIF", "TIFF", "DIB", "DeviceIndependentBitmap", "image/png", "image/jpeg",
         "FileDrop", "UniformResourceLocator", "UniformResourceLocatorW", PropertyList.Links, PropertyList.WebKit,
+        PasteboardReference.Link, PasteboardReference.File, PropertyList.FileNames, BrowserLinks.Title,
         "FileName", "FileNameW", "FileContents",
         "FileGroupDescriptor", "FileGroupDescriptorW", "Shell IDList Array", "Shell Object Offsets", "Shell IDList Offset",
         "Preferred DropEffect", "Performed DropEffect", "Logical Performed DropEffect", "Paste Succeeded",

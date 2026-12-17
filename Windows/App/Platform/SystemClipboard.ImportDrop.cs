@@ -25,6 +25,7 @@ internal static partial class SystemClipboard
             return Offers(source, DropFiles) || Offers(source, UnicodeText) || Offers(source, WebUrl) ||
                 OffersImage(id => Offers(source, id)) || Offers(source, 1) || PdfFormats.Any(f => Offers(source, f.Id)) ||
                 OffersTextAlternative(id => Offers(source, id)) || WebKitType(id => Offers(source, id)) != 0 || Offers(source, UriList) ||
+                ReferenceType(id => Offers(source, id)) != null ||
                 OfferedColor(id => Offers(source, id)) != null;
         }
         catch (Exception error) when (error is COMException or InvalidOperationException or ArgumentException) { return false; }
@@ -146,6 +147,12 @@ internal static partial class SystemClipboard
         if (links != 0)
         {
             input.LinkList = (Optional(links, BrowserLinks.Limit) ?? [], true);
+            return input;
+        }
+        if (ReferenceType(id => Offers(source, id)) is { } reference)
+        {
+            if (reference != AppleLink && !settings.Files) throw new InvalidOperationException(Words.FileRecordingOff);
+            input.Reference = ReadReference(reference, id => Offers(source, id), Optional);
             return input;
         }
         var unicode = DropBytes(source, UnicodeText, Clip.MaxCapturedText * 2 + 64) ??

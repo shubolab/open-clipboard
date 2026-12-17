@@ -39,13 +39,17 @@ internal sealed class ClipFormat(uint id, string name, int page = 0)
         Array.Exists(PropertyList.Names, n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
     internal bool DetectList => !Files && !Image && !Pdf && !Url && !Color &&
         (Id is 1 or 7 or 13 || Id is >= 0xc000 and <= 0xffff && (!Text || Plain));
-    public bool Url => Id is >= 0xc000 and <= 0xffff && Name is "UniformResourceLocator" or "UniformResourceLocatorW" or "text/uri-list";
+    public bool Url => Id is >= 0xc000 and <= 0xffff &&
+        (Name is "UniformResourceLocator" or "UniformResourceLocatorW" or "text/uri-list" ||
+            Name.Equals(PasteboardReference.Link, StringComparison.OrdinalIgnoreCase));
+    internal bool ReferenceText => Id is >= 0xc000 and <= 0xffff && (Name.Equals(BrowserLinks.Title,
+        StringComparison.OrdinalIgnoreCase) || Name.Equals(PasteboardReference.File, StringComparison.OrdinalIgnoreCase));
     internal bool Plain { get; } = id is >= 0xc000 and <= 0xffff && TextRepresentations.Matches(TextRepresentations.Plain, name);
     internal bool Rtf { get; } = id is >= 0xc000 and <= 0xffff &&
         (name.Equals("Rich Text Format", StringComparison.OrdinalIgnoreCase) || TextRepresentations.Matches(TextRepresentations.Rtf, name));
     internal bool Html { get; } = id is >= 0xc000 and <= 0xffff &&
         (name.Equals("HTML Format", StringComparison.OrdinalIgnoreCase) || TextRepresentations.Matches(TextRepresentations.Html, name));
-    public bool Text => Id is 1 or 7 or 13 || Plain || Rtf || Html || Url;
+    public bool Text => Id is 1 or 7 or 13 || Plain || Rtf || Html || Url || ReferenceText;
     // Only these predefined IDs and registered clipboard formats carry
     // HGLOBAL data. Never treat a bitmap, GDI object or private handle as bytes.
     public bool Memory => Id is 1 or 4 or 5 or 6 or 7 or 8 or 10 or 11 or 12 or 13 or 15 or 16 or 17 or >= 0xc000 and <= 0xffff;
@@ -178,7 +182,7 @@ internal sealed class FormatPreview
                     13 => Encoding.Unicode,
                     1 => Encoding.Default,
                     7 => Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage),
-                    _ when format.Plain => TextRepresentations.Codec(format.Name, data, preview: true),
+                    _ when format.Plain || format.ReferenceText => TextRepresentations.Codec(format.Name, data, preview: true),
                     _ when format.Rtf => Encoding.Default,
                     _ => format.Name switch
                     {

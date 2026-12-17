@@ -23,6 +23,7 @@ internal static partial class Program
 
     private static void CheckBrowserLinks()
     {
+        CheckReferenceDecoding();
         var links = PropertyList.ReadLinks(LinkPairs);
         Check(links.Length == 3 && links[0].Address == links[2].Address && links[0].Title != links[2].Title &&
             links[1].Title == "湖畔 [路线] 🌱", "positional binary WebKit URL titles");
@@ -85,6 +86,7 @@ internal static partial class Program
 
     private static void CheckNativeLinks(IntPtr owner)
     {
+        CheckReferences(owner);
         uint Id(string format) => SystemClipboard.RegisterClipboardFormat(format);
         uint Put(params (uint Type, byte[] Bytes)[] formats) =>
             SystemClipboard.WriteFormats(owner, formats.ToDictionary(f => f.Type, f => f.Bytes), SystemClipboard.Sequence);

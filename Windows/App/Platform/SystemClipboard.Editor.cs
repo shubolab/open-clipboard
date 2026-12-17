@@ -19,6 +19,7 @@ internal static partial class SystemClipboard
         token.ThrowIfCancellationRequested();
         byte[]? html = null, rtf = null, files = null;
         AlternativeText? alternative = null;
+        PasteboardReference? reference = null;
         bool fragment = false;
         CaptureInput? image = null;
         string text = "";
@@ -27,6 +28,8 @@ internal static partial class SystemClipboard
         {
             if (Sequence != expected) throw new ClipboardChangedException();
             if (IsClipboardFormatAvailable(DropFiles)) files = ReadFileList();
+            else if (ReferenceType(IsClipboardFormatAvailable) is { } format)
+                reference = ReadReference(format, IsClipboardFormatAvailable, OptionalBytes);
             else if (IsClipboardFormatAvailable(UnicodeText))
             {
                 var bytes = ReadBytes(UnicodeText, (Clip.MaxText + 16) * 2) ?? throw new InvalidDataException(Words.ClipboardTextError);
@@ -37,7 +40,7 @@ internal static partial class SystemClipboard
             }
             else if (!rich || !OffersImage(IsClipboardFormatAvailable))
                 alternative = ReadTextAlternative(IsClipboardFormatAvailable, OptionalTextFormat);
-            if (rich && files == null && string.IsNullOrWhiteSpace(text) && OffersImage(IsClipboardFormatAvailable))
+            if (rich && reference == null && files == null && string.IsNullOrWhiteSpace(text) && OffersImage(IsClipboardFormatAvailable))
             {
                 image = new CaptureInput("Open Clipboard", []);
                 ReadImageBytes(image, IsClipboardFormatAvailable, (id, limit) =>
@@ -57,6 +60,11 @@ internal static partial class SystemClipboard
             return InlineDocument.FromPictures(result.Entries[0], token);
         }
         if (files != null) text = string.Join("\r\n", UnpackPaths(files));
+        else if (reference != null)
+        {
+            var resolved = reference.Resolve() ?? throw new InvalidDataException(Words.NoTextToInsert);
+            text = resolved.Text;
+        }
         else if (alternative?.Resolve() is { } value)
         {
             text = value.Text;

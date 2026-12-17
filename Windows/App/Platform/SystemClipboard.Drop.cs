@@ -36,7 +36,7 @@ internal static partial class SystemClipboard
             new(Rtf, "Rich Text Format"),
             new(1, "CF_TEXT"), new(WebUrl, "UniformResourceLocatorW"),
             new(RegisterClipboardFormat("UniformResourceLocator"), "UniformResourceLocator"),
-            new(UriList, "text/uri-list")
+            new(UriList, "text/uri-list"), AppleLink, AppleTitle
         };
         formats.AddRange(PlainAliases);
         formats.AddRange(HtmlAliases);
@@ -45,7 +45,9 @@ internal static partial class SystemClipboard
         formats.AddRange(ImageFormats);
         formats.AddRange(VectorFormats);
         formats.AddRange(ColorFormats);
-        foreach (string name in PropertyList.Names) formats.Add(new ClipFormat(RegisterClipboardFormat(name), name));
+        formats.AddRange(AppleFiles);
+        foreach (string name in PropertyList.Names)
+            if (name != PropertyList.FileNames) formats.Add(new ClipFormat(RegisterClipboardFormat(name), name));
         foreach (var format in formats)
         {
             try

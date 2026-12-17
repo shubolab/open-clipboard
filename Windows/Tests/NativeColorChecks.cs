@@ -85,13 +85,19 @@ internal static partial class Program
         Check(!SystemClipboard.NativeFormats(entry).ContainsKey(colorId),
             "the original stored representation has no synthetic color bytes");
         SystemClipboard.Write(owner, entry, SystemClipboard.Sequence);
-        Check(Clipboard.GetText() == clip.Text && Clipboard.ContainsData(NativeColor.Gtk),
+        // An earlier OLE QueryGetData can cache FORMATETC.cfFormat as a
+        // signed short in WPF. Clipboard.ContainsData then misses registered
+        // IDs above 0x7fff. Check the native ID, actual OLE offer and bytes.
+        bool HasColor() => SystemClipboard.Inspect(new()).Formats.Any(f => f.Id == colorId && f.Color);
+        Check(Clipboard.GetText() == clip.Text && HasColor() &&
+            Clipboard.GetDataObject().GetDataPresent(NativeColor.Gtk, false),
             "native paste offers both original spelling and application/x-color");
         using (var stream = (MemoryStream)Clipboard.GetData(NativeColor.Gtk))
             Check(stream.ToArray().SequenceEqual(new byte[] { 113, 113, 100, 100, 232, 232, 128, 128 }),
                 "16-bit color channels maintain the original order and alpha");
         SystemClipboard.Write(owner, entry, SystemClipboard.Sequence, asText: true);
-        Check(Clipboard.GetText() == clip.Text && !Clipboard.ContainsData(NativeColor.Gtk),
+        Check(Clipboard.GetText() == clip.Text && !HasColor() &&
+            !Clipboard.GetDataObject().GetDataPresent(NativeColor.Gtk, false) && Clipboard.GetData(NativeColor.Gtk) == null,
             "plain paste offers only text");
         Check(SystemClipboard.TransferColor(clip.WithColors(HexRecognition.Off)) == null &&
             SystemClipboard.TransferColor(Clip.FromText("123456", "calc").WithColors(HexRecognition.IncludeBare)) == null &&
