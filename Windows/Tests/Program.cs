@@ -34,6 +34,14 @@ internal static partial class Program
                 Console.WriteLine($"PASS capture commands ({checks} assertions)");
                 return 0;
             }
+            if (args.Contains("--long") && !args.Contains("--panel"))
+            {
+                CheckLongCaptures(Path.Combine(temp, "long"));
+                CheckTextImports(Path.Combine(temp, "lines"));
+                CheckPasteNow(Path.Combine(temp, "portable"));
+                Console.WriteLine($"PASS long text ({checks} assertions)");
+                return 0;
+            }
             if (args.Contains("--languages"))
             {
                 CheckLanguages(Path.Combine(temp, "languages"));
@@ -190,6 +198,7 @@ internal static partial class Program
             CheckCapacity(Path.Combine(temp, "capacity"));
             CheckTextImports(Path.Combine(temp, "lines"));
             CheckArchive(Path.Combine(temp, "archives"));
+            CheckLongCaptures(Path.Combine(temp, "long"));
             CheckPasteNow(Path.Combine(temp, "pastenow"));
             CheckPortableConditions(Path.Combine(temp, "portable-conditions"));
             CheckPortableRules(Path.Combine(temp, "portable-rules"));

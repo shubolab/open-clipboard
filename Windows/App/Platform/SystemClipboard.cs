@@ -77,7 +77,7 @@ internal static partial class SystemClipboard
                 if (plain)
                 {
                     byte[]? bytes;
-                    try { bytes = ReadBytes(UnicodeText, (Clip.MaxText + 16) * 2); }
+                    try { bytes = ReadBytes(UnicodeText, (Clip.MaxCapturedText + 16) * 2); }
                     catch (InvalidDataException) { return new(Words.SkippedText, input.Formats); }
                     if (bytes == null) return new(Words.ReadTextError, input.Formats);
                     string text = Encoding.Unicode.GetString(bytes);

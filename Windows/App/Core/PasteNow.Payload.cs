@@ -215,18 +215,19 @@ internal static partial class PasteNow
             if (StyledText.PicturesOnly(markup, rich) is { } pictures)
                 return pictures.ToEntry(source, budget.Count, token);
         }
-        if (string.IsNullOrWhiteSpace(text) || text!.Length > Clip.MaxText || text.IndexOf('\0') >= 0) return null;
+        if (string.IsNullOrWhiteSpace(text) || text!.Length > Clip.MaxCapturedText || text.IndexOf('\0') >= 0) return null;
         Utf8.GetByteCount(text);
         if (file)
         {
             // Never create a shell file-drop object from another machine or
             // probe a path in a database. Keep references usable as text.
             downgraded = true;
-            return new Entry(Clip.FromText(text, source));
+            return new Entry(Clip.FromPlainText(text, source));
         }
         formats.TryGetValue("public.html", out var html);
         formats.TryGetValue("public.rtf", out var rtf);
-        var entry = Entry.FromText(text, source, TextFormats.Html(html), rtf);
+        var entry = text.Length > Clip.MaxText ? new Entry(Clip.FromPlainText(text, source)) :
+            Entry.FromText(text, source, TextFormats.Html(html), rtf);
         downgraded = !entry.Item.HasFormatting && (html != null || rtf != null || input.baseUniformType is "public.rtf" or "public.html");
         return entry;
     }

@@ -59,8 +59,8 @@ public static partial class Words
     public static string Drop => IsChinese ? "水滴" : "Droplet";
     public static string DropKinds => IsChinese ? "请拖入文本、图片、文件或属性列表。" : "Drop text, images, files or a property list.";
     public static string DroppedTextLimit => IsChinese
-        ? "拖入的文字超过 524,288 个字符。"
-        : "Dropped text exceeds 524,288 characters.";
+        ? "拖入的文字超过 6,291,456 个 UTF-16 单元。"
+        : "Dropped text exceeds 6,291,456 UTF-16 code units.";
     public static string DropPreviewLimit => IsChinese ? "拖入内容超过预览容量。" : "Dropped content exceeds preview capacity.";
     public static string EmptyFile => IsChinese ? "文件为空。" : "The file is empty.";
     public static string EmptyFileList => IsChinese ? "文件列表为空或未结束。" : "Empty or unterminated file list.";

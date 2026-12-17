@@ -15,9 +15,12 @@ namespace OpenClipboard.Core;
 internal sealed class ArchiveFile
 {
     private const int MaxEntries = 100000, MaxGroups = 2048, MaxFrame = 16 * 1024 * 1024;
+    // Long plain records can use three UTF-8 bytes per UTF-16 code unit.
+    // Leave room for the bounded alternate text, memberships and DPAPI.
+    private const int LongFrame = 3 * Clip.MaxCapturedText + 3 * 1024 * 1024;
     private const long MaxFile = 256L * 1024 * 1024;
     private static string Invalid => Words.ArchiveInvalid;
-    private enum Revision : byte { Initial = 1, Snapshots, Hints, Pdf, Portable, Vectors, VectorImages, ExtendedImages, ImageGroups }
+    private enum Revision : byte { Initial = 1, Snapshots, Hints, Pdf, Portable, Vectors, VectorImages, ExtendedImages, ImageGroups, LongText }
     private static readonly byte[] Signature = Encoding.ASCII.GetBytes("OCWIN\x1a");
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public ClipGroup[] Groups { get; }
@@ -60,23 +63,23 @@ internal sealed class ArchiveFile
         return text.Length <= limit && !text.Contains('\0') ? text : throw Bad();
     }
 
-    private static void Pack(BinaryWriter output, byte[] salt, int index, Action<BinaryWriter> write)
+    private static void Pack(BinaryWriter output, byte[] salt, int index, Action<BinaryWriter> write, int limit = MaxFrame)
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream, Utf8, true);
         write(writer);
         writer.Flush();
-        if (stream.Length > MaxFrame - 1024) throw new InvalidDataException(Words.ArchiveBlockTooLarge);
+        if (stream.Length > limit - 1024) throw new InvalidDataException(Words.ArchiveBlockTooLarge);
         var encrypted = ProtectedData.Protect(stream.ToArray(), [.. salt, .. BitConverter.GetBytes(index)], DataProtectionScope.CurrentUser);
-        if (encrypted.Length > MaxFrame || output.BaseStream.Position + encrypted.Length + 4 > MaxFile)
+        if (encrypted.Length > limit || output.BaseStream.Position + encrypted.Length + 4 > MaxFile)
             throw new InvalidDataException(Words.ArchiveTooLarge);
         output.Write(encrypted.Length);
         output.Write(encrypted);
     }
 
-    private static T Unpack<T>(BinaryReader input, byte[] salt, int index, Func<BinaryReader, T> read)
+    private static T Unpack<T>(BinaryReader input, byte[] salt, int index, Func<BinaryReader, T> read, int limit = MaxFrame)
     {
-        var encrypted = Bytes(input, Count(input, MaxFrame));
+        var encrypted = Bytes(input, Count(input, limit));
         var plain = ProtectedData.Unprotect(encrypted, [.. salt, .. BitConverter.GetBytes(index)], DataProtectionScope.CurrentUser);
         using var stream = new MemoryStream(plain, false);
         using var reader = new BinaryReader(stream, Utf8);
@@ -96,16 +99,18 @@ internal sealed class ArchiveFile
         using var file = new BinaryWriter(output, Utf8, true);
         byte[] salt = Guid.NewGuid().ToByteArray();
         var images = items.Select(SnapshotVersion).DefaultIfEmpty(Revision.Initial).Max();
+        bool longText = items.Any(item => item.LongText);
         bool grouped = items.Any(item => item.IsImageGroup);
         bool extended = images >= Revision.ExtendedImages;
         bool nativeVector = items.Any(item => item.Vector);
-        bool vectors = grouped || nativeVector || images >= Revision.Vectors;
+        bool vectors = longText || grouped || nativeVector || images >= Revision.Vectors;
         bool portable = vectors || items.Any(c => c.Portable != null) || groups.Any(g => g.Rules.Any(r => r.NeedsPortableArchive));
         bool documents = portable || items.Any(c => c.Kind == Kind.Pdf);
         bool hints = documents || items.Any(c => c.SuggestedFormats.Length != 0);
         bool snapshots = hints || items.Any(c => c.FileImages.Length != 0);
         if (items.Sum(c => (long)c.SnapshotBytes) > History.SnapshotBudget) throw FileSnapshot.Invalid();
-        var revision = grouped ? Revision.ImageGroups : extended ? Revision.ExtendedImages : nativeVector ? Revision.VectorImages : vectors ? Revision.Vectors :
+        var revision = longText ? Revision.LongText : grouped ? Revision.ImageGroups :
+            extended ? Revision.ExtendedImages : nativeVector ? Revision.VectorImages : vectors ? Revision.Vectors :
             portable ? Revision.Portable : documents ? Revision.Pdf :
             hints ? Revision.Hints : snapshots ? Revision.Snapshots : Revision.Initial;
         salt = [.. Signature, (byte)revision, .. salt];
@@ -149,7 +154,7 @@ internal sealed class ArchiveFile
                 writer.Write(item.Sample);
                 Put(writer, item.Title, 120);
                 Put(writer, item.Source, 1024);
-                Put(writer, item.Text, item.Kind == Kind.Files ? Clip.MaxPathText : Clip.MaxText);
+                Put(writer, item.Text, item.Kind == Kind.Files ? Clip.MaxPathText : item.LongText ? Clip.MaxCapturedText : Clip.MaxText);
                 writer.Write(item.Groups.Length);
                 foreach (string key in item.Groups) Put(writer, key, 64);
                 byte[]? attachment = item.Attached ? load(item).Attachment : null;
@@ -193,7 +198,7 @@ internal sealed class ArchiveFile
                         if (fields.Alternate != null) Put(writer, fields.Alternate, Clip.MaxText);
                     }
                 }
-            });
+            }, item.LongText ? LongFrame : MaxFrame);
         }
         token.ThrowIfCancellationRequested();
     }
@@ -221,7 +226,7 @@ internal sealed class ArchiveFile
             using var file = new BinaryReader(stream, Utf8, true);
             if (!Bytes(file, Signature.Length).SequenceEqual(Signature)) throw Bad();
             var revision = (Revision)file.ReadByte();
-            if (revision < Revision.Initial || revision > Revision.ImageGroups) throw Bad();
+            if (revision < Revision.Initial || revision > Revision.LongText) throw Bad();
             bool portable = revision >= Revision.Portable;
             byte[] salt = [.. Signature, (byte)revision, .. Bytes(file, 16)];
             var (created, count, groups) = Unpack(file, salt, 0, input =>
@@ -260,7 +265,8 @@ internal sealed class ArchiveFile
             for (int index = 0; index < count; index++)
             {
                 token.ThrowIfCancellationRequested();
-                var entry = Unpack(file, salt, index + 1, block => ReadEntry(block, regular, revision, token));
+                var entry = Unpack(file, salt, index + 1, block => ReadEntry(block, regular, revision, token),
+                    revision >= Revision.LongText ? LongFrame : MaxFrame);
                 var item = entry.Item;
                 if (ids.ContainsKey(item.Id) || !digests.Add(item.Digest)) throw Bad();
                 if (item.Binary) images += item.HistoryBytes;
@@ -294,7 +300,8 @@ internal sealed class ArchiveFile
         bool pinned = reader.ReadBoolean(), hidden = reader.ReadBoolean(), sample = reader.ReadBoolean();
         string title = ReadString(reader, 120);
         string source = ReadString(reader, 1024);
-        string text = ReadString(reader, kind == Kind.Files ? Clip.MaxPathText : Clip.MaxText);
+        string text = ReadString(reader, kind == Kind.Files ? Clip.MaxPathText :
+            kind == Kind.Text && revision >= Revision.LongText ? Clip.MaxCapturedText : Clip.MaxText);
         var keys = new string[Count(reader, regular.Count)];
         for (int k = 0; k < keys.Length; k++) keys[k] = ReadString(reader, 64);
         if (id <= 0 || title.Any(char.IsControl) || source.Any(char.IsControl) ||
@@ -323,7 +330,7 @@ internal sealed class ArchiveFile
                 var (html, rtf) = TextFormats.Unpack(data);
                 if (TextFormats.Pack(html, rtf) is not byte[] normalized || !data.SequenceEqual(normalized)) throw Bad();
             }
-            clip = Clip.FromText(text, source, data);
+            clip = data == null ? Clip.FromPlainText(text, source) : Clip.FromText(text, source, data);
         }
         else throw Bad();
         FileSnapshot[] files = [];

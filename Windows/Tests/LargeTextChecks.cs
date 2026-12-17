@@ -12,6 +12,7 @@ internal static partial class Program
 {
     private static void CheckLargeClipboardText(IntPtr owner)
     {
+        CheckSingleLargeText(owner);
         // Keep the individual strings inside both existing storage limits,
         // but fill the 32 MiB UTF-8 batch exactly, including separators.
         const int count = 22;
@@ -48,6 +49,28 @@ internal static partial class Program
         var ignored = SystemClipboard.Read(SystemClipboard.Sequence, new(), IntPtr.Zero);
         Check(ignored.Entries.Length == 0 && ignored.Reason.Contains("文本过长"),
             "an external large batch still exceeds the single-clip capture limit");
+        Clipboard.Clear();
+    }
+
+    private static void CheckSingleLargeText(IntPtr owner)
+    {
+        var prefs = new Preferences();
+        string text = LongBody(Clip.MaxCapturedText);
+        Clipboard.SetText(text);
+        var read = SystemClipboard.Read(SystemClipboard.Sequence, prefs, IntPtr.Zero).Entries.Single();
+        Check(read.Item.LongText && read.Item.Text == text, "read a full 12 MiB CF_UNICODETEXT record");
+        using var store = History.Demo([]);
+        var saved = store.Add(read);
+        foreach (bool plain in new[] { false, true })
+        {
+            Clipboard.SetText("replace this");
+            var output = store.GetSelection([saved.Id], plain);
+            SystemClipboard.Write(owner, output, SystemClipboard.Sequence, plain);
+            Check(Clipboard.GetText() == text && store.Items.Length == 1, "native full record paste, including final CRLF");
+        }
+        Clipboard.SetText(text + "x");
+        var reject = SystemClipboard.Read(SystemClipboard.Sequence, prefs, IntPtr.Zero);
+        Check(reject.Entries.Length == 0 && Clipboard.GetText() == text + "x", "no partial record over native cap");
         Clipboard.Clear();
     }
 }

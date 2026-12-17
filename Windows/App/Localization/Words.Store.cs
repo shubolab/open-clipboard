@@ -223,7 +223,9 @@ public static partial class Words
     public static string TextStorageFull => IsChinese
         ? "文本保存空间不足，请先释放部分记录。"
         : "Free up history space before saving this text.";
-    public static string TextTooLong => IsChinese ? "文本长度超出限制" : "Text exceeds the length limit";
+    public static string TextTooLong => IsChinese
+        ? "文本超过 6,291,456 个 UTF-16 单元。"
+        : "Text exceeds 6,291,456 UTF-16 code units.";
     public static string TiffRenderError => IsChinese
         ? "无法显示此 TIFF 页，图像可能已损坏或超过 1,600 万像素。"
         : "Can't display this TIFF page. It may be damaged or exceed 16 million pixels.";

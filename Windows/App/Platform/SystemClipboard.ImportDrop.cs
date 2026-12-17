@@ -112,7 +112,7 @@ internal static partial class SystemClipboard
         var text = codec.GetString(bytes, 0, wide ? bytes.Length & ~1 : bytes.Length);
         int end = text.IndexOf('\0');
         if (end >= 0) text = text.Substring(0, end);
-        if (text.Length > Clip.MaxText) throw new InvalidDataException(Words.DroppedTextLimit);
+        if (text.Length > Clip.MaxCapturedText) throw new InvalidDataException(Words.DroppedTextLimit);
         return text;
     }
 
@@ -148,7 +148,7 @@ internal static partial class SystemClipboard
             input.LinkList = (Optional(links, BrowserLinks.Limit) ?? [], true);
             return input;
         }
-        var unicode = DropBytes(source, UnicodeText, Clip.MaxText * 2 + 64) ??
+        var unicode = DropBytes(source, UnicodeText, Clip.MaxCapturedText * 2 + 64) ??
             DropBytes(source, WebUrl, Clip.MaxText * 2 + 64);
         if (unicode != null) input.Text = DragString(unicode, true);
         if (!string.IsNullOrWhiteSpace(input.Text))
@@ -171,7 +171,7 @@ internal static partial class SystemClipboard
             ReadImageBytes(input, id => Offers(source, id), Optional);
             return input;
         }
-        if (DropBytes(source, 1, Clip.MaxText * 2 + 64) is byte[] ansi)
+        if (DropBytes(source, 1, Clip.MaxCapturedText * 2 + 64) is byte[] ansi)
         {
             input.Text = DragString(ansi, false);
             blank = (unicode == null || blank) && BlankCompanion(input.Text, ansi, 1);

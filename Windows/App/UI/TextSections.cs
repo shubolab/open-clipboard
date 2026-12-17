@@ -37,6 +37,10 @@ internal sealed class TextSections
                 int next = from + Size;
                 int newline = text.LastIndexOf('\n', next - 1, Size / 2);
                 if (newline >= 0) next = newline + 1;
+                // A previous boundary may have moved back by just one code
+                // unit. Avoid a last page containing only a trailing CRLF.
+                if (text.Length - next <= 256 && string.IsNullOrWhiteSpace(text.Substring(next)))
+                    next = from + Size / 2;
                 if (char.IsLowSurrogate(text[next]) || text[next - 1] == '\r' && text[next] == '\n') next--;
                 points.Add(next);
                 from = next;

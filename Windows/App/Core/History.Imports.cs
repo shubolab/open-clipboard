@@ -40,7 +40,12 @@ internal sealed class TextLines
             : string.Format(Words.SplitFile, itemMiB));
     }
 
-    internal void CheckSize(int itemMiB) => CheckSize(bytes, itemMiB);
+    internal void CheckSize(int itemMiB)
+    {
+        CheckSize(bytes, itemMiB);
+        if (itemMiB > 0 && Items.Any(c => c.Cost > itemMiB * 1024L * 1024L))
+            throw new InvalidDataException(Words.TextLimit);
+    }
 
     internal static TextLines Read(string path, CancellationToken token = default, int itemMiB = 0)
     {
@@ -65,7 +70,12 @@ internal sealed class TextLines
                 if (string.IsNullOrWhiteSpace(value)) continue;
                 if (++count > 10000) throw new InvalidDataException(Words.TooManyLines);
                 if (!seen.Add(value)) continue;
-                try { lines.Add(Clip.FromText(value, "Open Clipboard")); }
+                try
+                {
+                    if (itemMiB > 0 && value.Length * 2L > itemMiB * 1024L * 1024L)
+                        throw new InvalidDataException(Words.TextLimit);
+                    lines.Add(Clip.FromPlainText(value, "Open Clipboard"));
+                }
                 catch (InvalidDataException error) { throw new InvalidDataException(string.Format(Words.UnsupportedLine, number, error.Message)); }
             }
         }

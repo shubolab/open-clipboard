@@ -217,10 +217,11 @@ internal sealed class CaptureInput(string source, string[] formats)
             return Skip(Words.NoImages);
         if (Paths.Length > Clip.MaxFiles) return Skip(Words.FileLimit);
         if (Clip.PathLength(Paths) > Clip.MaxPathText) return Skip(Words.PathLimit);
-        if (Text?.Length > Clip.MaxText) return Skip(Words.TextTooLong);
+        if (Text?.Length > Clip.MaxCapturedText) return Skip(Words.TextTooLong);
+        bool longText = Text?.Length > Clip.MaxText;
         bool compactSheet = !settings.KeepLargeExcel && Source.Equals("EXCEL", StringComparison.OrdinalIgnoreCase)
             && Html?.Length > 100000;
-        if (!compactSheet && Paths.Length == 0 && !string.IsNullOrWhiteSpace(Text) && Html != null &&
+        if (!longText && !compactSheet && Paths.Length == 0 && !string.IsNullOrWhiteSpace(Text) && Html != null &&
             EmbeddedPictures.HasImageTag(Html) && StyledText.PicturesOnly(Html, null) is { } selected &&
             selected.MatchesLabels(Text!))
         {
@@ -289,7 +290,9 @@ internal sealed class CaptureInput(string source, string[] formats)
                 }
                 else if (!string.IsNullOrWhiteSpace(Text))
                 {
-                    entry = compactSheet || stripImages ? new Entry(Clip.FromText(Text!, Source)) :
+                    if (settings.ItemMiB > 0 && Text!.Length * 2L > settings.ItemMiB * 1024L * 1024L)
+                        return Skip(Words.OverClipLimit);
+                    entry = longText || compactSheet || stripImages ? new Entry(Clip.FromPlainText(Text!, Source)) :
                         Entry.FromText(Text!, Source, Html, Rtf);
                 }
                 else if (Pdf is { } document)

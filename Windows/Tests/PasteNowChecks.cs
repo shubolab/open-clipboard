@@ -211,7 +211,7 @@ internal static partial class Program
         Fails<InvalidOperationException>(() => PasteNow.Export(h.Groups, h.Items, null, _ => Text("stale")), "stale payload");
         Fails<OperationCanceledException>(() => output.Write(Stream.Null, new CancellationToken(true)), "cancel write");
         Fails<InvalidDataException>(() => PasteNow.Export(h.Groups, Enumerable.Repeat(a, 10001).ToArray(), null, _ => Text("unused")), "item limit");
-        var over = Clip.FromText(new string('a', 512 * 1024), "app");
+        var over = Clip.FromPlainText(new string('a', Clip.MaxText + 1), "app");
         var large = PasteNow.Export(h.Groups, [over], null, _ => Text("unused"));
         Check(PasteNow.Read(new MemoryStream(Bytes(large))).Entries.Single().Item.Text == over.Text, "large base64 field");
         Fails<InvalidDataException>(() => PasteNow.Export(h.Groups, Enumerable.Repeat(over, 32).ToArray(), null, _ => Text("unused")), "byte limit");

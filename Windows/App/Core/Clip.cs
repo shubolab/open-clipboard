@@ -12,7 +12,13 @@ internal enum Kind { Text, Link, Image, Files, Color, Pdf }
 
 internal sealed partial class Clip
 {
+    // Inline styles, draft buffers and alternate representations stay bounded
+    // separately from a plain CF_UNICODETEXT record. Its full UTF-16 cost fits
+    // the original v1 database reader, including when rolling back the app.
     public const int MaxText = 512 * 1024;
+    internal const int MaxCapturedText = 6 * 1024 * 1024;
+    internal bool LongText => bodyKind == Kind.Text && Text.Length > MaxText;
+    private bool transient;
     // Persist paths as CRLF-separated UTF-16. Count the separators as well,
     // independent of the limit for prose or editor drafts.
     internal const int MaxFiles = 10000, MaxPathText = 2 * 1024 * 1024;
@@ -44,7 +50,7 @@ internal sealed partial class Clip
     private Kind bodyKind;
     private Kind? displayKind;
     internal Kind ArchiveKind => Bookmarks.Length == 0 ? bodyKind : Kind.Link;
-    internal bool MarkedColor => ArchiveKind == Kind.Color || ArchiveKind == Kind.Text && ColorValue.AlphaText(Text);
+    internal bool MarkedColor => ArchiveKind == Kind.Color || ArchiveKind == Kind.Text && !LongText && ColorValue.AlphaText(Text);
     public Kind Kind { get => Bookmarks.Length != 0 ? Kind.Link : BlockedLink ? Kind.Text : displayKind ?? bodyKind;
         private set => bodyKind = value; }
     public int Width { get; private set; }
@@ -91,7 +97,7 @@ internal sealed partial class Clip
     // prefix, source text, rich payload or digest used for deduplication.
     internal Clip WithColors(HexRecognition mode)
     {
-        if (bodyKind is not (Kind.Text or Kind.Color)) return this;
+        if (bodyKind is not (Kind.Text or Kind.Color) || LongText) return this;
         Kind? presentation = bodyKind switch
         {
             Kind.Color when mode == HexRecognition.Off => Kind.Text,
@@ -106,8 +112,17 @@ internal sealed partial class Clip
         return copy;
     }
 
+    internal static Clip FromPlainText(string text, string source)
+    {
+        if (text.Length <= MaxText) return FromText(text, source);
+        if (text.Length > MaxCapturedText) throw new InvalidDataException(Words.TextTooLong);
+        ValidateText(text);
+        return Create(Kind.Text, text, source, Encoding.Unicode.GetBytes(text));
+    }
+
     public static Clip FromText(string text, string source, byte[]? formatting = null)
     {
+        if (text.Length > MaxText) throw new InvalidDataException(Words.MaxText);
         ValidateText(text);
         string value = text.Trim();
         Kind kind = Kind.Text;
@@ -164,7 +179,9 @@ internal sealed partial class Clip
         string text = plain ? TextOutput.CombinePlain(clips, token) : TextOutput.Combine(clips, c => c.Text, token);
         if (text.Length <= MaxText) return FromText(text, "Open Clipboard");
         token.ThrowIfCancellationRequested();
-        return Create(Kind.Text, text, "Open Clipboard", Encoding.Unicode.GetBytes(text));
+        var item = Create(Kind.Text, text, "Open Clipboard", Encoding.Unicode.GetBytes(text));
+        item.transient = true;
+        return item;
     }
 
     internal static Clip FileSelection(Clip[] clips)
@@ -197,7 +214,6 @@ internal sealed partial class Clip
     private static void ValidateText(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException(Words.EnterText);
-        if (text.Length > MaxText) throw new InvalidDataException(Words.MaxText);
         if (text.IndexOf('\0') >= 0) throw new InvalidDataException(Words.NulText);
     }
 
@@ -246,7 +262,7 @@ internal sealed partial class Clip
 
     public byte[] Serialize()
     {
-        if (Editable && Text.Length > MaxText) throw new InvalidDataException(Words.BatchSingle);
+        if (transient) throw new InvalidDataException(Words.BatchSingle);
         if (Kind == Kind.Files && Text.Length > MaxPathText) throw new InvalidDataException(Words.LargePaths);
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream, Encoding.UTF8);
@@ -291,6 +307,9 @@ internal sealed partial class Clip
             clip.Cost > MaxImage || !Enum.IsDefined(typeof(Kind), clip.Kind))
             throw new InvalidDataException();
         if (length > 0) clip.Thumbnail = reader.ReadBytes(length);
+        if (clip.Editable && clip.Text.Length > MaxText &&
+            (!clip.LongText || clip.Text.Length > MaxCapturedText || clip.Cost != clip.Text.Length * 2 ||
+             clip.HasFormatting || length != 0 || clip.Text.IndexOf('\0') >= 0)) throw new InvalidDataException();
         if (clip.Kind == Kind.Files)
         {
             if (clip.Text.Length > MaxPathText) throw new InvalidDataException(Words.LargePaths);

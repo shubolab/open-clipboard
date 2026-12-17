@@ -35,11 +35,17 @@ internal static partial class Program
         Fails<InvalidDataException>(() => TextLines.Read(file), "strict UTF-8");
         File.WriteAllText(file, "UTF16", Encoding.Unicode);
         Fails<InvalidDataException>(() => TextLines.Read(file), "do not auto-detect UTF-16");
-        foreach (var bad in new[] { "\n\r\n   \n", "a\0b", new string('a', Clip.MaxText + 1), string.Concat(Enumerable.Repeat("a\n", 10001)) })
+        foreach (var bad in new[] { "\n\r\n   \n", "a\0b", new string('a', Clip.MaxCapturedText + 1), string.Concat(Enumerable.Repeat("a\n", 10001)) })
         {
             File.WriteAllText(file, bad);
             Fails<InvalidDataException>(() => TextLines.Read(file), "reject unsupported text batch before writing");
         }
+        string longLine = new string('a', Clip.MaxText + 1);
+        File.WriteAllText(file, longLine + "\n第二行");
+        var wide = TextLines.Read(file);
+        Check(wide.Items.Length == 2 && wide.Items[0].Text == longLine, "import a plain line above the rich draft cap");
+        Fails<InvalidDataException>(() => TextLines.Read(file, itemMiB: 1), "per-row UTF-16 limit as well as file bytes");
+        Fails<InvalidDataException>(() => wide.CheckSize(1), "recheck row limit on confirm");
         using (var stream = File.Create(file)) stream.SetLength(TextLines.MaxBytes + 1);
         Fails<InvalidDataException>(() => TextLines.Read(file), "bounded read");
         Fails<InvalidDataException>(() => TextLines.Read(file, itemMiB: 0), "unlimited custom setting keeps hard cap");

@@ -97,6 +97,9 @@ internal static partial class Program
         var large = history.Add(Text(new string('剪', Clip.MaxText)));
         using (var transfer = Payload([large, bookmarks, first], true))
         {
+            var wide = SystemClipboard.ImportDrop(transfer, "test", new()).Filter(new()).Entries.Single();
+            Check(wide.Item.LongText && wide.Item.Text == large.Text + "\r\n" + DescribedGroup + "\r\n" + first.Text,
+                "read large Unicode OLE data without treating it as a formatted draft");
             var unicode = new FORMATETC { cfFormat = 13, dwAspect = DVASPECT.DVASPECT_CONTENT,
                 lindex = -1, tymed = TYMED.TYMED_HGLOBAL };
             transfer.GetData(ref unicode, out var full);
