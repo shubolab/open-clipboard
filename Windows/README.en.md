@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · Windows preview for x64
 
-[Download the 0.84.0 installer](https://github.com/vibecodingworks/open-clipboard/releases/download/windows-0.84.0-preview/Open-Clipboard-0.84.0-Windows-x64.msi) · [ZIP](https://github.com/vibecodingworks/open-clipboard/releases/download/windows-0.84.0-preview/Open-Clipboard-0.84.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/vibecodingworks/open-clipboard/releases/tag/windows-0.84.0-preview)
+[Download the 0.85.0 installer](https://github.com/vibecodingworks/open-clipboard/releases/download/windows-0.85.0-preview/Open-Clipboard-0.85.0-Windows-x64.msi) · [ZIP](https://github.com/vibecodingworks/open-clipboard/releases/download/windows-0.85.0-preview/Open-Clipboard-0.85.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/vibecodingworks/open-clipboard/releases/tag/windows-0.85.0-preview)
 
 <p align="center">
   <img src="Docs/history-en.png" width="330" alt="Searchable clipboard history with a pinned note, links, an image and a color">
@@ -44,6 +44,8 @@ To explore without adding to local history, quit the app and run `OpenClipboard.
 | Open [settings](Docs/settings-en.png) | Ctrl+, |
 
 In **Settings → Shortcuts → History panel**, choose a shortcut for **Find group**. New installations leave this key unassigned. Upgrades keep Ctrl+J, a custom key or a cleared shortcut. Resetting panel keys clears the group shortcut.
+
+In the [group picker](Docs/group-picker-en.png), search for **history** to find **All**, or 📌 for **Pinned**. Press Ctrl+F to edit the filter and Page Up or Page Down to move by a page. Clearing the filter returns to the active group when available. Hover for the full name and membership count. The action changes with the selection. Ctrl+Shift+N in the panel creates a regular group using the filter as its suggested name.
 
 Bracket shortcuts in settings, tooltips and F1 follow the current input layout. Hover over the default previous and next group shortcuts to see their alternate keys. Automatic paste verifies Ctrl+V with the [target keyboard layout](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-getkeyboardlayout) after focus returns. If the [mapping](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-mapvirtualkeyexw) is ambiguous, the clip remains available for manual paste.
 

@@ -4,7 +4,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.84.0 安装包](https://github.com/vibecodingworks/open-clipboard/releases/download/windows-0.84.0-preview/Open-Clipboard-0.84.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/vibecodingworks/open-clipboard/releases/download/windows-0.84.0-preview/Open-Clipboard-0.84.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/vibecodingworks/open-clipboard/releases/tag/windows-0.84.0-preview)
+[下载 0.85.0 安装包](https://github.com/vibecodingworks/open-clipboard/releases/download/windows-0.85.0-preview/Open-Clipboard-0.85.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/vibecodingworks/open-clipboard/releases/download/windows-0.85.0-preview/Open-Clipboard-0.85.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/vibecodingworks/open-clipboard/releases/tag/windows-0.85.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -305,9 +305,11 @@ $check.ExitCode
 - 收起扩展分组后，标签、侧栏、查找分组和快捷键都按可见顺序导航。当前分组被收起时回到「全部」，保留搜索词。还可以在数据库中查看这些分组，隐藏和显示都不会删除内容。
 
 - 点右上角的 **＋** 新建文本、普通分组或智能分组。滚轮可横向浏览标签，点下箭头或按已设的分组键时，20 个分组以内显示可切换的菜单，也可右键「全部」切组。点「查找分组」可按名称搜索。超过 20 个时直接进入搜索。拖动标签排序，右键可改名、修改规则和移除分组。删除分组保留原始记录。焦点在分组上时，按 **Shift + F10** 打开该分组菜单。
+- [查找分组](Docs/group-picker.png)时按 **Ctrl + F** 重新选中筛选词，输入「历史」找「全部」，输入 📌 找置顶。按 **Page Up / Page Down** 翻页。清空筛选会回到当前组（若可选）。取消输入法组字后，未改动的筛选会保留选中行和滚动位置。长名称优先显示命中词，悬停可看全名。
 - **Alt + 右键**「全部」可临时隐藏这个标签。有其他分组时才可隐藏。切组、重置和按当前视图快贴会跳过隐藏的标签。点「＋ → 显示『全部』」、打开同一空间的条目链接或重启应用可重新显示。数据库仍能查看全部记录。
 - 右键置顶分组可以改名，也可[移除置顶分组](Docs/remove-pins.png)。确认后取消全部置顶、移除标签并清空手动排序，原记录保留，未受其他普通分组保护的记录将按普通历史规则清理。再次置顶会自动恢复标签。移除置顶或其他默认分组后，可从「＋ → 恢复缺少的默认分组」找回标签，不会恢复原有的名称、规则或置顶关系。
 - 选中一条或多条记录按 **Ctrl + M**，也可以右键选择「添加到分组」。普通分组不超过 20 个时可用子菜单直接选择，智能分组不占名额。横线和数字表示部分已加入，选中后补齐。✓ 表示已全部加入，选中后移出。普通分组超过 20 个时点「查找分组…」，用 ↑ / ↓ 选择，Enter 确认，Esc 取消，历史搜索词会保留。「无」会取消置顶并移出所有普通分组。可将记录直接拖到普通组或置顶标签。在普通组、置顶内新建文本会自动归入当前组。清空搜索后可拖动组内的记录排序，右键标签可恢复按时间排序。
+- 在分组选择器里，右下角会根据选区显示「加入」「移出」「置顶」或「取消置顶」。确认前可在左下角核对已加入的条数。面板里按 **Ctrl + Shift + N** 可用筛选词新建普通分组，把所选记录一起加入。
 - 智能分组可筛选正文或标题、内容类型、来源进程、创建日期、文件扩展名，支持同时符合或符合其一。来源可以从历史里多选，也可输入进程名，多个用逗号隔开。本周从星期一开始。智能筛选不会自动保护匹配项。
 - 默认的「今天」从本地零点开始。「文本」「图片」「链接」会同时检查主格式和附加格式。带文本格式的链接可同时出现在两个分组里。首个文件有图片快照时也会出现在「图片」。升级只更新仍使用原始名称和规则的旧模板，保留分组顺序、改名、编辑和删除。
 - [编辑类型标识](Docs/default-view.png)时可以直接选文本、图片、链接或文件，也可以选「手动输入标识…」。用 Ctrl + S 或 Ctrl + Enter 保存分组。
