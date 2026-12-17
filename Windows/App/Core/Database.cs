@@ -97,11 +97,21 @@ internal sealed partial class Database : IDisposable
                 {
                     long n => sqlite3_bind_int64(stmt, index, n),
                     int n => sqlite3_bind_int64(stmt, index, n),
+                    double real => sqlite3_bind_double(stmt, index, real),
+                    string text => BindText(index, text),
                     byte[] data => sqlite3_bind_blob(stmt, index, data, data.Length, new IntPtr(-1)),
                     null => sqlite3_bind_null(stmt, index),
                     _ => throw new ArgumentException(nameof(values))
                 });
             }
+        }
+
+        private int BindText(int index, string value)
+        {
+            if (value.IndexOf('\0') >= 0) throw new InvalidDataException();
+            // Keep a non-null pointer even for an empty string.
+            var bytes = Utf8.GetBytes(value + '\0');
+            return sqlite3_bind_text(stmt, index, bytes, bytes.Length - 1, new IntPtr(-1));
         }
 
         public bool Read()
@@ -148,6 +158,8 @@ internal sealed partial class Database : IDisposable
     [DllImport(Library)] private static extern int sqlite3_reset(IntPtr stmt);
     [DllImport(Library)] private static extern int sqlite3_finalize(IntPtr stmt);
     [DllImport(Library)] private static extern int sqlite3_bind_int64(IntPtr stmt, int index, long value);
+    [DllImport(Library)] private static extern int sqlite3_bind_double(IntPtr stmt, int index, double value);
+    [DllImport(Library)] private static extern int sqlite3_bind_text(IntPtr stmt, int index, byte[] data, int len, IntPtr destructor);
     [DllImport(Library)] private static extern int sqlite3_bind_blob(IntPtr stmt, int index, byte[] data, int len, IntPtr destructor);
     [DllImport(Library)] private static extern int sqlite3_bind_null(IntPtr stmt, int index);
     [DllImport(Library)] private static extern long sqlite3_column_int64(IntPtr stmt, int column);

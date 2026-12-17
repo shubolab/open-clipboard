@@ -98,9 +98,22 @@ internal static partial class Program
                 OnTestDesktop(CheckPrivateDesktop);
                 return 0;
             }
+            if (args.Length == 2 && args[0] == "--swift-in")
+            {
+                CheckMacRoundTrip(Path.GetFullPath(args[1]));
+                Console.WriteLine($"PASS Swift round trip ({checks} assertions)");
+                return 0;
+            }
+            if (args.Length == 2 && args[0] == "--swift-out")
+            {
+                CheckMacExport(Path.Combine(temp, "mac-out"), Path.GetFullPath(args[1]));
+                Console.WriteLine($"PASS Swift fixture ({checks} assertions)");
+                return 0;
+            }
             if (args.Contains("--mac") && !args.Contains("--panel"))
             {
                 CheckMacArchive(Path.Combine(temp, "mac"));
+                CheckMacExport(Path.Combine(temp, "mac-out"));
                 Console.WriteLine($"PASS Mac archive ({checks} assertions)");
                 return 0;
             }
@@ -227,6 +240,7 @@ internal static partial class Program
             CheckFormatPreview();
             CheckPropertyLists();
             CheckMacArchive(Path.Combine(temp, "mac"));
+            CheckMacExport(Path.Combine(temp, "mac-out"));
             CheckFilePreviews(Path.Combine(temp, "preview"));
             CheckVectorRendering(args.Contains("--screenshots"));
             CheckSnapshots(Path.Combine(temp, "snapshots"));

@@ -58,13 +58,17 @@ internal static partial class PasteNow
         }
     }
 
-    private static string Bundle(string source) => "dev.openclipboard.windows." + Hash(source);
+    internal static string Bundle(string source) => "dev.openclipboard.windows." + Hash(source);
 
-    private static Representation[] Represent(Clip clip, Func<Clip, Entry> load, out bool plainFallback)
+    private static Representation[] Represent(Clip clip, Func<Clip, Entry> load, out bool plainFallback) =>
+        RepresentBytes(clip, load, out plainFallback).Select(item =>
+            new Representation { type = item.Type, data = Convert.ToBase64String(item.Data) }).ToArray();
+
+    internal static (string Type, byte[] Data)[] RepresentBytes(Clip clip, Func<Clip, Entry> load, out bool plainFallback)
     {
         plainFallback = false;
-        var result = new List<Representation>();
-        void Add(string type, byte[] bytes) => result.Add(new Representation { type = type, data = Convert.ToBase64String(bytes) });
+        var result = new List<(string Type, byte[] Data)>();
+        void Add(string type, byte[] bytes) => result.Add((type, bytes));
         if (clip.Attached)
         {
             var entry = load(clip);

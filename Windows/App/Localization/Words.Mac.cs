@@ -2,6 +2,7 @@ namespace OpenClipboard;
 
 public static partial class Words
 {
+    public static string MacExtension => IsChinese ? "请使用 .ocarchive 文件扩展名。" : "Use the .ocarchive extension.";
     public static string ImportMac => IsChinese ? "从 Mac 导入" : "Import from Mac";
     public static string ImportMacMenu => ImportMac + "…";
     public static string MacArchiveFilter => IsChinese

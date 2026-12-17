@@ -47,14 +47,23 @@ internal static class Exports
         WriteFile(destination, replace, stream => stream.Write(image.Bytes, 0, image.Bytes.Length));
     }
 
-    public static void WriteFile(string destination, bool replace, Action<Stream> write, Action? beforeCommit = null)
+    public static void WriteFile(string destination, bool replace, Action<Stream> write, Action? beforeCommit = null) =>
+        WriteAtomic(destination, replace, FileShare.None, output => write(output), beforeCommit);
+
+    internal static void WriteDatabase(string destination, bool replace, Action<string> write, Action beforeCommit) =>
+        WriteAtomic(destination, replace, FileShare.ReadWrite, output => write(output.Name), beforeCommit);
+
+    // SQLite opens the same new file by name. Keep the CreateNew handle
+    // alive, denying deletion or replacement until SQLite has closed it.
+    private static void WriteAtomic(string destination, bool replace, FileShare share,
+        Action<FileStream> write, Action? beforeCommit)
     {
         string path = Path.GetFullPath(destination);
         string temporary = Path.Combine(Path.GetDirectoryName(path), ".open-clipboard-" + Guid.NewGuid().ToString("N") + ".tmp");
         bool created = false;
         try
         {
-            using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, share))
             {
                 created = true;
                 write(output);
