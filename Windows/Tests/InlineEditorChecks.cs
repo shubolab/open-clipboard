@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using OpenClipboard.Core;
@@ -15,6 +16,21 @@ internal static partial class Program
 {
     private static void CheckInlineEditor(MainWindow panel, History history, Row row, bool screenshots)
     {
+        void VisiblePictures(TextEditorWindow window, string step)
+        {
+            Pump();
+            window.Editor.UpdateLayout();
+            var figures = new System.Collections.Generic.List<InlineUIContainer>();
+            for (var p = window.Editor.Document.ContentStart; p != null; p = p.GetNextContextPosition(LogicalDirection.Forward))
+                if (p.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.ElementStart &&
+                    p.GetAdjacentElement(LogicalDirection.Forward) is InlineUIContainer figure) figures.Add(figure);
+            static Image? View(InlineUIContainer f) => f.Child is Grid g ? g.Children.OfType<Image>().SingleOrDefault() : f.Child as Image;
+            Check(figures.Count == window.Draft.Count && figures.All(f =>
+                View(f) is { Source: BitmapSource, ActualWidth: > 8, ActualHeight: > 8, IsVisible: true }),
+                step + " shows every image: " + string.Join(", ", figures.Select(f =>
+                    View(f) is Image image ? image.ActualWidth + "×" + image.ActualHeight + " visible " + image.IsVisible +
+                    " source " + image.Source?.GetType().Name : f.Child?.GetType().Name ?? "null")));
+        }
         var original = StyledText.ReadInline(history.Get(row.Clip.Id));
         var images = original.Images;
         var expected = original.Symbols();
@@ -37,6 +53,7 @@ internal static partial class Program
             File.WriteAllBytes(".build/previews/" + name + ".png", Pictures.AsPng(bitmap));
         }
         Snap("inline-editor");
+        VisiblePictures(editor, "open");
         int first = expected.Images[0].Start;
         int last = expected.Images[1].Start;
         editor.Layout.Select(box, first, 1);
@@ -58,15 +75,19 @@ internal static partial class Program
         Check(editor.Draft.Count == 1, "undo pasted picture");
         box.Undo();
         Check(editor.Draft.SameAs(expected) && !editor.Dirty, "undo cut restores exact original pictures");
+        VisiblePictures(editor, "undo cut");
         editor.SetMode(false);
         Check(!editor.Rich && editor.Draft.Count == 0 && editor.ContentValue.Text == expected.Value.Text.Replace("\uFFFC", "") &&
             !editor.ContentValue.Styled, "plain conversion removes pictures and styles");
         box.Undo();
         Check(editor.Rich && editor.Draft.SameAs(expected) && !editor.Dirty, "one undo restores both images and styles");
+        Snap("inline-editor-restored");
+        VisiblePictures(editor, "undo plain");
         box.Redo();
         Check(!editor.Rich && editor.Draft.Count == 0 && !box.CanRedo, "redo removes attachments again");
         box.Undo();
         Check(editor.Rich && editor.Draft.SameAs(expected), "return to rich mode without loss");
+        VisiblePictures(editor, "repeat undo after redo");
         box.SelectAll();
         copy = editor.Copy(false);
         WaitFor(() => copy.IsCompleted, "copy rich editor picture selection");
@@ -89,6 +110,7 @@ internal static partial class Program
         Check(!compose.Dirty && compose.ContentValue.Text == "左[替换]右" && compose.Draft.Count == 0, "one undo for entire insertion");
         compose.Editor.Redo();
         Check(compose.Draft.Count == 2 && compose.Draft.Images[0].Png.SequenceEqual(images[0].Png), "redo exact original images");
+        VisiblePictures(compose, "redo paste");
         compose.Editor.Undo();
         compose.Layout.Select(compose.Editor, 2, 2);
         paste = compose.Paste(true);
@@ -150,6 +172,7 @@ internal static partial class Program
         Check(editor.Draft.SameAs(expected) && !editor.Dirty, "one undo for all replacements around images");
         box.Redo();
         Check(editor.Draft.SameAs(replaced) && editor.Dirty, "redo restores replacements with attachments");
+        VisiblePictures(editor, "redo replacement");
         editor.Query.Text = "\uFFFC";
         editor.Replacement.Text = "cannot delete";
         editor.Replace(true);

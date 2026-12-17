@@ -104,6 +104,7 @@ public partial class TextEditorWindow : Window
         ++Revision;
         changed = true;
         if (Message.IsVisible) Message.Visibility = Visibility.Collapsed;
+        if (e.UndoAction is UndoAction.Undo or UndoAction.Redo) InlinePreview.RestoreViews(Editor);
         TrackMode(e.UndoAction);
         Modified.Visibility = Visibility.Visible;
         refresh.Stop();

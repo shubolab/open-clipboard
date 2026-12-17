@@ -152,8 +152,10 @@ internal static class RichFlow
                         offset += part.Length;
                         break;
                     case TextPointerContext.ElementStart:
-                        if (p.GetAdjacentElement(LogicalDirection.Forward) is InlineUIContainer { Tag: InlinePicture picture } figure)
+                        if (p.GetAdjacentElement(LogicalDirection.Forward) is InlineUIContainer
+                            { Tag: InlinePreview.Presentation item } figure)
                         {
+                            var picture = item.Picture;
                             // Preview uses the original Unicode text offsets.
                             // An editable object is one atomic symbol even
                             // when the browser supplied a long caption.

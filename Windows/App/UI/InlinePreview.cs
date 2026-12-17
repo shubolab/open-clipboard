@@ -42,7 +42,8 @@ internal sealed class InlinePreview
         {
             var entry = Document.Images[i];
             if (entry.Start > start) append(Document.Value.Slice(start, entry.Start - start), false);
-            var figure = new InlineUIContainer(CreateImage(i)) { Tag = entry, BaselineAlignment = BaselineAlignment.Center };
+            var item = new Presentation(entry, pictures[i], i);
+            var figure = new InlineUIContainer(item.View()) { Tag = item, BaselineAlignment = BaselineAlignment.Center };
             Figures.Add(figure);
             target.Add(figure);
             start = entry.Start + entry.Length;
@@ -50,21 +51,37 @@ internal sealed class InlinePreview
         if (start < Document.Value.Text.Length) append(Document.Value.Slice(start, Document.Value.Text.Length - start), false);
     }
 
-    private Image CreateImage(int i)
+    internal sealed class Presentation(InlinePicture picture, BitmapSource bitmap, int index)
     {
-        var entry = Document.Images[i];
-        var view = new Image
+        internal InlinePicture Picture { get; } = picture;
+
+        internal Image View()
         {
-            Source = pictures[i], Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
-            MaxHeight = 168, MaxWidth = 288, Margin = new Thickness(1, 6, 1, 6),
-            IsHitTestVisible = false, Focusable = false
-        };
-        RenderOptions.SetBitmapScalingMode(view, BitmapScalingMode.HighQuality);
-        string size = string.Format(Words.Pixels, entry.Width, entry.Height);
-        string? label = TitleResponse.Clean(entry.Alt);
-        AutomationProperties.SetName(view, label == null ? size : label + " · " + size);
-        AutomationProperties.SetAutomationId(view, "InlineImage" + (i + 1));
-        return view;
+            var view = new Image
+            {
+                Source = bitmap, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+                MaxHeight = 168, MaxWidth = 288, Margin = new Thickness(1, 6, 1, 6),
+                IsHitTestVisible = false, Focusable = false
+            };
+            RenderOptions.SetBitmapScalingMode(view, BitmapScalingMode.HighQuality);
+            string size = string.Format(Words.Pixels, Picture.Width, Picture.Height);
+            string? label = TitleResponse.Clean(Picture.Alt);
+            AutomationProperties.SetName(view, label == null ? size : label + " · " + size);
+            AutomationProperties.SetAutomationId(view, "InlineImage" + (index + 1));
+            return view;
+        }
+    }
+
+    // WPF reconstructs some embedded UI elements as empty Grid placeholders
+    // when undoing a deletion. Populating the placeholder leaves the text tree
+    // and native redo stack unchanged. Use only our own frozen thumbnail.
+    internal static void RestoreViews(RichTextBox editor)
+    {
+        for (var p = editor.Document.ContentStart; p != null; p = p.GetNextContextPosition(LogicalDirection.Forward))
+            if (p.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.ElementStart &&
+                p.GetAdjacentElement(LogicalDirection.Forward) is InlineUIContainer
+                { Tag: Presentation item, Child: Grid { Children.Count: 0 } grid })
+                grid.Children.Add(item.View());
     }
 
     internal void Place(int i, TextPointer position)
@@ -76,9 +93,10 @@ internal sealed class InlinePreview
         if (position.GetTextInRun(LogicalDirection.Forward, marker, 0, 1) != 1 ||
             marker[0] != '\uFFFC' || position.DeleteTextInRun(1) != 1)
             throw new System.IO.InvalidDataException(Words.ImageSaveFailed);
-        _ = new InlineUIContainer(CreateImage(i), position)
+        var item = new Presentation(Document.Images[i], pictures[i], i);
+        _ = new InlineUIContainer(item.View(), position)
         {
-            BaselineAlignment = BaselineAlignment.Center, Tag = Document.Images[i]
+            BaselineAlignment = BaselineAlignment.Center, Tag = item
         };
     }
 
@@ -118,7 +136,7 @@ internal sealed class InlinePreview
         foreach (var figure in Figures)
         {
             if (!Contains(box.Selection, figure)) continue;
-            var picture = (InlinePicture)figure.Tag;
+            var picture = ((Presentation)figure.Tag).Picture;
             start = Math.Min(start, picture.Start);
             end = Math.Max(end, picture.Start + picture.Length);
             images.Add(picture);
