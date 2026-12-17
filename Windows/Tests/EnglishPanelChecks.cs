@@ -160,6 +160,28 @@ internal static partial class Program
         Check(panel.LocateSelection.IsVisible && panel.OutsideLabel.Text.Contains("offscreen") &&
             AutomationProperties.GetName(panel.LocateSelection).Contains("selected"), "compact offscreen count in English");
         Review("selection-en");
+        var draft = panel.CreateTextEditor(null, StyledText.Plain("Lakeside"), true);
+        draft.Left = draft.Top = -22500;
+        draft.Width = draft.MinWidth;
+        draft.ShowActivated = draft.ShowInTaskbar = false;
+        draft.Show();
+        Pump();
+        draft.Customize();
+        draft.Palette.Move(8, 0);
+        Pump();
+        CheckEnglishLabels(draft.Surface, "editor toolbar palette");
+        CheckToolBounds(draft);
+        Check(draft.Palette.Items[0].Caption == "Save" && draft.Commit.Parent == draft.Strip &&
+            draft.Palette.Items.Last().Caption == "Find", "English toolbar includes movable save and find");
+        if (screenshots)
+        {
+            var ui = draft.Surface;
+            var bitmap = new RenderTargetBitmap((int)ui.ActualWidth, (int)ui.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(ui);
+            File.WriteAllBytes(".build/previews/editor-toolbar-en.png", Pictures.AsPng(bitmap));
+        }
+        draft.Palette.Finish(true);
+        draft.Close();
         panel.Hide();
         panel.Disconnect();
         panel.Close();

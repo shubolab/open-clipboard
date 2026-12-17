@@ -52,8 +52,9 @@ public partial class TextEditorWindow
         Family.ToolTip = Words.FontPrefix + FontName.Text;
         var ink = Current(TextElement.ForegroundProperty, Editor.Foreground);
         var paper = Current(TextElement.BackgroundProperty, Editor.Background);
-        Swatch.Background = ink;
         int? source = RichFlow.ColorOf(ink, Editor.Foreground);
+        if (source == null) Swatch.SetResourceReference(BackgroundProperty, "Ink");
+        else Swatch.Background = ink;
         Ink.ToolTip = Words.TextColor + " · " + (source is int value ? $"#{value:X6}" : Words.AutoColor);
         int? mark = RichFlow.ColorOf(paper, Editor.Background);
         Paper.ToolTip = Words.HighlightColor + " · " + (mark is int fill ? $"#{fill:X6}" : Words.ClearHighlight);
@@ -231,9 +232,14 @@ public partial class TextEditorWindow
                 UpdateTools();
             });
         }
+        if (Mode.Visibility != Visibility.Visible)
+            Option(menu, rich ? Words.UsePlain : Words.UseStyled, () => ChangeMode(sender, e));
+        if (Commit.Visibility != Visibility.Visible) Option(menu, Words.Save, () => _ = Save(), "Ctrl+S");
         Option(menu, Words.ResetScale, () => ResetZoom(sender, e), "Ctrl+0");
         if (source != null) Option(menu, Words.SaveAsNew, () => _ = Save(true), "Ctrl+Shift+S");
         Option(menu, Words.NewText, () => panel.EditText(null, this));
+        menu.Items.Add(new Separator());
+        Option(menu, Words.CustomizeTools, Customize, "Ctrl+Shift+T");
         menu.IsOpen = true;
     }
 }

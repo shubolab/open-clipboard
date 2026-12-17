@@ -89,6 +89,7 @@ internal static partial class Program
         Check(pending.IsCompleted && pending.Result && !view.IsVisible, "explicit discard proceeds");
 
         CheckEditorColors(Show, Render);
+        CheckEditorToolbar(Show, Render);
 
         var example = history.Get(history.Items.Single(c => c.HasFormatting).Id);
         var value = StyledText.Read(example);

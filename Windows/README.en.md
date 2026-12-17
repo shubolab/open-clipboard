@@ -55,6 +55,8 @@ Press **Ctrl+E** to [edit a mixed clip](Docs/inline-editor.png). Rich text suppo
 
 [Dark editors](Docs/inline-editor-dark.png) follow the same color preference as previews. Hover over a color tool to see its source value. Switching themes preserves the selection, undo history and original colors for saving and copying.
 
+Right-click the toolbar or press **Ctrl+Shift+T** to [customize this editor](Docs/editor-toolbar-en.png). Drag a handle or use **Alt+↑ / ↓** to reorder tools. Press **Space** to show or hide a group. On the Save row, press **← / →** to move the button between the title bar and the toolbar. **Ctrl+S** works even when Save is hidden. Choose Done to keep the layout in this window or press Esc to cancel.
+
 Select multiple articles to copy, paste or drag them with inline pictures intact. The order follows the history list, with a line break between clips. In a rich draft, open history with **Ctrl+Alt+V**, choose text, images or both, and press **Enter** to insert them together. **Ctrl+Z** undoes the entire insertion. Use smaller batches if the combined draft would exceed the format limit.
 
 Press **Enter** with a paste target to send each image about a second apart. Typing, switching apps or copying something else interrupts the sequence. **Ctrl+C** copies the whole group as a rich document. **Ctrl+S** [saves numbered files](Docs/grouped-export.png). Dragging out and sharing also include every image.

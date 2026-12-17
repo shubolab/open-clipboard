@@ -33,7 +33,7 @@ public partial class TextEditorWindow : Window
     private int zoom = 100, plainSize = 12;
     internal bool Saving { get; private set; }
     internal bool Rich => rich;
-    internal bool CanInsert => !closed && !Saving && !transferring && IsVisible && Workspace.IsEnabled &&
+    internal bool CanInsert => !closed && !Customizing && !Saving && !transferring && IsVisible && Workspace.IsEnabled &&
         !Query.IsKeyboardFocusWithin && !Replacement.IsKeyboardFocusWithin;
     internal int Revision { get; private set; }
     internal long? ItemId => source?.Id;
@@ -51,6 +51,7 @@ public partial class TextEditorWindow : Window
         destination = group?.CanAdd == true ? group.Key : null;
         rich = useStyles || source?.HasFormatting == true;
         InitializeComponent();
+        InitializeToolbar();
         Heading.Text = source == null ? Words.NewText : Words.EditText;
         Title = Heading.Text + (source == null ? "" : " #" + source.Id) + " · Open Clipboard";
         Subtitle.Text = (demo ? Words.SamplePrefix : "") + (source != null
@@ -67,13 +68,7 @@ public partial class TextEditorWindow : Window
             if (!restoring) UpdateTools();
         };
         WireClipboard();
-        SizeChanged += (_, _) =>
-        {
-            bool stacked = ActualWidth < 630;
-            FamilyRule.Visibility = stacked ? Visibility.Collapsed : Visibility.Visible;
-            Family.MaxWidth = stacked ? 82 : 90;
-            Tools.MaxWidth = Math.Max(340, ActualWidth - 114);
-        };
+        SizeChanged += (_, _) => Family.MaxWidth = ActualWidth < 630 ? 82 : 90;
         StateChanged += (_, _) => SizeIcon.Kind = WindowState == WindowState.Maximized ? "Restore" : "Maximize";
         Closing += OnClosing;
         Closed += (_, _) =>
@@ -206,6 +201,7 @@ public partial class TextEditorWindow : Window
         Mode.ToolTip = rich ? Words.RemoveStyles : Words.AllowStyles;
         Tools.Visibility = rich ? Visibility.Visible : Visibility.Collapsed;
         PlainTools.Visibility = rich ? Visibility.Collapsed : Visibility.Visible;
+        ArrangeTools();
         layout = null;
         UpdateStatus();
     }
@@ -217,6 +213,7 @@ public partial class TextEditorWindow : Window
     internal async Task<bool> Save(bool copy = false)
     {
         if (closed || Saving || transferring) return false;
+        if (Customizing) Palette.Finish(true);
         Prompt.Visibility = Visibility.Collapsed;
         bool saved = false;
         try
@@ -251,6 +248,7 @@ public partial class TextEditorWindow : Window
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         if (approved || Dispatcher.HasShutdownStarted) return;
+        if (Customizing) Palette.Finish(false);
         if (!Saving && !transferring)
         {
             try { if (!Dirty) return; }
@@ -331,6 +329,18 @@ public partial class TextEditorWindow : Window
             return;
         }
         if (Saving) { e.Handled = true; return; }
+        if (both && key == Key.T)
+        {
+            if (!e.IsRepeat) { if (Customizing) Palette.Finish(true); else Customize(); }
+            e.Handled = true;
+            return;
+        }
+        if (Customizing)
+        {
+            if (key == Key.Escape) { Palette.Finish(false); e.Handled = true; }
+            else if (key == Key.S && (ctrl || both)) { if (!e.IsRepeat) _ = Save(both); e.Handled = true; }
+            return;
+        }
         if (ctrl && key is Key.S or Key.Enter || both && key == Key.S)
         { if (!e.IsRepeat) _ = Save(both); }
         else if (key == Key.Escape && FindBar.IsVisible) EndFind(this, e);
