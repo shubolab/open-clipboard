@@ -88,7 +88,11 @@
 <script>
   const $ = id => document.getElementById(id);
   const fields = ['single', 'multi', 'rich'];
-  let count = 0;
+  let count = 0, returns = 0;
+  function showReturnCount() {
+    const label = $('status');
+    label.textContent = label.textContent.replace(/ · 原生回车 \d+$/, '') + ' · 原生回车 ' + returns;
+  }
   const pictureTimes = [];
   const initial = 'before[replace]after';
   let starts = 0, drops = 0;
@@ -126,6 +130,7 @@
   };
   function choose(id) {
     pictureTimes.length = 0;
+    returns = 0;
     const target = $(id);
     if (id === 'single') { $('demoLink').hidden = true; $('demoLink').removeAttribute('href'); }
     if (target.isContentEditable) target.textContent = initial;
@@ -229,6 +234,14 @@
     else $('demoLink').removeAttribute('href');
   });
   for (const id of fields) {
+    // Observe only native Enter inside this disposable local target.
+    // Never prevent default, log characters or transmit input.
+    $(id).addEventListener('keydown', event => {
+      if (event.isTrusted && event.key === 'Enter') {
+        ++returns;
+        showReturnCount();
+      }
+    });
     $(id).addEventListener('paste', event => {
       const eventId = ++count;
       const trusted = event.isTrusted;
@@ -279,7 +292,7 @@
           layout.querySelectorAll('img,br').forEach(node => {
             if (node.tagName === 'BR') { node.replaceWith('\n'); return; }
             const image = images[index++];
-            node.replaceWith('[图片 ' + image.naturalWidth + ' × ' + image.naturalHeight + ']');
+            node.replaceWith(image.alt || '[图片 ' + image.naturalWidth + ' × ' + image.naturalHeight + ']');
           });
           const boxes = images.map(image => image.getBoundingClientRect());
           const accurate = boxes.every(({width, height}, i) => width > 0 && height > 0 &&
@@ -289,6 +302,7 @@
             ' · ' + (accurate ? '宽高比一致' : '宽高比变化');
         }
         $('status').textContent = '粘贴次数 ' + count + ' · ' + id + ' · ' + (trusted ? '原生事件' : '模拟事件') + ' · ' + (match ? '两侧保留' : '请核对');
+        showReturnCount();
         $('trace').textContent = '格式 ' + formats + ' · 焦点 ' + document.activeElement.id +
           ' · 剪贴板 ' + raw.split('\n').length + ' 行 · 输入框 ' + value.split(/\r\n|\r|\n/).length + ' 行' +
           (images.length ? ' · 图片 ' + images.length + ' 张 · ' +

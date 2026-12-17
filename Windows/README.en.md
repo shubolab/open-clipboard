@@ -61,6 +61,10 @@ Select multiple articles to copy, paste or drag them with inline pictures intact
 
 Press **Enter** with a paste target to send each image about a second apart. Typing, switching apps or copying something else interrupts the sequence. **Ctrl+C** copies the whole group as a rich document. **Ctrl+S** [saves numbered files](Docs/grouped-export.png). Dragging out and sharing also include every image.
 
+### Microsoft Word
+
+In a [desktop Word document pane](https://learn.microsoft.com/windows/win32/api/oleacc/nf-oleacc-accessibleobjectfromwindow), multi-select text, mixed text and pictures, file lists or Markdown links for automatic paste in display order, about a second apart. Each clip ends with a paragraph break. Pictures within a group stay together. Image-only batches have no extra breaks. The app checks the original pane, input and clipboard again before each break. Find boxes, dialogs and browsers keep their ordinary paste behavior. **Ctrl+C**, manual paste and full-path conversion still prepare the entire selection at once.
+
 Each group holds up to 64 PNGs, 12 MiB and 96 million pixels in total, subject to your clip limits. Use Windows 0.70.0 or newer to restore groups from a local archive. PasteNow export splits them into individual PNGs.
 
 ## Color samples
