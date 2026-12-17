@@ -64,20 +64,23 @@ internal static class PasteNowCondition
         ["public.rtf"] = ["Rich Text Format", .. TextRepresentations.Rtf],
         ["public.file-url"] = ["CF_HDROP"],
         ["public.url"] = ["UniformResourceLocator", "UniformResourceLocatorW", "text/uri-list", PropertyList.Links, PropertyList.WebKit, "CF_HDROP"],
-        ["public.png"] = ["PNG", "image/png"],
+        ["public.png"] = RasterNames(RasterKind.Png),
         [SvgDocument.Apple] = SvgDocument.Formats,
         [Raster.IconType] = Raster.IconNames,
-        ["public.jpeg"] = ["JFIF", "JPEG", "image/jpeg", "image/jpg"],
-        ["public.tiff"] = ["TIFF", "CF_TIFF", "image/tiff"],
-        ["com.compuserve.gif"] = ["GIF", "image/gif"],
-        ["com.microsoft.bmp"] = ["CF_BITMAP", "CF_DIB", "CF_DIBV5", "image/bmp"],
-        ["public.image"] = [.. SvgDocument.Formats, .. Raster.IconNames, "PNG", "image/png", "JFIF", "JPEG", "image/jpeg", "image/jpg",
-            "TIFF", "CF_TIFF", "image/tiff", "GIF", "image/gif", "CF_BITMAP", "CF_DIB", "CF_DIBV5", "image/bmp"],
+        ["public.jpeg"] = RasterNames(RasterKind.Jpeg),
+        ["public.tiff"] = ["CF_TIFF", .. RasterNames(RasterKind.Tiff)],
+        ["com.compuserve.gif"] = RasterNames(RasterKind.Gif),
+        ["com.microsoft.bmp"] = ["CF_BITMAP", "CF_DIB", "CF_DIBV5", .. RasterNames(RasterKind.Bmp)],
+        [Raster.ImageType] = [.. SvgDocument.Formats, Raster.ImageType, .. Raster.Registered.Select(r => r.Name),
+            "CF_TIFF", "CF_BITMAP", "CF_DIB", "CF_DIBV5"],
         // Only the literal registered name. Never infer this marker from
         // ordinary text, a device name or the foreground application.
         ["com.xiaomi.dist_clipboard"] = ["com.xiaomi.dist_clipboard"],
         [PdfData.Apple] = PdfData.Names
     };
+
+    private static string[] RasterNames(RasterKind kind) =>
+        Raster.Registered.Where(entry => entry.Kind == kind).Select(entry => entry.Name).ToArray();
 
     internal static bool SupportedType(string pattern, bool sensitive) =>
         Types.ContainsKey(pattern) && (!sensitive || Types.Keys.Any(key => key == pattern));

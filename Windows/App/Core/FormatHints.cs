@@ -32,6 +32,7 @@ internal static class FormatHints
         Common.UnionWith(TextRepresentations.Html);
         Common.UnionWith(TextRepresentations.Rtf);
         Common.UnionWith(PrivacyMarkers.Names);
+        Common.Add(Raster.ImageType);
     }
 
     private static bool Valid(string name)

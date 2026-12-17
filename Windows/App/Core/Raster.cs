@@ -13,6 +13,7 @@ internal enum RasterKind { Unknown, Png, Jpeg, Gif, Bmp, Tiff, Dib, Ico }
 internal static class Raster
 {
     internal const string IconType = "com.microsoft.ico";
+    internal const string ImageType = "public.image";
     internal static readonly string[] IconNames = ["image/vnd.microsoft.icon", "image/x-icon", "ICO", IconType];
 
     internal static readonly (string Name, RasterKind Kind)[] Registered =
@@ -21,7 +22,9 @@ internal static class Raster
         ("JFIF", RasterKind.Jpeg), ("JPEG", RasterKind.Jpeg), ("image/jpeg", RasterKind.Jpeg),
         ("image/jpg", RasterKind.Jpeg), ("GIF", RasterKind.Gif), ("image/gif", RasterKind.Gif),
         ("image/bmp", RasterKind.Bmp), ("TIFF", RasterKind.Tiff), ("image/tiff", RasterKind.Tiff),
-        .. Array.ConvertAll(IconNames, name => (name, RasterKind.Ico))
+        .. Array.ConvertAll(IconNames, name => (name, RasterKind.Ico)),
+        ("public.png", RasterKind.Png), ("public.tiff", RasterKind.Tiff), ("public.jpeg", RasterKind.Jpeg),
+        ("com.compuserve.gif", RasterKind.Gif), ("com.microsoft.bmp", RasterKind.Bmp)
     ];
 
     internal static RasterKind Named(string name)

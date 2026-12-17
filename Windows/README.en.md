@@ -65,6 +65,8 @@ Press **Ctrl+E** to [edit from the current selection](Docs/long-editor.png). Use
 
 Copy or drag a multi-page TIFF as image data to keep its pages together. File paths from Explorer still use file previews. Press **Space** to [browse the group](Docs/grouped-preview.png) with the arrow keys or thumbnails. The top buttons copy or save the current PNG at full resolution. **Ctrl+E** edits only the current image. From the list it opens an [image picker](Docs/grouped-choice.png).
 
+Clipboard bridges and drag sources can also send `public.png`, `public.jpeg`, `public.tiff`, `com.microsoft.bmp`, `com.compuserve.gif` or `com.microsoft.ico`. The bytes must match the named type. A generic `public.image` is accepted only for those recognized bitmap formats. The editor, inspector and image exclusion rules recognize these names too.
+
 You can also copy or drag a selection made entirely of inline PNG or JPEG images. The app reads self-contained HTML data URLs and hex-encoded RTF pictures within the 2 MiB format limit. It preserves order and repeated images, honors image exclusions and never downloads missing files. When the browser supplies only the images’ alt text, it becomes the searchable title. Selections with additional text stay searchable as text.
 
 Open a [mixed selection](Docs/inline-preview.png) to read text and embedded PNG or JPEG pictures together. Select one image and press **Ctrl+C** to copy a full-size PNG. Copy a [range of text and images](Docs/inline-selected.png) to keep emphasis and line breaks. Switching to plain text and back or detaching a preview preserves the selection. With image capture disabled, new mixed clips keep plain text only. PNG and JPEG exclusion rules apply to both HTML and RTF, even if only one is shown.

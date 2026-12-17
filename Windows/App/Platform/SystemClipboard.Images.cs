@@ -23,6 +23,8 @@ internal static partial class SystemClipboard
         formats.Add(new ClipFormat(6, "CF_TIFF"));
         formats.Add(new ClipFormat(17, "CF_DIBV5"));
         formats.Add(new ClipFormat(8, "CF_DIB"));
+        uint generic = RegisterClipboardFormat(Raster.ImageType);
+        if (generic != 0) formats.Add(new ClipFormat(generic, Raster.ImageType));
         return formats.ToArray();
     }
 
@@ -56,13 +58,13 @@ internal static partial class SystemClipboard
         foreach (var format in ImageFormats)
         {
             if (!offers(format.Id)) continue;
-            var kind = format.RasterType;
-            int limit = kind == RasterKind.Dib ? 96 * 1024 * 1024 : Clip.MaxImage;
+            int limit = format.RasterType == RasterKind.Dib ? 96 * 1024 * 1024 : Clip.MaxImage;
             byte[]? bytes;
             try { bytes = read(format.Id, limit); }
             catch (InvalidDataException) when (input.Vector != null) { continue; }
             if (bytes == null) continue;
-            if (kind != RasterKind.Dib && Raster.Identify(bytes) != kind) continue;
+            var kind = format.ResolveRaster(bytes);
+            if (kind == RasterKind.Unknown) continue;
             input.Bitmap = bytes;
             input.RasterType = kind;
             return;

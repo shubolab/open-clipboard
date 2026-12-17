@@ -20,7 +20,18 @@ internal sealed class ClipFormat(uint id, string name, int page = 0)
         >= 0xc000 and <= 0xffff => Raster.Named(name), _ => RasterKind.Unknown
     };
     public bool Vector { get; } = id is >= 0xc000 and <= 0xffff && SvgDocument.Format(name) != null;
-    public bool Image => Vector || RasterType != RasterKind.Unknown;
+    private bool GenericImage { get; } = id is >= 0xc000 and <= 0xffff &&
+        name.Equals(Raster.ImageType, StringComparison.OrdinalIgnoreCase);
+    public bool Image => Vector || GenericImage || RasterType != RasterKind.Unknown;
+
+    // A generic public.image can carry any supported encoded bitmap. Only
+    // accept DIB for native IDs, and require concrete labels to match.
+    internal RasterKind ResolveRaster(byte[] bytes)
+    {
+        if (RasterType == RasterKind.Dib) return RasterType;
+        var actual = Raster.Identify(bytes);
+        return GenericImage || actual == RasterType ? actual : RasterKind.Unknown;
+    }
     public bool Pdf => Id is >= 0xc000 and <= 0xffff && PdfData.Format(Name) != null;
     public bool Files => Id == 15;
     internal bool Color { get; } = id is >= 0xc000 and <= 0xffff && NativeColor.Known(name);
@@ -131,18 +142,19 @@ internal sealed class FormatPreview
                 try
                 {
                     byte[] bytes = data;
+                    var kind = format.ResolveRaster(bytes);
+                    if (kind == RasterKind.Unknown) throw new InvalidDataException();
                     if (format.Id is 8 or 17)
                     {
                         if (bytes.Length < 40) throw new InvalidDataException();
                         CheckPixels(BitConverter.ToInt32(bytes, 4), Math.Abs((long)BitConverter.ToInt32(bytes, 8)));
                         bytes = Pictures.DibToPng(bytes);
                     }
-                    else if (Raster.Identify(bytes) != format.RasterType) throw new InvalidDataException();
-                    if (format.RasterType == RasterKind.Tiff && TiffPages.Multiple(bytes) is { } tiff)
+                    if (kind == RasterKind.Tiff && TiffPages.Multiple(bytes) is { } tiff)
                         return new FormatPreview(format, size, data, null, null, "TIFF") { Tiff = tiff };
                     var (width, height) = Raster.Dimensions(bytes);
                     CheckPixels(width, height);
-                    picture = Raster.Decode(bytes, format.RasterType, 1600);
+                    picture = Raster.Decode(bytes, kind, 1600);
                     if (width != height && (picture.PixelWidth > picture.PixelHeight) != (width > height) &&
                         picture.PixelWidth != picture.PixelHeight) (width, height) = (height, width);
                     note = string.Format(Words.ImageDimensions, width, height) + (Math.Max(width, height) > 1600 ? Words.SmallerPreview : "");

@@ -275,6 +275,7 @@ $check.ExitCode
 - 单张文件转换为一张图片，可直接贴到绘图应用。多张或与文字混选时按面板和文件列表的顺序合成图文。普通本机单帧 PNG、JPEG、BMP、GIF、TIFF 和 ICO，每张最多 16 MiB、1,600 万像素。多页 TIFF 请在文件预览中选页后复制当前页。简单静态 SVG 单张最多 512 KiB，渲染为透明 PNG 后参与图文合并。位图按相机方向转正，最长边缩至 1,600 像素以内，按像素重新编码。不会把文件路径、原始 JPEG 元数据写入图文。位图按缩放前像素计，SVG 按输出像素计。任意一张缺失、不可读或超限时会整批取消，不会静默改用其他版本。
 
 - 复制或拖入单张位图时支持 PNG、JPEG、BMP、GIF、TIFF、ICO 及兼容的 DIB / DIBV5。读取 GIF 的第一帧，多页 TIFF 按页保存，多尺寸 ICO 选取最大尺寸，JPEG 和 TIFF 会按相机方向调整。历史保存 PNG，其他格式的原始编码和动画不会随之保留。复制文件仍按文件路径处理。
+- 剪贴板桥接与拖放也可通过 `public.png`、`public.jpeg`、`public.tiff`、`com.microsoft.bmp`、`com.compuserve.gif`、`com.microsoft.ico` 传递位图。具体类型要与文件签名相符。只有 `public.image` 时，按上述格式识别字节，无法识别时跳过。编辑器、查看器和图片排除规则使用相同的类型列表。
 - 也可直接复制或拖入[静态 SVG 图像](Docs/inspector-svg.png)。支持 `image/svg+xml`、`SVG`、`image/svg` 和 `public.svg-image`，限制同上。若同时提供位图，优先保留能解析的 SVG，无法渲染时尝试位图。文本、文件和 PDF 仍优先。历史记录会加密保存 SVG 原文与 PNG 渲染图，单条合计最多 12 MiB。单张取用同时提供原始 SVG 和兼容位图，**Ctrl + S** 可选 .svg 或 .png。
 - 复制图片会提供 PNG 和 `image/png`，带透明通道的图片还提供带透明度的 `CF_DIBV5`。只支持传统位图的应用可能会丢失透明度。原有「图片格式」快捷排除规则会覆盖新增类型。修改过名称或匹配条件的规则保留原样。
 
