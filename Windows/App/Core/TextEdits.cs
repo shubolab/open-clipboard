@@ -25,23 +25,23 @@ internal static class TextEdits
         return (index, index < 0 ? 0 : needle.Length);
     }
 
-    public static (string Text, int Count) ReplaceAll(string text, string find, string replacement)
+    public static (string Text, int Count) ReplaceAll(string text, string find, string replacement, int limit = Clip.MaxText)
     {
         if (find.Length == 0 || find == replacement) return (text, 0);
         int position = 0, count = 0;
-        var result = new StringBuilder(Math.Min(text.Length, Clip.MaxText));
+        var result = new StringBuilder(Math.Min(text.Length, limit));
         while (position < text.Length)
         {
             int index = text.IndexOf(find, position, StringComparison.Ordinal);
             if (index < 0) break;
-            if ((long)result.Length + index - position + replacement.Length > Clip.MaxText)
+            if ((long)result.Length + index - position + replacement.Length > limit)
                 return (text, -1);
             result.Append(text, position, index - position).Append(replacement);
             position = index + find.Length;
             count++;
         }
         if (count == 0) return (text, 0);
-        if ((long)result.Length + text.Length - position > Clip.MaxText) return (text, -1);
+        if ((long)result.Length + text.Length - position > limit) return (text, -1);
         return (result.Append(text, position, text.Length - position).ToString(), count);
     }
 }

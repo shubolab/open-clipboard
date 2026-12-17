@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using OpenClipboard.Core;
 
 namespace OpenClipboard.UI;
@@ -60,12 +59,13 @@ public partial class TextEditorWindow
             {
                 int index = text.IndexOf(term, cursor, StringComparison.Ordinal);
                 if (index < 0) break;
-                count++;
+                if (++count > 10000 && book != null) break;
                 cursor = index + term.Length;
             }
         }
         ReplaceOne.IsEnabled = ReplaceMany.IsEnabled = count > 0;
-        MatchCount.Text = term == "" ? "" : count == 0 ? Words.NotFound : string.Format(Words.MatchesTotal, count);
+        MatchCount.Text = term == "" ? "" : count == 0 ? Words.NotFound :
+            book != null && count > 10000 ? Words.ManyMatches : string.Format(Words.MatchesTotal, count);
     }
 
     internal void Find(bool previous, bool first = false)
@@ -73,18 +73,26 @@ public partial class TextEditorWindow
         if (!FindBar.IsVisible) { OpenFind(false); return; }
         try
         {
-            string text = Layout.Value.Text;
+            string visible = Layout.Value.Text;
+            string text = book?.Read(visible) ?? visible;
             CountMatches(text);
             if (Query.Text.Contains("\uFFFC") && Layout.Draft.Count > 0) return;
             var (start, length) = Layout.Selection(Editor);
+            start += book?.Start ?? 0;
             var hit = TextEdits.Find(text, Query.Text, first ? 0 : previous ? start - 1 : start + length, previous);
             if (hit.Start >= 0)
             {
-                Layout.Select(Editor, hit.Start, hit.Length);
-                Editor.UpdateLayout();
-                var location = Editor.Selection.Start.GetCharacterRect(LogicalDirection.Forward);
-                if (!location.IsEmpty && (location.Top < 0 || location.Bottom > Editor.ViewportHeight))
-                    Editor.ScrollToVerticalOffset(Math.Max(0, Editor.VerticalOffset + location.Top - 28));
+                int local = hit.Start - (book?.Start ?? 0);
+                if (book != null && (local < 0 || local + hit.Length > visible.Length))
+                {
+                    book.Reveal(visible, hit.Start, hit.Length);
+                    ShowSection(hit.Start, hit.Length);
+                }
+                else
+                {
+                    Layout.Select(Editor, local, hit.Length);
+                    ScrollToSelection();
+                }
             }
         }
         catch (InvalidDataException error) { Notice(error.Message); }
@@ -104,6 +112,19 @@ public partial class TextEditorWindow
                 result.Add(Replacement.Text, Layout.Value.Slice(start, 1).Pieces[0].Style);
                 Insert(result.Build(), focus: false);
                 Find(false);
+                return;
+            }
+            if (book != null)
+            {
+                string visible = Layout.Value.Text;
+                string full = book.Read(visible);
+                var (next, total) = TextEdits.ReplaceAll(full, Query.Text, Replacement.Text, Core.Clip.MaxCapturedText);
+                if (total < 0) throw new InvalidDataException(Words.TextTooLong);
+                if (total == 0) { MatchCount.Text = Words.NotFound; return; }
+                int hit = full.IndexOf(Query.Text, StringComparison.Ordinal);
+                book.Replace(visible, next, hit, Replacement.Text.Length);
+                ShowSection(hit, Replacement.Text.Length);
+                MatchCount.Text = string.Format(Words.Replaced, total);
                 return;
             }
             var (updated, count) = ContentValue.ReplaceAll(Query.Text, Replacement.Text);

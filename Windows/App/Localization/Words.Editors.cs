@@ -111,6 +111,14 @@ public static partial class Words
     public static string MacPath => IsChinese ? "Mac 路径" : "Mac path";
     public static string MarkupLimit => IsChinese ? "本次编辑已达 128 步，请先保存。" : "Limit of 128 edits reached. Save first.";
     public static string MatchesTotal => IsChinese ? "{0:N0} 处" : "Matches {0:N0}";
+    public static string ManyMatches => IsChinese ? "10,000+ 处" : "10,000+ matches";
+    public static string EditSection => IsChinese ? "分段编辑，保存全文" : "Edit by section, save all";
+    public static string SectionHelp => IsChinese
+        ? "查找、全部替换与保存作用于全文。Ctrl+A 选择当前段。长文以纯文本保存。"
+        : "Find, Replace All and Save apply to the whole text. Ctrl+A selects this section. Long clips stay plain text.";
+    public static string BackSection => IsChinese ? "上一段  Ctrl+Page Up" : "Previous section  Ctrl+Page Up";
+    public static string ForwardSection => IsChinese ? "下一段  Ctrl+Page Down" : "Next section  Ctrl+Page Down";
+    public static string SelectSection => IsChinese ? "选择当前段" : "Select section";
     public static string Medium => IsChinese ? "中" : "Medium";
     public static string Mint => IsChinese ? "薄荷" : "Mint";
     public static string NeedAnnotation => IsChinese ? "请先输入标注文字" : "Enter a label first";

@@ -30,8 +30,8 @@ public partial class TextEditorWindow
 
     private void UpdateTools()
     {
-        Undo.IsEnabled = Editor.CanUndo;
-        Redo.IsEnabled = Editor.CanRedo;
+        Undo.IsEnabled = Editor.CanUndo || book?.CanUndo == true;
+        Redo.IsEnabled = Editor.CanRedo || book?.CanRedo == true;
         if (!rich) return;
         static void Mark(Button button, bool selected)
         {
@@ -232,7 +232,7 @@ public partial class TextEditorWindow
                 UpdateTools();
             });
         }
-        if (Mode.Visibility != Visibility.Visible)
+        if (book == null && Mode.Visibility != Visibility.Visible)
             Option(menu, rich ? Words.UsePlain : Words.UseStyled, () => ChangeMode(sender, e));
         if (Commit.Visibility != Visibility.Visible) Option(menu, Words.Save, () => _ = Save(), "Ctrl+S");
         Option(menu, Words.ResetScale, () => ResetZoom(sender, e), "Ctrl+0");

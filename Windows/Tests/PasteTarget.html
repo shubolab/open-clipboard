@@ -84,6 +84,8 @@
   <button id="selectPlist">选中属性列表 XML</button>
   <p id="mixedStory"><b>OC-WIN-621-72 湖光</b><br><img id="embeddedFirst" alt="浅蓝"><br><i>晨光落在湖面。</i><br><img id="embeddedSecond" alt="夕照"><br>尾注 · 返程</p>
   <button id="selectMixedStory">选中带图片的文章</button>
+  <button id="selectLong">选中长文样本</button> <span id="longSource">OC-WIN-621-77</span>
+  <output id="longTrace"></output>
 </section>
 <script>
   const $ = id => document.getElementById(id);
@@ -151,6 +153,12 @@
   $('selectStory').onclick = () => getSelection().selectAllChildren($('story'));
   $('selectSample').onclick = () => getSelection().selectAllChildren($('sample'));
   $('selectOnlyHtml').onclick = () => getSelection().selectAllChildren($('onlyHtml'));
+  $('selectLong').onclick = () => getSelection().selectAllChildren($('longSource'));
+  function longSample(name = 'Café４２') {
+    const line = '清晨，沿着湖边的白色栈道往北走。远处的渡船缓缓地离开码头。🌿\n';
+    return 'OC-WIN-621-77 环湖手记\n\n' + line.repeat(20000) +
+      '\n抵达 · 北岸\n把车停在 ' + name + ' 门口，过桥后左转。🪷\n  ';
+  }
   let htmlPair = false;
   $('selectPair').onclick = $('htmlPair').onclick = event => {
     htmlPair = event.currentTarget.id === 'htmlPair';
@@ -161,6 +169,15 @@
     const selection = getSelection();
     if (!event.isTrusted || selection.rangeCount !== 1 || !event.clipboardData) return;
     const range = selection.getRangeAt(0);
+    const long = $('longSource');
+    if (range.startContainer === long && range.endContainer === long &&
+        range.startOffset === 0 && range.endOffset === long.childNodes.length) {
+      const text = longSample();
+      event.clipboardData.setData('text/plain', text);
+      event.preventDefault();
+      $('longTrace').textContent = '提交长文 ' + text.length + ' 个 UTF-16 单元 · LF';
+      return;
+    }
     const pair = $('pair');
     if (range.startContainer === pair && range.endContainer === pair &&
         range.startOffset === 0 && range.endOffset === pair.childNodes.length) {
@@ -272,6 +289,13 @@
         const pairsOk = nativeGroup && value === 'before[' + names + ']after' && pastedLinks.length === pairs.length &&
           pastedLinks.every((a, i) => a.textContent === pairs[i][0] && a.href === pairs[i][1]);
         let large = '';
+        if (raw.startsWith('OC-WIN-621-77 ')) {
+          const result = !exact ? '输入框与剪贴板有差异' :
+            raw === longSample() ? '长文与原样本完全一致' :
+            raw === longSample('Lake77') ? '长文仅末段指定词改变' : '请复核长文';
+          large = ' · ' + result + ' · ' + raw.length + ' 个 UTF-16 单元';
+          $('longTrace').textContent = result + ' · ' + raw.length + ' 个 UTF-16 单元 · LF';
+        }
         if (raw.startsWith('OC-WIN-621-41 ')) {
           const body = '清晨的湖面 🌿 2026 · Open Clipboard / '.repeat(4800);
           const sample = [1, 2, 3, 4].map(i => 'OC-WIN-621-41 第' + i + '段 ' + body + '尾' + i).join('\n');

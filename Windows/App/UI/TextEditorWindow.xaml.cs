@@ -40,7 +40,8 @@ public partial class TextEditorWindow : Window
     internal RichFlow.Layout Layout => layout ??= new RichFlow.Layout(Editor);
     internal StyledText ContentValue => rich ? Layout.Value : StyledText.Plain(Layout.Value.Text);
     internal InlineDocument Draft => rich ? Layout.Draft : new InlineDocument(ContentValue, []);
-    internal bool Dirty => changed && (!Draft.SameAs(initial) || !rich && source?.HasFormatting == true);
+    internal bool Dirty => book?.Dirty(Layout.Value.Text) ??
+        (changed && (!Draft.SameAs(initial) || !rich && source?.HasFormatting == true));
     private bool ClosedOrBusy => closed || Saving || transferring || !Workspace.IsEnabled;
 
     internal TextEditorWindow(MainWindow panel, Clip? source, StyledText content, bool useStyles,
@@ -49,7 +50,8 @@ public partial class TextEditorWindow : Window
         this.panel = panel;
         this.source = source;
         destination = group?.CanAdd == true ? group.Key : null;
-        rich = useStyles || source?.HasFormatting == true;
+        if (source?.LongText == true) book = new LongDraft(content.Text);
+        rich = book == null && (useStyles || source?.HasFormatting == true);
         InitializeComponent();
         InitializeToolbar();
         Heading.Text = source == null ? Words.NewText : Words.EditText;
@@ -58,7 +60,8 @@ public partial class TextEditorWindow : Window
             ? "#" + source.Id + "  ·  " + (source.Title.Length != 0 ? source.Title : Row.DisplaySource(source.Source))
             : Words.SaveToPrefix + (group?.CanAdd == true ? group.Label : Words.All));
         Subtitle.ToolTip = Subtitle.Text;
-        initial = pictures?.Document.Symbols() ?? new InlineDocument(content.WindowsLines(), []);
+        initial = pictures?.Document.Symbols() ??
+            new InlineDocument(book == null ? content.WindowsLines() : StyledText.Plain(book.Visible), []);
         RichFlow.Show(Editor, initial.Value, pictures);
         Editor.CaretPosition = Editor.Document.ContentEnd.GetInsertionPosition(LogicalDirection.Backward);
         Editor.TextChanged += Edited;
@@ -84,6 +87,12 @@ public partial class TextEditorWindow : Window
         {
             Editor.Focus();
             Editor.ScrollToHome();
+            if (book != null)
+            {
+                var (start, length) = ResumeAt;
+                book.Locate(start, length);
+                ShowSection(start, length);
+            }
             if (pictures?.Document.OmittedImages == true) Notice(Words.UnsupportedPictures);
             else if (source?.HasFormatting == true && !initial.Value.Styled && initial.Count == 0)
                 Notice(Words.UnsupportedStyles);
@@ -97,6 +106,7 @@ public partial class TextEditorWindow : Window
     {
         layout = null;
         ++Revision;
+        if (loadingSection) return;
         changed = true;
         if (Message.IsVisible) Message.Visibility = Visibility.Collapsed;
         if (e.UndoAction is UndoAction.Undo or UndoAction.Redo) InlinePreview.RestoreViews(Editor);
@@ -119,6 +129,7 @@ public partial class TextEditorWindow : Window
         switch (action)
         {
             case UndoAction.Create:
+                book?.DiscardRedo();
                 ++completedUnits;
                 if (undoModes.Count >= Editor.UndoLimit) undoModes.RemoveAt(0);
                 undoModes.Add(clearing);
@@ -154,11 +165,14 @@ public partial class TextEditorWindow : Window
             Modified.Visibility = dirty ? Visibility.Visible : Visibility.Collapsed;
             Hint.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             int count = Layout.Draft.Count;
-            Status.Text = (rich ? Words.RichText : Words.PlainTextLabel) + "   ·   " + Words.CharacterCount(text.Length - count) +
+            Status.Text = (rich ? Words.RichText : Words.PlainTextLabel) + "   ·   " +
+                Words.CharacterCount(book?.Length(text) ?? text.Length - count) +
                 (count > 0 ? "   ·   " + Words.CountPictures(count) : "") + (dirty ? Words.Unsaved : Words.EditorSaveKey);
             Status.ToolTip = Status.Text;
-            Commit.IsEnabled = !string.IsNullOrWhiteSpace(text);
-            if (FindBar.IsVisible) CountMatches(text);
+            Commit.IsEnabled = book != null ? book.Length(text) > 0 : !string.IsNullOrWhiteSpace(text);
+            if (book != null && book.Length(text) > Core.Clip.MaxCapturedText)
+                throw new InvalidDataException(Words.TextTooLong);
+            if (FindBar.IsVisible) CountMatches(book?.Read(text) ?? text);
         }
         catch (InvalidDataException error) { Notice(error.Message); Commit.IsEnabled = false; }
         UpdateTools();
@@ -173,6 +187,7 @@ public partial class TextEditorWindow : Window
 
     internal void SetMode(bool value)
     {
+        if (book != null && value) { Notice(Words.SectionHelp); return; }
         if (rich && !value)
         {
             // One native undo unit restores the styling and the selection.
@@ -219,7 +234,7 @@ public partial class TextEditorWindow : Window
         try
         {
             if (!copy && source != null && !Dirty) { saved = true; return true; }
-            var draft = Draft;
+            var draft = book == null ? Draft : new InlineDocument(StyledText.Plain(book.Read(Layout.Value.Text)), []);
             if (string.IsNullOrWhiteSpace(draft.Value.Text)) throw new InvalidDataException(Words.NeedContent);
             Saving = true;
             Workspace.IsEnabled = false;
@@ -296,8 +311,8 @@ public partial class TextEditorWindow : Window
     private void MaximizeClicked(object sender, RoutedEventArgs e) =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
     private void CloseClicked(object sender, RoutedEventArgs e) => Close();
-    private void UndoClicked(object sender, RoutedEventArgs e) { Editor.Focus(); if (Editor.CanUndo) Editor.Undo(); }
-    private void RedoClicked(object sender, RoutedEventArgs e) { Editor.Focus(); if (Editor.CanRedo) Editor.Redo(); }
+    private void UndoClicked(object sender, RoutedEventArgs e) => UndoEdit(false);
+    private void RedoClicked(object sender, RoutedEventArgs e) => UndoEdit(true);
 
     private void SetZoom(int percent)
     {
@@ -351,12 +366,16 @@ public partial class TextEditorWindow : Window
                  key == Key.Enter && Query.IsKeyboardFocusWithin && (mods == ModifierKeys.None || shift)) Find(shift || both);
         else if (key == Key.Enter && Replacement.IsKeyboardFocusWithin) Replace(false);
         else if (Query.IsKeyboardFocusWithin || Replacement.IsKeyboardFocusWithin) return;
+        else if (book != null && ctrl && key is Key.PageUp or Key.PageDown or Key.Home or Key.End)
+            ChangeSection(key == Key.Home ? 0 : key == Key.End ? int.MaxValue :
+                book.Page + (key == Key.PageUp ? -1 : 1), key == Key.End);
         else if (ctrl && key is Key.D0 or Key.NumPad0) ResetZoom(this, e);
         else if ((ctrl || both) && key is Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract)
             ChangeSize(key is Key.OemPlus or Key.Add ? 1 : -1);
         else if (ctrl && key is Key.B or Key.I or Key.U)
         {
-            if (!e.IsRepeat)
+            if (book != null) Notice(Words.SectionHelp);
+            else if (!e.IsRepeat)
             {
                 if (!rich) SetMode(true);
                 Toggle(key == Key.B ? "bold" : key == Key.I ? "italic" : "under");
@@ -365,8 +384,8 @@ public partial class TextEditorWindow : Window
         else if (both && key == Key.V) { if (!e.IsRepeat) _ = Paste(true); }
         else if (ctrl && key == Key.V || shift && key == Key.Insert) { if (!e.IsRepeat) _ = Paste(false); }
         else if (ctrl && key is Key.X or Key.C && !Editor.Selection.IsEmpty) { if (!e.IsRepeat) _ = Copy(key == Key.X); }
-        else if (ctrl && key == Key.Z && Editor.CanUndo) Editor.Undo();
-        else if ((ctrl && key == Key.Y || both && key == Key.Z) && Editor.CanRedo) Editor.Redo();
+        else if (ctrl && key == Key.Z && (Editor.CanUndo || book?.CanUndo == true)) UndoEdit(false);
+        else if ((ctrl && key == Key.Y || both && key == Key.Z) && (Editor.CanRedo || book?.CanRedo == true)) UndoEdit(true);
         else if (both && key is Key.L or Key.N or Key.OemComma or Key.OemPeriod ||
                  ctrl && key is Key.L or Key.E or Key.R or Key.J or Key.OemOpenBrackets or Key.OemCloseBrackets)
         {

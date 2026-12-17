@@ -50,6 +50,22 @@ internal static partial class Program
             Enumerable.Range(0, pages.Count).All(i => !char.IsLowSurrogate(pages.Slice(i)[0]) && !pages.Slice(i).EndsWith("\r")),
             "paged display preserves CRLF, emoji and every character");
         Check(pages.SectionAt(text.Length - LongTail.Length) == pages.Count - 1, "tail in last section");
+        var full = new LongDraft(text);
+        Fails<InvalidDataException>(() => full.Move(full.Visible + "a", 1), "reject length growth before leaving the edit");
+        Check(full.Text == text && full.Page == 0 && !full.CanUndo, "no staged changes after a rejected edit");
+        var boundary = new string('a', TextSections.Size - 1) + "跨段" + new string('b', Clip.MaxText);
+        var book = new LongDraft(boundary);
+        book.Reveal(book.Visible, TextSections.Size - 1, 2);
+        Check(book.Visible.EndsWith("跨段") && !book.Dirty(book.Visible), "reveal complete match straddling two edit sections");
+        string revised = book.Visible.Replace("跨段", "新🌿");
+        book.Move(revised, 1);
+        Check(book.Text == boundary.Replace("跨段", "新🌿") && book.CanUndo, "extension is spliced only once");
+        book.Replay(false);
+        Check(book.Text == boundary && book.CanRedo && !book.Dirty(book.Visible), "restore boundary match");
+        book.Move(book.Visible + "!", int.MaxValue);
+        Check(book.CanUndo && !book.CanRedo, "new edit discards earlier redo");
+        var growth = TextEdits.ReplaceAll(boundary, "b", "1234567890123", Clip.MaxCapturedText);
+        Check(growth.Count < 0 && growth.Text == boundary, "over-budget full replacement is atomic");
         var group = new ClipGroup("文库");
         long id;
         using (var history = new History(folder))
@@ -84,6 +100,11 @@ internal static partial class Program
         var saved = restored.Items.Single(c => c.LongText);
         Check(saved.Text == text && saved.Digest == item.Item.Digest && saved.Pinned && saved.Groups.Length == 1 &&
             saved.Title == "长文" && restored.Items.Length == 2, "archive restores full text and metadata, alongside short rows");
+        var edit = restored.EditText(saved.Id, saved.Digest, StyledText.Plain(boundary));
+        Check(edit.Text == boundary && edit.Title == saved.Title && edit.Groups.SequenceEqual(saved.Groups) &&
+            edit.Pinned && edit.CopiedUtc == saved.CopiedUtc, "edit long record preserves current metadata");
+        Fails<InvalidOperationException>(() => restored.EditText(saved.Id, saved.Digest, StyledText.Plain("stale")), "no stale overwrite");
+        Check(restored.Get(saved.Id).Item.Text == boundary, "preserve newer document on save conflict");
         stream.GetBuffer()[stream.Length - 1] ^= 1;
         stream.Position = 0;
         Fails<InvalidDataException>(() => ArchiveFile.Read(stream), "reject a modified long record");

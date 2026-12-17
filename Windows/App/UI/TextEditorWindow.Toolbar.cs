@@ -40,6 +40,7 @@ public partial class TextEditorWindow
             };
             bool richOnly = item.Tool is EditorTool.Styles or EditorTool.Color;
             control.Visibility = item.Shown && (!richOnly || rich) ? Visibility.Visible : Visibility.Collapsed;
+            if (book != null && item.Tool == EditorTool.Mode) control.Visibility = Visibility.Collapsed;
             if (item.Tool == EditorTool.Save)
             {
                 Commit.IsHitTestVisible = !Customizing;
@@ -65,6 +66,7 @@ public partial class TextEditorWindow
         messageBeforePalette = Message.Visibility;
         FindBar.Visibility = Message.Visibility = Visibility.Collapsed;
         EditorHost.Visibility = Visibility.Hidden;
+        Sections.Visibility = Visibility.Collapsed;
         StatusBar.Visibility = Visibility.Collapsed;
         CustomHint.Visibility = Palette.Visibility = Visibility.Visible;
         Toolbar.IsHitTestVisible = false;
@@ -78,6 +80,7 @@ public partial class TextEditorWindow
         FindBar.Visibility = findBeforePalette;
         Message.Visibility = messageBeforePalette;
         StatusBar.Visibility = EditorHost.Visibility = Visibility.Visible;
+        if (book != null) Sections.Visibility = Visibility.Visible;
         Toolbar.IsHitTestVisible = true;
         ArrangeTools();
         if (focusBeforePalette is UIElement { IsVisible: true, IsEnabled: true } element) element.Focus();

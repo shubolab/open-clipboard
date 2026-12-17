@@ -36,6 +36,14 @@ public partial class DetailPage : UserControl
     internal bool Represents(Clip item) => !Editing && ItemId == item.Id && Digest == item.Digest &&
         DisplayedRow?.Clip.Kind == item.Kind;
     internal bool Paged => sections.Count > 1 || GroupedImage;
+    internal (int Start, int Length) TextPosition
+    {
+        get
+        {
+            var (start, length) = PreviewSelection;
+            return (sections.Start(current) + start, length);
+        }
+    }
     internal bool Editing { get; }
     internal bool Dirty => Editing && Body.Text != initial;
     internal event Action<string>? Save;

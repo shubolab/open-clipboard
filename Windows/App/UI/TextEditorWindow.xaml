@@ -135,6 +135,19 @@
               </ui:EditorToolStrip>
             </DockPanel>
           </Border>
+          <Border DockPanel.Dock="Top" x:Name="Sections" Padding="12,4" Background="{DynamicResource AccentSoft}" Visibility="Collapsed">
+            <DockPanel>
+              <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                <Button x:Name="StartSection" Style="{StaticResource Tool}" Click="MoveSection" ToolTip="{x:Static res:Words.FirstPart}"><ui:Symbol Kind="First" Width="16"/></Button>
+                <Button x:Name="PrevSection" Style="{StaticResource Tool}" Click="MoveSection" ToolTip="{x:Static res:Words.BackSection}"><ui:Symbol Kind="Left" Width="16"/></Button>
+                <TextBlock x:Name="PartNumber" MinWidth="100" VerticalAlignment="Center" TextAlignment="Center" Foreground="{DynamicResource Ink}"/>
+                <Button x:Name="NextSection" Style="{StaticResource Tool}" Click="MoveSection" ToolTip="{x:Static res:Words.ForwardSection}"><ui:Symbol Kind="Right" Width="16"/></Button>
+                <Button x:Name="EndSection" Style="{StaticResource Tool}" Click="MoveSection" ToolTip="{x:Static res:Words.LastPart}"><ui:Symbol Kind="Last" Width="16"/></Button>
+              </StackPanel>
+              <TextBlock Text="{x:Static res:Words.EditSection}" Margin="5,0" FontSize="12" FontWeight="SemiBold"
+                         VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{x:Static res:Words.SectionHelp}" Foreground="{DynamicResource Accent}"/>
+            </DockPanel>
+          </Border>
           <Border DockPanel.Dock="Bottom" x:Name="Message" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}" Padding="15,9" Visibility="Collapsed">
             <DockPanel>
               <Button DockPanel.Dock="Right" x:Name="SaveCopy" Content="{x:Static res:Words.SaveAsNew}" Click="SaveCopyClicked" Margin="8,0,0,0" Visibility="Collapsed"/>

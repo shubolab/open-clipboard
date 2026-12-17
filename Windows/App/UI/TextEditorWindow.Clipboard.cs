@@ -40,7 +40,7 @@ public partial class TextEditorWindow
             }
             Option(menu, Words.Paste, () => _ = Paste(false), "Ctrl+V");
             if (rich) Option(menu, Words.PastePlain, () => _ = Paste(true), "Ctrl+Shift+V");
-            Option(menu, Words.SelectAll, Editor.SelectAll, "Ctrl+A");
+            Option(menu, book == null ? Words.SelectAll : Words.SelectSection, Editor.SelectAll, "Ctrl+A");
             menu.Items.Add(new Separator());
             Option(menu, Words.FindReplace, () => OpenFind(true), "Ctrl+H");
         };
@@ -98,6 +98,8 @@ public partial class TextEditorWindow
     {
         var content = pictures?.Document.Value ?? fragment.WindowsLines();
         var (start, length) = Layout.Selection(Editor);
+        if (book != null && book.Length(Layout.Value.Text) - length + content.Text.Length > Core.Clip.MaxCapturedText)
+            throw new InvalidDataException(Words.TextTooLong);
         if ((long)Layout.Value.Text.Length - length + content.Text.Length > Core.Clip.MaxText)
             throw new InvalidDataException(Words.TooLongAfterPaste);
         if (pictures != null)

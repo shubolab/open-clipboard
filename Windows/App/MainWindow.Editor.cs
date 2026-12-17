@@ -52,6 +52,16 @@ public partial class MainWindow
             if (origin == null && (!IsVisible || current != Page.Content || selection != SelectedId ||
                 query != request || destination.Key != ActiveGroup.Key) || origin?.IsVisible == false) return;
             var view = CreateTextEditor(source, text, rich, source == null ? destination : null, preview);
+            if (source?.LongText == true)
+            {
+                var reading = origin switch
+                {
+                    PinnedPreview pinned => pinned.Detail,
+                    DatabaseWindow database => database.PreviewContent.Content as DetailPage,
+                    _ => current as DetailPage
+                };
+                if (reading?.Represents(source) == true) view.ResumeAt = reading.TextPosition;
+            }
             var anchor = new WindowInteropHelper(origin ?? this).Handle;
             if (origin is PinnedPreview { Topmost: true } || Topmost) view.Topmost = true;
             PanelPlacement.PlacePreview(new WindowInteropHelper(view).EnsureHandle(), anchor,

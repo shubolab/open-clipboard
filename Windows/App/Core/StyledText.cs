@@ -233,7 +233,7 @@ internal sealed partial class StyledText
 
     internal Entry Encode(string source)
     {
-        if (!Styled) return new Entry(Clip.FromText(Text, source));
+        if (!Styled) return new Entry(Clip.FromPlainText(Text, source));
         var html = TextFormats.Html(Encoding.UTF8.GetBytes(RenderHtml()));
         if (html == null) throw new InvalidDataException(Words.LargeRich);
         byte[]? rtf = RenderRtf() is string data ? Encoding.ASCII.GetBytes(data) : null;

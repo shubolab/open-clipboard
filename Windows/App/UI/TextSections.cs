@@ -60,7 +60,8 @@ internal sealed class TextSections
     {
         if (lines != null) return lines[section];
         int last = Math.Min(text.Length, Math.Max(starts[section + 1], through));
-        if (last < text.Length && char.IsLowSurrogate(text[last])) last++;
+        if (last > 0 && last < text.Length && (char.IsLowSurrogate(text[last]) ||
+            text[last - 1] == '\r' && text[last] == '\n')) last++;
         return text.Substring(starts[section], last - starts[section]);
     }
 }
