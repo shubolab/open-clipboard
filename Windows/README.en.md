@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · Windows preview for x64
 
-[Download the 0.78.0 installer](https://github.com/shubolab/open-clipboard/releases/download/windows-0.78.0-preview/Open-Clipboard-0.78.0-Windows-x64.msi) · [ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.78.0-preview/Open-Clipboard-0.78.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.78.0-preview)
+[Download the 0.79.0 installer](https://github.com/shubolab/open-clipboard/releases/download/windows-0.79.0-preview/Open-Clipboard-0.79.0-Windows-x64.msi) · [ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.79.0-preview/Open-Clipboard-0.79.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.79.0-preview)
 
 <p align="center">
   <img src="Docs/history-en.png" width="330" alt="Searchable clipboard history with a pinned note, links, an image and a color">
@@ -11,7 +11,7 @@
 
 ## Start here
 
-Install the MSI on Windows 10 version 1809 or later with .NET Framework 4.8. You can also extract the ZIP and run `OpenClipboard.exe` with all the accompanying files. The app and installer are unsigned. To upgrade, save any open edits and quit from the system tray before running the new MSI.
+Install the MSI on Windows 10 version 1809 or later with .NET Framework 4.8. You can also extract the ZIP and run `OpenClipboard.exe` with all the accompanying files. The app and installer are unsigned. To upgrade, save any open edits and quit from the system tray or Settings before running the new MSI.
 
 1. Launch **Open Clipboard** from Start. Copy a sentence or image. The app starts with new copies and leaves the existing clipboard alone.
 2. Place the cursor where you want the content. Press **Ctrl+Alt+V** and type a few words from the clip, a file name or a source app.
@@ -19,6 +19,8 @@ Install the MSI on Windows 10 version 1809 or later with .NET Framework 4.8. You
 4. Press **Space** for a [side-by-side preview](Docs/quick-en.png). Press **Esc** to return. **F1** shows your current shortcuts.
 
 When you open history directly from Start or the tray, Enter copies. If the target changes, a security boundary blocks input or the clipboard changes, automatic paste can stop. Check the clipboard before pasting manually.
+
+**Settings → General** lets you hide the system tray icon and choose which buttons to show in the floating panel title bar. The icon turns amber when recording is paused. If your shortcut is unavailable, the icon temporarily reappears. Hiding it moves taskbar placement to the pointer. Right-click Settings to pin the panel, switch windows, pause recording, save the current clipboard or clear it after confirmation. A pinned panel always shows the unpin button.
 
 **Language** follows the Windows display language. Chinese uses Simplified Chinese and other languages use English. Choose **Settings → General → Language** and quit and reopen the app to override it. This only changes the interface. Your clips, titles, group names and saved rule values stay intact.
 

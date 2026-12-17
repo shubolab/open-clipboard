@@ -97,6 +97,8 @@
         <Button x:Name="PageChoice" Click="ChoosePage" Style="{StaticResource Flat}" Focusable="False" MinWidth="112" Height="31">
           <StackPanel Orientation="Horizontal">
             <TextBlock x:Name="Position" VerticalAlignment="Center" TextAlignment="Center" Foreground="{DynamicResource Secondary}"/>
+            <TextBlock x:Name="TotalCharacters" VerticalAlignment="Center" Visibility="Collapsed"
+                       Style="{StaticResource Small}" TextWrapping="NoWrap" Margin="8,0,0,0"/>
             <ui:Symbol x:Name="PickerSymbol" Width="12" Height="12" Kind="Down" Margin="5,0,0,0"/>
           </StackPanel>
         </Button>
@@ -260,7 +262,8 @@
           <ui:Symbol Kind="Down" Width="16" Height="16"/>
         </Button>
       </StackPanel>
-      <TextBlock x:Name="Length" Style="{StaticResource Small}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+      <TextBlock x:Name="Length" Style="{StaticResource Small}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                 TextWrapping="NoWrap" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
     </DockPanel>
   </Grid>
   <ContentControl x:Name="Chooser" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>

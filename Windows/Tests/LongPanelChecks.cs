@@ -40,6 +40,22 @@ internal static partial class Program
         Check(!page.LastPage.IsEnabled && page.Paged && !page.HasManualSelection, "auto hit allows full clip paste");
         if (screenshots) Directory.CreateDirectory(".build/previews");
         RenderExample(host, "long-capture", screenshots);
+        page.SetDestination("Chrome");
+        host.Width = host.MinWidth;
+        Pump();
+        RenderExample(host, "long-count", screenshots);
+        Check(page.TotalCharacters.IsVisible && page.TotalCharacters.Text == Words.CharacterCount(text.Length) &&
+            page.TotalCharacters.ActualWidth > 60 && !page.Length.IsVisible &&
+            page.PasteRecord.IsVisible && page.Matches.IsVisible, "read the complete count with search and paste at minimum width");
+        var hit = page.Body.GetRectFromCharacterIndex(page.Body.SelectionStart);
+        Check(!hit.IsEmpty && hit.Top >= 0 && hit.Bottom <= page.Body.ActualHeight && page.Body.SelectedText == "Café４２" &&
+            !page.HasManualSelection, "keep the original match visible after reflow without changing paste scope");
+        page.Body.ScrollToHome();
+        Pump();
+        host.Width = 466;
+        page.SetDestination(null);
+        Pump();
+        Check(page.Body.VerticalOffset < 1, "resizing respects a deliberate scroll away from the match");
         KeyDown(host, Key.Left);
         string before = page.Position.Text;
         Check(page.LastPage.IsEnabled && page.Body.SelectionLength == 0, "move to previous section");

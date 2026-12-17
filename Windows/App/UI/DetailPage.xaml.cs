@@ -214,7 +214,11 @@ public partial class DetailPage : UserControl
         Body.SelectionChanged += (_, _) => { if (!FormattedView) autoSelected = false; };
         RichBody.SelectionChanged += (_, _) => { if (FormattedView) autoSelected = false; };
         if (!editing && targets == null)
+        {
             Highlights.Observe(Body, RichBody);
+            Body.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(MatchScrolled));
+            RichBody.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(MatchScrolled));
+        }
         initial = Body.Text;
         terms = !editing && row != null ? row.Terms : [];
         Commit.Content = editing ? Words.Save : Words.Copy;
@@ -271,7 +275,8 @@ public partial class DetailPage : UserControl
         SizeChanged += (_, _) => { FitActions(); FitImages(); };
         // Keep the residual column in layout so growing the window can bring
         // the count back without an ellipsis squeezed between two buttons.
-        Length.SizeChanged += (_, _) => Length.Visibility = Length.ActualWidth < 48 ? Visibility.Hidden : Visibility.Visible;
+        Length.SizeChanged += (_, _) => Length.Visibility = Length.ActualWidth < 48 || CountInPager ?
+            Visibility.Hidden : Visibility.Visible;
         Matches.IsVisibleChanged += (_, _) => FitActions();
         Unloaded += (_, _) => { ++findVersion; ++targetVersion; };
         Loaded += (_, _) =>
@@ -283,7 +288,7 @@ public partial class DetailPage : UserControl
             else if (resume)
             {
                 Body.Select(start, length);
-                autoSelected = automatic;
+                followMatch = autoSelected = automatic;
                 Body.ScrollToVerticalOffset(offset);
             }
             else if (caret >= 0)
@@ -388,7 +393,7 @@ public partial class DetailPage : UserControl
         if (!FindBar.IsVisible) { Matches.Visibility = Visibility.Visible; ActiveText.Focus(); }
         var local = match.Start - sections.Start(current);
         SelectPreview(local, match.Length);
-        autoSelected = true;
+        followMatch = autoSelected = true;
         MarkMatches();
         if (FormattedView) { RevealSelection(); return; }
         ScrollToText(local);
@@ -399,6 +404,37 @@ public partial class DetailPage : UserControl
         Body.UpdateLayout();
         int line = Body.GetLineIndexFromCharacterIndex(local);
         if (line >= 0) Body.ScrollToLine(Math.Max(0, line - 2));
+    }
+
+    private bool followMatch, reflowPending;
+
+    private void MatchScrolled(object sender, ScrollChangedEventArgs e)
+    {
+        if (!autoSelected || sender != ActiveText || !ActiveText.IsVisible || !IsLoaded) return;
+        bool InView()
+        {
+            var rect = FormattedView
+                ? RichBody.Selection.Start.GetCharacterRect(System.Windows.Documents.LogicalDirection.Forward)
+                : Body.GetRectFromCharacterIndex(Body.SelectionStart);
+            return !rect.IsEmpty && rect.Top >= 0 && rect.Bottom <= ActiveText.ActualHeight;
+        }
+        // The same scroll offset points to different lines after rewrapping.
+        // Follow a visible automatic match, but respect a reader who has
+        // already scrolled away or selected a different passage.
+        if (e.ViewportWidthChange == 0 && e.ViewportHeightChange == 0)
+        {
+            if (!reflowPending && e.VerticalChange != 0 && e.ExtentHeightChange == 0) followMatch = InView();
+            return;
+        }
+        if (reflowPending || !followMatch) return;
+        reflowPending = true;
+        Dispatcher.InvokeAsync(() =>
+        {
+            reflowPending = false;
+            if (!IsLoaded || !autoSelected || sender != ActiveText || !ActiveText.IsVisible || InView()) return;
+            if (FormattedView) RevealSelection();
+            else ScrollToText(Body.SelectionStart);
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private void Display(int page, int through = 0)
@@ -487,11 +523,21 @@ public partial class DetailPage : UserControl
         if (IsInitialized) UpdateLength();
     }
 
+    private bool CountInPager => !Editing && !GroupedImage && targets == null && sections.Count > 1;
+
     private void UpdateLength()
     {
         Hint.Visibility = Editing && Body.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Length.Text = targets is { Count: > 1 } ? Words.CopyGroup : targets is { Files: true } ? Words.Reference :
             Words.CharacterCount(Editing ? Body.Text.Length : fullText.Length) + (Editing ? Words.CtrlEnterSave : "");
+        // Keep the whole count beside the current section, including when a
+        // destination and both match arrows occupy the entire footer.
+        if (CountInPager)
+        {
+            Length.Visibility = Visibility.Hidden;
+            TotalCharacters.Text = Length.Text;
+            TotalCharacters.Visibility = Visibility.Visible;
+        }
         Commit.IsEnabled = !Editing || !string.IsNullOrWhiteSpace(Body.Text);
     }
 
