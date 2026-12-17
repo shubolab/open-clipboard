@@ -40,7 +40,7 @@ public sealed class HistoryListBox : ListBox
     private sealed class HistoryCell : ListBoxItem
     {
         private Row? tracked;
-        private FileThumbnails? pictures;
+        private CardThumbnails? pictures;
 
         internal HistoryCell()
         {
@@ -55,9 +55,10 @@ public sealed class HistoryListBox : ListBox
             var row = IsLoaded && IsVisible ? DataContext as Row : null;
             if (tracked == row) return;
             Release();
-            if (row == null || row.Clip.FileImages.Length == 0 || Window.GetWindow(this) is not MainWindow panel) return;
+            if (row == null || row.Clip.FileImages.Length == 0 && row.Clip.Thumbnail == null ||
+                Window.GetWindow(this) is not MainWindow panel) return;
             tracked = row;
-            pictures = panel.FileThumbnails;
+            pictures = panel.CardThumbnails;
             pictures.Attach(row);
         }
 

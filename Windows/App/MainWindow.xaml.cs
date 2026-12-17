@@ -58,7 +58,7 @@ public partial class MainWindow : Window
     private DateTime lastHide = DateTime.MinValue;
 
     internal TargetOpener Targets { get; }
-    internal FileThumbnails FileThumbnails { get; }
+    internal CardThumbnails CardThumbnails { get; }
 
     internal MainWindow(History history, SerialWorker worker, TargetOpener? targets = null, ILoginStartup? login = null,
         SourceIcons? icons = null, IRestartRegistration? restart = null, bool interrupted = false, Func<DateTime>? localNow = null)
@@ -70,7 +70,7 @@ public partial class MainWindow : Window
         this.login = history.IsDemo ? null : login;
         loginState = new(history.IsDemo ? LoginStatus.Demo : login == null ? LoginStatus.Portable : LoginStatus.Loading);
         this.worker = worker;
-        FileThumbnails = new FileThumbnails(ReadSnapshot);
+        CardThumbnails = new CardThumbnails(ReadSnapshot);
         preferences = history.Settings.Clone();
         this.restart = history.IsDemo ? null : restart;
         restartSuggestion = interrupted;
@@ -274,7 +274,7 @@ public partial class MainWindow : Window
         exiting = true;
         memorySignals?.Dispose();
         memorySignals = null;
-        FileThumbnails.Clear();
+        CardThumbnails.Clear();
         CancelPreviewDrag();
         (Page.Content as DetailPage)?.CancelPicture();
         CancelTitles();
@@ -628,8 +628,6 @@ public partial class MainWindow : Window
         List.IsHitTestVisible = Empty.IsHitTestVisible = true;
         ClearNumbers();
         sourceIcons.Attach(rows);
-        if (ConservingMemory == true)
-            foreach (Row row in rows) row.Conserve(true);
         // WPF can hold the default view of an immutable array until further
         // binding activity. Give this result set its own disposable lifetime.
         List.ItemsSource = new System.Windows.Data.ListCollectionView(

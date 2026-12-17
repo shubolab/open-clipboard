@@ -26,8 +26,7 @@ public partial class MainWindow
         bool reduced = state == true;
         ConservingMemory = state;
         if (Page.Content is SettingsPage settings) settings.ShowMemory();
-        FileThumbnails.Conserve(reduced);
-        foreach (Row row in List.Items) row.Conserve(reduced);
+        CardThumbnails.Conserve(reduced);
         if (!reduced) return;
 
         styles = new();

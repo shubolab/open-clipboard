@@ -58,7 +58,7 @@ internal static partial class Program
         var row = new Row(cover.Item, [], DateTime.Now);
         var pending = new TaskCompletionSource<FileSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool started = false;
-        var cache = new FileThumbnails((_, _, _) => { started = true; return pending.Task; });
+        var cache = new CardThumbnails((_, _, _) => { started = true; return pending.Task; });
         cache.Attach(row);
         WaitFor(() => started, "cover in flight");
         cache.Conserve(true);
@@ -91,6 +91,7 @@ internal static partial class Program
             panel.Show();
             WaitFor(() => panel.List.Items.Count == 2, "cache test history");
             var tile = panel.List.Items.Cast<Row>().Single(r => r.Clip.Id == picture.Id);
+            WaitFor(() => tile.HasCardThumbnail, "decode the picture off the UI thread");
             var brush = tile.CardImage!;
             var before = panel.ReadStyles(piece);
             Check(brush != null && brush == tile.CardImage && before == panel.ReadStyles(piece) && before.Result.Styled,
@@ -99,7 +100,7 @@ internal static partial class Program
             low.Set();
             WaitFor(() => panel.ConservingMemory == true, "start conserving");
             Check(panel.Toast.Visibility != Visibility.Visible && ReferenceEquals(tile, panel.List.SelectedItem) &&
-                brush!.ImageSource != null && brush != tile.CardImage && tile.CardImage != tile.CardImage,
+                brush!.ImageSource != null && brush == tile.CardImage && panel.CardThumbnails.Cached == 0,
                 "default silent, no loss of on-screen picture or selection");
             Check(before != panel.ReadStyles(piece) && panel.ReadStyles(piece) != panel.ReadStyles(piece),
                 "drop decoded rich cache and stop retaining new copies");

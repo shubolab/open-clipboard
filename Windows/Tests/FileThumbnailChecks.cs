@@ -31,7 +31,7 @@ internal static partial class Program
         var drawing = FileOf(third, VectorLake);
         var ordinary = new Entry(Clip.FromFiles([note], "explorer"));
         int loads = 0;
-        var cache = new FileThumbnails((_, slot, token) =>
+        var cache = new CardThumbnails((_, slot, token) =>
         {
             ++loads;
             return Task.FromResult(group.Snapshots[slot]);
@@ -62,7 +62,7 @@ internal static partial class Program
             !original.HasFileThumbnail, "invalidate same path, slot and byte count when snapshot changes");
         var pending = new TaskCompletionSource<FileSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationToken? awaited = null;
-        var late = new FileThumbnails((_, _, token) => { awaited = token; return pending.Task; });
+        var late = new CardThumbnails((_, _, token) => { awaited = token; return pending.Task; });
         late.Attach(original);
         WaitFor(() => awaited.HasValue, "read in flight");
         late.Clear();
@@ -113,16 +113,16 @@ internal static partial class Program
         Pump();
         panel.Search.Text = "旅行手记.md";
         WaitFor(() => Rows().Length == 2 && Rows().All(r => !r.HasFileThumbnail) &&
-            panel.FileThumbnails.Active == 0, "switching to text does not retain sibling art");
+            panel.CardThumbnails.Active == 0, "switching to text does not retain sibling art");
         panel.Search.Clear();
         Ready();
         panel.Hide();
         Pump();
-        Check(panel.FileThumbnails.Loading == 0 && panel.FileThumbnails.Active == 0,
+        Check(panel.CardThumbnails.Loading == 0 && panel.CardThumbnails.Active == 0,
             "hidden list holds no subscriptions");
         panel.Disconnect();
         panel.Close();
-        Check(panel.FileThumbnails.Cached == 0, "disconnect empties thumbnail cache");
+        Check(panel.CardThumbnails.Cached == 0, "disconnect empties thumbnail cache");
 
         // Exercise WPF's actual virtualizing and recycling panels, including
         // scroll bursts while the decoder for a previous viewport is queued.
@@ -136,7 +136,7 @@ internal static partial class Program
         scroll.Width = 470;
         scroll.Height = 602;
         WaitFor(() => scroll.List.Items.Count == 96, "long snapshot list ready");
-        var covers = scroll.FileThumbnails;
+        var covers = scroll.CardThumbnails;
         foreach (var mode in new[] { ViewMode.Rich, ViewMode.Grid, ViewMode.Compact })
         {
             scroll.SwitchView(mode);
@@ -157,7 +157,7 @@ internal static partial class Program
             Pump();
             WaitFor(() => ((Row)scroll.List.Items[i]).HasFileThumbnail && covers.Loading == 0, "decode window at " + i);
         }
-        Check(covers.Cached == FileThumbnails.Capacity, "cover cache bounded after paging through all files");
+        Check(covers.Cached == CardThumbnails.Capacity, "cover cache bounded after paging through all files");
         scroll.WindowState = WindowState.Minimized;
         WaitFor(() => covers.Cached == 0 && covers.Active == 0, "minimize clears owned covers");
         scroll.WindowState = WindowState.Normal;
@@ -165,5 +165,80 @@ internal static partial class Program
         scroll.Hide();
         scroll.Disconnect();
         scroll.Close();
+        CheckImageCardCache(worker, screenshots);
+    }
+
+    private static void CheckImageCardCache(SerialWorker worker, bool screenshots)
+    {
+        static Entry NewPicture(int index)
+        {
+            int width = 120 + index;
+            var pixels = Enumerable.Repeat(0xff000000u | ((uint)(index * 257444) & 0xffffff), width * 138).ToArray();
+            byte[] bytes = Pictures.AsPng(BitmapSource.Create(width, 138, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4));
+            return new Entry(Clip.FromImage(bytes, "drawing"), bytes);
+        }
+        using var history = History.Demo(Enumerable.Range(1, 80).Select(NewPicture));
+        var panel = new MainWindow(history, worker)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -22000, Top = -22000,
+            Width = 452, Height = 590, ShowInTaskbar = false, ShowActivated = false
+        };
+        var cards = panel.CardThumbnails;
+        panel.Open();
+        var low = new ManualResetEvent(false);
+        var high = new ManualResetEvent(false);
+        panel.ObserveMemory(isLow => isLow ? low : high);
+        panel.Width = 452;
+        panel.Height = 590;
+        WaitFor(() => panel.List.Items.Count == 80 && cards.Active > 0, "recycled image rows");
+        Row At(int i) => (Row)panel.List.Items[i];
+        Row[] Rendered() => panel.List.Items.Cast<Row>().Where(r => r.HasCardThumbnail).ToArray();
+        bool Current() => Rendered().All(row => row.CardImage is { IsFrozen: true, ImageSource: BitmapSource source } &&
+            source.IsFrozen && source.PixelWidth == row.Clip.Width && source.PixelHeight == row.Clip.Height);
+        foreach (var mode in new[] { ViewMode.Rich, ViewMode.Compact, ViewMode.Grid })
+        {
+            panel.SwitchView(mode);
+            Pump();
+            foreach (int index in new[] { 79, 12, 43, 32, 0, 79 })
+            {
+                panel.List.Reveal(index);
+                Pump();
+            }
+            WaitFor(() => At(79).HasCardThumbnail && cards.Loading == 0, "reach end " + mode);
+            Check(!At(0).HasCardThumbnail && Current() && Rendered().Length == cards.Active &&
+                cards.Active < 32, "no recycled picture or off-screen ownership " + mode);
+            low.Set();
+            WaitFor(() => panel.ConservingMemory == true && cards.Cached == 0, "clear and pause " + mode);
+            Check(At(79).HasCardThumbnail && cards.Bytes == 0, "retain visible brush " + mode);
+            panel.List.Reveal(0);
+            Pump();
+            Check(Rendered().Length == 0 && cards.Active > 0 && cards.Loading == 0 && At(0).Thumbnail != null,
+                "pause background decodes, keep explicit preview " + mode);
+            low.Reset();
+            high.Set();
+            WaitFor(() => At(0).HasCardThumbnail && cards.Loading == 0, "resume realized cells " + mode);
+            Check(Current() && !At(79).HasCardThumbnail && cards.Bytes is > 0 and <= CardThumbnails.Budget,
+                "no stale image after recovery " + mode);
+            RenderExample(panel, "thumbnails-" + mode.ToString().ToLowerInvariant(), screenshots);
+            high.Reset();
+        }
+        for (int i = 0; i < 80; i += 5)
+        {
+            panel.List.Reveal(i);
+            Pump();
+            WaitFor(() => At(i).HasCardThumbnail && cards.Loading == 0, "settle at image " + i);
+        }
+        Check(cards.Bytes <= CardThumbnails.Budget && cards.Cached == CardThumbnails.Capacity && Current(),
+            "shared item and byte limits after paging");
+        var candidate = At(75);
+        cards.Attach(candidate);
+        cards.Detach(candidate);
+        Check(candidate.HasCardThumbnail, "releasing second view does not evict first");
+        cards.KeepCurrent([]);
+        Check(cards.Cached == 0 && cards.Active == 0 && cards.Bytes == 0 && Rendered().Length == 0,
+            "immediate eviction when clips are removed");
+        panel.Hide();
+        panel.Disconnect();
+        panel.Close();
     }
 }

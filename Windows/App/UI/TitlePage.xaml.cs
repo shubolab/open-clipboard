@@ -16,7 +16,7 @@ public partial class TitlePage : UserControl
         initial = Input.Text = row.Clip.Title;
         Source.Text = row.Meta;
         Excerpt.Text = row.Original;
-        if (row.Thumbnail != null) Picture.Source = row.Thumbnail;
+        if (row.Thumbnail is { } image) Picture.Source = image;
         else Picture.Visibility = Visibility.Collapsed;
         Loaded += (_, _) => { Input.Focus(); Input.SelectAll(); };
     }

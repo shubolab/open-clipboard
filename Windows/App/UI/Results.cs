@@ -173,40 +173,31 @@ internal sealed class Row : INotifyPropertyChanged
     public Visibility PinVisible => Clip.Pinned ? Visibility.Visible : Visibility.Collapsed;
     public Brush? Swatch => Clip.Kind == Kind.Color
         ? ColorSwatch.Paint(ColorValue.FromText(Clip.Text)) : null;
-    private BitmapSource? thumbnail;
-    private bool conserving;
-    public BitmapSource? Thumbnail => Clip.Thumbnail == null ? null :
-        conserving ? Pictures.Decode(Clip.Thumbnail) : thumbnail ??= Pictures.Decode(Clip.Thumbnail);
-    private ImageBrush? cardImage;
-    public ImageBrush? CardImage
+    // A full preview or a drag may request the poster explicitly before
+    // the card has loaded. Do not retain that read on every visited row.
+    public BitmapSource? Thumbnail => CardImage?.ImageSource as BitmapSource ??
+        (Clip.Thumbnail is { } data ? Pictures.Decode(data, 240) : null);
+    public ImageBrush? CardImage { get; private set; }
+    public bool HasCardThumbnail => CardImage != null;
+
+    internal void SetCardThumbnail(BitmapSource? image)
     {
-        get
+        if (CardImage?.ImageSource == image) return;
+        CardImage = null;
+        if (image != null)
         {
-            if (cardImage != null || Thumbnail is not { } picture) return cardImage;
-            var brush = new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
+            var brush = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
             RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
-            if (!conserving) cardImage = brush;
-            return brush;
+            brush.Freeze();
+            CardImage = brush;
         }
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CardImage)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasCardThumbnail)));
     }
 
-    internal void Conserve(bool active)
-    {
-        conserving = active;
-        if (!active) return;
-        // A visible tile owns its brush through the WPF binding. Do not
-        // mutate it here, just release the row's optional extra reference.
-        cardImage = null;
-        thumbnail = null;
-    }
-
-    // A recycled visual or a pending frame can outlive the rows on screen.
-    // A reader in another window keeps its own image source.
     internal void ReleaseThumbnail()
     {
-        if (cardImage is { IsFrozen: false }) cardImage.ImageSource = null;
-        cardImage = null;
-        thumbnail = null;
+        SetCardThumbnail(null);
         SetFileThumbnail(null);
     }
 
