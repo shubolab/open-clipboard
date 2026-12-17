@@ -127,7 +127,7 @@ internal static class PasteNowCondition
         if (rule.Field == ExclusionField.Text) return input.PortableText is string plain && match(plain);
         if (rule.Field == ExclusionField.Format)
             return Types.TryGetValue(rule.Pattern, out var names) &&
-                input.Formats.Any(f => names.Contains(f, StringComparer.OrdinalIgnoreCase));
+                input.RuleFormats.Any(f => names.Contains(f, StringComparer.OrdinalIgnoreCase));
 
         var comparison = rule.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         string pattern = rule.Field != ExclusionField.Path ? rule.Pattern :

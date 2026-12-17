@@ -5,7 +5,8 @@ namespace OpenClipboard.Core;
 
 // Managed bytes from a clipboard/drop without CF_UNICODETEXT. Convert only
 // after releasing the clipboard or returning from OLE Drop on the UI thread.
-internal sealed class AlternativeText(byte[]? utf8, byte[]? html, bool fragment, byte[]? rtf, bool htmlOffered)
+internal sealed class AlternativeText(byte[]? utf8, byte[]? html, bool fragment, byte[]? rtf, bool htmlOffered,
+    bool picturesOnly = false)
 {
     internal long Size => (long)(utf8?.Length ?? 0) + (html?.Length ?? 0) + (rtf?.Length ?? 0);
     internal bool LargeSheet => htmlOffered && (html == null || html.Length > 100000);
@@ -19,9 +20,8 @@ internal sealed class AlternativeText(byte[]? utf8, byte[]? html, bool fragment,
         catch (DecoderFallbackException) { return null; }
     }
 
-    internal (string Text, byte[]? Html, byte[]? Rtf)? Resolve(bool plainOnly = false)
+    private byte[]? Markup()
     {
-        if (plainOnly && utf8 == null) return null;
         byte[]? markup = html;
         if (html != null && fragment)
         {
@@ -32,6 +32,22 @@ internal sealed class AlternativeText(byte[]? utf8, byte[]? html, bool fragment,
                 !slice.StartsWith("Version:", StringComparison.OrdinalIgnoreCase))
                 markup = TextFormats.Html(Encoding.UTF8.GetBytes(slice));
         }
+        return markup;
+    }
+
+    internal EmbeddedPictures? Images()
+    {
+        // Browsers can supply a blank plain representation when the whole
+        // selection is made of images. Never infer text from that value.
+        if (utf8 != null && (utf8.Length > 4096 || Array.Exists(utf8, b => b != 0) &&
+            (Decode(utf8) is not string value || !string.IsNullOrWhiteSpace(value)))) return null;
+        return StyledText.PicturesOnly(Markup(), rtf);
+    }
+
+    internal (string Text, byte[]? Html, byte[]? Rtf)? Resolve(bool plainOnly = false)
+    {
+        if (picturesOnly || plainOnly && utf8 == null) return null;
+        var markup = Markup();
         if (utf8 == null) return StyledText.Recover(markup, rtf);
         var text = Decode(utf8);
         if (string.IsNullOrWhiteSpace(text) || text!.Length > Clip.MaxText) return null;

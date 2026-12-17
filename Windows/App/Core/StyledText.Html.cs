@@ -10,7 +10,8 @@ internal sealed partial class StyledText
 {
     // Read the copied fragment as tokens. No browser, stylesheet, URL, image,
     // XML resolver, document deserializer or event handler is involved.
-    private static StyledText ParseHtml(string fragment, BookmarkProbe? bookmarks = null, bool recover = false)
+    private static StyledText ParseHtml(string fragment, BookmarkProbe? bookmarks = null, bool recover = false,
+        EmbeddedPictures? pictures = null)
     {
         var output = new Builder();
         var layout = recover ? new HtmlLayout(output) : null;
@@ -87,6 +88,9 @@ internal sealed partial class StyledText
                 continue;
             }
             var previous = (name, style, hidden, preserve);
+            if (pictures != null && !hidden && name is "picture" or "source" or "video" or "audio" or
+                "canvas" or "embed" or "input" or "object" or "iframe" or "svg" or "math")
+                throw ImageGroup.Invalid();
             hidden |= name is "template" or "noscript" or "head" or "iframe" or "object" or "svg" or "math";
             preserve |= name == "pre";
             switch (name)
@@ -106,6 +110,7 @@ internal sealed partial class StyledText
             if (hidden && bookmarks != null) throw new InvalidDataException();
             if (!hidden)
             {
+                if (name == "img") pictures?.Image(ReadAttributes(tag, pos));
                 layout?.Tag(name, closing, style);
                 if (layout == null && name == "br") output.Add("\r\n", style);
             }

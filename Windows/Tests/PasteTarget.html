@@ -69,8 +69,11 @@
   <input id="hexSource" value="06cEBa" readonly autocomplete="off" spellcheck="false">
   <button id="selectHex">选中六位色值</button>
   <p>右键复制测试图片。粘贴到富文本区后核对三处透明度。</p>
-  <img id="alphaSource" width="192" height="72" alt="透明度测试图 0、128、255">
-  <img id="secondSource" width="216" height="84" alt="顺序测试图 216 × 84">
+  <div id="pair"><img id="alphaSource" width="192" height="72" alt="透明度测试图 0、128、255">
+  <img id="secondSource" width="216" height="84" alt="顺序测试图 216 × 84"></div>
+  <button id="selectPair">选中两张内嵌图片</button>
+  <button id="htmlPair">仅以 HTML 选中两张图片</button>
+  <output id="pairTrace"></output>
   <p>依次复制两张图。回到富文本区，按列表顺序逐张粘贴，核对下方事件间隔和图片顺序。</p>
   <p><label for="plistSource">属性列表 XML</label></p>
   <textarea readonly id="plistSource" rows="3" spellcheck="false">&lt;plist version="1.0"&gt;&lt;dict&gt;
@@ -141,10 +144,26 @@
   $('selectStory').onclick = () => getSelection().selectAllChildren($('story'));
   $('selectSample').onclick = () => getSelection().selectAllChildren($('sample'));
   $('selectOnlyHtml').onclick = () => getSelection().selectAllChildren($('onlyHtml'));
+  let htmlPair = false;
+  $('selectPair').onclick = $('htmlPair').onclick = event => {
+    htmlPair = event.currentTarget.id === 'htmlPair';
+    getSelection().selectAllChildren($('pair'));
+    $('pairTrace').textContent = htmlPair ? '选区仅提交 HTML' : '选区使用浏览器默认格式';
+  };
   document.addEventListener('copy', event => {
     const selection = getSelection();
     if (!event.isTrusted || selection.rangeCount !== 1 || !event.clipboardData) return;
     const range = selection.getRangeAt(0);
+    const pair = $('pair');
+    if (range.startContainer === pair && range.endContainer === pair &&
+        range.startOffset === 0 && range.endOffset === pair.childNodes.length) {
+      if (htmlPair) {
+        event.clipboardData.setData('text/html', pair.innerHTML);
+        event.preventDefault();
+      }
+      $('pairTrace').textContent = htmlPair ? '已复制两张图片 · 仅 HTML' : '已复制两张图片 · 浏览器默认格式';
+      return;
+    }
     const sample = $('onlyHtml');
     if (range.startContainer !== sample || range.endContainer !== sample ||
         range.startOffset !== 0 || range.endOffset !== sample.childNodes.length) return;

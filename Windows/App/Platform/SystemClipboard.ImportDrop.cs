@@ -157,6 +157,7 @@ internal static partial class SystemClipboard
             input.Rtf = Optional(Rtf, TextFormats.Limit + 16);
             return input;
         }
+        bool blank = unicode != null && BlankCompanion(input.Text!, unicode, 2);
         input.Text = null;
         if (Array.Find(PdfFormats, f => Offers(source, f.Id)) is ClipFormat pdf)
         {
@@ -170,7 +171,11 @@ internal static partial class SystemClipboard
             ReadImageBytes(input, id => Offers(source, id), Optional);
             return input;
         }
-        if (DropBytes(source, 1, Clip.MaxText * 2 + 64) is byte[] ansi) input.Text = DragString(ansi, false);
+        if (DropBytes(source, 1, Clip.MaxText * 2 + 64) is byte[] ansi)
+        {
+            input.Text = DragString(ansi, false);
+            blank = (unicode == null || blank) && BlankCompanion(input.Text, ansi, 1);
+        }
         else if (unicode == null && Offers(source, UriList))
             input.LinkList = (Optional(UriList, BrowserLinks.Limit) ?? [], false);
         else if (unicode == null && !OffersTextAlternative(id => Offers(source, id)) &&
@@ -178,6 +183,11 @@ internal static partial class SystemClipboard
             input.ColorData = (color.Name, Optional(color.Id, color.Limit) ?? []);
         else if (unicode == null)
             input.Alternative = ReadTextAlternative(id => Offers(source, id), id => Optional(id, TextFormats.Limit + 16));
+        if (blank && settings.Images && !Offers(source, WebUrl) && !Offers(source, UriList))
+        {
+            input.Text = null;
+            input.Alternative = ReadTextAlternative(id => Offers(source, id), id => Optional(id, TextFormats.Limit + 16), picturesOnly: true);
+        }
         return input;
     }
 }

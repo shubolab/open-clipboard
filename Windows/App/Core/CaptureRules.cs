@@ -121,7 +121,7 @@ internal sealed class Exclusion
         ExclusionField.Text => input.Text != null && Matches(input.Text),
         ExclusionField.FileName => paths.Any(p => Matches(FileName(p))),
         ExclusionField.Path => paths.Any(Matches),
-        ExclusionField.Format => input.Formats.Any(Matches),
+        ExclusionField.Format => input.RuleFormats.Any(Matches),
         ExclusionField.Application => input.Source == "" || Matches(input.Source) || Matches(input.Source + ".exe"),
         _ => false
     });
@@ -149,6 +149,10 @@ internal sealed class CaptureInput(string source, string[] formats)
 {
     public string Source { get; } = source;
     public string[] Formats { get; } = formats;
+    // Include the derived pixel formats for privacy checks only. The
+    // inspector and format suggestions still report the provider's names.
+    private EmbeddedPictures? Embedded { get; set; }
+    internal IEnumerable<string> RuleFormats => Embedded == null ? Formats : Formats.Concat(Embedded.FormatNames);
     public string[] Paths { get; set; } = [];
     private string? text, portableText;
     private string[]? portablePaths;
@@ -189,7 +193,12 @@ internal sealed class CaptureInput(string source, string[] formats)
             bool compact = !settings.KeepLargeExcel && Source.Equals("EXCEL", StringComparison.OrdinalIgnoreCase)
                 && Alternative.LargeSheet;
             if (Alternative.Resolve(compact) is not { } value)
-                return Skip(compact ? Words.ExcelNoText : Words.NoReadableText);
+            {
+                if (compact) return Skip(Words.ExcelNoText);
+                if (Alternative.Images() is not { } pictures) return Skip(Words.NoReadableText);
+                if (!settings.Images) return Skip(Words.NoImages);
+                return new CaptureInput(Source, Formats) { Embedded = pictures }.Filter(settings);
+            }
             // Keep the queued byte count and original format names stable.
             // Apply the same rules (including bookmark destinations), size
             // limits and duplicate handling as a normal Unicode copy.
@@ -267,6 +276,11 @@ internal sealed class CaptureInput(string source, string[] formats)
                     catch (InvalidDataException) { return Skip(Words.SvgLimit); }
                 }
                 else if (Bitmap != null) entry = ImageEntry();
+                else if (Embedded != null)
+                {
+                    if (Embedded.ToEntry(Source) is not { } pictures) return Skip(Words.InvalidImage);
+                    entry = pictures;
+                }
                 else return Skip(Words.NoContent);
                 if (!Fits(entry)) return Skip(Words.OverClipLimit);
                 if (entry.Item.Bookmarks.Length > 0)

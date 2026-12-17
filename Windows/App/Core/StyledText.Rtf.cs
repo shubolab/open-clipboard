@@ -20,7 +20,7 @@ internal sealed partial class StyledText
 
     // Consume the small text subset of RTF directly. In particular, do not
     // call TextRange.Load or RichEdit on data copied from another process.
-    private static StyledText ParseRtf(byte[] data, bool strict = false)
+    private static StyledText ParseRtf(byte[] data, bool strict = false, EmbeddedPictures? pictures = null)
     {
         if (strict && (data.Length < 8 || data[5] != '1' || data[6] is >= 48 and <= 57))
             throw new InvalidDataException();
@@ -146,6 +146,17 @@ internal sealed partial class StyledText
             if (state.Target == Destination.Omit) continue;
             if (skip > 0) { skip--; continue; }
             bool on = !number || n != 0;
+            if (pictures != null && state.Target == Destination.Body && !state.Hidden)
+            {
+                if (word == "pict")
+                {
+                    if (number || negative || stack.Count < 2 || from < 2 || data[from - 2] != '{')
+                        throw ImageGroup.Invalid();
+                    pictures.Pict(data, ref i, last);
+                }
+                else if (word is "object" or "shp" or "shppict" or "nonshppict" or "objdata")
+                    throw ImageGroup.Invalid();
+            }
             switch (word)
             {
                 case "fonttbl": state.Target = Destination.Fonts; break;

@@ -73,6 +73,7 @@ internal static partial class SystemClipboard
             else
             {
                 bool plain = IsClipboardFormatAvailable(UnicodeText);
+                bool blank = false;
                 if (plain)
                 {
                     byte[]? bytes;
@@ -88,6 +89,7 @@ internal static partial class SystemClipboard
                         input.Html = OptionalTextFormat(Html);
                         input.Rtf = OptionalTextFormat(Rtf);
                     }
+                    else blank = BlankCompanion(text, bytes, 2);
                 }
                 if (input.Text == null && IsClipboardFormatAvailable(WebUrl))
                 {
@@ -129,6 +131,9 @@ internal static partial class SystemClipboard
                     }
                     else input.Alternative = ReadTextAlternative(IsClipboardFormatAvailable, OptionalTextFormat);
                 }
+                else if (blank && input.Text == null && input.Pdf == null && !IsClipboardFormatAvailable(WebUrl) &&
+                    !IsClipboardFormatAvailable(UriList) && preferences.Images)
+                    input.Alternative = ReadTextAlternative(IsClipboardFormatAvailable, OptionalTextFormat, picturesOnly: true);
             }
         }
         finally { CloseClipboard(); }

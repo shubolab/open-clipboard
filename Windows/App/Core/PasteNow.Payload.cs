@@ -209,8 +209,11 @@ internal static partial class PasteNow
         {
             formats.TryGetValue("public.html", out var fragment);
             formats.TryGetValue("public.rtf", out var rich);
-            if (StyledText.Recover(TextFormats.Html(fragment), rich) is { } recovered)
+            var markup = TextFormats.Html(fragment);
+            if (StyledText.Recover(markup, rich) is { } recovered)
                 return Entry.FromText(recovered.Text, source, recovered.Html, recovered.Rtf);
+            if (StyledText.PicturesOnly(markup, rich) is { } pictures)
+                return pictures.ToEntry(source, budget.Count, token);
         }
         if (string.IsNullOrWhiteSpace(text) || text!.Length > Clip.MaxText || text.IndexOf('\0') >= 0) return null;
         Utf8.GetByteCount(text);
