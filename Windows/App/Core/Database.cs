@@ -12,7 +12,7 @@ internal sealed class DatabaseFailure(string format, int code) : IOException(str
 }
 
 // Windows supplies SQLite. All calls for a connection run on the same worker.
-internal sealed class Database : IDisposable
+internal sealed partial class Database : IDisposable
 {
     private IntPtr handle;
 
@@ -68,6 +68,8 @@ internal sealed class Database : IDisposable
     public void Dispose()
     {
         if (handle != IntPtr.Zero) sqlite3_close_v2(handle);
+        GC.KeepAlive(progress);
+        readLease?.Dispose();
         handle = IntPtr.Zero;
     }
 
@@ -76,7 +78,7 @@ internal sealed class Database : IDisposable
         if (code != 0) throw new DatabaseFailure(Words.DbError, code);
     }
 
-    internal sealed class Statement : IDisposable
+    internal sealed partial class Statement : IDisposable
     {
         private IntPtr stmt;
 

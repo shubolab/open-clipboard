@@ -98,6 +98,12 @@ internal static partial class Program
                 OnTestDesktop(CheckPrivateDesktop);
                 return 0;
             }
+            if (args.Contains("--mac") && !args.Contains("--panel"))
+            {
+                CheckMacArchive(Path.Combine(temp, "mac"));
+                Console.WriteLine($"PASS Mac archive ({checks} assertions)");
+                return 0;
+            }
             if (args.Contains("--plist") && !args.Contains("--panel"))
             {
                 CheckPropertyLists();
@@ -220,6 +226,7 @@ internal static partial class Program
             CheckCommands();
             CheckFormatPreview();
             CheckPropertyLists();
+            CheckMacArchive(Path.Combine(temp, "mac"));
             CheckFilePreviews(Path.Combine(temp, "preview"));
             CheckVectorRendering(args.Contains("--screenshots"));
             CheckSnapshots(Path.Combine(temp, "snapshots"));

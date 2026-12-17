@@ -44,9 +44,10 @@ internal static partial class PropertyList
 
     // Count visits, not distinct offsets. One binary value may be referenced
     // thousands of times. Bound expanded strings separately from object count.
-    private sealed class Budget(CancellationToken token, bool color)
+    private sealed class Budget(CancellationToken token, bool color, bool archive = false)
     {
-        private int remaining = 1024, characters = Limit;
+        private int remaining = archive ? 16384 : 1024, characters = Limit, payload = ArchiveLimit;
+        internal int MaxObjects => archive ? 16384 : Limit;
         internal bool Cut { get; private set; }
 
         internal Scalar Data(byte[] bytes, int offset, int length)
@@ -54,7 +55,8 @@ internal static partial class PropertyList
             // The inspector displays only the length. For the small, explicit
             // color reader, keep a bounded sequence of component bytes.
             byte[]? components = null;
-            if (color && length is > 0 and <= 256 && Charge(length))
+            if (archive && (payload -= length) < 0) throw Invalid();
+            if (archive || color && length is > 0 and <= 256 && Charge(length))
             {
                 components = new byte[length];
                 Buffer.BlockCopy(bytes, offset, components, 0, length);

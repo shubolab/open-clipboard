@@ -52,18 +52,28 @@ internal static partial class PropertyList
                     root >= size || table + size * (ulong)width != (ulong)trailer ||
                     reference < 8 && size > 1UL << (reference * 8)) continue;
 
+                // A large image usually has only a handful of objects.
+                // Bound storage by object count, independent of blob sizes.
+                if (size > (ulong)budget.MaxObjects) throw Invalid();
                 offsets = new int[(int)size];
-                ends = new int[(int)table];
+                ends = new int[offsets.Length];
+                var indices = new int[offsets.Length];
                 for (int i = 0; i < offsets.Length; ++i)
                 {
                     int offset = Index((int)table + i * width, width, trailer);
-                    if (offset < 8 || offset >= ends.Length || ends[offset] != 0) throw Invalid();
+                    if (offset < 8 || offset >= (int)table) throw Invalid();
                     offsets[i] = offset;
-                    ends[offset] = -1;
+                    indices[i] = i;
                 }
-                int next = ends.Length;
-                for (int i = next - 1; i >= 8; --i)
-                    if (ends[i] != 0) { ends[i] = next; next = i; }
+                Array.Sort(indices, (a, b) => offsets[a].CompareTo(offsets[b]));
+                int next = (int)table;
+                for (int i = indices.Length - 1; i >= 0; --i)
+                {
+                    int index = indices[i];
+                    if (offsets[index] >= next) throw Invalid();
+                    ends[index] = next;
+                    next = offsets[index];
+                }
                 return Value((int)root, 0);
             }
             throw Invalid();
@@ -88,9 +98,9 @@ internal static partial class PropertyList
             return index;
         }
 
-        private object StringAt(int offset)
+        private object StringAt(int index)
         {
-            int end = ends[offset], code = data[offset], position = offset + 1;
+            int offset = offsets[index], end = ends[index], code = data[offset], position = offset + 1;
             int type = code >> 4;
             if (type is not (5 or 6 or 7)) throw Invalid();
             int length = Length(code & 15, ref position, end);
@@ -109,7 +119,7 @@ internal static partial class PropertyList
         private object Value(int index, int depth)
         {
             if (!budget.Enter(depth)) return End;
-            int offset = offsets[index], end = ends[offset], position = offset + 1;
+            int offset = offsets[index], end = ends[index], position = offset + 1;
             int code = data[offset], type = code >> 4, small = code & 15;
             switch (code)
             {
@@ -142,7 +152,7 @@ internal static partial class PropertyList
                 ulong uid = Unsigned(position, small + 1, end);
                 return new Scalar("UID(" + uid.ToString(Stable) + ")", uid: uid);
             }
-            if (type is 5 or 6 or 7) return StringAt(offset);
+            if (type is 5 or 6 or 7) return StringAt(index);
             int length = Length(small, ref position, end);
             if (type == 4)
             {
@@ -165,7 +175,7 @@ internal static partial class PropertyList
                 for (int i = 0; i < length && !budget.Cut; ++i)
                 {
                     int key = Reference(position + i * reference, end);
-                    if (StringAt(offsets[key]) is not string name) break;
+                    if (StringAt(key) is not string name) break;
                     int child = Reference(position + span + i * reference, end);
                     fields.Add(name, Value(child, depth + 1));
                 }
