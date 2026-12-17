@@ -54,6 +54,7 @@ internal static partial class Program
         long id;
         using (var h = new History(path))
         {
+            UseClassicGroupRules(h);
             id = h.Accept(input.Filter(settings)).Single().Id;
             h.Rename(id, "山海手记");
             h.Pin(id);

@@ -178,8 +178,40 @@ internal static partial class MacArchive
             if (members.Length != 0) groups.Add(new ClipGroup("置顶", key: "Pinned", order: members));
         }
 
+        private Dictionary<long, string> ReadDefaultRoles()
+        {
+            var roles = new Dictionary<long, string>();
+            if (!tables.Contains("default_smart_lists")) return roles;
+            using var row = db.Prepare("SELECT list_id,role FROM default_smart_lists NOT INDEXED LIMIT 513");
+            int count = 0;
+            while (row.Read())
+            {
+                token.ThrowIfCancellationRequested();
+                if (++count > PasteNow.MaxLists) throw TooMany();
+                if (row.Missing(0)) continue; // A default deleted on the Mac.
+                long id = row.Integer(0);
+                if (id <= 0 || roles.ContainsKey(id)) throw Bad();
+                roles.Add(id, row.String(1, 256));
+            }
+            return roles;
+        }
+
+        // Require the native role, an original localized title and the exact
+        // rule. A renamed default or a user's same-named list stays portable.
+        private static bool SharedView(string role, ClipGroup group)
+        {
+            if (group.Any || group.Rules.Length != 1) return false;
+            var rule = group.Rules[0];
+            return (role, group.Name, rule.Field, rule.Value) is
+                ("today", "今天" or "Today", RuleField.PortableDate, "今天") or
+                ("text", "文本" or "Text", RuleField.UniformType, "public.text") or
+                ("image", "图像" or "Image", RuleField.UniformType, "public.image") or
+                ("link", "链接" or "Links", RuleField.UniformType, "public.url");
+        }
+
         private void ReadLists(long version)
         {
+            var roles = ReadDefaultRoles();
             var definitions = new List<(long Id, ClipGroup? Group, bool Manual, long Position)>();
             var members = new Dictionary<long, List<(long Id, long Rank)>>();
             string sort = version >= 3 ? "sort_mode" : "rule IS NULL";
@@ -221,7 +253,12 @@ internal static partial class MacArchive
             foreach (var def in definitions.OrderBy(d => d.Position).ThenBy(d => d.Id))
             {
                 if (def.Group is not ClipGroup group) continue;
-                if (group.Smart) { groups.Add(group); continue; }
+                if (group.Smart)
+                {
+                    if (roles.TryGetValue(def.Id, out string role) && SharedView(role, group)) result.LocalViews++;
+                    else groups.Add(group);
+                    continue;
+                }
                 var groupIds = members[def.Id].OrderByDescending(m => m.Rank).ThenByDescending(m => m.Id)
                     .Select(m => m.Id).Distinct().ToArray();
                 foreach (long id in groupIds)

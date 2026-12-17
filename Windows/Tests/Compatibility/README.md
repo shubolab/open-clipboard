@@ -16,8 +16,10 @@
 ```powershell
 .\Windows\build.ps1 -Test
 .\Windows\Tests\bin\Release\net48\OpenClipboard.Tests.exe --mac
+.\Windows\Tests\bin\Release\net48\OpenClipboard.Tests.exe --defaults
 .\Windows\Tests\bin\Release\net48\OpenClipboard.Tests.exe --panel --mac
 .\Windows\Tests\bin\Release\net48\OpenClipboard.Tests.exe --swift-out .\Windows\.build\out.ocarchive
+.\Windows\Tests\bin\Release\net48\OpenClipboard.Tests.exe --views-out .\Windows\.build\views.ocarchive
 ```
 
 在有 Swift、SQLite 开发头文件和链接器的 Linux 环境中，从仓库根目录运行。每个版本用一个全新的临时目录。若自行指定 SDK，给两条 swiftc 命令传入一致的路径和链接参数。
@@ -37,6 +39,9 @@ swiftc -swift-version 5 -I . -I Sources/CSQLite -L . -lClipboardCore \
 export LD_LIBRARY_PATH="$work:${LD_LIBRARY_PATH:-}"
 ./fixture "$work/fixture.ocarchive"
 ./fixture "$repo/Windows/.build/out.ocarchive" --check "$repo/Windows/.build/back-$revision.ocarchive"
+for language in defaults defaults-en; do
+  ./fixture "$repo/Windows/.build/views.ocarchive" "--$language" "$repo/Windows/.build/$language-$revision.ocarchive"
+done
 ```
 
 对 `v0.19.66` 重复上述流程，生成原始样本时在 `fixture.ocarchive` 后加 `--legacy`。两个版本都应报告 12 条、可见 11 条。手动置顶依次为「雾桥手记」和 Spring，「尾部查找」应命中「远航」。最后在 Windows 上验证 Swift 回传的两份文件。
@@ -44,6 +49,13 @@ export LD_LIBRARY_PATH="$work:${LD_LIBRARY_PATH:-}"
 ```powershell
 .\Windows\Tests\bin\Release\net48\OpenClipboard.Tests.exe --swift-in .\Windows\.build\back-6a8045e.ocarchive
 .\Windows\Tests\bin\Release\net48\OpenClipboard.Tests.exe --swift-in .\Windows\.build\back-v0.19.66.ocarchive
+foreach ($revision in '6a8045e', 'v0.19.66') {
+    foreach ($language in 'defaults', 'defaults-en') {
+        .\Windows\Tests\bin\Release\net48\OpenClipboard.Tests.exe --views-in ".\Windows\.build\$language-$revision.ocarchive"
+    }
+}
 ```
+
+第二组用例模拟已有默认分组的 Mac。名称取自主线 HistoryCollectionLayout.swift 和中文资源。导入 Windows 的 9 条样本后，主线和稳定版均应只有 4 个默认智能分组，文本 6 条、链接 2 条、图像 1 条。「今天」的结果取决于测试时刻和所在时区。回传到 Windows 时应合并 9 条，只增加一个收纳迁入记录的普通分组。另测改名、改条件、同名自建列表和恢复旧版备份。
 
 这些检查覆盖主线存储和归档逻辑。AppKit 粘贴目标的具体渲染效果还需要在 Mac 桌面验证。

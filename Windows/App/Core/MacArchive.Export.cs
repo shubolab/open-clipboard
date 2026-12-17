@@ -17,6 +17,7 @@ internal static partial class MacArchive
         internal int Count => items.Length;
         internal int Groups => definitions.Count;
         internal int Skipped { get; }
+        internal int LocalViews { get; }
         internal int Hidden { get; }
         internal int Files { get; }
         internal int MatchTexts { get; }
@@ -47,11 +48,20 @@ internal static partial class MacArchive
                     names.Add(source);
                 }
             }
+            var defaults = ClipGroup.Defaults().ToDictionary(g => g.Key);
             foreach (var group in groups)
             {
                 token.ThrowIfCancellationRequested();
                 if (group.SystemGroup || selected != null && group != selected ||
                     selected == null && group.Key == HoldingKey) continue;
+                // Mac installs its own localized smart views. Its importer
+                // compares both name and rule, so copying these would leave
+                // duplicate tabs or revive a view the user chose to remove.
+                if (group.Smart && defaults.TryGetValue(group.Key, out var original) && group.SameDefinition(original))
+                {
+                    LocalViews++;
+                    continue;
+                }
                 var rule = group.Smart ? EncodeRule(group, sources) : null;
                 if (group.Smart && rule == null) { Skipped++; continue; }
                 if (definitions.Count == PasteNow.MaxLists) throw TooMany();
@@ -137,10 +147,14 @@ internal static partial class MacArchive
             (clip.CopiedUtc - Unix).TotalSeconds, clip.Pinned ? 1 : 0, clip.Title.Length > 0 ? 1 : 0);
         db.Execute("INSERT INTO clip_payloads VALUES (?,?)", clip.Id, bytes);
         if (clip.Hidden) db.Execute("INSERT INTO hidden_from_history VALUES (?)", clip.Id);
+        var (primary, secondary) = PasteNowFields.Types(clip);
+        // Keep matching metadata independent of payload order (e.g. HTML
+        // before a named URL). File snapshots are excluded from a transfer.
+        if (clip.Kind == Kind.Files && secondary == "public.image") secondary = null;
+        db.Execute("INSERT INTO clip_pastenow_types VALUES (?,?,?,1,1)", clip.Id, primary, secondary!);
         if (clip.Portable is { } fields)
         {
             string? body = PasteNowFields.Body(clip);
-            db.Execute("INSERT INTO clip_pastenow_types VALUES (?,?,?,1,1)", clip.Id, fields.Primary, fields.Secondary!);
             // Swift recovers long plain text from the payload. Avoid storing
             // another complete copy of a multi-megabyte clip.
             if (!fields.UseText || !clip.LongText)

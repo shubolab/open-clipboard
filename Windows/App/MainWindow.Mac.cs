@@ -40,6 +40,7 @@ public partial class MainWindow
         lines.Add(plan.GroupName is string name ? string.Format(Words.GroupScope, name) :
             unavailable == 0 ? Words.AllHistoryScope : Words.ReadableHistory);
         lines.Add(string.Format(Words.ExportGroupCounts, plan.Groups, plan.Hidden));
+        if (plan.LocalViews > 0) lines.Add(string.Format(Words.MacLocalViews, plan.LocalViews));
         if (plan.Files != 0) lines.Add(string.Format(Words.MacFileCount, plan.Files));
         if (plan.ImageSets != 0) lines.Add(string.Format(Words.MacImageSets, plan.ImageSets));
         if (plan.Skipped != 0) lines.Add(string.Format(Words.SmartGroupsSkipped, plan.Skipped));
@@ -88,6 +89,7 @@ public partial class MainWindow
             string.Format(Words.MacStatus, batch.Entries.Count(e => e.Item.Pinned), batch.Entries.Count(e => e.Item.Hidden)),
             string.Format(Words.FileDuplicates, batch.Repeated, batch.TextFallbacks)
         };
+        if (batch.LocalViews > 0) lines.Add(string.Format(Words.MacLocalViews, batch.LocalViews));
         if (batch.Skipped + batch.SkippedGroups != 0)
             lines.Add(string.Format(Words.SkipUnsupported, batch.Skipped, batch.SkippedGroups));
         int extra = batch.Entries.Count(e => e.Item.Portable?.Alternate is { Length: > 0 });

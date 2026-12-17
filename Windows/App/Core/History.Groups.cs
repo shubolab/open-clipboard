@@ -47,6 +47,7 @@ internal sealed partial class History
         if (!query.Read()) return;
         var groups = Decode<ClipGroup[]>(query.Bytes(0));
         ValidateGroups(groups);
+        ClipGroup.UpgradeBuiltIns(groups);
         Groups = groups;
     }
 

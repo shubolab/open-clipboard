@@ -8,15 +8,28 @@ try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: f
 defer { try? FileManager.default.removeItem(at: temp) }
 let store = try HistoryStore(url: temp.appendingPathComponent("test.sqlite"))
 let archive = URL(fileURLWithPath: CommandLine.arguments[1])
-if CommandLine.arguments.dropFirst(2).first == "--check" {
+let mode = CommandLine.arguments.dropFirst(2).first
+if mode == "--check" || mode == "--defaults" || mode == "--defaults-en" {
+    // Same names as HistoryCollectionLayout.swift and zh-Hans.lproj.
+    if mode != "--check" {
+        let names: [DefaultSmartList: String] = mode == "--defaults-en"
+            ? [.today: "Today", .text: "Text", .image: "Image", .link: "Links"]
+            : [.today: "今天", .text: "文本", .image: "图像", .link: "链接"]
+        _ = try store.installDefaultSmartLists(named: names)
+    }
     try store.importArchive(from: archive)
     let rows = try store.entries(limit: 10000)
     let visible = try store.entries(limit: 10000, excludingHiddenFromHistory: true)
     let pins = try store.entries(pinnedOnly: true)
     print("Total", rows.count, "visible", visible.count)
     print("Pins", try store.pinnedSortMode(), pins.map(\.title))
+    print("Groups", try store.lists().count)
     for list in try store.lists() {
         let entries = try store.entries(listID: list.id)
+        if mode != "--check" {
+            print("Members", list.name, entries.count)
+            continue
+        }
         print(list.name, list.sortMode, list.rule == nil ? "plain" : "smart", entries.map(\.title))
     }
     for row in rows {

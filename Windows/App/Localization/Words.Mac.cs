@@ -13,6 +13,9 @@ public static partial class Words
     public static string ExportMacGroupMenu => ExportMacGroup + "…";
     public static string ExportMacNamed => IsChinese ? "导出「{0}」给 Mac…" : "Export “{0}” for Mac…";
     public static string ExportMacPlain => IsChinese ? "导出明文归档" : "Export unencrypted";
+    public static string MacLocalViews => IsChinese
+        ? "{0:N0} 个未改动的默认分组留在原设备，沿用目标设备的分组设置。"
+        : "Keep the destination’s own views. Unchanged defaults left on the source device · {0:N0}";
     public static string MacFileCount => IsChinese
         ? "文件记录 {0:N0} 条，仅导出路径文字。不会附带文件或图片快照。"
         : "File clips ({0:N0}) include paths as text. Files and image snapshots are excluded.";

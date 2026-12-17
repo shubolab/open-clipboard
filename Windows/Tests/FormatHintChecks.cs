@@ -33,6 +33,7 @@ internal static partial class Program
         long id;
         using (var history = new History(path))
         {
+            UseClassicGroupRules(history);
             var result = note.Filter(history.Settings);
             var saved = history.Accept(result).Single();
             id = saved.Id;

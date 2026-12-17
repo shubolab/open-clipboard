@@ -102,6 +102,7 @@ internal static partial class Program
         using (var history = new History(path))
         {
             history.Save(prefs);
+            UseClassicGroupRules(history);
             history.Add(Text("separate note"));
             Check(Backup(history)[6] == 1, "continue writing legacy backups without snapshots");
             var clip = history.Accept(merged).Single();

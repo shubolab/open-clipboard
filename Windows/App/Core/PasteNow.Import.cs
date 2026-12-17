@@ -19,6 +19,7 @@ internal static partial class PasteNow
         public int Skipped { get; internal set; }
         public int TextFallbacks { get; internal set; }
         public int SkippedGroups { get; internal set; }
+        internal int LocalViews { get; set; }
         public int Exclusions { get; internal set; }
         internal Exclusion[] PortableRules { get; set; } = [];
         internal bool HasLibrary => Entries.Length != 0 || Groups.Any(g => !g.SystemGroup);

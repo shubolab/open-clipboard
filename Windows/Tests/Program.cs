@@ -112,10 +112,27 @@ internal static partial class Program
                 Console.WriteLine($"PASS Swift round trip ({checks} assertions)");
                 return 0;
             }
+            if (args.Length == 2 && args[0] is "--views-out" or "--views-in")
+            {
+                CheckViewArchive(Path.GetFullPath(args[1]), args[0] == "--views-out");
+                Console.WriteLine($"PASS Swift default groups ({checks} assertions)");
+                return 0;
+            }
             if (args.Length == 2 && args[0] == "--swift-out")
             {
                 CheckMacExport(Path.Combine(temp, "mac-out"), Path.GetFullPath(args[1]));
                 Console.WriteLine($"PASS Swift fixture ({checks} assertions)");
+                return 0;
+            }
+            if (args.Contains("--defaults") && !args.Contains("--panel"))
+            {
+                CheckDefaultViews(Path.Combine(temp, "views"));
+                CheckGroups(Path.Combine(temp, "groups"));
+                CheckArchive(Path.Combine(temp, "archive"));
+                CheckFormatHints(Path.Combine(temp, "format-hints"));
+                CheckSnapshots(Path.Combine(temp, "snapshots"));
+                CheckPdfHistory(Path.Combine(temp, "documents"), false);
+                Console.WriteLine($"PASS default views and legacy archives ({checks} assertions)");
                 return 0;
             }
             if (args.Contains("--mac") && !args.Contains("--panel"))
@@ -223,6 +240,7 @@ internal static partial class Program
             CheckBatch(Path.Combine(temp, "batch"));
             CheckLargeFiles(Path.Combine(temp, "large-files"));
             CheckGroups(Path.Combine(temp, "groups"));
+            CheckDefaultViews(Path.Combine(temp, "views"));
             CheckPinRemoval(Path.Combine(temp, "pin-tab"));
             CheckColorModes(Path.Combine(temp, "hex-display"));
             CheckAlphaCodes(Path.Combine(temp, "alpha"));

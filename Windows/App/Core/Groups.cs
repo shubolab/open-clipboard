@@ -222,6 +222,9 @@ internal sealed class ClipGroup
     // Keep the reserved key for older databases and for pin commands in
     // other views. Only its navigation entry is absent until the next pin.
     [DataMember(EmitDefaultValue = false)] public bool Removed { get; private set; }
+    // A user may deliberately switch a migrated list back to its earlier
+    // condition. Only pre-0.84 library rows lack this distinction.
+    [DataMember(EmitDefaultValue = false)] private bool keepClassicRule;
     public bool SystemGroup => Key is "All" or "Pinned";
     public bool Smart => Rules.Length > 0;
     internal bool Rolling => Rules.Any(rule => rule.Field == RuleField.PastDays);
@@ -252,15 +255,31 @@ internal sealed class ClipGroup
         Rules = rules?.ToArray() ?? [];
         Any = any;
         Order = order?.ToArray() ?? [];
+        keepClassicRule = ClassicTemplate;
     }
+
+    private bool ClassicTemplate => !Any && Rules.Length == 1 && Rules[0].Value == Name &&
+        (Key, Name, Rules[0].Field) is ("Today", "今天", RuleField.Date) or ("Text", "文本", RuleField.Kind)
+            or ("Image", "图片", RuleField.Kind) or ("Link", "链接", RuleField.Kind);
+
+    internal static void UpgradeBuiltIns(ClipGroup[] groups)
+    {
+        var current = Defaults();
+        for (int i = 0; i < groups.Length; i++)
+            if (!groups[i].keepClassicRule && groups[i].ClassicTemplate && groups[i].Order.Length == 0)
+                groups[i] = current.Single(g => g.Key == groups[i].Key);
+    }
+
+    internal bool SameDefinition(ClipGroup other) => Name == other.Name && Any == other.Any &&
+        Rules.Select(r => (r.Field, r.Value)).SequenceEqual(other.Rules.Select(r => (r.Field, r.Value)));
 
     public static ClipGroup[] Defaults() =>
     [
         new("全部", key: "All"), new("置顶", key: "Pinned"),
-        new("今天", [new(RuleField.Date, "今天")], key: "Today"),
-        new("文本", [new(RuleField.Kind, "文本")], key: "Text"),
-        new("图片", [new(RuleField.Kind, "图片")], key: "Image"),
-        new("链接", [new(RuleField.Kind, "链接")], key: "Link"),
+        new("今天", [new(RuleField.PortableDate, "今天")], key: "Today"),
+        new("文本", [new(RuleField.UniformType, "public.text")], key: "Text"),
+        new("图片", [new(RuleField.UniformType, "public.image")], key: "Image"),
+        new("链接", [new(RuleField.UniformType, "public.url")], key: "Link"),
         new("文件", [new(RuleField.Kind, "文件")], key: "Files"),
         new("富文本", [new(RuleField.Kind, "富文本")], key: "Rich"),
         new("颜色", [new(RuleField.Kind, "颜色")], key: "Color")

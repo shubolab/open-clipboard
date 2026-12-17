@@ -39,6 +39,7 @@ internal static partial class Program
             new SmartRule(RuleField.FileSuffix, "docx")], true));
         history.SaveGroup(new ClipGroup("尾部查找", [new SmartRule(RuleField.HistorySearch, "TailNeedle")]));
         var plan = new MacArchive.ExportPlan(history.Groups, history.Items);
+        Check(plan.LocalViews == 7 && plan.Groups == 10, "keep local defaults and include the four renamed Mac views");
         Check(plan.Count == 12 && plan.Skipped == 3 && plan.Hidden == 1 && plan.ImageSets == 1 && plan.Files == 2,
             "separate fallback, hidden and group counts");
         Check(!File.Exists(path), "planning creates no plaintext file");

@@ -15,8 +15,7 @@ internal sealed partial class History
     {
         var defaults = ClipGroup.Defaults();
         return groups.Length == defaults.Length && groups.Zip(defaults, (a, b) =>
-            a.Key == b.Key && a.Name == b.Name && !a.Removed && a.Order.Length == 0 && a.Any == b.Any &&
-            a.Rules.Select(r => (r.Field, r.Value)).SequenceEqual(b.Rules.Select(r => (r.Field, r.Value)))).All(x => x);
+            a.Key == b.Key && !a.Removed && a.Order.Length == 0 && a.SameDefinition(b)).All(x => x);
     }
 
     private static ClipGroup[] MergeGroups(ClipGroup[] original, ClipGroup[] incoming,

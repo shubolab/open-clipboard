@@ -102,6 +102,7 @@ internal static partial class Program
         var run = panel.RunTransfer(panel, sheet.Heading.Text, () => sheet);
         WaitFor(() => sheet.Apply.IsVisible, "review Mac archive output");
         Check(sheet.Summary.Text == string.Format(Words.ExportSummary, 9) && sheet.Hint.Text == Words.MacPlainWarning &&
+            sheet.Detail.Text.Contains(string.Format(Words.MacLocalViews, 7)) &&
             sheet.Detail.Text.Contains(Words.AllHistoryScope) && (string)sheet.Apply.Content == Words.ExportMacPlain &&
             sheet.Apply.TranslatePoint(new Point(), panel).X + sheet.Apply.ActualWidth < panel.ActualWidth &&
             !File.Exists(output), "plaintext and scope warning before touching disk");
