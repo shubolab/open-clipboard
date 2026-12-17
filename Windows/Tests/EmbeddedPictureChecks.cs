@@ -133,6 +133,21 @@ internal static partial class Program
         Check(Read().Entries.Length == 0, "malformed native companion blocks capture");
         Put((13, Encoding.Unicode.GetBytes("文字\0")), (Id("HTML Format"), html));
         Check(Read().Entries.Single().Item.Text == "文字", "nonempty text wins over images");
+        string pair = ImgTag(a).Replace("晨昏", "晨曦 &amp; 天空") + " " + ImgTag(b).Replace("晨昏", "夕阳 🌇");
+        string labels = "晨曦 & 天空  夕阳 🌇";
+        Put((13, Encoding.Unicode.GetBytes(labels + "\0")), (Id("HTML Format"), FormattedHtml(pair)));
+        var browser = Read().Entries.Single().Item;
+        Check(browser.Digest == digest && browser.Title == "晨曦 & 天空 夕阳 🌇", "Chrome uses image alt text as the plain selection");
+        var exclude = new Exclusion(ExclusionField.Text, Comparison.Contains, "天空");
+        Check(Read(new() { Rules = [exclude] }).Match == exclude.Id && Read(new() { Images = false }).Entries.Length == 0,
+            "image recording and text exclusions still apply to alt text");
+        foreach (string extra in new[] { "x" + labels, labels + "x", "晨曦 & 天空", "晨曦 & 天空 其他 夕阳 🌇", "夕阳 🌇 晨曦 & 天空" })
+        {
+            Put((13, Encoding.Unicode.GetBytes(extra + "\0")), (Id("HTML Format"), FormattedHtml(pair)));
+            Check(Read().Entries.Single().Item.Text == extra, "image captions do not consume partial or extra plain text");
+        }
+        Put((13, Encoding.Unicode.GetBytes(labels + "\0")), (Id("HTML Format"), FormattedHtml(pair + "正文")));
+        Check(Read().Entries.Single().Item.Text == labels, "visible body precludes image-only selection");
         Put((Id("PNG"), b), (Id("HTML Format"), html));
         Check(Read().Entries.Single().Item.ImageCount == 1, "native bitmap takes precedence");
         Put((Id("CanIncludeInClipboardHistory"), new byte[4]), (Id("HTML Format"), html));

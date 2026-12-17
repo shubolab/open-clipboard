@@ -218,6 +218,17 @@ internal sealed class CaptureInput(string source, string[] formats)
         if (Paths.Length > Clip.MaxFiles) return Skip(Words.FileLimit);
         if (Clip.PathLength(Paths) > Clip.MaxPathText) return Skip(Words.PathLimit);
         if (Text?.Length > Clip.MaxText) return Skip(Words.TextTooLong);
+        bool compactSheet = !settings.KeepLargeExcel && Source.Equals("EXCEL", StringComparison.OrdinalIgnoreCase)
+            && Html?.Length > 100000;
+        if (!compactSheet && Paths.Length == 0 && !string.IsNullOrWhiteSpace(Text) && Html != null &&
+            EmbeddedPictures.HasImageTag(Html) && StyledText.PicturesOnly(Html, null) is { } selected &&
+            selected.MatchesLabels(Text!))
+        {
+            if (!settings.Images) return Skip(Words.NoImages);
+            // Keep original plain text for exclusion checks and a searchable
+            // title. Recopying a known group preserves its user-supplied title.
+            return new CaptureInput(Source, Formats) { Embedded = selected, Text = Text }.Filter(settings);
+        }
 
         int skipped = 0;
         Exclusion? first = null;
@@ -256,11 +267,15 @@ internal sealed class CaptureInput(string source, string[] formats)
             {
                 Entry entry;
                 if (Paths.Length != 0) entry = new Entry(Clip.FromFiles(Paths, Source));
+                else if (Embedded != null)
+                {
+                    if (Embedded.ToEntry(Source) is not { } pictures) return Skip(Words.InvalidImage);
+                    entry = Text != null && TitleResponse.Clean(Text) is { } title
+                        ? new Entry(pictures.Item.With(title: title), pictures.Attachment) : pictures;
+                }
                 else if (!string.IsNullOrWhiteSpace(Text))
                 {
-                    bool compact = !settings.KeepLargeExcel && Source.Equals("EXCEL", StringComparison.OrdinalIgnoreCase)
-                        && Html?.Length > 100000;
-                    entry = compact ? new Entry(Clip.FromText(Text!, Source)) : Entry.FromText(Text!, Source, Html, Rtf);
+                    entry = compactSheet ? new Entry(Clip.FromText(Text!, Source)) : Entry.FromText(Text!, Source, Html, Rtf);
                 }
                 else if (Pdf is { } document)
                 {
@@ -276,11 +291,6 @@ internal sealed class CaptureInput(string source, string[] formats)
                     catch (InvalidDataException) { return Skip(Words.SvgLimit); }
                 }
                 else if (Bitmap != null) entry = ImageEntry();
-                else if (Embedded != null)
-                {
-                    if (Embedded.ToEntry(Source) is not { } pictures) return Skip(Words.InvalidImage);
-                    entry = pictures;
-                }
                 else return Skip(Words.NoContent);
                 if (!Fits(entry)) return Skip(Words.OverClipLimit);
                 if (entry.Item.Bookmarks.Length > 0)

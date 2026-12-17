@@ -47,7 +47,7 @@ When a selected clip scrolls out of view, click **Show selection** in the footer
 
 Copy or drag a multi-page TIFF as image data to keep its pages together. File paths from Explorer still use file previews. Press **Space** to [browse the group](Docs/grouped-preview.png) with the arrow keys or thumbnails. The top buttons copy or save the current PNG at full resolution. **Ctrl+E** edits only the current image. From the list it opens an [image picker](Docs/grouped-choice.png).
 
-You can also copy or drag a selection made entirely of inline PNG or JPEG images. The app reads self-contained HTML data URLs and hex-encoded RTF pictures within the 2 MiB format limit. It preserves order and repeated images, honors image exclusions and never downloads missing files. Selections with readable text stay searchable as text.
+You can also copy or drag a selection made entirely of inline PNG or JPEG images. The app reads self-contained HTML data URLs and hex-encoded RTF pictures within the 2 MiB format limit. It preserves order and repeated images, honors image exclusions and never downloads missing files. When the browser supplies only the images’ alt text, it becomes the searchable title. Selections with additional text stay searchable as text.
 
 Press **Enter** with a paste target to send each image about a second apart. Typing, switching apps or copying something else interrupts the sequence. **Ctrl+C** copies the whole group as a rich document. **Ctrl+S** [saves numbered files](Docs/grouped-export.png). Dragging out and sharing also include every image.
 
