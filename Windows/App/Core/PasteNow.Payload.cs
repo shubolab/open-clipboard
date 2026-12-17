@@ -57,7 +57,7 @@ internal static partial class PasteNow
 
     // Extra list memberships often repeat the same payload. A batch may
     // spend only a bounded number of renderer launches, including failures.
-    private sealed class ImageBudget
+    internal sealed class ImageBudget
     {
         private readonly Dictionary<string, VectorImage?> vectors = new(StringComparer.Ordinal);
         private readonly Dictionary<string, (Entry? Value, long Pixels)> tiff = new(StringComparer.Ordinal);
@@ -144,13 +144,16 @@ internal static partial class PasteNow
         return null;
     }
 
-    private static Entry? ConvertItem(Item input, string source, ImageBudget budget, CancellationToken token, out bool downgraded)
+    private static Entry? ConvertItem(Item input, string source, ImageBudget budget, CancellationToken token, out bool downgraded) =>
+        ConvertFormats(Representations(input), input.baseUniformType, input.text, source, budget, token, out downgraded);
+
+    internal static Entry? ConvertFormats(Dictionary<string, byte[]> formats, string primary, string? fallback,
+        string source, ImageBudget budget, CancellationToken token, out bool downgraded)
     {
-        var formats = Representations(input);
         downgraded = false;
-        bool file = input.baseUniformType == "public.file-url" || formats.ContainsKey("public.file-url") ||
+        bool file = primary == "public.file-url" || formats.ContainsKey("public.file-url") ||
             formats.ContainsKey("NSFilenamesPboardType");
-        bool link = input.baseUniformType == "public.url";
+        bool link = primary == "public.url";
         if (!file && (formats.TryGetValue(PropertyList.Links, out var list) || formats.TryGetValue(PropertyList.WebKit, out list)))
         {
             var members = PropertyList.ReadLinks(list, token);
@@ -171,7 +174,7 @@ internal static partial class PasteNow
             return BrowserLinks.Imported(members, source, raw, page, formatted);
         }
         if (!file && !link && formats.TryGetValue(PdfData.Apple, out var pdf) &&
-            (input.baseUniformType is PdfData.Apple or "public.image" || formats.Count == 1))
+            (primary is PdfData.Apple or "public.image" || formats.Count == 1))
         {
             if (!PdfData.Complete(pdf)) return null;
             return Entry.FromPdf(pdf, source, PdfData.Apple);
@@ -189,7 +192,7 @@ internal static partial class PasteNow
                 return new Entry(Clip.FromText(color.Hex, source));
             }
         }
-        bool image = input.baseUniformType is "public.image" or "public.png" or "public.jpeg" or "public.tiff"
+        bool image = primary is "public.image" or "public.png" or "public.jpeg" or "public.tiff"
             or "com.compuserve.gif" or "com.microsoft.bmp" or Raster.IconType or "public.heic" or "com.adobe.pdf" or SvgDocument.Apple;
         if (!file && !link && (image || formats.ContainsKey(Raster.IconType) || formats.ContainsKey(SvgDocument.Apple) || formats.ContainsKey("public.png") || formats.ContainsKey("public.jpeg") ||
             formats.ContainsKey("public.tiff") || formats.ContainsKey("com.compuserve.gif") || formats.ContainsKey("com.microsoft.bmp")))
@@ -200,10 +203,10 @@ internal static partial class PasteNow
         }
         string? text = file ? ReadText(formats, "public.file-url") : link ? ReadText(formats, "public.url") : null;
         text ??= ReadText(formats, PlainType, "public.text", "public.utf16-plain-text", "public.utf16-external-plain-text", "public.url");
-        if (text == null && (file || link || input.baseUniformType is PlainType or "public.text" or "public.utf16-plain-text"
+        if (text == null && (file || link || primary is PlainType or "public.text" or "public.utf16-plain-text"
             or "public.utf16-external-plain-text" or "public.rtf" or "public.html" or NativeColor.Apple
             or "public.color" || formats.ContainsKey("public.rtf") || formats.ContainsKey("public.html")))
-            text = input.text;
+            text = fallback;
         if (!file && !link && string.IsNullOrWhiteSpace(text) &&
             !formats.Keys.Any(t => t is PlainType or "public.text" or "public.utf16-plain-text" or "public.utf16-external-plain-text"))
         {
@@ -228,7 +231,7 @@ internal static partial class PasteNow
         formats.TryGetValue("public.rtf", out var rtf);
         var entry = text.Length > Clip.MaxText ? new Entry(Clip.FromPlainText(text, source)) :
             Entry.FromText(text, source, TextFormats.Html(html), rtf);
-        downgraded = !entry.Item.HasFormatting && (html != null || rtf != null || input.baseUniformType is "public.rtf" or "public.html");
+        downgraded = !entry.Item.HasFormatting && (html != null || rtf != null || primary is "public.rtf" or "public.html");
         return entry;
     }
 }

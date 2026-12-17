@@ -117,7 +117,8 @@ internal sealed class SmartRule
             throw new InvalidDataException(Words.ExtensionSize);
         if (Field == RuleField.UniformType && !PasteNowFields.ValidType(Value))
             throw new InvalidDataException(Words.TypeSize);
-        if (Field == RuleField.Kind && !Kinds.Contains(Value)) throw new InvalidDataException(Words.ChooseKind);
+        if (Field == RuleField.Kind && (Values().Length is < 1 or > 6 || Values().Any(v => !Kinds.Contains(v)) ||
+            string.Join(",", Values().Distinct()) != Value)) throw new InvalidDataException(Words.ChooseKind);
         if (Field is RuleField.Source or RuleField.Extension && Values().Length == 0)
             throw new InvalidDataException(Words.ChooseAppOrSuffix);
     }
@@ -149,11 +150,11 @@ internal sealed class SmartRule
             case RuleField.Source:
                 return Values().Any(v => MatchesSource(item.Source, v));
             case RuleField.Kind:
-                return Value switch
+                return Values().Any(kind => kind switch
                 {
                     "文本" => item.Kind is Kind.Text or Kind.Color,
                     "富文本" => item.HasFormatting,
-                    "文件" => item.Kind is Kind.Files or Kind.Pdf,
+                    "文件" => item.Kind is Kind.Files or Kind.Pdf || item.Portable?.Primary == "public.file-url",
                     // Values are persisted tokens. Localized display names
                     // and more specific labels such as SVG must not decide
                     // whether a clip belongs to a smart group.
@@ -161,13 +162,14 @@ internal sealed class SmartRule
                     "链接" => item.Kind == Kind.Link,
                     "颜色" => item.Kind == Kind.Color,
                     _ => false
-                };
+                });
             case RuleField.Extension:
                 if (item.Kind == Kind.Pdf)
                     return Values().Any(v => v.TrimStart('*', '.').Equals("pdf", StringComparison.OrdinalIgnoreCase));
-                if (item.Kind != Kind.Files) return false;
+                if (item.Kind != Kind.Files && item.Portable?.Primary != "public.file-url") return false;
                 var extensions = Values().Select(v => "." + v.TrimStart('*', '.')).ToArray();
-                return item.Paths.Any(p => extensions.Any(ext => ext.Length > 1 && p.EndsWith(ext, StringComparison.OrdinalIgnoreCase)));
+                var paths = item.Kind == Kind.Files ? item.Paths : item.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+                return paths.Any(p => extensions.Any(ext => ext.Length > 1 && p.EndsWith(ext, StringComparison.OrdinalIgnoreCase)));
             case RuleField.Date:
                 DateTime date = item.CopiedUtc.ToLocalTime().Date;
                 today = today.Date;
@@ -233,6 +235,7 @@ internal sealed class ClipGroup
         ("Today", "今天") => "Today", ("Text", "文本") => "Text", ("Image", "图片") => "Images",
         ("Link", "链接") => "Links", ("Files", "文件") => "Files", ("Rich", "富文本") => "Rich text",
         ("Color", "颜色") => "Colors", (PasteNow.HoldingKey, "从 PasteNow 导入的条目") => "Imported from PasteNow",
+        (MacArchive.HoldingKey, "从 Mac 导入的条目") => "Imported from Mac",
         _ => Name
     };
 

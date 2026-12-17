@@ -82,19 +82,19 @@ internal static partial class PasteNow
         [DataMember(IsRequired = true)] public string data = "";
     }
 
-    private static string Hash(string text)
+    internal static string Hash(string text)
     {
         using var sha = SHA256.Create();
         return BitConverter.ToString(sha.ComputeHash(Utf8.GetBytes(text)), 0, 20).Replace("-", "").ToLowerInvariant();
     }
 
-    private static DateTime Date(double seconds)
+    internal static DateTime Date(double seconds)
     {
         if (double.IsNaN(seconds) || double.IsInfinity(seconds)) throw Bad();
         return Epoch.AddTicks(checked((long)Math.Round(seconds * TimeSpan.TicksPerSecond)));
     }
 
-    private static string Label(string? input, int limit)
+    internal static string Label(string? input, int limit)
     {
         if (string.IsNullOrWhiteSpace(input)) return "";
         string value = new string(input!.Take(limit).Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();

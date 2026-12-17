@@ -91,7 +91,7 @@ internal sealed partial class History
         // filter, including its local interval boundaries and chosen name.
         static (RuleField, string) Signature(SmartRule rule) =>
             (rule.Field == RuleField.PortableDate ? RuleField.Date : rule.Field, rule.Value);
-        foreach (var group in incoming.Groups.Where(g => !g.SystemGroup && g.Key != PasteNow.HoldingKey))
+        foreach (var group in incoming.Groups.Where(g => !g.SystemGroup && g.Key is not (PasteNow.HoldingKey or MacArchive.HoldingKey)))
         {
             if (Groups.Any(g => g.Key == group.Key)) continue;
             var same = Groups.FirstOrDefault(g => !g.SystemGroup && g.Name == group.Name && !assigned.Contains(g.Key)

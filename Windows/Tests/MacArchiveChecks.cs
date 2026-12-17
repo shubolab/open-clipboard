@@ -74,5 +74,77 @@ internal static partial class Program
         original[63]++;
         File.WriteAllBytes(path, original);
         RejectMac<InvalidDataException>(() => Database.OpenMac(path, default).Dispose(), "newer schema");
+        CheckMacMerge(temp);
+    }
+
+    private static void CheckMacMerge(string temp)
+    {
+        var path = SwiftArchive(temp, "real.ocarchive");
+        var batch = MacArchive.Read(path);
+        Check(batch.Entries.Length == 8 && batch.Skipped == 1 && batch.SkippedGroups == 0 && batch.TextFallbacks == 1,
+            $"actual Swift migration counts {batch.Entries.Length}/{batch.Skipped}/{batch.SkippedGroups}/{batch.TextFallbacks}");
+        Clip Find(long id) => batch.Entries.Single(e => e.Item.Id == id).Item;
+        Check(Find(1).Text.EndsWith("｜完整尾部") && Find(1).Title == "雾桥手记" && Find(1).Source == "Notes" &&
+            Find(1).CopiedUtc == new DateTime(2023,11,14,22,13,21,250,DateTimeKind.Utc), "actual body, custom title and fractional UTC");
+        Check(Find(2).Hidden && Find(2).HasFormatting && StyledText.Read(batch.Entries.Single(e => e.Item.Id == 2)).Styled,
+            "hidden formatted item retains bold");
+        Check(Find(3).Bookmarks.Single().Title == "Spring" && Find(3).Kind == Kind.Link, "named URL");
+        Check(Find(4).Text == "北岸\r\n南岸" && Find(5).Kind == Kind.Color, "multi-object selection and color");
+        Check(Find(6).Kind == Kind.Text && Find(6).Text.StartsWith("file:///Users/") && Find(6).Paths.Length == 0 &&
+            new SmartRule(RuleField.Extension, "doc,txt").Matches(Find(6), DateTime.Now), "no shell interaction for foreign file references");
+        Check(Find(7).Text == "旧编码" && Find(8).Width == 2 && Find(8).Height == 1 && Find(8).Kind == Kind.Image,
+            "UTF16 and PNG");
+        Check(batch.Entries.All(e => !e.Item.Text.Contains("仅摘要") && !e.Item.Text.Contains("opaque")),
+            "private data and excerpts never pasted");
+        Check(batch.Groups.Single(g => g.Key == "Pinned").Order.SequenceEqual(new long[] { 1,3 }) &&
+            batch.Groups.Single(g => g.Name == "雾桥资料").Order.SequenceEqual(new long[] { 2,1,3 }),
+            "native pin and group order preserved");
+        var smart = batch.Groups.Single(g => g.Name == "春潮精选");
+        Check(smart.Any && smart.Rules.Length == 3 && smart.Rules[1].Matches(Find(8), DateTime.Now) &&
+            smart.Rules[1].Matches(Find(3), DateTime.Now) && !smart.Rules[1].Matches(Find(1), DateTime.Now) &&
+            smart.Rules[2].SourceValues.Single() == "Notes", "compound kinds and bundle resolution");
+        Check(batch.Groups.Count(g => g.Smart) == 6 &&
+            batch.Groups.Single(g => g.Name == "Mac 文本").Matches(Find(3), DateTime.Now) &&
+            batch.Groups.Single(g => g.Name == "Mac 今天").Rules.Single().Field == RuleField.PortableDate,
+            "all native default lists retain their matching semantics");
+        string directory = Path.Combine(temp, "database");
+        using (var history = new History(directory))
+        {
+            RejectMac<OperationCanceledException>(() => history.ImportPasteNow(batch, new(true)), "cancel before commit");
+            Check(history.Items.Length == 0, "cancel retains local data");
+            using (var db = new Database(path)) db.Execute("DELETE FROM clips");
+            var counts = history.ImportPasteNow(batch);
+            Check(counts.Added == 8 && counts.Merged == 0 && history.Items.Length == 8, "reviewed snapshot unaffected by file changes");
+            var a = history.Items.Single(c => c.Title == "雾桥手记");
+            history.Rename(a.Id, "本机标题");
+            counts = history.ImportPasteNow(batch);
+            Check(counts.Added == 0 && counts.Merged == 8 && history.Items.Single(c => c.Id == a.Id).Title == "本机标题",
+                "repeated import retains local title");
+            history.Prune(DateTime.UtcNow);
+        }
+        using (var history = new History(directory))
+        {
+            var group = history.Groups.Single(g => g.Key == MacArchive.HoldingKey);
+            Check(history.Items.Length == 8 && history.Items.All(c => c.Groups.Contains(group.Key)),
+                "imported history available after pruning and reopen");
+            var manual = history.Groups.Single(g => g.Name == "雾桥资料");
+            var ordered = manual.Arrange(history.Items.Where(c => c.Groups.Contains(manual.Key))).ToArray();
+            Check(ordered.Length == 3 && ordered[0].Text == "春潮来信" && ordered[0].Hidden &&
+                ordered[1].Title == "本机标题" && ordered[2].Kind == Kind.Link, "persisted order and visibility");
+        }
+        RejectMac<OperationCanceledException>(() => MacArchive.Read(path, new(true)), "parse cancellation");
+        RejectMac<InvalidDataException>(() => MacArchive.Read(path), "dangling membership rejected");
+        path = SwiftArchive(temp, "altered.ocarchive");
+        using (var db = new Database(path))
+        {
+            db.Execute("UPDATE lists SET rule=? WHERE id=2", Encoding.UTF8.GetBytes(
+                """{"matchMode":"all","conditions":[{"kinds":{"_0":["text"]}},{"unknown":{"_0":"secret"}}]}"""));
+            db.Execute("UPDATE clip_payloads SET data=? WHERE clip_id=4", new byte[] { 1, 2 });
+        }
+        batch = MacArchive.Read(path);
+        Check(batch.Entries.Length == 7 && batch.Skipped == 2 && batch.SkippedGroups == 1 &&
+            batch.Groups.All(g => g.Name != "春潮精选"), "unknown predicates and malformed binary records skipped as units");
+        using (var db = new Database(path)) db.Execute("CREATE VIEW unnecessary AS SELECT id FROM clips");
+        RejectMac<InvalidDataException>(() => MacArchive.Read(path), "view instead of an ordinary archive schema");
     }
 }

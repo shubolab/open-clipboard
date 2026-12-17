@@ -13,7 +13,7 @@ namespace OpenClipboard.Core;
 internal static partial class PasteNow
 {
     private const int MaxFilter = 64 * 1024;
-    private static readonly string[] Periods = ["today", "yesterday", "thisWeek", "thisMonth", "thisYear"];
+    internal static readonly string[] Periods = ["today", "yesterday", "thisWeek", "thisMonth", "thisYear"];
 
     // Inspect every predicate, including its keys. Ignoring just the unsupported
     // half of an AND/OR would silently change which clips the list exposes.

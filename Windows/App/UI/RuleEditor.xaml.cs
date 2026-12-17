@@ -61,7 +61,8 @@ public partial class RuleEditor : UserControl
         AutomationProperties.SetName(Input, Fields[(int)field] + Words.ConditionSuffix);
         AutomationProperties.SetName(Field, Fields[(int)field] + Words.ChangeConditionSuffix);
         selectedValue = dropdown ? rule.Value : "";
-        ValueName.Text = Words.RuleValue(selectedValue);
+        ValueName.Text = string.Join(" / ", selectedValue.Split(',').Select(Words.RuleValue));
+        ValueName.ToolTip = ValueName.Text;
         Hint.Text = field switch
         {
             RuleField.Body => Words.PreserveSpace,
