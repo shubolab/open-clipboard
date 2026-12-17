@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using OpenClipboard.Core;
 
 namespace OpenClipboard.Tests;
@@ -9,6 +10,8 @@ internal static partial class Program
 {
     private static void CheckMacSelections(string temp, string? output = null, string? returned = null)
     {
+        CheckMigrationRetention();
+        CheckLegacyFileNames();
         string original = SwiftArchive(temp, "selections.ocarchive", "selection");
         var batch = MacArchive.Read(original);
         Check(batch.Entries.Length == 8 && batch.Skipped == 3 && batch.Repeated == 0 &&
@@ -19,10 +22,15 @@ internal static partial class Program
         string folder = Path.Combine(temp, "selections");
         using (var history = new History(folder))
         {
+            Check(History.EstimateImport([], batch.Entries, history.Settings.Cutoff(DateTime.UtcNow)) == (0, 8, 0),
+                "default local cleanup will hide eight old imports in groups, not remove them");
             var change = history.ImportPasteNow(batch);
             Check(change.Added == 8 && change.Merged == 0, "all mixed items committed");
         }
         using var reopened = new History(folder);
+        Check(reopened.Items.All(c => c.Hidden && c.Protected), "actual cleanup agrees with the preview");
+        Check(History.EstimateImport(reopened.Items, batch.Entries, reopened.Settings.Cutoff(DateTime.UtcNow)) == (8, 8, 0),
+            "merging a visible old copy brings it back until the next cleanup");
         Verify(reopened.Items.Select(reopened.GetFull).ToArray());
         string transfer = output ?? Path.Combine(temp, "selected-back.ocarchive");
         var plan = new MacArchive.ExportPlan(reopened.Groups, reopened.Items);
@@ -67,5 +75,45 @@ internal static partial class Program
             Check(entries.All(e => !e.Item.Text.Contains("not the payload") && !e.Item.Text.Contains("only a title") &&
                 !e.Item.Text.Contains("Private")), "no excerpts, invalid lists or concealed objects");
         }
+    }
+
+    private static void CheckLegacyFileNames()
+    {
+        byte[] Xml(string values) => Encoding.UTF8.GetBytes("<plist version=\"1.0\"><array>" + values + "</array></plist>");
+        const string path = "<string>/tmp/Archive.png</string>";
+        Check(PropertyList.FileListText(Xml(path + path)) == "/tmp/Archive.png\r\n/tmp/Archive.png",
+            "duplicate legacy names are not deduplicated");
+        foreach (var suffix in new[] { "<string></string>", "<integer>3</integer>", "<string>name</string>",
+            "<array/>", "<string>/tmp/lines\n/other</string>", "<string>https://example.org</string>",
+            string.Concat(Enumerable.Repeat(path, 1023)) })
+            Check(PropertyList.FileListText(Xml(path + suffix)) == null, "legacy list refuses partial results");
+        Check(PropertyList.FileListText(Xml("<string>/" + new string('x', PropertyList.Limit) + "</string>")) == null,
+            "legacy file property list is bounded");
+        RejectMac<OperationCanceledException>(() => PropertyList.FileListText(Xml(path), new(true)), "cancel legacy list");
+        var payload = new System.Collections.Generic.Dictionary<string, byte[]>
+        {
+            [PropertyList.FileNames] = Xml(path),
+            ["public.file-url"] = Encoding.UTF8.GetBytes("file:///tmp/Book.pdf"),
+            ["public.plain-text"] = Encoding.UTF8.GetBytes("only a title")
+        };
+        var item = PasteNow.ConvertFormats(payload, "public.file-url", null, "Finder", new(), default, out bool fallback);
+        Check(fallback && item?.Item.Text == "file:///tmp/Book.pdf" && item.Item.Paths.Length == 0,
+            "modern file URL takes priority over legacy list and title");
+        Check(PasteNow.ReadPlain(new() { ["public.plain-text"] = [0xfe,0xff,0,65] }) == "A" &&
+            PasteNow.ReadPlain(new() { ["public.plain-text"] = [0xfe,0xff,0] }) == null &&
+            PasteNow.ReadPlain(new() { ["public.plain-text"] = [65,0,66] }) == null, "text BOM and invalid encodings");
+    }
+
+    private static void CheckMigrationRetention()
+    {
+        var cutoff = new DateTime(2026, 12, 16, 0, 0, 0, DateTimeKind.Utc);
+        Clip Old(int index) => Text("Migration " + index).Item.With(time: cutoff.AddTicks(-1));
+        Clip[] local = [Old(1).With(time: cutoff), Old(2).With(pinned: true), Old(3).With(groups: ["Local"]),
+            Old(4).With(hidden: true, groups: ["Local"]), Old(5)];
+        Entry[] source = [new(Old(1)), new(Old(2)), new(Old(3)), new(Old(4).With(hidden: true, groups: ["Remote"])),
+            new(Old(5).With(pinned: true)), new(Old(6)), new(Old(7).With(groups: ["Remote"])), new(Old(8).With(time: cutoff))];
+        Check(History.EstimateImport(local, source, cutoff) == (5, 2, 1),
+            "newer local date, pins on either side, hidden in both and exact cutoff are exempt");
+        Check(History.EstimateImport(local, source, DateTime.MinValue) == (5, 0, 0), "no age limit");
     }
 }

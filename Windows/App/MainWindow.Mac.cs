@@ -79,8 +79,7 @@ public partial class MainWindow
     internal async Task<TransferPlan> PrepareMacImport(string path, CancellationToken token, Action? selectGroup = null)
     {
         var batch = await Task.Run(() => MacArchive.Read(path, token), token);
-        var known = new HashSet<string>(items.Select(c => c.Digest));
-        int merged = batch.Entries.Count(e => known.Contains(e.Item.Digest));
+        var (merged, hidden, _) = History.EstimateImport(items, batch.Entries, preferences.Cutoff(DateTime.UtcNow));
         int count = batch.Entries.Length;
         if (count != 0) selectGroup?.Invoke();
         var lines = new List<string>
@@ -89,6 +88,7 @@ public partial class MainWindow
             string.Format(Words.MacStatus, batch.Entries.Count(e => e.Item.Pinned), batch.Entries.Count(e => e.Item.Hidden)),
             string.Format(Words.FileDuplicates, batch.Repeated, batch.TextFallbacks)
         };
+        if (hidden > 0) lines.Add(string.Format(Words.HideWarning, hidden));
         if (batch.LocalViews > 0) lines.Add(string.Format(Words.MacLocalViews, batch.LocalViews));
         if (batch.Skipped + batch.SkippedGroups != 0)
             lines.Add(string.Format(Words.SkipUnsupported, batch.Skipped, batch.SkippedGroups));

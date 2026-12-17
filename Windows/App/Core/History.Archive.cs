@@ -55,6 +55,25 @@ internal sealed partial class History
         return result;
     }
 
+    // Preview the same merge as ImportEntries without changing history.
+    // Pinned on either device wins. A duplicate stays visible if it was
+    // visible on either device. Its most recent date controls retention.
+    internal static (int Merged, int WillHide, int WillRemove) EstimateImport(Clip[] local, Entry[] entries, DateTime cutoff)
+    {
+        var index = local.ToDictionary(c => c.Digest);
+        int merged = 0, hide = 0, remove = 0;
+        foreach (var entry in entries)
+        {
+            var clip = entry.Item;
+            if (index.TryGetValue(clip.Digest, out var existing)) merged++;
+            if (clip.Pinned || existing?.Pinned == true || clip.Hidden && existing?.Hidden != false ||
+                clip.CopiedUtc >= cutoff || existing != null && existing.CopiedUtc >= cutoff) continue;
+            if (clip.Groups.Length > 0 || existing?.Groups.Length > 0) hide++;
+            else remove++;
+        }
+        return (merged, hide, remove);
+    }
+
     internal ImportCounts ImportArchive(ArchiveFile archive, CancellationToken token = default) =>
         ImportEntries(archive.Groups, archive.Entries, items.Count == 0 && DefaultPlan(Groups), token);
 

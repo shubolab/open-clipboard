@@ -50,8 +50,7 @@ public partial class MainWindow
             using var file = File.OpenRead(path);
             return PasteNow.Read(file, token);
         }, token);
-        var known = new HashSet<string>(items.Select(c => c.Digest));
-        int merged = batch.Entries.Count(e => known.Contains(e.Item.Digest));
+        var (merged, hidden, _) = History.EstimateImport(items, batch.Entries, preferences.Cutoff(DateTime.UtcNow));
         int count = batch.Entries.Length;
         if (count != 0) selectGroup?.Invoke();
         var lines = new List<string>();
@@ -59,6 +58,7 @@ public partial class MainWindow
         {
             lines.Add(string.Format(Words.PlannedContent, count - merged, merged));
             lines.Add(string.Format(Words.FileDuplicates, batch.Repeated, batch.TextFallbacks));
+            if (hidden > 0) lines.Add(string.Format(Words.HideWarning, hidden));
             int extra = batch.Entries.Count(e => e.Item.Portable?.Alternate is { Length: > 0 });
             if (extra > 0) lines.Add(string.Format(Words.ExtraMatchText, extra));
         }

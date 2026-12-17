@@ -35,8 +35,8 @@ public static partial class Words
         ? "用 .ocarchive 与 Mac 版互相迁移记录和分组，保留图片组。归档未加密，可在数据库中只导出一个分组。"
         : "Transfer clips, groups and image sets using an unencrypted .ocarchive. Export individual groups in the database.";
     public static string MacStatus => IsChinese
-        ? "置顶 {0:N0} 条，已在历史中隐藏 {1:N0} 条。"
-        : "Pinned {0:N0} · Hidden from history {1:N0}";
+        ? "归档中置顶 {0:N0} 条，已隐藏 {1:N0} 条。"
+        : "In the archive · Pinned {0:N0} · Hidden {1:N0}";
     public static string MacImportHint => IsChinese
         ? "在「{0}」中查看。保留原日期和本地标题，合并分组与置顶。Mac 文件只保留文字引用。请仅导入可信归档。"
         : "Find clips in “{0}”. Keep original dates and local titles, merge pins and groups. Mac files become text references. Only open trusted archives.";

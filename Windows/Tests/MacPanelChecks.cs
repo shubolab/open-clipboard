@@ -18,7 +18,7 @@ internal static partial class Program
         string archive = SwiftArchive(path, "Open Clipboard · Mac.ocarchive");
         string suffix = Words.IsChinese ? "" : "-en";
         using var store = new History(Path.Combine(path, "local"));
-        store.Save(new Preferences { WelcomePending = false, Paused = true });
+        store.Save(new Preferences { WelcomePending = false, Paused = true, Retention = 30 });
         store.Add(Text("Clipboard migration"));
         var panel = new MainWindow(store, worker)
         {
@@ -35,6 +35,7 @@ internal static partial class Program
             sheet.Detail.Text.Contains(string.Format(Words.PlannedContent, 8, 0)) &&
             sheet.Detail.Text.Contains(string.Format(Words.SkipUnsupported, 1, 0)) &&
             sheet.Detail.Text.Contains(string.Format(Words.MacStatus, 2, 1)) &&
+            sheet.Detail.Text.Contains(string.Format(Words.HideWarning, 5)) &&
             sheet.Hint.Text.Contains(Words.MacGroup) && !sheet.Detail.Text.Contains("雾桥") &&
             !sheet.RulesCard.IsVisible && store.Items.Length == 1, "counts only, no auto commit or private content");
         RenderExample(panel, "mac-import" + suffix, screenshots);

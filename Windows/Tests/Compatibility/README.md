@@ -58,4 +58,19 @@ foreach ($revision in '6a8045e', 'v0.19.66') {
 
 第二组用例模拟已有默认分组的 Mac。名称取自主线 HistoryCollectionLayout.swift 和中文资源。导入 Windows 的 9 条样本后，主线和稳定版均应只有 4 个默认智能分组，文本 6 条、链接 2 条、图像 1 条。「今天」的结果取决于测试时刻和所在时区。回传到 Windows 时应合并 9 条，只增加一个收纳迁入记录的普通分组。另测改名、改条件、同名自建列表和恢复旧版备份。
 
+## 旧文件列表与图文混排
+
+用相同编译参数把源文件换成 `SelectionFixture.swift`，二进制文件命名为 `selection`，运行 `./selection test.ocarchive`。主线与稳定版在本次测试中生成了相同内容，压缩后的 `selection.ocarchive.gz` 只随测试程序分发。归档含 11 条模拟记录，8 条应迁入，3 条因私密标记、不完整图组或错误文件列表跳过。来源应用名和路径均为测试数据。
+
+```powershell
+.\Windows\Tests\bin\Release\net48\OpenClipboard.Tests.exe --mac
+.\Windows\Tests\bin\Release\net48\OpenClipboard.Tests.exe --mixed-out .\Windows\.build\mixed.ocarchive
+```
+
+在两个版本的 Swift 核心分别运行 `./fixture mixed.ocarchive --check mixed-back.ocarchive`，输出文件各用新名字。每次都应有 8 条记录，包括两份文件清单、三条富文本和三条纯文本。模拟日期在 2023 年，测试库按默认 30 天保留期重开后，8 条记录全部保存在迁入分组，首页可见数为 0。运行下列命令验证回传文件，确认合并 8 条且无新增。测试还会核对重复文件、中文、表情、内嵌图的替代文字、加粗和斜体样式。
+
+```powershell
+.\Windows\Tests\bin\Release\net48\OpenClipboard.Tests.exe --mixed-in .\Windows\.build\mixed-back.ocarchive
+```
+
 这些检查覆盖主线存储和归档逻辑。AppKit 粘贴目标的具体渲染效果还需要在 Mac 桌面验证。

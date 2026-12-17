@@ -235,14 +235,12 @@ public partial class MainWindow
                 using var file = File.OpenRead(path);
                 return ArchiveFile.Read(file, token);
             }, token);
-            var known = new HashSet<string>(items.Select(c => c.Digest));
-            int merged = archive.Entries.Count(e => known.Contains(e.Item.Digest));
+            var (merged, hidden, expired) = History.EstimateImport(items, archive.Entries, preferences.Cutoff(DateTime.UtcNow));
             int total = archive.Entries.Length;
-            var cutoff = preferences.Cutoff(DateTime.UtcNow);
-            int expired = archive.Entries.Count(e => !e.Item.Protected && !known.Contains(e.Item.Digest) && e.Item.CopiedUtc < cutoff);
             int snapshots = archive.Entries.Sum(e => e.Item.FileImages.Length);
             return new TransferPlan(string.Format(Words.MergeSummary, total, archive.Groups.Length),
-                string.Format(Words.MergeDetails, archive.CreatedUtc.ToLocalTime(), total - merged, merged, snapshots),
+                string.Format(Words.MergeDetails, archive.CreatedUtc.ToLocalTime(), total - merged, merged, snapshots) +
+                (hidden == 0 ? "" : "\n" + string.Format(Words.HideWarning, hidden)),
                 Words.MergeHelp +
                 (expired == 0 ? "" : string.Format(Words.PurgeWarning, expired)),
                 Words.ConfirmMerge, cancel => ApplyImport(() => history.ImportArchive(archive, cancel)));

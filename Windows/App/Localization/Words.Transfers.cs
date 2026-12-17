@@ -216,6 +216,9 @@ public static partial class Words
         : "New clips {0:N0} · Merge with local clips {1:N0}";
     public static string PreparingShare => IsChinese ? "正在准备共享…" : "Preparing to share…";
     public static string PreviewChanged => IsChinese ? "预览的记录已变化，请重新选择。" : "This clip changed. Select it again.";
+    public static string HideWarning => IsChinese
+        ? "按本机保留期，预计 {0:N0} 条会在下次清理时从「全部」隐藏，仍可在分组中查看。"
+        : "At the next cleanup, your retention settings will hide an estimated {0:N0} clips from All. They’ll stay in their groups.";
     public static string PurgeWarning => IsChinese
         ? "其中 {0:N0} 条已超过保留时长，下次清理将被移除。"
         : " Clips older than the retention period ({0:N0}) will be removed on the next cleanup.";
