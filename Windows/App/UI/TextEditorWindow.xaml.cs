@@ -29,6 +29,7 @@ public partial class TextEditorWindow : Window
     private bool rich, closed, approved, changed, restoring, transferring, clearing;
     // Mirror only mode switches, never duplicate the editor's text/undo data.
     private readonly List<bool> undoModes = [], redoModes = [];
+    private int completedUnits;
     private int zoom = 100, plainSize = 12;
     internal bool Saving { get; private set; }
     internal bool Rich => rich;
@@ -88,7 +89,8 @@ public partial class TextEditorWindow : Window
         {
             Editor.Focus();
             Editor.ScrollToHome();
-            if (source?.HasFormatting == true && !initial.Value.Styled && initial.Count == 0)
+            if (pictures?.Document.OmittedImages == true) Notice(Words.UnsupportedPictures);
+            else if (source?.HasFormatting == true && !initial.Value.Styled && initial.Count == 0)
                 Notice(Words.UnsupportedStyles);
         };
         SetMode(rich);
@@ -121,6 +123,7 @@ public partial class TextEditorWindow : Window
         switch (action)
         {
             case UndoAction.Create:
+                ++completedUnits;
                 if (undoModes.Count >= Editor.UndoLimit) undoModes.RemoveAt(0);
                 undoModes.Add(clearing);
                 redoModes.Clear();

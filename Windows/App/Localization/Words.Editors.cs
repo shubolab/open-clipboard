@@ -79,6 +79,15 @@ public static partial class Words
         ? "命中 {0:N0} 次  ·  {1:MM-dd HH:mm}"
         : "Matches {0:N0}  ·  {1:MM-dd HH:mm}";
     public static string ImageLoadError => IsChinese ? "无法加载图片" : "Can't load image";
+    public static string UnsupportedPictures => IsChinese
+        ? "原格式含外部或无法读取的图片，编辑后只能保存这里显示的内容。按 Ctrl+Shift+S 另存可保留原记录。"
+        : "External or unsupported pictures are missing. Editing saves only what you see. Use Ctrl+Shift+S to keep the original.";
+    public static string PasteTextOnly => IsChinese
+        ? "已插入文字。外部或无法读取的图片未插入。"
+        : "Inserted the text. External or unreadable pictures were left out.";
+    public static string InlineLimit => IsChinese
+        ? "图片太多或过大，未改变草稿。请缩小图片或分开保存，每条富文本最多 64 张、9,600 万像素，格式总量不超过 2 MiB。"
+        : "Too many or oversized images. Your draft is unchanged. Resize or split them. Each rich clip allows 64 pictures, 96 million pixels and 2 MiB of formatting and images.";
     public static string CountPictures(int count) => !IsChinese && count == 1 ? "1 image" :
         string.Format(ImageGroupCaption, count);
     public static string ImageSaveFailed => IsChinese

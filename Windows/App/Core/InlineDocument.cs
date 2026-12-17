@@ -22,10 +22,11 @@ internal sealed class InlinePicture(int start, int length, string alt, byte[] pn
     internal InlinePicture AtSymbol(int position) => new(position, 1, Alt, Png, Width, Height);
 }
 
-internal sealed class InlineDocument(StyledText value, InlinePicture[] pictures)
+internal sealed class InlineDocument(StyledText value, InlinePicture[] pictures, bool omittedImages = false)
 {
     internal StyledText Value { get; } = value;
     internal InlinePicture[] Images { get; } = pictures;
+    internal bool OmittedImages { get; } = omittedImages;
     internal int Count => Images.Length;
     internal InlineDocument Slice(int start, int length, Func<InlinePicture, bool> selected)
     {
@@ -36,6 +37,23 @@ internal sealed class InlineDocument(StyledText value, InlinePicture[] pictures)
     }
 
     internal bool OnlyPictures => Value.Text.Length == Images.Sum(i => i.Length);
+
+    internal static InlineDocument FromPictures(Entry entry, CancellationToken token)
+    {
+        if (entry.Item.Kind != Kind.Image) throw new InvalidDataException(Words.InvalidImage);
+        var text = new StyledText.Builder();
+        var images = new InlinePicture[entry.Item.ImageCount];
+        for (int i = 0; i < images.Length; ++i)
+        {
+            token.ThrowIfCancellationRequested();
+            if (i != 0) text.Add("\r\n");
+            byte[] png = entry.PictureBytes(i);
+            var (width, height) = Pictures.Dimensions(png);
+            images[i] = new InlinePicture(text.Length, 1, "", png, width, height);
+            text.Add("\uFFFC");
+        }
+        return new InlineDocument(text.Build(), images);
+    }
 
     // The editor uses one object symbol per image. Offsets, not symbol
     // values, distinguish real images from a literal U+FFFC typed by a user.
@@ -83,18 +101,23 @@ internal sealed partial class StyledText
 {
     internal static InlineDocument ReadInline(Entry entry, CancellationToken token = default)
     {
+        bool omitted = false;
         if (entry.Item.HasFormatting && entry.Attachment != null)
         {
             var (html, rtf) = TextFormats.Unpack(entry.Attachment);
             if (html != null && EmbeddedPictures.HasImageTag(html) && TextFormats.Fragment(html) is { } fragment)
             {
+                omitted = true;
                 if (TryDocument(p => ParseHtml(new UTF8Encoding(false, true).GetString(fragment), pictures: p)) is { } document)
                     return document;
             }
-            if (rtf != null && EmbeddedPictures.HasPict(rtf) &&
-                TryDocument(p => ParseRtf(rtf, strict: true, pictures: p)) is { } formatted) return formatted;
+            if (rtf != null && EmbeddedPictures.HasPict(rtf))
+            {
+                omitted = true;
+                if (TryDocument(p => ParseRtf(rtf, strict: true, pictures: p)) is { } formatted) return formatted;
+            }
         }
-        return new InlineDocument(Read(entry).WindowsLines(), []);
+        return new InlineDocument(Read(entry).WindowsLines(), [], omitted);
 
         InlineDocument? TryDocument(Func<EmbeddedPictures, StyledText> parse)
         {

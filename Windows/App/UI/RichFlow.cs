@@ -231,6 +231,10 @@ internal static class RichFlow
             return new TextRange(begin, length == 0 ? begin : At(start + length, true));
         }
 
+        // TextRange normalizes the first character's start to before the
+        // Run. Inserting an object requires an actual in-run position.
+        internal TextPointer Symbol(int offset) => At(offset, false).GetPositionAtOffset(0, LogicalDirection.Forward);
+
         internal void Select(RichTextBox box, int start, int length)
         {
             var range = Range(start, length);

@@ -51,6 +51,8 @@ You can also copy or drag a selection made entirely of inline PNG or JPEG images
 
 Open a [mixed selection](Docs/inline-preview.png) to read text and embedded PNG or JPEG pictures together. Select one image and press **Ctrl+C** to copy a full-size PNG. Copy a [range of text and images](Docs/inline-selected.png) to keep emphasis and line breaks. Switching to plain text and back or detaching a preview preserves the selection. With image capture disabled, new mixed clips keep plain text only. PNG and JPEG exclusion rules apply to both HTML and RTF, even if only one is shown.
 
+Press **Ctrl+E** to [edit a mixed clip](Docs/inline-editor.png). Rich text supports pictures, mixed paste, cut, undo, redo and replace all. **Ctrl+Shift+V** inserts just the text. Switching to plain text removes pictures and styles. Press **Ctrl+Z** to restore them. Saving checks that the generated clip still has the same images in the right places. The 2 MiB format limit includes embedded pictures. If saving fails, the draft stays open.
+
 Press **Enter** with a paste target to send each image about a second apart. Typing, switching apps or copying something else interrupts the sequence. **Ctrl+C** copies the whole group as a rich document. **Ctrl+S** [saves numbered files](Docs/grouped-export.png). Dragging out and sharing also include every image.
 
 Each group holds up to 64 PNGs, 12 MiB and 96 million pixels in total, subject to your clip limits. Use Windows 0.70.0 or newer to restore groups from a local archive. PasteNow export splits them into individual PNGs.

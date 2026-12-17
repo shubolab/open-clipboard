@@ -42,23 +42,44 @@ internal sealed class InlinePreview
         {
             var entry = Document.Images[i];
             if (entry.Start > start) append(Document.Value.Slice(start, entry.Start - start), false);
-            var view = new Image
-            {
-                Source = pictures[i], Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
-                MaxHeight = 168, MaxWidth = 288, Margin = new Thickness(1, 6, 1, 6),
-                IsHitTestVisible = false, Focusable = false
-            };
-            RenderOptions.SetBitmapScalingMode(view, BitmapScalingMode.HighQuality);
-            string size = string.Format(Words.Pixels, entry.Width, entry.Height);
-            string? label = TitleResponse.Clean(entry.Alt);
-            AutomationProperties.SetName(view, label == null ? size : label + " · " + size);
-            AutomationProperties.SetAutomationId(view, "InlineImage" + (i + 1));
-            var figure = new InlineUIContainer(view) { Tag = entry, BaselineAlignment = BaselineAlignment.Center };
+            var figure = new InlineUIContainer(CreateImage(i)) { Tag = entry, BaselineAlignment = BaselineAlignment.Center };
             Figures.Add(figure);
             target.Add(figure);
             start = entry.Start + entry.Length;
         }
         if (start < Document.Value.Text.Length) append(Document.Value.Slice(start, Document.Value.Text.Length - start), false);
+    }
+
+    private Image CreateImage(int i)
+    {
+        var entry = Document.Images[i];
+        var view = new Image
+        {
+            Source = pictures[i], Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            MaxHeight = 168, MaxWidth = 288, Margin = new Thickness(1, 6, 1, 6),
+            IsHitTestVisible = false, Focusable = false
+        };
+        RenderOptions.SetBitmapScalingMode(view, BitmapScalingMode.HighQuality);
+        string size = string.Format(Words.Pixels, entry.Width, entry.Height);
+        string? label = TitleResponse.Clean(entry.Alt);
+        AutomationProperties.SetName(view, label == null ? size : label + " · " + size);
+        AutomationProperties.SetAutomationId(view, "InlineImage" + (i + 1));
+        return view;
+    }
+
+    internal void Place(int i, TextPointer position)
+    {
+        // An end pointer on a TextRange can expand to include an image
+        // just inserted after it. Delete only the single placeholder in
+        // this run, never an adjacent InlineUIContainer.
+        var marker = new char[1];
+        if (position.GetTextInRun(LogicalDirection.Forward, marker, 0, 1) != 1 ||
+            marker[0] != '\uFFFC' || position.DeleteTextInRun(1) != 1)
+            throw new System.IO.InvalidDataException(Words.ImageSaveFailed);
+        _ = new InlineUIContainer(CreateImage(i), position)
+        {
+            BaselineAlignment = BaselineAlignment.Center, Tag = Document.Images[i]
+        };
     }
 
     internal void Fit(double viewport)

@@ -81,7 +81,8 @@ internal static partial class Program
         var safe = StyledText.ReadInline(InlineEntry("正文", first + "不对应的文字"));
         Check(safe.Count == 0 && safe.Value.Text == "正文", "mismatch cannot inject pictures or replace plain text");
         var remote = StyledText.ReadInline(InlineEntry("来源", first + "来源<img src='https://example.invalid/hidden'>"));
-        Check(remote.Count == 0 && remote.Value.Text == "来源", "no partial rendering when an image cannot be read locally");
+        Check(remote.Count == 0 && remote.Value.Text == "来源" && remote.OmittedImages && remote.Symbols().OmittedImages,
+            "no partial rendering when an image cannot be read locally and inform the editor");
         Fails<OperationCanceledException>(() => StyledText.ReadInline(sample, new(true)), "cancel before assembling a preview");
         var jpeg = EncodedRaster(RasterKind.Jpeg, 6);
         var original = new CaptureInput("chrome", ["HTML Format", "Rich Text Format"])
@@ -116,6 +117,11 @@ internal static partial class Program
         var view = StyledText.ReadInline(InlineEntry("甲乙丙", "甲" + ImgTag(a) + "<b>乙</b>" + ImgTag(b) + "丙"));
         var image = view.Slice(1, 0, i => i.Start == 1);
         uint stamp = SystemClipboard.WriteInline(owner, image, SystemClipboard.Sequence, default);
+        var photo = SystemClipboard.ReadInsertion(stamp, true, default);
+        Check(photo.Count == 1 && photo.OnlyPictures && photo.Value.Text == "\uFFFC" && photo.Images[0].Png.SequenceEqual(a),
+            "explicit native picture paste");
+        Fails<System.IO.InvalidDataException>(() => SystemClipboard.ReadInsertion(stamp, false, default),
+            "plain editor does not accept image bytes");
         Check(SystemClipboard.Read(stamp, new(), IntPtr.Zero).Entries.Single().Image!.SequenceEqual(a),
             "single inline selection exposes original native PNG");
         var pair = view.Slice(1, 1, _ => true);
@@ -123,6 +129,10 @@ internal static partial class Program
         Check(Clipboard.GetText() == "[图片 3 × 2]乙[图片 2 × 1]" && Clipboard.ContainsData(DataFormats.Html) &&
             Clipboard.ContainsData(DataFormats.Rtf), "selected rich range keeps both adjacent images and no unrelated text");
         var roundTrip = StyledText.ReadInline(SystemClipboard.Read(stamp, new(), IntPtr.Zero).Entries.Single());
+        Check(SystemClipboard.ReadInsertion(stamp, true, default).Symbols().SameAs(roundTrip.Symbols()),
+            "native mixed rich paste retains both pictures");
+        Fails<ClipboardChangedException>(() => SystemClipboard.ReadInsertion(stamp - 1, true, default), "stale picture paste rejected");
+        Fails<OperationCanceledException>(() => SystemClipboard.ReadInsertion(stamp, true, new(true)), "editor closed before image paste");
         Check(roundTrip.Count == 2 && roundTrip.Images[1].Png.SequenceEqual(b) && roundTrip.Value.Pieces.Any(p => p.Style.Bold && p.Text == "乙"),
             "clipboard rich fragment is readable with images and text styles");
         Fails<OperationCanceledException>(() => SystemClipboard.WriteInline(owner, pair, stamp, new(true)), "cancel copy before writing");
