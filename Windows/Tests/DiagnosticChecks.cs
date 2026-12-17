@@ -18,8 +18,9 @@ internal static partial class Program
         Ready();
         Ready();
         log.Restart(RestartStatus.Off);
+        log.Memory(false);
         var empty = log.Take();
-        Check(empty.Rows.Count == 10 && empty.Events.Count == 0 && empty.Text.Contains("系统通知") &&
+        Check(empty.Rows.Count == 11 && empty.Events.Count == 0 && empty.Text.Contains("系统通知") &&
             empty.Text.Contains("已注册") && empty.Text.Contains("尚未尝试"), "diagnostic baseline is not a user event");
         log.Settings(true, true, true, false, false);
         log.Capture(true);
@@ -58,5 +59,13 @@ internal static partial class Program
         log.Capture(true);
         Check(log.Take().Events.Count == 0 && new DiagnosticLog().Take().Events.Count == 0,
             "clearing retains deduplication and does not persist a log");
+        log.Memory(true);
+        log.Memory(true);
+        log.Memory(false);
+        var pressure = log.Take();
+        Check(pressure.Events.Count == 2 && pressure.Events[0].Contains(Words.MemoryNormal) &&
+            pressure.Events[1].Contains(Words.MemoryReduced), "one event per memory state and no duplicate warnings");
+        log.Memory(null);
+        Check(log.Take().Rows.Contains((Words.MemoryStatus, Words.MemoryUnknown)), "report unavailable resource notifications");
     }
 }

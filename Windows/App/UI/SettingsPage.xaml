@@ -93,6 +93,11 @@
               <Button x:Name="RestoreSuggestions" HorizontalAlignment="Left" Margin="0,0,0,6"
                       Content="{x:Static res:Words.ResetRestartHint}" Visibility="Collapsed"/>
               <Border Style="{StaticResource SeparatorLine}"/>
+              <CheckBox x:Name="LowMemory" Style="{StaticResource Switch}" Content="{x:Static res:Words.WarnMemory}"
+                        AutomationProperties.HelpText="{Binding Text,ElementName=MemoryNote}" ToolTipService.ShowOnDisabled="True"/>
+              <TextBlock x:Name="MemoryNote" Style="{StaticResource Small}" Margin="0,0,0,6"
+                         AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
+              <Border Style="{StaticResource SeparatorLine}"/>
               <DockPanel Margin="0,4">
                 <Button x:Name="Resume" DockPanel.Dock="Right" Style="{StaticResource Flat}" Background="{DynamicResource Overlay}"
                         Foreground="{DynamicResource Accent}" Click="ChooseResume" Padding="10,0">

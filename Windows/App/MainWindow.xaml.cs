@@ -208,6 +208,7 @@ public partial class MainWindow : Window
             section => { Open(); if (!inEditor) Guide(section); }, SetWatch, RefreshLogin, ToggleLogin, ReviewRestart, Exit);
         RefreshLogin();
         UpdateStatus();
+        ObserveMemory();
         if (items.Any(c => c.NeedsBookmarkIndex)) IndexPreviousBookmarks();
     }
 
@@ -271,6 +272,8 @@ public partial class MainWindow : Window
     internal void Disconnect()
     {
         exiting = true;
+        memorySignals?.Dispose();
+        memorySignals = null;
         FileThumbnails.Clear();
         CancelPreviewDrag();
         (Page.Content as DetailPage)?.CancelPicture();
@@ -625,6 +628,8 @@ public partial class MainWindow : Window
         List.IsHitTestVisible = Empty.IsHitTestVisible = true;
         ClearNumbers();
         sourceIcons.Attach(rows);
+        if (ConservingMemory == true)
+            foreach (Row row in rows) row.Conserve(true);
         // WPF can hold the default view of an immutable array until further
         // binding activity. Give this result set its own disposable lifetime.
         List.ItemsSource = new System.Windows.Data.ListCollectionView(

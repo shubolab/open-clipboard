@@ -19,6 +19,15 @@ internal sealed class FileThumbnails(Func<Clip, int, CancellationToken, Task<Fil
     private readonly Dictionary<Row, Request> active = [];
     private readonly Dictionary<(FileSlot[] Files, int Index), (BitmapSource? Image, long Last)> cache = [];
     private long order;
+    private bool conserving;
+    internal void Conserve(bool activeNow)
+    {
+        conserving = activeNow;
+        if (conserving) cache.Clear();
+        // Keep attached covers and their reference counts intact. The last
+        // cell to detach releases its picture without retaining a spare copy.
+    }
+
     internal int Cached => cache.Count;
     internal int Active => active.Count;
     internal int Loading => active.Count(item => item.Value.Source != null);
@@ -96,8 +105,11 @@ internal sealed class FileThumbnails(Func<Clip, int, CancellationToken, Task<Fil
         catch (Exception) { /* The path and existing application icon remain usable. */ }
         finally { request.Source = null; }
         if (token.IsCancellationRequested || !active.TryGetValue(row, out var current) || current != request) return;
-        if (cache.Count >= Capacity) cache.Remove(cache.OrderBy(pair => pair.Value.Last).First().Key);
-        cache[(row.Clip.FileImages, index)] = (image, ++order);
+        if (!conserving)
+        {
+            if (cache.Count >= Capacity) cache.Remove(cache.OrderBy(pair => pair.Value.Last).First().Key);
+            cache[(row.Clip.FileImages, index)] = (image, ++order);
+        }
         row.SetFileThumbnail(image);
     }
 }

@@ -174,17 +174,30 @@ internal sealed class Row : INotifyPropertyChanged
     public Brush? Swatch => Clip.Kind == Kind.Color
         ? ColorSwatch.Paint(ColorValue.FromText(Clip.Text)) : null;
     private BitmapSource? thumbnail;
-    public BitmapSource? Thumbnail => Clip.Thumbnail == null ? null : thumbnail ??= Pictures.Decode(Clip.Thumbnail);
+    private bool conserving;
+    public BitmapSource? Thumbnail => Clip.Thumbnail == null ? null :
+        conserving ? Pictures.Decode(Clip.Thumbnail) : thumbnail ??= Pictures.Decode(Clip.Thumbnail);
     private ImageBrush? cardImage;
     public ImageBrush? CardImage
     {
         get
         {
             if (cardImage != null || Thumbnail is not { } picture) return cardImage;
-            cardImage = new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
-            RenderOptions.SetBitmapScalingMode(cardImage, BitmapScalingMode.HighQuality);
-            return cardImage;
+            var brush = new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
+            RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
+            if (!conserving) cardImage = brush;
+            return brush;
         }
+    }
+
+    internal void Conserve(bool active)
+    {
+        conserving = active;
+        if (!active) return;
+        // A visible tile owns its brush through the WPF binding. Do not
+        // mutate it here, just release the row's optional extra reference.
+        cardImage = null;
+        thumbnail = null;
     }
 
     // A recycled visual or a pending frame can outlive the rows on screen.

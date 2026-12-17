@@ -17,12 +17,13 @@ public partial class MainWindow
     internal Task<StyledText> ReadStyles(Clip source)
     {
         if (!source.HasFormatting) return Task.FromResult(StyledText.Plain(source.Text));
-        return styles.GetValue(source, key => worker.Run(() =>
+        Task<StyledText> Load(Clip key) => worker.Run(() =>
         {
             var entry = history.Get(key.Id);
             if (entry.Item.Digest != key.Digest) throw new InvalidOperationException(Words.ReopenClip);
             return StyledText.Read(entry);
-        }));
+        });
+        return ConservingMemory == true ? Load(source) : styles.GetValue(source, Load);
     }
 
     internal Task<InlinePreview> ReadPreview(Clip source, CancellationToken token) => worker.Run(() =>

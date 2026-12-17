@@ -17,6 +17,7 @@ internal static class Theme
         ("Selection", "#F2F1FF", "#34314D"), ("Focus", "#7A70F0", "#A79EFF"),
         ("Mouse", "#EAEAF5", "#343645"), ("Overlay", "#F1F2FA", "#2C2E3D"),
         ("Success", "#13AB7C", "#4DDBAB"), ("Amber", "#E99A2D", "#F3B859"),
+        ("WarningText", "#8F4A08", "#F3B859"),
         ("Danger", "#C2394F", "#FF97A5"), ("DangerBg", "#FFECEF", "#522E3C"),
         ("Header", "#ECEBFE", "#292742"), ("Highlight", "#FFE8A0", "#85641C"),
         ("HighlightInk", "#54360A", "#FFF9EA"), ("MatchTint", "#4AFFBD21", "#22FFCD67"),

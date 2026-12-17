@@ -42,6 +42,7 @@ public partial class SettingsPage : UserControl
         Diagnostics.Click += (_, _) => panel.ShowDiagnostics();
         Login.Click += (_, _) => panel.ToggleLogin();
         Restart.Click += (_, _) => Change(p => p.OfferRestart = Restart.IsChecked == true);
+        LowMemory.Click += (_, _) => Change(p => p.WarnLowMemory = LowMemory.IsChecked == true);
         RetryRestart.Click += (_, _) => panel.RetryRestart();
         RestoreSuggestions.Click += (_, _) => Change(p => p.SkipRestartSuggestions = false);
         Updates.Click += (_, _) => panel.Guide(GuideSection.Changes);
@@ -83,6 +84,19 @@ public partial class SettingsPage : UserControl
         AutomationProperties.SetItemStatus(Login, LoginNote.Text);
     }
 
+    internal void ShowMemory()
+    {
+        LowMemory.IsChecked = prefs.WarnLowMemory;
+        LowMemory.IsEnabled = panel.ConservingMemory.HasValue;
+        LowMemory.Opacity = LowMemory.IsEnabled ? 1 : .64;
+        MemoryNote.Text = panel.ConservingMemory switch
+        {
+            true => Words.MemoryLimited, false => Words.MemoryHelp, null => Words.MemoryUnavailable
+        };
+        MemoryNote.SetResourceReference(ForegroundProperty, panel.ConservingMemory == true ? "WarningText" : "Secondary");
+        LowMemory.ToolTip = MemoryNote.Text;
+    }
+
     private void ShowRestart()
     {
         var state = panel.RestartState;
@@ -118,6 +132,7 @@ public partial class SettingsPage : UserControl
         FreshStatus.Visibility = prefs.Paused ? Visibility.Visible : Visibility.Collapsed;
         foreach (Button button in Themes.Children) Highlight(button, (string)button.Tag == prefs.Theme);
         ShowRestart();
+        ShowMemory();
         AdaptRich.IsChecked = !prefs.OriginalRichColors;
         for (int i = 0; i < FormatChoices.Children.Count; ++i)
             Highlight((Button)FormatChoices.Children[i], (int)prefs.FormatKey == i);

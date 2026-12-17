@@ -620,5 +620,13 @@ internal sealed partial class History : IDisposable
         items = next.OrderByDescending(c => c.CopiedUtc).ThenByDescending(c => c.Id).ToList();
     }
 
+    // Called on the existing store worker, between capture/edit transactions.
+    // This only asks the connection to release unused pages.
+    internal bool ReleaseCachedPages()
+    {
+        try { db.Execute("PRAGMA shrink_memory"); return true; }
+        catch (DatabaseFailure) { return false; }
+    }
+
     public void Dispose() => db.Dispose();
 }

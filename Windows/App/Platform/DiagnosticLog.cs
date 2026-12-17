@@ -11,7 +11,7 @@ namespace OpenClipboard.Platform;
 // user-controlled strings, exception messages, process names or clipboard data.
 internal sealed class DiagnosticLog
 {
-    internal enum Topic { Monitor, Interval, Capture, Shortcut, AutoPaste, Delivery, Restart }
+    internal enum Topic { Monitor, Interval, Capture, Shortcut, AutoPaste, Delivery, Restart, Memory }
     private readonly Dictionary<Topic, string> current = new();
     private readonly Queue<(long Id, string Text)> changes = new();
     private long serial;
@@ -24,6 +24,7 @@ internal sealed class DiagnosticLog
         Topic.Shortcut => Words.HistoryHotkey,
         Topic.AutoPaste => Words.AutoPaste,
         Topic.Restart => Words.RestartStatus,
+        Topic.Memory => Words.MemoryStatus,
         _ => Words.LastPaste
     };
 
@@ -43,6 +44,11 @@ internal sealed class DiagnosticLog
     }
 
     internal void Capture(bool success) => Update(Topic.Capture, success ? Words.CheckComplete : Words.CheckFailed);
+
+    internal void Memory(bool? conserving) => Update(Topic.Memory, conserving switch
+    {
+        true => Words.MemoryReduced, false => Words.MemoryNormal, null => Words.MemoryUnknown
+    });
 
     internal void Restart(RestartStatus state) => Update(Topic.Restart, state switch
     {
@@ -82,7 +88,7 @@ internal sealed class DiagnosticLog
             ("Windows", Environment.OSVersion.Version.ToString()),
             (Words.WorkingSet, (Environment.WorkingSet / 1048576d).ToString("0.0", CultureInfo.InvariantCulture) + " MiB")
         };
-        foreach (var key in new[] { Topic.Monitor, Topic.Interval, Topic.Capture, Topic.Shortcut, Topic.AutoPaste, Topic.Delivery, Topic.Restart })
+        foreach (var key in new[] { Topic.Monitor, Topic.Interval, Topic.Capture, Topic.Shortcut, Topic.AutoPaste, Topic.Delivery, Topic.Restart, Topic.Memory })
             rows.Add((Title(key), current.TryGetValue(key, out string result) ? result : Words.NeverTried));
         return new Snapshot(serial, rows.ToArray(), changes.Select(c => c.Text).Reverse().ToArray());
     }

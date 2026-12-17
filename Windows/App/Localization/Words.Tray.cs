@@ -13,7 +13,7 @@ public static partial class Words
         ? "点图钉可连续粘贴。按 Ctrl + Shift + Space 或右键齿轮打开独立窗口。"
         : "Pin the panel to paste repeatedly. Press Ctrl + Shift + Space or right-click Settings for the main window.";
     public static string BothButtonsHelp => IsChinese
-        ? "在浮窗里可以打开独立窗口，也可以点图钉保持浮窗打开。"
+        ? "可打开独立窗口，也可点图钉固定浮窗。"
         : "Open the main window or pin the panel to keep it open.";
     public static string ShowTray => IsChinese ? "显示系统托盘图标" : "Show the system tray icon";
     public static string TrayActiveHelp => IsChinese
