@@ -1,0 +1,121 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+
+namespace OpenClipboard.Core;
+
+// A placement covers the browser's optional alt text in the authoritative
+// UTF-16 string. Pictures with no plain counterpart are zero-width anchors.
+// Offsets, including CRLF and surrogate pairs, always refer to Value.Text.
+internal sealed class InlinePicture(int start, int length, string alt, byte[] png, int width, int height)
+{
+    internal int Start { get; } = start;
+    internal int Length { get; } = length;
+    internal int Width { get; } = width;
+    internal int Height { get; } = height;
+    internal string Alt { get; } = alt;
+    internal byte[] Png { get; } = png;
+    internal InlinePicture Shift(int delta) => new(Start + delta, Length, Alt, Png, Width, Height);
+}
+
+internal sealed class InlineDocument(StyledText value, InlinePicture[] pictures)
+{
+    internal StyledText Value { get; } = value;
+    internal InlinePicture[] Images { get; } = pictures;
+    internal int Count => Images.Length;
+    internal InlineDocument Slice(int start, int length, Func<InlinePicture, bool> selected)
+    {
+        var images = Images.Where(selected).ToArray();
+        int end = start + length;
+        if (images.Any(p => p.Start < start || p.Start + p.Length > end)) throw new InvalidDataException(Words.ReopenClip);
+        return new InlineDocument(Value.Slice(start, length), images.Select(p => p.Shift(-start)).ToArray());
+    }
+
+    internal bool OnlyPictures => Value.Text.Length == Images.Sum(i => i.Length);
+}
+
+internal sealed partial class StyledText
+{
+    internal static InlineDocument ReadInline(Entry entry, CancellationToken token = default)
+    {
+        if (entry.Item.HasFormatting && entry.Attachment != null)
+        {
+            var (html, rtf) = TextFormats.Unpack(entry.Attachment);
+            if (html != null && EmbeddedPictures.HasImageTag(html) && TextFormats.Fragment(html) is { } fragment)
+            {
+                if (TryDocument(p => ParseHtml(new UTF8Encoding(false, true).GetString(fragment), pictures: p)) is { } document)
+                    return document;
+            }
+            if (rtf != null && EmbeddedPictures.HasPict(rtf) &&
+                TryDocument(p => ParseRtf(rtf, strict: true, pictures: p)) is { } formatted) return formatted;
+        }
+        return new InlineDocument(Read(entry).WindowsLines(), []);
+
+        InlineDocument? TryDocument(Func<EmbeddedPictures, StyledText> parse)
+        {
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                var pictures = new EmbeddedPictures();
+                var raw = parse(pictures);
+                if (pictures.Count == 0) return null;
+                string text = Plain(entry.Item.Text).WindowsLines().Text;
+                var placements = new List<(int Start, int Length)>();
+                StyledText aligned;
+                try { aligned = raw.Align(text, (at, index) => Locate(at, index, false)); }
+                catch (InvalidDataException)
+                {
+                    // Chrome inserts alt strings for selected images. Other
+                    // apps may use an object replacement character instead.
+                    placements.Clear();
+                    aligned = raw.Align(text, (at, index) => Locate(at, index, true));
+                }
+                if (placements.Count != pictures.Count || aligned.Text != text) return null;
+
+                int Locate(int at, int index, bool labels)
+                {
+                    while (placements.Count < pictures.Count && pictures.Offset(placements.Count) == at)
+                    {
+                        int width = 0;
+                        if (labels && index < text.Length)
+                        {
+                            int start = index;
+                            while (start < text.Length && char.IsWhiteSpace(text[start])) ++start;
+                            string label = pictures.Alt(placements.Count);
+                            if (start < text.Length && text[start] == '\uFFFC') width = 1;
+                            else if (label.Length > 0 && label.Length <= text.Length - start &&
+                                string.CompareOrdinal(text, start, label, 0, label.Length) == 0) width = label.Length;
+                            if (width > 0) index = start;
+                        }
+                        // Never break the surrogate pair or place an image
+                        // between the two halves of a Windows line ending.
+                        if (index > 0 && index < text.Length &&
+                            (char.IsSurrogatePair(text, index - 1) || text[index - 1] == '\r' && text[index] == '\n'))
+                            throw new InvalidDataException();
+                        placements.Add((index, width));
+                        index += width;
+                    }
+                    return index;
+                }
+
+                var group = pictures.ToEntry(entry.Item.Source, token: token);
+                if (group == null) return null;
+                var images = new InlinePicture[placements.Count];
+                for (int i = 0; i < images.Length; ++i)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var bytes = group.PictureBytes(i);
+                    var (width, height) = Pictures.Dimensions(bytes);
+                    var (start, length) = placements[i];
+                    images[i] = new InlinePicture(start, length, pictures.Alt(i), bytes, width, height);
+                }
+                return new InlineDocument(aligned, images);
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidDataException or OverflowException or FormatException)
+            { return null; }
+        }
+    }
+}

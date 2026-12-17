@@ -152,7 +152,7 @@ internal sealed partial class StyledText
                 {
                     if (number || negative || stack.Count < 2 || from < 2 || data[from - 2] != '{')
                         throw ImageGroup.Invalid();
-                    pictures.Pict(data, ref i, last);
+                    pictures.Pict(data, ref i, last, output.Length);
                 }
                 else if (word is "object" or "shp" or "shppict" or "nonshppict" or "objdata")
                     throw ImageGroup.Invalid();

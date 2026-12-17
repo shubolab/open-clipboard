@@ -22,6 +22,7 @@ internal static partial class Program
     private static void CheckTextRecovery()
     {
         CheckEmbeddedPictures();
+        CheckInlineDocuments();
         var html = FormattedHtml(Article);
         var page = StyledText.Recover(html, null)!.Value;
         Check(page.Text == Prose && page.Html!.SequenceEqual(html) && page.Rtf == null, "HTML blocks, cells, pre and hidden tags");
@@ -99,6 +100,7 @@ internal static partial class Program
     private static void CheckNativeTextRecovery(IntPtr owner)
     {
         CheckNativeEmbeddedPictures(owner);
+        CheckNativeInline(owner);
         uint Id(string format) => SystemClipboard.RegisterClipboardFormat(format);
         uint Put(params (uint Type, byte[] Bytes)[] formats) =>
             SystemClipboard.WriteFormats(owner, formats.ToDictionary(f => f.Type, f => f.Bytes), SystemClipboard.Sequence);

@@ -1,0 +1,78 @@
+using System;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media.Imaging;
+using OpenClipboard.Core;
+using OpenClipboard.Platform;
+using OpenClipboard.UI;
+
+namespace OpenClipboard.Tests;
+
+internal static partial class Program
+{
+    private static Entry InlineEntry(string text, string markup) => Entry.FromText(text, "chrome", FormattedHtml(markup), null);
+
+    private static void CheckInlineDocuments()
+    {
+        var a = AlphaSample();
+        var b = Pixels();
+        string first = ImgTag(a).Replace("晨昏", "云 &amp; 山");
+        string second = ImgTag(b).Replace("晨昏", "晚霞");
+        string html = "<b>🌅 晨</b><br>" + first + "<i>湖畔</i>" + second + "  结束";
+        var sample = InlineEntry("🌅 晨\n云 & 山湖畔晚霞  结束", html);
+        var view = StyledText.ReadInline(sample);
+        Check(view.Count == 2 && view.Value.Text == "🌅 晨\r\n云 & 山湖畔晚霞  结束", "browser alt, CRLF and non-BMP plain offsets");
+        Check(view.Images[0].Start == 6 && view.Images[0].Length == 5 && view.Images[1].Start == 13 &&
+            view.Images[1].Length == 2 && view.Images[0].Png.SequenceEqual(a) && view.Images[1].Png.SequenceEqual(b),
+            "two alt spans anchored at original text positions");
+        Check(view.Value.Pieces.Any(p => p.Style.Bold && p.Text.Contains("晨")) &&
+            view.Value.Pieces.Any(p => p.Style.Italic && p.Text == "湖畔"), "preserve styles on both sides of an image");
+        var slice = view.Slice(6, 7, p => p.Start == 6);
+        var copy = PictureDocument.FromInline(slice, default);
+        var fragment = Encoding.UTF8.GetString(TextFormats.Fragment(copy.Html)!);
+        Check(copy.Text == "[图片 3 × 2]湖畔" && fragment.Contains(Convert.ToBase64String(a)) && !fragment.Contains(Convert.ToBase64String(b)) &&
+            fragment.Contains("font-style:italic") && !fragment.Contains("<br>"), "copy only selected picture and adjacent text without extra line");
+        Check(StyledText.ReadInline(Entry.FromText(copy.Text, "test", copy.Html, copy.Rtf)).Images.Single().Png.SequenceEqual(a),
+            "copied section can be viewed again");
+        var without = StyledText.ReadInline(InlineEntry("🌅 晨\n湖畔结束", html));
+        Check(without.Count == 2 && without.Images.All(p => p.Length == 0) &&
+            without.Images[0].Start == 6 && without.Images[1].Start == 8, "image-only ranges have zero plain width");
+        var adjacent = StyledText.ReadInline(InlineEntry("AB", first + "A" + second + first + "B" + second));
+        var all = PictureDocument.FromInline(adjacent, default);
+        Check(all.Text == "[图片 3 × 2]A[图片 2 × 1][图片 3 × 2]B[图片 2 × 1]", "leading, adjacent and trailing pictures");
+        var rtf = RtfDoc(@"\b A\b0 " + RtfImage(a) + @"\i B\i0 " + RtfImage(b) + "C");
+        var embedded = StyledText.ReadInline(Entry.FromText("A\uFFFCB\uFFFCC", "writer", null, rtf));
+        Check(embedded.Count == 2 && embedded.Images.All(i => i.Length == 1) && embedded.Value.Pieces.Any(p => p.Style.Italic && p.Text == "B"),
+            "RTF mixed pictures keep inline styling and object markers");
+        var safe = StyledText.ReadInline(InlineEntry("正文", first + "不对应的文字"));
+        Check(safe.Count == 0 && safe.Value.Text == "正文", "mismatch cannot inject pictures or replace plain text");
+        var remote = StyledText.ReadInline(InlineEntry("来源", first + "来源<img src='https://example.invalid/hidden'>"));
+        Check(remote.Count == 0 && remote.Value.Text == "来源", "no partial rendering when an image cannot be read locally");
+        Fails<OperationCanceledException>(() => StyledText.ReadInline(sample, new(true)), "cancel before assembling a preview");
+    }
+
+    private static void CheckNativeInline(IntPtr owner)
+    {
+        var a = AlphaSample();
+        var b = Pixels();
+        var view = StyledText.ReadInline(InlineEntry("甲乙丙", "甲" + ImgTag(a) + "<b>乙</b>" + ImgTag(b) + "丙"));
+        var image = view.Slice(1, 0, i => i.Start == 1);
+        uint stamp = SystemClipboard.WriteInline(owner, image, SystemClipboard.Sequence, default);
+        Check(SystemClipboard.Read(stamp, new(), IntPtr.Zero).Entries.Single().Image!.SequenceEqual(a),
+            "single inline selection exposes original native PNG");
+        var pair = view.Slice(1, 1, _ => true);
+        stamp = SystemClipboard.WriteInline(owner, pair, stamp, default);
+        Check(Clipboard.GetText() == "[图片 3 × 2]乙[图片 2 × 1]" && Clipboard.ContainsData(DataFormats.Html) &&
+            Clipboard.ContainsData(DataFormats.Rtf), "selected rich range keeps both adjacent images and no unrelated text");
+        var roundTrip = StyledText.ReadInline(SystemClipboard.Read(stamp, new(), IntPtr.Zero).Entries.Single());
+        Check(roundTrip.Count == 2 && roundTrip.Images[1].Png.SequenceEqual(b) && roundTrip.Value.Pieces.Any(p => p.Style.Bold && p.Text == "乙"),
+            "clipboard rich fragment is readable with images and text styles");
+        Fails<OperationCanceledException>(() => SystemClipboard.WriteInline(owner, pair, stamp, new(true)), "cancel copy before writing");
+        Check(SystemClipboard.Sequence == stamp, "cancelled inline copy never changes the clipboard");
+    }
+}

@@ -149,15 +149,23 @@ internal sealed partial class StyledText
         return Plain(text);
     }
 
-    private StyledText Align(string source)
+    private StyledText Align(string source, Func<int, int, int>? anchor = null)
     {
-        if (Text == source) return this;
+        if (anchor == null && Text == source) return this;
         var output = new Builder();
-        int index = 0;
+        int index = 0, raw = 0;
+        void Mark()
+        {
+            int after = anchor!(raw++, index);
+            if (after == index) return;
+            output.Add(source.Substring(index, after - index));
+            index = after;
+        }
         foreach (var (part, style) in Pieces)
         {
             foreach (char c in part)
             {
+                if (anchor != null) Mark();
                 if (char.IsWhiteSpace(c))
                 {
                     if (index < source.Length && char.IsWhiteSpace(source[index])) output.Add(source[index++], style);
@@ -168,6 +176,7 @@ internal sealed partial class StyledText
                 output.Add(c, style);
             }
         }
+        if (anchor != null) Mark();
         while (index < source.Length && char.IsWhiteSpace(source[index])) output.Add(source[index++], default);
         if (index != source.Length) throw new InvalidDataException();
         return output.Build();
@@ -235,12 +244,12 @@ internal sealed partial class StyledText
     // Empty runs exist only in this temporary layout. Record their positions
     // outside the markup, so no text from a copied page can act as a marker.
     internal static (string Html, string Rtf) RenderDocument(IReadOnlyList<StyledText?> blocks,
-        List<int> htmlImages, List<int> rtfImages)
+        List<int> htmlImages, List<int> rtfImages, bool separate = true)
     {
         var runs = new List<(string, LetterStyle)>();
         foreach (var block in blocks)
         {
-            if (runs.Count > 0) runs.Add(("\r\n", default));
+            if (separate && runs.Count > 0) runs.Add(("\r\n", default));
             if (block == null) runs.Add(("", default));
             else runs.AddRange(block.Pieces);
             if (runs.Count > MaxPieces) throw new InvalidDataException(Words.StyleCount);

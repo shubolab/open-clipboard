@@ -14,12 +14,14 @@ namespace OpenClipboard.Core;
 // thread and outside the system clipboard lock. Never follow a URI.
 internal sealed class EmbeddedPictures
 {
-    private readonly List<(RasterKind Kind, byte[] Bytes, string Alt)> images = [];
+    private readonly List<(RasterKind Kind, byte[] Bytes, string Alt, int Offset)> images = [];
+    internal int Offset(int index) => images[index].Offset;
+    internal string Alt(int index) => images[index].Alt;
     internal int Count => images.Count;
     internal IEnumerable<string> FormatNames => images.Select(p => p.Kind).Distinct()
         .SelectMany(k => k == RasterKind.Png ? new[] { "PNG", "image/png" } : new[] { "JPEG", "image/jpeg", "image/jpg", "JFIF" });
 
-    internal void Image(IEnumerable<(string Key, string Value)> attributes)
+    internal void Image(IEnumerable<(string Key, string Value)> attributes, int offset)
     {
         string? source = null, alt = null;
         foreach (var (key, value) in attributes)
@@ -41,7 +43,7 @@ internal sealed class EmbeddedPictures
             "data:image/jpeg;base64" or "data:image/jpg;base64" => RasterKind.Jpeg,
             _ => throw ImageGroup.Invalid()
         };
-        Add(kind, Convert.FromBase64String(source.Substring(comma + 1)), alt ?? "");
+        Add(kind, Convert.FromBase64String(source.Substring(comma + 1)), alt ?? "", offset);
     }
 
     // Chromium supplies the selected images' alt values as CF_UNICODETEXT.
@@ -50,7 +52,7 @@ internal sealed class EmbeddedPictures
     internal bool MatchesLabels(string text)
     {
         int current = 0;
-        foreach (var (_, _, alt) in images)
+        foreach (var (_, _, alt, _) in images)
         {
             while (current < text.Length && char.IsWhiteSpace(text[current])) ++current;
             if (alt.Length > text.Length - current || string.CompareOrdinal(text, current, alt, 0, alt.Length) != 0)
@@ -69,10 +71,18 @@ internal sealed class EmbeddedPictures
         return false;
     }
 
+    internal static bool HasPict(byte[] rtf)
+    {
+        for (int i = 0; i + 5 < rtf.Length; ++i)
+            if (rtf[i] == '{' && rtf[i + 1] == '\\' && rtf[i + 2] == 'p' && rtf[i + 3] == 'i' &&
+                rtf[i + 4] == 'c' && rtf[i + 5] == 't') return true;
+        return false;
+    }
+
     // Parse the narrow, hex-encoded PNG/JPEG pict subset. A pict is its
     // own destination. Return with the closing brace still on the input,
     // so the ordinary RTF reader restores the surrounding text state.
-    internal void Pict(byte[] data, ref int index, int end)
+    internal void Pict(byte[] data, ref int index, int end, int offset)
     {
         int i = index, fields = 0;
         RasterKind kind = RasterKind.Unknown;
@@ -116,13 +126,13 @@ internal sealed class EmbeddedPictures
             else { buffer.WriteByte((byte)((high << 4) | value)); high = -1; }
         }
         if (i == end || high != -1) throw ImageGroup.Invalid();
-        Add(kind, buffer.ToArray());
+        Add(kind, buffer.ToArray(), "", offset);
         index = i;
 
         static bool Space(byte b) => b is 9 or 10 or 13 or 32;
     }
 
-    private void Add(RasterKind kind, byte[] bytes, string alt = "")
+    private void Add(RasterKind kind, byte[] bytes, string alt, int offset)
     {
         if (Count == ImageGroup.Limit) throw ImageGroup.TooLarge();
         if (Raster.Identify(bytes) != kind || (kind == RasterKind.Png
@@ -130,7 +140,7 @@ internal sealed class EmbeddedPictures
                     BitConverter.ToUInt32(bytes, bytes.Length - 4) != 0x826042AE
                 : bytes[bytes.Length - 2] != 0xFF || bytes[bytes.Length - 1] != 0xD9))
             throw ImageGroup.Invalid();
-        images.Add((kind, bytes, alt));
+        images.Add((kind, bytes, alt, offset));
     }
 
     internal Entry? ToEntry(string source, Action<long>? budget = null, CancellationToken token = default)
@@ -138,7 +148,7 @@ internal sealed class EmbeddedPictures
         try
         {
             long total = 0;
-            foreach (var (_, bytes, _) in images)
+            foreach (var (_, bytes, _, _) in images)
             {
                 token.ThrowIfCancellationRequested();
                 var (width, height) = Pictures.Dimensions(bytes);
@@ -148,7 +158,7 @@ internal sealed class EmbeddedPictures
             }
             IEnumerable<byte[]> Frames()
             {
-                foreach (var (kind, bytes, _) in images)
+                foreach (var (kind, bytes, _, _) in images)
                 {
                     token.ThrowIfCancellationRequested();
                     yield return Raster.ToPng(bytes, kind);

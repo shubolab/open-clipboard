@@ -110,7 +110,7 @@ internal sealed partial class StyledText
             if (hidden && bookmarks != null) throw new InvalidDataException();
             if (!hidden)
             {
-                if (name == "img") pictures?.Image(ReadAttributes(tag, pos));
+                if (name == "img") pictures?.Image(ReadAttributes(tag, pos), output.Length);
                 layout?.Tag(name, closing, style);
                 if (layout == null && name == "br") output.Add("\r\n", style);
             }

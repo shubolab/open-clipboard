@@ -74,16 +74,54 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
                 throw new InvalidDataException(Words.StyleCount);
         }
 
+        return Render(text.ToString(), blocks, pictures, true, token);
+    }
+
+    internal static PictureDocument FromInline(InlineDocument value, CancellationToken token)
+    {
+        var blocks = new List<StyledText?>();
+        var pictures = new List<Figure>();
+        var plain = new StringBuilder();
+        int next = 0;
+        long total = 0, pixels = 0;
+        void TextUntil(int end)
+        {
+            if (end <= next) return;
+            var slice = value.Value.Slice(next, end - next);
+            blocks.Add(slice);
+            plain.Append(slice.Text);
+        }
+        foreach (var image in value.Images)
+        {
+            token.ThrowIfCancellationRequested();
+            if (pictures.Count >= MaxImages || (total += image.Png.Length) > MaxBytes ||
+                (pixels += (long)image.Width * image.Height) > MaxPixels)
+                throw new InvalidOperationException(Words.EmbeddedImageLimit);
+            TextUntil(image.Start);
+            string label = string.Format(System.Globalization.CultureInfo.InvariantCulture, Words.ImageMarker, image.Width, image.Height);
+            pictures.Add(new Figure(image.Width, image.Height, label, image.Png));
+            blocks.Add(null);
+            plain.Append(label);
+            next = image.Start + image.Length;
+        }
+        TextUntil(value.Value.Text.Length);
+        if (plain.Length > Clip.MaxText) throw new InvalidOperationException(Words.EmbeddedTextLimit);
+        return Render(plain.ToString(), blocks, pictures, false, token);
+    }
+
+    private static PictureDocument Render(string text, List<StyledText?> blocks, List<Figure> pictures, bool separate,
+        CancellationToken token)
+    {
         var htmlPositions = new List<int>();
         var rtfPositions = new List<int>();
-        var (html, rtf) = StyledText.RenderDocument(blocks, htmlPositions, rtfPositions);
+        var (html, rtf) = StyledText.RenderDocument(blocks, htmlPositions, rtfPositions, separate);
         token.ThrowIfCancellationRequested();
         byte[] body = TextFormats.WriteHtml(Encoding.UTF8.GetByteCount(html) + pictures.Sum(p => p.HtmlLength),
             (bytes, start) => Fill(html, htmlPositions, pictures, bytes, start, true, token), 36 * 1024 * 1024)
             ?? throw new InvalidDataException(Words.DocumentLimit);
         var rich = new byte[rtf.Length + pictures.Sum(p => p.RtfLength)];
         Fill(rtf, rtfPositions, pictures, rich, 0, false, token);
-        return new PictureDocument(text.ToString(), body, rich);
+        return new PictureDocument(text, body, rich);
     }
 
     private static void Fill(string source, List<int> positions, List<Figure> images, byte[] buffer,
