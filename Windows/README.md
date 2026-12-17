@@ -4,7 +4,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.79.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.79.0-preview/Open-Clipboard-0.79.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.79.0-preview/Open-Clipboard-0.79.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.79.0-preview)
+[下载 0.80.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.80.0-preview/Open-Clipboard-0.80.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.80.0-preview/Open-Clipboard-0.80.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.80.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -153,7 +153,8 @@ $check.ExitCode
 - 系统通知注册失败时自动回退到 0.5 秒检查，也可以手动选择其他间隔。短时间连续复制时，定时检查只能读到检查时仍在剪贴板上的内容。暂停会停掉定时器，恢复后从下一次复制开始记录。
 - 「收录成功后播放提示音」默认关闭。选择 8 种短音中的一种或点击「试听」可单独听一次，不改变开关。自动或手动收录成功才触发提示，多个文件同时复制只响一次。声音在本机生成，连续复制时不叠播。
 - 自动粘贴遇到问题时，先在目标输入框重试，再打开「关于 → 本机诊断报告」。查看快捷键是否注册、监视是否暂停、当前检查方式、最近一次外部回贴是否发出了按键。「按键已发送」仍需在目标窗口核对结果。「检查完成」也可能包含被隐私规则跳过的内容。
-- 报告仅在本机生成，**F5** 更新快照，**Ctrl + S** 把预览中的同一份内容保存为 UTF-8 文本。报告含版本、内存占用、状态和时间，不含剪贴内容、应用列表、路径或具体快捷键。最近 100 次状态变化仅保留在内存。确认[清除变化](Docs/diagnostics-compact.png)只移除快照中的变化，历史记录不受影响。
+- 报告仅在本机生成，**F5** 更新快照，**Ctrl + S** 把预览中的同一份内容保存为 UTF-8 文本。报告含版本、进程内存占用、系统内存状态、其他状态和时间，不含剪贴内容、应用列表、路径或具体快捷键。最近 100 次状态变化仅保留在内存。确认[清除变化](Docs/diagnostics-compact.png)只移除快照中的变化，历史记录不受影响。
+- 在[通用 → 系统内存不足时提醒我](Docs/memory.png)开启可选提醒，默认关闭。Windows 发出[低内存通知](Docs/memory-low.png)时，应用会释放闲置的卡片和数据库缓存，暂停新缩略图和富文本摘要的后台生成。已经显示的图片、选区、未保存的草稿和历史不受影响。可用内存充足后，只恢复当前需要的卡片。提醒开关只影响提示，系统通知不依赖定时轮询。
 - 导出后默认聚焦「完成」。点[共享报告](Docs/diagnostics-export.png)时会核对本机文件，变更、移动或无法检查时需要重新导出。共享只附上核对过的快照，使用固定的文件名。
 
 ## [快捷键与快贴](Docs/shortcuts.png)
@@ -210,7 +211,8 @@ $check.ExitCode
 - 预览只读取所选的本机固定磁盘文件，默认不随历史保存文件内容。网络和设备路径、链接、云端占位文件及部分特殊路径不支持。位图支持 PNG、JPEG、BMP、TIFF、ICO 和 GIF 首帧，最多 12 MiB、2,400 万像素。JPEG 和 TIFF 按相机方向转正。多尺寸 ICO 按像素和色深选择图层。文本只读前 64 KiB，支持 UTF-8 或带字节序标记的 UTF-16，HTML 和代码只显示源码。PDF 最多 16 MiB，按需渲染当前页，不保存文件副本。
 - 支持[简单静态 SVG](Docs/svg-snapshot.png)，限 UTF-8、512 KiB、1,600 万像素，宽高各不超过 16,384。支持基本形状、路径、透明度、变换、渐变、局部裁剪和基础文字。只使用本机字体，字距与排版可能不同。脚本、动画、外链图片、样式表、滤镜等不受支持。预览在独立进程内绘制，最长边 1,600 像素。
 - **为本机图片保留快照** 默认关闭。开启后，复制资源管理器里的普通本机 PNG、JPEG、BMP、GIF、TIFF、ICO 或静态 SVG 文件时，路径通过排除规则后才会加密保存原图数据，包含文件自身的元数据。需同时启用图片和文件记录。可按格式排除某类快照，例如选择 PasteNow 条件「剪贴板类型 → SVG」后，复制 .svg 文件时会跳过快照，保留通过筛选的路径。拖入、测试规则和导入不会读取路径指向的文件。
-- [文件列表](Docs/file-thumbnails.png)和[网格](Docs/file-thumbnails-grid.png)可直接看到已保存的图片快照。搜索命中同组内的另一份文件时，缩略图跟随命中的文件。没有快照时保留文件图标。缩略图不读取原路径，最多缓存 32 张，隐藏或最小化历史面板后释放。
+- [文件列表](Docs/file-thumbnails.png)和[网格](Docs/file-thumbnails-grid.png)可直接看到已保存的图片快照。搜索命中同组内的另一份文件时，缩略图跟随命中的文件。没有快照时保留文件图标。缩略图不读取原路径，与图片记录共用一个后台解码队列，按最近使用顺序最多缓存 32 张，解码像素预算 8 MiB，隐藏或最小化历史面板后释放。
+- 历史卡片最多缓存 48 条富文本格式。Windows 的 HTML 和 RTF 合存在一个加密附件中，超过 96 KiB 或正文超过 65,536 个 UTF-16 单元时，卡片使用普通文字摘要。打开详情、编辑和粘贴仍按原记录处理。
 - 位图每张最多 4 MiB，SVG 每张最多 512 KiB，每次复制共用 8 MiB，受单条上限约束。超限、不可读、格式不符或本轮读取超时的图片仅保留路径。快照空间独立限 64 MiB，用满后不再新增快照。关闭开关不会移除已有快照。相同路径再次复制时，如无新快照，保留原有快照。删除对应记录会一并清理。
 - 有快照的文件可按 **F6** 直接查看保存的图片，再按一次或点「另存快照」以原格式保存，GIF 保留原始动画数据，TIFF 和 ICO 保留全部页面或尺寸。**F4** 优先读取原文件。原图移走后可用 **F5** 刷新查看[对应快照](Docs/file-snapshot.png)，恢复原路径后再刷新即可切回原图。同一张多页 TIFF 在原图和快照间切换或刷新时保留当前页。快照只在需要时逐张读取，普通粘贴、拖出仍使用原路径。
 - 在「设置 → 记录与隐私 → 内容处理」切换 [HEX 颜色识别](Docs/hex-settings.png)。默认识别带 # 的3、4、6、8 位色值。选「带 # 或六位色值」还能识别单独一行的六位十六进制代码（例如 `06cEBa`），六位纯数字也会显示色块。选「关闭」可恢复文本显示。已有历史、智能分组和独立预览同步更新。直接复制和粘贴保留[原始大小写和空格](Docs/color-bare.png)。
@@ -433,6 +435,7 @@ $check.ExitCode
 
 - `-Test` 在临时目录验证加密持久化、去重、保留上限、窗口交互和搜索。Win32 剪贴板和 WPF 窗口交互分别在独立进程、窗口站和桌面运行，避免测试键位受到桌面上实际按键的影响。可以单独用 `--clipboard` 或 `--panel` 运行这两组测试。无法创建隔离环境时测试会失败，不会改写交互桌面的剪贴板。 使用 `--panel --rich` 单独测试富文本预览的配色、查找、滚动、切换和跨窗口选区。 使用 `--panel --cards` 单独测试来源图标、缓存、三种布局的拖动预览和取消后选区。
 - `--panel --tray` 验证托盘显隐、暂停状态、热键冲突回退、浮窗标题栏和固定后切换窗口。可加 `--english` 或 `--screenshots`。
+- `--panel --memory` 验证实际 Windows 通知注册，再用可控信号检查低内存、恢复、提醒、草稿与缓存上限。可加 `--english` 或 `--screenshots`。`--panel --thumbnails` 检查图片和文件快照的队列、回收和滚动。
 - `--recovery` 检查异常记录、历史库与日志保留、损坏判定和指向切换。用 `--panel --recovery` 检查恢复界面，追加 `--english` 可检查英文。手动运行 `Windows\Tests\bin\Release\net48\OpenClipboard.Tests.exe --review-recovery` 会在当前桌面打开一个临时库的恢复窗口，退出或确认后自动检查旧文件并清理测试目录。
 - `--restart` 在独立的测试进程注册并读回 Windows 恢复设置，检查正常退出、异常中断和标记冲突。`--panel --restart` 检查设置、失败回退、建议、重试和暂停状态，不会更改已安装应用的恢复偏好。
 - `--panel --captions` 在三种布局和深浅主题间切换，测量实际字号、行宽、命中位置、长文本首尾摘要、组合字符和命中配色。

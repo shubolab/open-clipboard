@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · Windows preview for x64
 
-[Download the 0.79.0 installer](https://github.com/shubolab/open-clipboard/releases/download/windows-0.79.0-preview/Open-Clipboard-0.79.0-Windows-x64.msi) · [ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.79.0-preview/Open-Clipboard-0.79.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.79.0-preview)
+[Download the 0.80.0 installer](https://github.com/shubolab/open-clipboard/releases/download/windows-0.80.0-preview/Open-Clipboard-0.80.0-Windows-x64.msi) · [ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.80.0-preview/Open-Clipboard-0.80.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.80.0-preview)
 
 <p align="center">
   <img src="Docs/history-en.png" width="330" alt="Searchable clipboard history with a pinned note, links, an image and a color">
@@ -82,6 +82,12 @@ Each group holds up to 64 PNGs, 12 MiB and 96 million pixels in total, subject t
 Open a [transparent color](Docs/color-alpha.png) with Space. The checkerboard shows opacity and the small dot shows the fully opaque hue. Click HEX or RGBA to copy a converted value. Marked 4- and 8-digit codes use [CSS order](https://www.w3.org/TR/css-color/#hex-notation) with alpha last. Normal paste preserves the original text.
 
 When a clip only provides a supported [native color](Docs/inspector-color.png), history stores a normalized HEX string. Apple RGB and grayscale components are treated as approximate sRGB values without loading profiles. PasteNow import counts these as text conversions. Copying or dragging a single marked plain color also offers `application/x-color` to compatible apps. Use plain text mode to send only text.
+
+## Memory and previews
+
+[Low memory reminders](Docs/memory.png) in **Settings → General** are optional and off by default. Open Clipboard automatically releases idle caches and pauses new thumbnails and styled excerpts when Windows reports low memory. Current previews and drafts stay open. When memory is plentiful again, visible cards resume without resetting your search. The local diagnostic report lists memory state changes.
+
+Images and saved file covers share one background decoder and a cache of up to 32 images and 8 MiB of decoded pixels. At most 48 formatted captions are cached. Cards use a plain excerpt for combined formatting over 96 KiB or text over 65,536 UTF-16 units. The original clip is still available for previews, editing and pasting.
 
 ## Privacy and migration
 
