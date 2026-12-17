@@ -63,6 +63,31 @@ internal static partial class Program
         RenderExample(panel, "mac-repeat" + suffix, screenshots);
         sheet.RequestCancel();
         WaitFor(() => run.IsCompleted, "close second import");
+        panel.Height = 590;
+        panel.EditGroup(store.Groups.Single(g => g.Key == "Image"), true);
+        var active = (GroupEditor)panel.Page.Content;
+        var first = (RuleEditor)active.Rules.Children[0];
+        WaitFor(() => first.Choice.IsVisible && active.Status.Text != Words.Filtering, "show built-in rule");
+        Check(!active.Dirty && first.ValueName.Text == Words.Image && first.TypeId.Text == "public.image" &&
+            first.Explanation.Text == Words.TypeImageHelp && first.TypeId.ActualWidth > 58 &&
+            first.ValueName.ActualWidth > 56, "localized title, identifier and description fit narrow editor");
+        RenderExample(panel, "default-view" + suffix, screenshots);
+        void Select(string item)
+        {
+            first.SuggestionMenu().Items.OfType<MenuItem>().Single(i => (string)i.Header == item)
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Pump();
+        }
+        Select(Words.TypeByHand);
+        Check(!active.Dirty && first.Input.IsVisible && first.Input.SelectedText == "public.image", "enter raw type without changing rule");
+        first.Input.Text = "public.sample-custom";
+        Check(active.Dirty && first.Rule.Value == first.Input.Text && active.Commit.IsEnabled, "custom type remains editable");
+        Select(Words.Text);
+        Check(first.Choice.IsVisible && !first.Input.IsVisible && first.ValueName.Text == Words.Text &&
+            first.Rule.Value == "public.text" && first.Explanation.Text == Words.TypeTextHelp, "friendly choice after custom type");
+        Select(Words.Image);
+        Check(!active.Dirty && first.TypeId.Text == "public.image", "restoring preset returns to clean state");
+        panel.ShowHistory();
         Theme.Apply("Light");
         panel.Width = 436;
         panel.Height = 754;

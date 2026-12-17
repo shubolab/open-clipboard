@@ -145,6 +145,22 @@ public static partial class Words
     public static string TooManyApps => IsChinese ? "超出上限，请减少选择" : "Select fewer apps";
     public static string TravelNotes => IsChinese ? "旅行手记" : "Travel notes";
     public static string TypeExample => IsChinese ? "例如 public.image" : "e.g. public.image";
+    public static string TypeByHand => IsChinese ? "手动输入标识…" : "Enter a type ID…";
+    public static string TypeTextHelp => IsChinese
+        ? "包括纯文本、富文本和含文字标题的链接。一条记录可同时出现在多个分组。"
+        : "Includes plain text, rich text and links with text titles. A clip can appear in several groups.";
+    public static string TypeImageHelp => IsChinese
+        ? "包括图片、图片组和首个文件带图片快照的记录。只检查已保存的格式。"
+        : "Includes images, image sets and files with a snapshot of the first image. Only saved formats are checked.";
+    public static string TypeLinkHelp => IsChinese
+        ? "匹配带网址格式的记录。带文字标题的链接也可能出现在「文本」里。"
+        : "Finds clips with a URL format. A titled link can also appear in Text.";
+    public static string TypeFileHelp => IsChinese
+        ? "包括文件和从其他平台迁入的文件引用。筛选时不会打开文件。"
+        : "Includes files and imported file references. Filtering never opens the files.";
+    public static string SinceMidnight => IsChinese
+        ? "从本机今天零点开始，跨天后自动更新。"
+        : "Starts at local midnight and updates when the day changes.";
     public static string TypeSize => IsChinese
         ? "类型标识不能有空白，最多 512 字节。"
         : "Type identifiers allow up to 512 bytes and cannot contain spaces.";

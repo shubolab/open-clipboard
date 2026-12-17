@@ -130,7 +130,11 @@ public partial class GroupEditor : UserControl
 
     private void EditorKey(object sender, KeyEventArgs e)
     {
-        if (Sources.Content != null || e.Key != Key.Enter || Keyboard.FocusedElement is Button) return;
+        if (Sources.Content != null) return;
+        bool command = Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.Enter or Key.S;
+        // Enter on a picker button belongs to the picker. A text box can
+        // regain focus while the preceding menu is still handing it back.
+        if (!command && (Keyboard.Modifiers != ModifierKeys.None || e.Key != Key.Enter || e.OriginalSource is Button)) return;
         e.Handled = true;
         if (!e.IsRepeat) Submit();
     }

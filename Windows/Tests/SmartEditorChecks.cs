@@ -49,12 +49,14 @@ internal static partial class Program
         Row(0).Input.Text = "invalid type";
         Check(!editor.Commit.IsEnabled && editor.Status.Text.Contains("空白"), "no partial save on invalid UTI");
         Select(Row(0).SuggestionMenu(), "文件");
-        Check(Row(0).Input.Text == "public.file-url" && editor.Commit.IsEnabled, "type menu inserts actual identifier");
+        Check(Row(0).Rule.Value == "public.file-url" && Row(0).Choice.IsVisible && Row(0).ValueName.Text == Words.File &&
+            Row(0).TypeId.Text == "public.file-url" && editor.Commit.IsEnabled, "show type name and exact identifier");
         WaitFor(() => editor.Status.Text.Contains("匹配 2 条"), "portable primary matches both file batches");
         editor.Add(new SmartRule(RuleField.FileSuffix, "*.PDF"));
         Check(!Row(1).Suggestions.IsVisible && Row(1).Rule.Value == "pdf", "only one suffix input and normalized value");
         WaitFor(() => editor.Status.Text.Contains("匹配 1 条"), "file extension uses the first item");
         RenderExample(panel, "smart-types", screenshots);
+        editor.GroupName.Focus();
         KeyDown(editor.GroupName, Key.Enter);
         WaitFor(() => panel.Page.Content == null && panel.List.Items.Count == 1, "commit typed filters from the keyboard");
         var initial = history.Groups.Single(g => g.Name == "设计文档");

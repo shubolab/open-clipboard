@@ -60,6 +60,8 @@
                 Click="ValueClicked" HorizontalContentAlignment="Stretch" Height="36">
           <DockPanel>
             <ui:Symbol Kind="Down" Width="15" Height="15" DockPanel.Dock="Right"/>
+            <TextBlock x:Name="TypeId" DockPanel.Dock="Right" Margin="10,0,8,0" MaxWidth="135" FontSize="12"
+                       Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
             <TextBlock x:Name="ValueName" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
           </DockPanel>
         </Button>

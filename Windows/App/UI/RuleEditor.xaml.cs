@@ -47,23 +47,30 @@ public partial class RuleEditor : UserControl
         menu.IsOpen = true;
     }
 
-    internal void Set(SmartRule rule)
+    internal void Set(SmartRule rule, bool manual = false)
     {
         field = rule.Field;
         FieldName.Text = Fields[(int)field];
-        bool dropdown = field == RuleField.Kind || field is RuleField.Date or RuleField.PortableDate && SmartRule.Dates.Contains(rule.Value);
+        string? typeName = field == RuleField.UniformType && !manual
+            ? Types.FirstOrDefault(pair => pair.Value == rule.Value).Name : null;
+        bool dropdown = typeName != null || field == RuleField.Kind ||
+            field is RuleField.Date or RuleField.PortableDate && SmartRule.Dates.Contains(rule.Value);
         Choice.Visibility = dropdown && field != RuleField.Kind ? Visibility.Visible : Visibility.Collapsed;
         Kinds.Visibility = field == RuleField.Kind ? Visibility.Visible : Visibility.Collapsed;
         Input.Visibility = dropdown ? Visibility.Collapsed : Visibility.Visible;
         Sources.Visibility = field == RuleField.Source ? Visibility.Visible : Visibility.Collapsed;
-        Suggestions.Visibility = field is RuleField.UniformType or RuleField.PastDays ? Visibility.Visible : Visibility.Collapsed;
+        Suggestions.Visibility = !dropdown && field is RuleField.UniformType or RuleField.PastDays ? Visibility.Visible : Visibility.Collapsed;
         Suggestions.Content = field == RuleField.UniformType ? Words.CommonTypes : Words.CommonDays;
         Input.MaxLength = SmartRule.ValueLimit(field);
         AutomationProperties.SetName(Input, Fields[(int)field] + Words.ConditionSuffix);
         AutomationProperties.SetName(Field, Fields[(int)field] + Words.ChangeConditionSuffix);
         selectedValue = dropdown ? rule.Value : "";
-        ValueName.Text = string.Join(" / ", selectedValue.Split(',').Select(Words.RuleValue));
-        ValueName.ToolTip = ValueName.Text;
+        ValueName.Text = typeName ?? string.Join(" / ", selectedValue.Split(',').Select(Words.RuleValue));
+        TypeId.Visibility = typeName == null ? Visibility.Collapsed : Visibility.Visible;
+        TypeId.Text = typeName == null ? "" : selectedValue;
+        string description = typeName == null ? ValueName.Text : typeName + " · " + selectedValue;
+        Choice.ToolTip = description;
+        AutomationProperties.SetName(Choice, description);
         Kinds.Children.Clear();
         if (field == RuleField.Kind)
         {
@@ -97,16 +104,23 @@ public partial class RuleEditor : UserControl
         {
             RuleField.Body => Words.BodyHelp,
             RuleField.FileSuffix => Words.SuffixHelp,
-            RuleField.UniformType => Words.UniformHelp,
+            RuleField.UniformType => TypeId.Text switch
+            {
+                "public.text" => Words.TypeTextHelp,
+                "public.image" => Words.TypeImageHelp,
+                "public.url" => Words.TypeLinkHelp,
+                "public.file-url" => Words.TypeFileHelp,
+                _ => Words.UniformHelp
+            },
             RuleField.PastDays => Words.DaysHelp,
             RuleField.HistorySearch => Words.HistorySearchHelp,
-            RuleField.PortableDate => Words.DateHelp,
+            RuleField.PortableDate => rule.Value == "今天" ? Words.SinceMidnight : Words.DateHelp,
             RuleField.Extension => Words.ExtensionHelp,
             _ => ""
         };
         Explanation.Visibility = Explanation.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetHelpText(Input, Explanation.Text.Length > 0 ? Explanation.Text : Hint.Text);
-        Input.Text = dropdown ? "" : rule.Value;
+        Input.Text = dropdown && typeName == null ? "" : rule.Value;
         UpdateHint();
         Changed?.Invoke();
     }
@@ -141,7 +155,8 @@ public partial class RuleEditor : UserControl
 
     internal ContextMenu SuggestionMenu()
     {
-        var menu = new ContextMenu { PlacementTarget = Suggestions, Placement = PlacementMode.Bottom };
+        bool recognized = Choice.Visibility == Visibility.Visible && field == RuleField.UniformType;
+        var menu = new ContextMenu { PlacementTarget = recognized ? Choice : Suggestions, Placement = PlacementMode.Bottom };
         var current = field;
         var rows = current == RuleField.UniformType ? Types :
             new[] { "1", "3", "7", "14", "30", "60", "90", "180", "365" }.Select(n => (Name: n == "1" ? Words.OneDay : n + Words.DaySuffix, Value: n)).ToArray();
@@ -152,11 +167,30 @@ public partial class RuleEditor : UserControl
             entry.Click += (_, _) =>
             {
                 if (current != field) return;
+                if (field == RuleField.UniformType)
+                {
+                    Set(new SmartRule(field, value));
+                    Choice.Focus();
+                    return;
+                }
                 Input.Text = value;
                 Input.Focus();
                 Input.SelectAll();
             };
             menu.Items.Add(entry);
+        }
+        if (recognized)
+        {
+            var manual = new MenuItem { Header = Words.TypeByHand };
+            manual.Click += (_, _) =>
+            {
+                if (current != field) return;
+                Set(Rule, true);
+                Input.Focus();
+                Input.SelectAll();
+            };
+            menu.Items.Add(new Separator());
+            menu.Items.Add(manual);
         }
         return menu;
     }
@@ -174,12 +208,15 @@ public partial class RuleEditor : UserControl
         Changed?.Invoke();
     }
 
-    private void ValueClicked(object sender, RoutedEventArgs e) =>
+    private void ValueClicked(object sender, RoutedEventArgs e)
+    {
+        if (field == RuleField.UniformType) { SuggestionMenu().IsOpen = true; return; }
         Pick(Choice, [.. SmartRule.Dates, Words.SpecificDate], value =>
         {
             Set(new SmartRule(field, value == Words.SpecificDate ? DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : value));
             if (Input.IsVisible) { Input.Focus(); Input.SelectAll(); }
         }, Words.RuleValue);
+    }
 
     private void UpdateHint() => Hint.Visibility = Input.Visibility == Visibility.Visible && Input.Text.Length == 0
         ? Visibility.Visible : Visibility.Collapsed;

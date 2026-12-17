@@ -43,7 +43,8 @@
       <TextBlock Grid.Row="2" Style="{StaticResource Small}" Text="{x:Static res:Words.SmartGroupHelp}" Margin="1,10,1,2" LineHeight="18" TextWrapping="Wrap"/>
     </Grid>
     <DockPanel Grid.Row="2" Margin="0,15,0,0">
-      <Button x:Name="Commit" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="{x:Static res:Words.SaveGroup}" Click="SaveClicked" MinWidth="95"/>
+      <Button x:Name="Commit" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="{x:Static res:Words.SaveGroup}" Click="SaveClicked" MinWidth="95"
+              ToolTip="Ctrl+S  /  Ctrl+Enter" AutomationProperties.AcceleratorKey="Ctrl+S"/>
       <TextBlock x:Name="Status" Style="{StaticResource Small}" Margin="0,0,10,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
     <ContentControl x:Name="Sources" Grid.RowSpan="3" Background="{DynamicResource Surface}" Visibility="Collapsed"
