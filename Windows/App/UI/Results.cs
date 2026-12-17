@@ -329,6 +329,11 @@ public sealed partial class CaptionBlock : TextBlock
     private bool Adaptive(Row row) => HistoryCard && row.Clip.Kind == Kind.Files ||
         (HistoryCard || FitSearch) && row.Terms.Length > 0;
 
+    internal void ResumeStyles()
+    {
+        if (styles == null && IsVisible && DataContext is Row row) LoadStyles(row);
+    }
+
     private async void LoadStyles(Row? row)
     {
         if (row == null || !row.Clip.HasFormatting || row.Clip.Kind != Kind.Text ||
@@ -339,11 +344,11 @@ public sealed partial class CaptionBlock : TextBlock
         if (panel == null) return;
         // Let layout recycle cells first. Never queue work for off-screen rows.
         await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
-        if (!IsVisible || DataContext != row) return;
+        if (!IsVisible || DataContext != row || panel.ConservingMemory == true) return;
         try
         {
             var value = await panel.ReadStyles(row.Clip);
-            if (DataContext != row || !IsVisible || !value.Styled) return;
+            if (DataContext != row || !IsVisible || !value.Styled || panel.ConservingMemory == true) return;
             var preview = new StyledText.Builder();
             if (row.Clip.Title != "") preview.Add(row.Clip.Title + "  ·  ");
             int end = 0;

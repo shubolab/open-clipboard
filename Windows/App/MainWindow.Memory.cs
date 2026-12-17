@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media;
 using OpenClipboard.Platform;
 using OpenClipboard.UI;
 
@@ -23,11 +24,20 @@ public partial class MainWindow
         if (exiting) return;
         diagnostics.Memory(state);
         if (state == ConservingMemory) return;
+        bool recovering = ConservingMemory == true;
         bool reduced = state == true;
         ConservingMemory = state;
         if (Page.Content is SettingsPage settings) settings.ShowMemory();
         CardThumbnails.Conserve(reduced);
-        if (!reduced) return;
+        if (!reduced)
+        {
+            if (recovering)
+            {
+                if (List.IsVisible) ResumeCaptions(List);
+                if (QuickList.IsVisible) ResumeCaptions(QuickList);
+            }
+            return;
+        }
 
         styles = new();
         _ = ReleasePages();
@@ -36,6 +46,15 @@ public partial class MainWindow
             TransferHost.Content == null && Toast.Visibility != Visibility.Visible &&
             confirmingDelete == null && undo == null)
             Notice(Words.MemoryNotice);
+    }
+
+    // Visit the realized controls only. Re-running the query here would
+    // replace the user's selection and invalidate a pending paste.
+    private static void ResumeCaptions(DependencyObject root)
+    {
+        if (root is CaptionBlock caption) { caption.ResumeStyles(); return; }
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); ++i)
+            ResumeCaptions(VisualTreeHelper.GetChild(root, i));
     }
 
     private async Task ReleasePages()

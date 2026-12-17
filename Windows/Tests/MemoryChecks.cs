@@ -102,8 +102,24 @@ internal static partial class Program
             Check(panel.Toast.Visibility != Visibility.Visible && ReferenceEquals(tile, panel.List.SelectedItem) &&
                 brush!.ImageSource != null && brush == tile.CardImage && panel.CardThumbnails.Cached == 0,
                 "default silent, no loss of on-screen picture or selection");
-            Check(before != panel.ReadStyles(piece) && panel.ReadStyles(piece) != panel.ReadStyles(piece),
-                "drop decoded rich cache and stop retaining new copies");
+            var plain = panel.ReadStyles(piece);
+            Check(plain.IsCompleted && !plain.Result.Styled && plain.Result.Text == piece.Text,
+                "skip decoding attachments under pressure");
+            panel.Search.Text = "湖畔";
+            WaitFor(() => panel.List.Items.Count == 1 && panel.List.IsHitTestVisible &&
+                panel.List.ItemContainerGenerator.ContainerFromIndex(0) is ListBoxItem, "request new caption while low");
+            Pump();
+            var actualRow = (ListBoxItem)panel.List.ItemContainerGenerator.ContainerFromIndex(0);
+            var caption = (CaptionBlock)actualRow.Template.FindName("Caption", actualRow);
+            Check(caption.Inlines.FirstInline.FontStyle != FontStyles.Italic, "plain while conserving");
+            low.Reset();
+            high.Set();
+            WaitFor(() => caption.Inlines.FirstInline.FontStyle == FontStyles.Italic, "reapply styles in place after recovery");
+            Check(panel.Search.Text == "湖畔" && panel.List.ItemContainerGenerator.ContainerFromIndex(0) == actualRow,
+                "no query reset or container replacement");
+            high.Reset();
+            low.Set();
+            WaitFor(() => panel.ConservingMemory == true, "pressure before changing settings");
             panel.Settings();
             Pump();
             var page = (SettingsPage)panel.Page.Content;
@@ -184,5 +200,31 @@ internal static partial class Program
         using var check = new History(path);
         Check(check.Settings.WarnLowMemory && check.Items.Length == 2 && check.Settings.Paused,
             "warning preference and history survive a real reopen");
+        CheckStyleCardLimit(worker);
+    }
+
+    private static void CheckStyleCardLimit(SerialWorker worker)
+    {
+        static Entry Article(string text)
+        {
+            var value = new StyledText.Builder();
+            value.Add(text, new LetterStyle { Bold = true });
+            return value.Build().Encode("writer");
+        }
+        using var store = History.Demo(Enumerable.Range(0, MainWindow.StyleCount + 1).Select(i => Article("湖畔 " + i)));
+        var panel = new MainWindow(store, worker);
+        var clips = store.Items;
+        var reads = clips.Select(panel.ReadStyles).ToArray();
+        WaitFor(() => reads.All(t => t.IsCompleted), "all small style reads complete");
+        Check(reads.All(r => r.Result.Styled) && reads.Last() == panel.ReadStyles(clips.Last()) &&
+            reads.First() != panel.ReadStyles(clips.First()), "evict oldest live key at 48 entries");
+        var large = Article(new string('潮', 35000));
+        Check(large.Attachment!.Length > MainWindow.StyleBytes, "large attachment fixture");
+        var skip = panel.ReadStyles(large.Item);
+        Check(skip.IsCompleted && skip.Result.Text == large.Item.Text && !skip.Result.Styled,
+            "an oversized card never reads a missing attachment");
+        Check(StyledText.Read(large).Styled, "explicit readers can still use the same full document");
+        panel.Disconnect();
+        panel.Close();
     }
 }
