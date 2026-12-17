@@ -120,5 +120,84 @@ internal static partial class Program
         Check(reopened.Settings.HideTrayIcon && reopened.Settings.Anchor == PanelAnchor.Pointer &&
             reopened.Settings.Paused && !reopened.Settings.TrayVisible(HotKeys.Default), "restart restores tray and placement choices");
         Theme.Apply("Light");
+        CheckFloatingButtons(Path.Combine(path, "buttons"), worker, screenshots);
+    }
+
+    private static void CheckFloatingButtons(string path, SerialWorker worker, bool screenshots)
+    {
+        var unknown = new Preferences { PanelButtons = (FloatingButtons)99 };
+        unknown.Validate();
+        Check(unknown.PanelButtons == FloatingButtons.Both, "unknown button layout returns to the default");
+        using (var store = new History(path))
+        {
+            store.Save(new Preferences { WelcomePending = false, Paused = true });
+            store.Add(Text("湖畔春日"));
+            var panel = new MainWindow(store, worker)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = -22000, Top = -22000, ShowActivated = false, ShowInTaskbar = false, Width = 436, Height = 660
+            };
+            void Click(Button button)
+            {
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump();
+            }
+            void CommandFromMenu(string label)
+            {
+                panel.LayoutMenu(true).Items.OfType<MenuItem>().Single(i => (i.Header as TextBlock)?.Text == label)
+                    .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Pump();
+            }
+            SettingsPage OpenChoices()
+            {
+                panel.Settings();
+                var settings = (SettingsPage)panel.Page.Content;
+                settings.SelectSection(SettingsSection.General);
+                Pump();
+                settings.Scroll.ScrollToVerticalOffset(Math.Max(0, settings.WindowChoices.TranslatePoint(
+                    new Point(), settings.Scroll).Y + settings.Scroll.VerticalOffset - 138));
+                Pump();
+                return settings;
+            }
+            panel.Open(floating: true);
+            WaitFor(() => panel.WindowMode.IsVisible && panel.StayButton.IsVisible, "both buttons visible by default");
+            panel.Width = 366;
+            panel.Height = 598;
+            var page = OpenChoices();
+            Click(page.PinOnly);
+            WaitFor(() => store.Settings.PanelButtons == FloatingButtons.Pin && page.WindowChoiceNote.Text == Words.PinButtonHelp,
+                "switch to single pin");
+            RenderExample(panel, "pin-options", screenshots);
+            foreach (Button choice in page.WindowChoices.Children)
+                Check(((FrameworkElement)choice.Content).ActualWidth + 8 <= choice.ActualWidth,
+                    "title bar choice fits at minimum width: " + choice.Name);
+            panel.ShowHistory();
+            Pump();
+            Check(panel.StayButton.IsVisible && !panel.WindowMode.IsVisible, "single pin on panel");
+            Click(panel.StayButton);
+            Check(panel.Topmost && panel.PinIcon.Kind == "PinOn", "button reflects pinned state");
+            CommandFromMenu(Words.Standalone);
+            Check(!panel.Topmost && panel.StayButton.IsVisible && panel.WindowMode.IsVisible &&
+                panel.ModeIcon.Kind == "Collapse", "independent window has both actions");
+            Click(panel.WindowMode);
+            Check(panel.Topmost && !panel.WindowMode.IsVisible, "pin retained when returning to panel");
+            page = OpenChoices();
+            Click(page.WindowOnly);
+            WaitFor(() => store.Settings.PanelButtons == FloatingButtons.Window && page.WindowChoiceNote.Text == Words.WindowButtonHelp,
+                "switch to window only");
+            panel.ShowHistory();
+            Pump();
+            Check(panel.Topmost && panel.StayButton.IsVisible && !panel.WindowMode.IsVisible, "pinned panel offers unpin");
+            Click(panel.StayButton);
+            Check(!panel.Topmost && !panel.StayButton.IsVisible && panel.WindowMode.IsVisible, "single window button");
+            CommandFromMenu(Words.Sticky);
+            Check(panel.Topmost && panel.StayButton.IsVisible && !panel.WindowMode.IsVisible, "pin via Settings menu");
+            Click(panel.StayButton);
+            panel.Hide();
+            panel.Disconnect();
+            panel.Close();
+        }
+        using var reopened = new History(path);
+        Check(reopened.Settings.PanelButtons == FloatingButtons.Window, "persist compact panel preference");
     }
 }

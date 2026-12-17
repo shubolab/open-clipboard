@@ -110,6 +110,9 @@ public partial class SettingsPage : UserControl
     private void FormatClicked(object sender, RoutedEventArgs e) =>
         Change(p => p.FormatKey = (TextModifier)FormatChoices.Children.IndexOf((Button)sender));
 
+    private void WindowChoiceClicked(object sender, RoutedEventArgs e) =>
+        Change(p => p.PanelButtons = (FloatingButtons)WindowChoices.Children.IndexOf((Button)sender));
+
     private void Render()
     {
         FreshStatus.Visibility = prefs.Paused ? Visibility.Visible : Visibility.Collapsed;
@@ -118,6 +121,14 @@ public partial class SettingsPage : UserControl
         AdaptRich.IsChecked = !prefs.OriginalRichColors;
         for (int i = 0; i < FormatChoices.Children.Count; ++i)
             Highlight((Button)FormatChoices.Children[i], (int)prefs.FormatKey == i);
+        for (int i = 0; i < WindowChoices.Children.Count; ++i)
+            Highlight((Button)WindowChoices.Children[i], (int)prefs.PanelButtons == i);
+        WindowChoiceNote.Text = prefs.PanelButtons switch
+        {
+            FloatingButtons.Pin => Words.PinButtonHelp,
+            FloatingButtons.Window => Words.WindowButtonHelp,
+            _ => Words.BothButtonsHelp
+        };
         KeyLabel.Text = panel.ActiveKey == "" ? Words.ChooseHotkey : panel.ActiveKey;
         if (KeyLabel.Text.Length > 20) KeyLabel.Text = KeyLabel.Text.Replace(" + ", "+");
         var digit = HotKeys.ModifierName(HotKeys.Modifier(prefs.Numbers));

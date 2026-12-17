@@ -44,7 +44,7 @@
             <ui:Symbol x:Name="ModeIcon" Kind="Expand"/>
           </Button>
           <Button x:Name="StayButton" Style="{StaticResource Icon}" Click="StayClicked" ToolTip="{x:Static res:Words.PinWindow}">
-            <ui:Symbol Kind="WindowPin"/>
+            <ui:Symbol x:Name="PinIcon" Kind="WindowPin"/>
           </Button>
           <Button x:Name="SettingsButton" Style="{StaticResource Icon}" Click="SettingsClicked" PreviewMouseRightButtonUp="SettingsMenuClicked"
                   ToolTip="{x:Static res:Words.SettingsTip}" AutomationProperties.Name="{x:Static res:Words.Settings}" AutomationProperties.AcceleratorKey="Ctrl+,"

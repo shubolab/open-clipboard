@@ -5,6 +5,7 @@ using System.Runtime.Serialization;
 namespace OpenClipboard.Core;
 
 internal enum ViewMode { Rich, Compact, Grid }
+internal enum FloatingButtons { Both, Window, Pin }
 internal enum UiLanguage { System, Chinese, English }
 internal enum ResumeMode { UnlessCopied, Always, Reset }
 internal enum CaptureTone { Drop, Wood, Bell, Glass, Pluck, Bubble, Soft, Pair }
@@ -60,6 +61,7 @@ internal sealed class Preferences
         }
     }
     [DataMember] public bool FloatInTaskbar { get; set; }
+    [DataMember(EmitDefaultValue = false)] public FloatingButtons PanelButtons { get; set; }
     [DataMember(EmitDefaultValue = false)] public bool RecallStandalone { get; set; }
     // Missing on upgrades, which have always shown all nine defaults.
     [DataMember(EmitDefaultValue = false)] public bool HideExtraGroups { get; set; }
@@ -136,6 +138,7 @@ internal sealed class Preferences
         if (!Enum.IsDefined(typeof(ResumeMode), Resume)) Resume = ResumeMode.UnlessCopied;
         if (!Enum.IsDefined(typeof(PanelAnchor), Anchor)) Anchor = PanelAnchor.Previous;
         if (hideTrayIcon && Anchor == PanelAnchor.Taskbar) Anchor = PanelAnchor.Pointer;
+        if (!Enum.IsDefined(typeof(FloatingButtons), PanelButtons)) PanelButtons = FloatingButtons.Both;
         if (!Enum.IsDefined(typeof(HexRecognition), HexMode)) HexMode = HexRecognition.WithHash;
         if (Theme is not ("Light" or "Dark")) Theme = "System";
         if (!Enum.IsDefined(typeof(UiLanguage), Language)) Language = UiLanguage.System;

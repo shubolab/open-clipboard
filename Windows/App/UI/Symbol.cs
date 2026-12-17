@@ -40,6 +40,7 @@ public sealed class Symbol : Control
         ["Up"] = Icon("M5 15 L12 8 L19 15"),
         ["Pin"] = Icon("M12 3 L21 12 M13.5 4.5 L8.5 10 L4 11 L13 20 L14 15.5 L19.5 10.5 M8.5 15.5 L3 21"),
         ["WindowPin"] = Icon("M6 3 H18 M8 3 L7.5 11 L5 13 V15 H19 V13 L16.5 11 L16 3 M12 15 V21"),
+        ["PinOn"] = Icon("M6 3 H18 M8 3 H16 L16.5 11 L19 13 V15 H5 V13 L7.5 11 Z M12 15 V21"),
         ["Settings"] = Icon("M10 2 H14 L15 4.6 L17 5.7 L19.8 5.3 L21.8 8.7 L20 11 V13 L21.8 15.3 L19.8 18.7 L17 18.3 L15 19.4 L14 22 H10 L9 19.4 L7 18.3 L4.2 18.7 L2.2 15.3 L4 13 V11 L2.2 8.7 L4.2 5.3 L7 5.7 L9 4.6 Z M15.5 12 A3.5 3.5 0 1 0 8.5 12 A3.5 3.5 0 1 0 15.5 12 Z"),
         ["Text"] = Icon("M4 5 V3.8 H20 V5 M12 4 V20 M8 20 H16"),
         ["Link"] = Icon("M9.5 14.5 L14.5 9.5 M11.5 6.5 L14 4 A4.25 4.25 0 0 1 20 10 L16 14 A4.25 4.25 0 0 1 11.5 15 M12.5 17.5 L10 20 A4.25 4.25 0 0 1 4 14 L8 10 A4.25 4.25 0 0 1 12.5 9"),
@@ -102,7 +103,7 @@ public sealed class Symbol : Control
             StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round
         };
         context.PushTransform(new ScaleTransform(ActualWidth / 24, ActualHeight / 24));
-        context.DrawGeometry(null, pen, shape);
+        context.DrawGeometry(Kind == "PinOn" ? Foreground : null, pen, shape);
         context.Pop();
     }
 }

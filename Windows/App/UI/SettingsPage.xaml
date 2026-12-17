@@ -116,6 +116,33 @@
               </DockPanel>
               <TextBlock x:Name="AnchorNote" Style="{StaticResource Small}" Margin="0,0,0,5"/>
               <Border Style="{StaticResource SeparatorLine}"/>
+              <TextBlock Text="{x:Static res:Words.FloatingTitle}" Margin="0,8,0,7"/>
+              <UniformGrid x:Name="WindowChoices" Columns="3" AutomationProperties.Name="{x:Static res:Words.FloatingTitle}">
+                <Button x:Name="BothButtons" Style="{StaticResource Flat}" Click="WindowChoiceClicked" Height="34" Padding="4,0"
+                        AutomationProperties.Name="{x:Static res:Words.BothButtons}" ToolTip="{x:Static res:Words.BothButtonsHelp}">
+                  <StackPanel Orientation="Horizontal">
+                    <ui:Symbol Kind="Expand" Width="14" Height="14"/>
+                    <ui:Symbol Kind="WindowPin" Width="14" Height="14" Margin="1,0,4,0"/>
+                    <TextBlock Text="{x:Static res:Words.BothButtons}"/>
+                  </StackPanel>
+                </Button>
+                <Button x:Name="WindowOnly" Style="{StaticResource Flat}" Click="WindowChoiceClicked" Height="34" Padding="4,0"
+                        AutomationProperties.Name="{x:Static res:Words.WindowButton}" ToolTip="{x:Static res:Words.WindowButtonHelp}">
+                  <StackPanel Orientation="Horizontal">
+                    <ui:Symbol Kind="Expand" Width="15" Height="15" Margin="0,0,5,0"/>
+                    <TextBlock Text="{x:Static res:Words.WindowButton}"/>
+                  </StackPanel>
+                </Button>
+                <Button x:Name="PinOnly" Style="{StaticResource Flat}" Click="WindowChoiceClicked" Height="34" Padding="4,0"
+                        AutomationProperties.Name="{x:Static res:Words.PinButton}" ToolTip="{x:Static res:Words.PinButtonHelp}">
+                  <StackPanel Orientation="Horizontal">
+                    <ui:Symbol Kind="WindowPin" Width="16" Height="16" Margin="0,0,4,0"/>
+                    <TextBlock Text="{x:Static res:Words.PinButton}"/>
+                  </StackPanel>
+                </Button>
+              </UniformGrid>
+              <TextBlock x:Name="WindowChoiceNote" Style="{StaticResource Small}" Margin="0,6,0,6" AutomationProperties.LiveSetting="Polite"/>
+              <Border Style="{StaticResource SeparatorLine}"/>
               <CheckBox x:Name="RecallStandalone" Style="{StaticResource Switch}" Click="SwitchChanged"
                         Content="{x:Static res:Words.PreferStandalone}" AutomationProperties.HelpText="{Binding Text,ElementName=RecallNote}"/>
               <TextBlock x:Name="RecallNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,6"/>

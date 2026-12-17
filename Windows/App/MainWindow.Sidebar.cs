@@ -35,7 +35,7 @@ public partial class MainWindow
         TabRow.Height = new GridLength(sidebar ? 13 : 55);
         SidebarButton.Visibility = home && RoomForSidebar && ActualWidth >= 410 ? Visibility.Visible : Visibility.Collapsed;
         SidebarButton.ToolTip = (sidebar ? Words.Hide : Words.Show) + Words.SidebarShortcut;
-        WindowMode.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
+        FitWindowButtons();
         ModeIcon.Kind = standalone ? "Collapse" : "Expand";
         string modeAction = !standalone ? Words.Standalone : returnTarget != null && preferences.AutoPaste ?
             Words.FloatHint : Words.Float;
@@ -53,6 +53,19 @@ public partial class MainWindow
         }
         if (changed && IsVisible) Dispatcher.BeginInvoke(new Action(RevealGroup));
         if (lostFocus && home && IsVisible && !switchingMode) FocusBrowser();
+    }
+
+    private void FitWindowButtons()
+    {
+        bool home = Page.Content == null;
+        var buttons = standalone ? FloatingButtons.Both : preferences.PanelButtons;
+        // A pinned popup must always offer a direct way back. While pinned,
+        // the one-button window layout temporarily shows the pin instead.
+        bool showWindow = buttons == FloatingButtons.Both || buttons == FloatingButtons.Window && !Topmost;
+        WindowMode.Visibility = home && showWindow ? Visibility.Visible : Visibility.Collapsed;
+        StayButton.Visibility = !home || buttons != FloatingButtons.Window || Topmost
+            ? Visibility.Visible : Visibility.Collapsed;
+        PinIcon.Kind = Topmost ? "PinOn" : "WindowPin";
     }
 
     private void SideScrollChanged(object sender, ScrollChangedEventArgs e)

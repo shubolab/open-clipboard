@@ -540,6 +540,7 @@ public partial class MainWindow : Window
         SetConfirmation();
         FitFooter();
         if (Page.Content is DetailPage detail) SetPreviewDestination(detail);
+        FitWindowButtons();
         if (Topmost) StayButton.SetResourceReference(BackgroundProperty, "AccentSoft"); else StayButton.ClearValue(BackgroundProperty);
         StayButton.SetResourceReference(ForegroundProperty, Topmost ? "Accent" : "Secondary");
         StayButton.ToolTip = standalone ? (Topmost ? Words.UnpinWindow : Words.PinnedWindow) :
