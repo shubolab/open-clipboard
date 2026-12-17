@@ -4,7 +4,7 @@
 
 在 **Windows 10 1809 及以上的 x64 系统**上记录、搜索和复用最近复制的内容。程序使用 C#、WPF、Win32 和 Windows 自带的 SQLite。历史只保存在本机。
 
-[下载 0.70.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.70.0-preview/Open-Clipboard-0.70.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.70.0-preview/Open-Clipboard-0.70.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.70.0-preview)
+[下载 0.71.0 安装包](https://github.com/shubolab/open-clipboard/releases/download/windows-0.71.0-preview/Open-Clipboard-0.71.0-Windows-x64.msi)　·　[免安装 ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.71.0-preview/Open-Clipboard-0.71.0-Windows-x64.zip)　·　[更新说明与 SHA-256](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.71.0-preview)
 
 <p align="center">
   <img src="Docs/history.png" width="340" alt="浅色面板，显示两行文字、链接、风景缩略图和颜色样本">
@@ -237,6 +237,8 @@ $check.ExitCode
 ## 图片记录和粘贴
 
 - 使用图片数据复制或拖入多页 TIFF，可以得到[一条含多张图的记录](Docs/grouped-images.png)。按 **空格** 打开[整组预览](Docs/grouped-preview.png)，用 **← / →**、页码旁的按钮或缩略图切换图片。独立预览保留当前页，在[小窗口](Docs/grouped-small.png)里仍可翻页。
+- 只选中图片时，即使来源没有提供单独的位图，也能从 HTML 里的内嵌 PNG、JPEG 或 RTF 的十六进制图片块提取原图。按选区顺序保存，保留重复图片和透明度。适用于复制、拖入和没有正文的 PasteNow 记录。每份富文本格式最多 2 MiB。不会下载网页图片、读取文件路径或运行嵌入对象。
+- 空白纯文本不会触发备用正文恢复，只能搭配纯图片选区。识别成图片后，图片记录开关和相应的格式排除规则同样生效。有可读文字时，仍优先保留可搜索的文字与格式。
 - 顶部的复制与保存按钮只取当前图片，保留原尺寸。下方的复制按钮和 **Ctrl + C** 复制整组图文，**Ctrl + S** [保存整组 PNG](Docs/grouped-export.png)。**Ctrl + E** 标记预览中的这一张。在列表直接按 **Ctrl + E** 会先[选择图片](Docs/grouped-choice.png)。保存改动时，其余图片和排列顺序不变。
 - 每组 2 至 64 张 PNG，每张最多 2,400 万像素，整组最多 12 MiB、9,600 万像素，受单条上限约束。有页面解码失败时不收录残缺的图片组。文件路径及快照沿用文件预览方式。
 - **多图自动粘贴**。先在目标应用点好插入位置，按 **Ctrl + Alt + V** 呼出历史。选中一条图片组，或用 **Shift + 方向键** 或 **Ctrl + 点击** 选中多张图片，确认底栏显示「逐张粘贴至…」，再按 **Enter**、双击选区或使用右键菜单。按面板显示顺序逐组、逐张发送，每张间隔约一秒，不插入换行。粘贴期间请暂时放开鼠标和键盘。
@@ -331,7 +333,7 @@ $check.ExitCode
 
 **JSON 是明文**，含正文、图片、PDF、文件路径和来源等信息，请仅导入可信文件。排除规则和累计统计不会随历史自动迁移。需要本机无损备份时请使用 .ocwin。
 
-- 支持文本、网址、颜色文本、含正文副本的 HTML / RTF、PNG、JPEG / BMP / GIF 首帧、TIFF 各页与 ICO 最大图层转 PNG、静态 SVG（`public.svg-image`）及原生 PDF（`com.adobe.pdf`）。跨平台文件引用按文本保留，不访问原路径，不迁移文件快照。Windows 标题最多 120 个字符，分组名最多 40 个字符，过长会缩短。 每次最多导入 128 份不同的 SVG，导出时附带 PNG 以便其他应用读取。
+- 支持文本、网址、颜色文本、可提取文字或内嵌图片的 HTML / RTF、PNG、JPEG / BMP / GIF 首帧、TIFF 各页与 ICO 最大图层转 PNG、静态 SVG（`public.svg-image`）及原生 PDF（`com.adobe.pdf`）。跨平台文件引用按文本保留，不访问原路径，不迁移文件快照。Windows 标题最多 120 个字符，分组名最多 40 个字符，过长会缩短。 每次最多导入 128 份不同的 SVG，导出时附带 PNG 以便其他应用读取。
 - 多页 TIFF 可按图片组导入，每次最多 128 份。导出到 PasteNow 时图片组会按顺序拆成单张 PNG，确认前会显示拆分数量。要保留组内关系，请使用本机归档。
 - 仅含 Mac 原生颜色的记录会按转为文本计数。可读取最长 64 KiB 的 XML 和二进制归档中的 RGB、灰度及透明度，按 sRGB 近似显示。命名颜色、图案、CMYK 和自定义色域转换暂不支持。缺少可核验数据时，不会把默认值 0 当作黑色。
 - 智能分组支持日期、来源、「正文包含」、「首个文件后缀」和「类型标识」。来源按显示名映射，跨平台后请复核应用名。导入的日期范围沿用 PasteNow 的边界，昨天和指定日期都包含次日零点。Windows 本机日期仍按自然日计算。

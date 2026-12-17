@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · Windows preview for x64
 
-[Download the 0.70.0 installer](https://github.com/shubolab/open-clipboard/releases/download/windows-0.70.0-preview/Open-Clipboard-0.70.0-Windows-x64.msi) · [ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.70.0-preview/Open-Clipboard-0.70.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.70.0-preview)
+[Download the 0.71.0 installer](https://github.com/shubolab/open-clipboard/releases/download/windows-0.71.0-preview/Open-Clipboard-0.71.0-Windows-x64.msi) · [ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.71.0-preview/Open-Clipboard-0.71.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.71.0-preview)
 
 <p align="center">
   <img src="Docs/history-en.png" width="330" alt="Searchable clipboard history with a pinned note, links, an image and a color">
@@ -46,6 +46,8 @@ When a selected clip scrolls out of view, click **Show selection** in the footer
 ## Image groups
 
 Copy or drag a multi-page TIFF as image data to keep its pages together. File paths from Explorer still use file previews. Press **Space** to [browse the group](Docs/grouped-preview.png) with the arrow keys or thumbnails. The top buttons copy or save the current PNG at full resolution. **Ctrl+E** edits only the current image. From the list it opens an [image picker](Docs/grouped-choice.png).
+
+You can also copy or drag a selection made entirely of inline PNG or JPEG images. The app reads self-contained HTML data URLs and hex-encoded RTF pictures within the 2 MiB format limit. It preserves order and repeated images, honors image exclusions and never downloads missing files. Selections with readable text stay searchable as text.
 
 Press **Enter** with a paste target to send each image about a second apart. Typing, switching apps or copying something else interrupts the sequence. **Ctrl+C** copies the whole group as a rich document. **Ctrl+S** [saves numbered files](Docs/grouped-export.png). Dragging out and sharing also include every image.
 
