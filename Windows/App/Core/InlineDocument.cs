@@ -19,6 +19,7 @@ internal sealed class InlinePicture(int start, int length, string alt, byte[] pn
     internal string Alt { get; } = alt;
     internal byte[] Png { get; } = png;
     internal InlinePicture Shift(int delta) => new(Start + delta, Length, Alt, Png, Width, Height);
+    internal InlinePicture AtSymbol(int position) => new(position, 1, Alt, Png, Width, Height);
 }
 
 internal sealed class InlineDocument(StyledText value, InlinePicture[] pictures)
@@ -35,6 +36,47 @@ internal sealed class InlineDocument(StyledText value, InlinePicture[] pictures)
     }
 
     internal bool OnlyPictures => Value.Text.Length == Images.Sum(i => i.Length);
+
+    // The editor uses one object symbol per image. Offsets, not symbol
+    // values, distinguish real images from a literal U+FFFC typed by a user.
+    internal InlineDocument Symbols()
+    {
+        if (Count == 0) return this;
+        var output = new StyledText.Builder();
+        int start = 0;
+        var images = new InlinePicture[Count];
+        for (int i = 0; i < Count; ++i)
+        {
+            var picture = Images[i];
+            if (picture.Start > start) output.Add(Value.Slice(start, picture.Start - start));
+            images[i] = picture.AtSymbol(output.Length);
+            output.Add("\uFFFC");
+            start = picture.Start + picture.Length;
+        }
+        if (start < Value.Text.Length) output.Add(Value.Slice(start, Value.Text.Length - start));
+        return new InlineDocument(output.Build(), images);
+    }
+
+    internal bool SameAs(InlineDocument other) => Value.SameAs(other.Value) && Count == other.Count &&
+        Images.Zip(other.Images, (a, b) => a.Start == b.Start && a.Length == b.Length &&
+            a.Alt == b.Alt && (ReferenceEquals(a.Png, b.Png) || a.Png.SequenceEqual(b.Png))).All(match => match);
+
+    internal Entry Encode(string source)
+    {
+        if (Count == 0) return Value.Encode(source);
+        if (Images.Sum(p => (long)p.Png.Length) * 4 / 3 >= TextFormats.Limit)
+            throw new InvalidDataException(Words.LargeRich);
+        var output = PictureDocument.FromInline(this, default, retainAlt: true);
+        // TextFormats can legitimately keep only the plain representation
+        // during passive capture. That would silently lose an edited image.
+        if (output.Html.Length >= TextFormats.Limit) throw new InvalidDataException(Words.LargeRich);
+        var entry = Entry.FromText(output.Text, source, output.Html, output.Rtf);
+        var roundTrip = StyledText.ReadInline(entry).Symbols();
+        if (roundTrip.Count != Count || roundTrip.Value.Text != Value.Text ||
+            roundTrip.Images.Where((p, i) => p.Start != Images[i].Start || !p.Png.SequenceEqual(Images[i].Png)).Any())
+            throw new InvalidDataException(Words.ImageSaveFailed);
+        return entry;
+    }
 }
 
 internal sealed partial class StyledText

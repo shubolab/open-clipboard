@@ -79,6 +79,9 @@ public static partial class Words
         ? "命中 {0:N0} 次  ·  {1:MM-dd HH:mm}"
         : "Matches {0:N0}  ·  {1:MM-dd HH:mm}";
     public static string ImageLoadError => IsChinese ? "无法加载图片" : "Can't load image";
+    public static string ImageSaveFailed => IsChinese
+        ? "无法完整保存图文，草稿已保留。请检查图片和文字的位置。"
+        : "Couldn't preserve all images and text. Your draft is still open. Check the placement of the pictures.";
     public static string ImportRulesMenu => IsChinese ? "导入内容规则…" : "Import content rules…";
     public static string Incomplete => IsChinese ? "操作未完成" : "Action incomplete";
     public static string InsertHistory => IsChinese ? "从历史插入" : "Insert from history";

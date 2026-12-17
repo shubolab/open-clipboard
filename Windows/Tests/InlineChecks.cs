@@ -32,6 +32,35 @@ internal static partial class Program
             "two alt spans anchored at original text positions");
         Check(view.Value.Pieces.Any(p => p.Style.Bold && p.Text.Contains("晨")) &&
             view.Value.Pieces.Any(p => p.Style.Italic && p.Text == "湖畔"), "preserve styles on both sides of an image");
+        var symbols = view.Symbols();
+        Check(symbols.Value.Text == "🌅 晨\r\n\uFFFC湖畔\uFFFC  结束" && symbols.Images[0].Start == 6 &&
+            symbols.Images[1].Start == 9 && symbols.Images.All(p => p.Length == 1), "single symbol per picture in editor");
+        var edited = symbols.Encode("source");
+        Check(edited.Item.Text == view.Value.Text && StyledText.ReadInline(edited).Symbols().SameAs(symbols),
+            "restore original captions and formatting in storage");
+        Check(StyledText.ReadInline(InlineEntry("A\uFFFCB", "A\uFFFC" + first + "B")).Symbols() is { Count: 1 } replacement &&
+            replacement.Value.Text == "A\uFFFC\uFFFCB" && replacement.Images.Single().Start == 2,
+            "literal object character cannot become an attachment");
+        var hostile = StyledText.ReadInline(InlineEntry("AB", "A" + first.Replace("云 &amp; 山",
+            "&quot; onerror=&quot;&lt;img&gt; &amp; &apos;🌿") + "B")).Symbols();
+        var escaped = hostile.Encode("test");
+        var tag = Encoding.UTF8.GetString(TextFormats.Fragment(TextFormats.Unpack(escaped.Attachment!).Html)!);
+        Check(!tag.Contains("\" onerror=") && !tag.Contains("<img>") &&
+            StyledText.ReadInline(escaped).Symbols().SameAs(hostile), "edited alt cannot break out of an HTML attribute");
+        var excessive = new InlineDocument(StyledText.Plain("\uFFFC"), [new InlinePicture(0, 1, "", new byte[TextFormats.Limit], 1, 1)]);
+        Fails<System.IO.InvalidDataException>(() => excessive.Encode("test"), "a large picture never silently degrades to plain text");
+        using (var store = History.Demo([sample]))
+        {
+            var row = store.Items.Single();
+            store.Rename(row.Id, "保留");
+            store.Pin(row.Id);
+            var saved = store.EditText(row.Id, row.Digest, hostile);
+            Check(saved.Pinned && saved.Title == "保留" && saved.Source == row.Source &&
+                StyledText.ReadInline(store.Get(row.Id)).Symbols().SameAs(hostile), "picture draft keeps metadata and encrypted images");
+            Fails<InvalidOperationException>(() => store.EditText(row.Id, row.Digest, symbols), "reject stale picture draft");
+            Fails<System.IO.InvalidDataException>(() => store.EditText(row.Id, saved.Digest, excessive), "oversize draft rejected");
+            Check(store.Get(row.Id).Item.Digest == saved.Digest, "failed image edit leaves original intact");
+        }
         var slice = view.Slice(6, 7, p => p.Start == 6);
         var copy = PictureDocument.FromInline(slice, default);
         var fragment = Encoding.UTF8.GetString(TextFormats.Fragment(copy.Html)!);

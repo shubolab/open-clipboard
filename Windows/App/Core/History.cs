@@ -421,7 +421,10 @@ internal sealed partial class History : IDisposable
 
     // Compare the actual body, not its position. Pin, group, source and title
     // changes made in another window while editing are deliberately kept.
-    internal Clip EditText(long id, string expected, StyledText draft)
+    internal Clip EditText(long id, string expected, StyledText draft) =>
+        EditText(id, expected, new InlineDocument(draft, []));
+
+    internal Clip EditText(long id, string expected, InlineDocument draft)
     {
         Clip old = Find(items, id);
         if (!old.Editable || old.Digest != expected)

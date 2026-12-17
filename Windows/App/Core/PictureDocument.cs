@@ -7,8 +7,8 @@ using System.Threading;
 
 namespace OpenClipboard.Core;
 
-// A transient, self-contained document for a single Windows paste. It is
-// never attached to a stored text record or materialized in a temporary file.
+// A self-contained Windows paste. Edited clips go through the considerably
+// smaller TextFormats storage limit. No references to temporary files.
 internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
 {
     internal string Text { get; } = text;
@@ -77,7 +77,7 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
         return Render(text.ToString(), blocks, pictures, true, token);
     }
 
-    internal static PictureDocument FromInline(InlineDocument value, CancellationToken token)
+    internal static PictureDocument FromInline(InlineDocument value, CancellationToken token, bool retainAlt = false)
     {
         var blocks = new List<StyledText?>();
         var pictures = new List<Figure>();
@@ -98,7 +98,8 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
                 (pixels += (long)image.Width * image.Height) > MaxPixels)
                 throw new InvalidOperationException(Words.EmbeddedImageLimit);
             TextUntil(image.Start);
-            string label = string.Format(System.Globalization.CultureInfo.InvariantCulture, Words.ImageMarker, image.Width, image.Height);
+            string label = retainAlt && image.Alt.Length != 0 && image.Alt.IndexOfAny(['\r', '\n', '\0', '\uFFFC']) < 0
+                ? image.Alt : string.Format(System.Globalization.CultureInfo.InvariantCulture, Words.ImageMarker, image.Width, image.Height);
             pictures.Add(new Figure(image.Width, image.Height, label, image.Png));
             blocks.Add(null);
             plain.Append(label);
@@ -144,7 +145,7 @@ internal sealed class PictureDocument(string text, byte[] html, byte[] rtf)
         // Use intrinsic dimensions. A host may constrain just one axis, e.g.
         // max-height on all images. Two fixed dimensions distort such pastes.
         private readonly byte[] tag = Encoding.UTF8.GetBytes(
-            $"<img alt=\"{label}\" style=\"max-width:100%;width:auto;height:auto\" src=\"data:image/png;base64,");
+            $"<img alt=\"{System.Net.WebUtility.HtmlEncode(label)}\" style=\"max-width:100%;width:auto;height:auto\" src=\"data:image/png;base64,");
         private readonly byte[] pict = Encoding.ASCII.GetBytes(FormattableString.Invariant(
             $@"{{\pict\pngblip\picw{width}\pich{height}\picwgoal{width * 15}\pichgoal{height * 15} "));
         internal int HtmlLength => tag.Length + 4 * ((png.Length + 2) / 3) + 2;
