@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -53,7 +54,7 @@ public partial class TextEditorWindow
     {
         string term = Query.Text;
         int count = 0;
-        if (term.Length > 0)
+        if (term.Length > 0 && !(term.Contains("\uFFFC") && Layout.Draft.Count > 0))
         {
             for (int cursor = 0; cursor < text.Length;)
             {
@@ -74,7 +75,8 @@ public partial class TextEditorWindow
         {
             string text = Layout.Value.Text;
             CountMatches(text);
-            var (start, length) = RichFlow.Selection(Editor, text.Length);
+            if (Query.Text.Contains("\uFFFC") && Layout.Draft.Count > 0) return;
+            var (start, length) = Layout.Selection(Editor);
             var hit = TextEdits.Find(text, Query.Text, first ? 0 : previous ? start - 1 : start + length, previous);
             if (hit.Start >= 0)
             {
@@ -93,10 +95,11 @@ public partial class TextEditorWindow
         if (Query.Text == "" || Query.Text == Replacement.Text) return;
         try
         {
+            if (Query.Text.Contains("\uFFFC") && Layout.Draft.Count > 0) return;
             if (!all)
             {
                 if (Editor.Selection.Text != Query.Text) { Find(false); return; }
-                int start = RichFlow.Selection(Editor, Layout.Value.Text.Length).Start;
+                int start = Layout.Selection(Editor).Start;
                 var result = new StyledText.Builder();
                 result.Add(Replacement.Text, Layout.Value.Slice(start, 1).Pieces[0].Style);
                 Insert(result.Build(), focus: false);
@@ -106,12 +109,44 @@ public partial class TextEditorWindow
             var (updated, count) = ContentValue.ReplaceAll(Query.Text, Replacement.Text);
             if (count == 0) { MatchCount.Text = Words.NotFound; return; }
             var first = Layout.Value.Text.IndexOf(Query.Text, StringComparison.Ordinal);
-            Layout.Select(Editor, 0, Layout.Value.Text.Length);
-            Insert(updated, focus: false);
+            if (Layout.Draft.Count == 0)
+            {
+                Layout.Select(Editor, 0, Layout.Value.Text.Length);
+                Insert(updated, focus: false);
+            }
+            else ReplaceAroundPictures();
             Layout.Select(Editor, first, Replacement.Text.Length);
             UpdateStatus();
             MatchCount.Text = string.Format(Words.Replaced, count);
         }
         catch (InvalidDataException error) { Notice(error.Message); }
+    }
+
+    // The full replacement has already passed the length and run budgets.
+    // Change only text intervals with a hit, in reverse order so the old
+    // offsets stay valid. Leave every image in place, in one undo unit.
+    private void ReplaceAroundPictures()
+    {
+        var draft = Layout.Draft;
+        int from = 0;
+        var edits = new List<(int Start, int Length, StyledText Value)>();
+        for (int i = 0; i <= draft.Count; ++i)
+        {
+            int end = i == draft.Count ? draft.Value.Text.Length : draft.Images[i].Start;
+            if (end > from)
+            {
+                var part = draft.Value.Slice(from, end - from);
+                var (text, count) = part.ReplaceAll(Query.Text, Replacement.Text);
+                if (count > 0) edits.Add((from, end - from, text));
+            }
+            from = end + 1;
+        }
+        using (Editor.DeclareChangeBlock())
+            for (int i = edits.Count - 1; i >= 0; --i)
+            {
+                var edit = edits[i];
+                Layout.Select(Editor, edit.Start, edit.Length);
+                Insert(edit.Value, focus: false);
+            }
     }
 }

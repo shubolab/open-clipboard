@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -20,7 +21,7 @@ public partial class TextEditorWindow : Window
     private readonly MainWindow panel;
     private readonly Clip? source;
     private readonly string? destination;
-    private readonly StyledText initial;
+    private readonly InlineDocument initial;
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromMilliseconds(155) };
     private readonly CancellationTokenSource lifetime = new();
     private TaskCompletionSource<bool>? closing;
@@ -37,10 +38,12 @@ public partial class TextEditorWindow : Window
     internal long? ItemId => source?.Id;
     internal RichFlow.Layout Layout => layout ??= new RichFlow.Layout(Editor);
     internal StyledText ContentValue => rich ? Layout.Value : StyledText.Plain(Layout.Value.Text);
-    internal bool Dirty => changed && (!ContentValue.SameAs(initial) || !rich && source?.HasFormatting == true);
+    internal InlineDocument Draft => rich ? Layout.Draft : new InlineDocument(ContentValue, []);
+    internal bool Dirty => changed && (!Draft.SameAs(initial) || !rich && source?.HasFormatting == true);
     private bool ClosedOrBusy => closed || Saving || transferring || !Workspace.IsEnabled;
 
-    internal TextEditorWindow(MainWindow panel, Clip? source, StyledText content, bool useStyles, ClipGroup? group, bool demo)
+    internal TextEditorWindow(MainWindow panel, Clip? source, StyledText content, bool useStyles,
+        ClipGroup? group, bool demo, InlinePreview? pictures = null)
     {
         this.panel = panel;
         this.source = source;
@@ -53,8 +56,8 @@ public partial class TextEditorWindow : Window
             ? "#" + source.Id + "  ·  " + (source.Title.Length != 0 ? source.Title : Row.DisplaySource(source.Source))
             : Words.SaveToPrefix + (group?.CanAdd == true ? group.Label : Words.All));
         Subtitle.ToolTip = Subtitle.Text;
-        initial = content.WindowsLines();
-        RichFlow.Show(Editor, initial);
+        initial = pictures?.Document.Symbols() ?? new InlineDocument(content.WindowsLines(), []);
+        RichFlow.Show(Editor, initial.Value, pictures);
         Editor.CaretPosition = Editor.Document.ContentEnd.GetInsertionPosition(LogicalDirection.Backward);
         Editor.TextChanged += Edited;
         Editor.SelectionChanged += (_, _) =>
@@ -85,7 +88,7 @@ public partial class TextEditorWindow : Window
         {
             Editor.Focus();
             Editor.ScrollToHome();
-            if (source?.HasFormatting == true && !initial.Styled)
+            if (source?.HasFormatting == true && !initial.Value.Styled && initial.Count == 0)
                 Notice(Words.UnsupportedStyles);
         };
         SetMode(rich);
@@ -151,8 +154,10 @@ public partial class TextEditorWindow : Window
             bool dirty = Dirty;
             Modified.Visibility = dirty ? Visibility.Visible : Visibility.Collapsed;
             Hint.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            Status.Text = (rich ? Words.RichText : Words.PlainTextLabel) + "   ·   " + Words.CharacterCount(text.Length) +
-                (dirty ? Words.Unsaved : Words.EditorSaveKey);
+            int count = Layout.Draft.Count;
+            Status.Text = (rich ? Words.RichText : Words.PlainTextLabel) + "   ·   " + Words.CharacterCount(text.Length - count) +
+                (count > 0 ? "   ·   " + Words.CountPictures(count) : "") + (dirty ? Words.Unsaved : Words.EditorSaveKey);
+            Status.ToolTip = Status.Text;
             Commit.IsEnabled = !string.IsNullOrWhiteSpace(text);
             if (FindBar.IsVisible) CountMatches(text);
         }
@@ -176,7 +181,11 @@ public partial class TextEditorWindow : Window
             try
             {
                 using (Editor.DeclareChangeBlock())
+                {
+                    var spans = Layout.Draft.Images.Select(p => Layout.Range(p.Start, 1)).ToArray();
+                    for (int i = spans.Length - 1; i >= 0; --i) spans[i].Text = "";
                     new TextRange(Editor.Document.ContentStart, Editor.Document.ContentEnd).ClearAllProperties();
+                }
             }
             finally { clearing = false; }
             if (source?.HasFormatting == true) changed = true;
@@ -209,8 +218,8 @@ public partial class TextEditorWindow : Window
         try
         {
             if (!copy && source != null && !Dirty) { saved = true; return true; }
-            var draft = ContentValue;
-            if (string.IsNullOrWhiteSpace(draft.Text)) throw new InvalidDataException(Words.NeedContent);
+            var draft = Draft;
+            if (string.IsNullOrWhiteSpace(draft.Value.Text)) throw new InvalidDataException(Words.NeedContent);
             Saving = true;
             Workspace.IsEnabled = false;
             Status.Text = Words.Saving;

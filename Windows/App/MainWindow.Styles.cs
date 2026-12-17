@@ -10,7 +10,7 @@ namespace OpenClipboard;
 
 public partial class MainWindow
 {
-    // A virtualized card, preview and editor can share one background read.
+    // Virtualized cards can share a background read without storing images.
     // Removing the clip releases the key and the derived text along with it.
     private ConditionalWeakTable<Clip, Task<StyledText>> styles = new();
 

@@ -90,8 +90,13 @@ internal static class RichFlow
         else
         {
             bool dark = Dark;
-            foreach (var (part, style) in text.Pieces)
-                paragraph.Inlines.Add(Create(part, style, dark));
+            void Write(StyledText block, bool _)
+            {
+                foreach (var (part, style) in block.Pieces)
+                    paragraph.Inlines.Add(Create(part, style, dark));
+            }
+            if (preview?.Document.Count > 0) preview.Render(paragraph.Inlines, Write);
+            else Write(text, false);
         }
         box.Document = document;
         box.CaretPosition = document.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
@@ -121,10 +126,12 @@ internal static class RichFlow
         private readonly List<(int Offset, int Length, TextPointer Start, TextPointer End, bool Break)> runs = [];
         private readonly TextPointer origin;
         internal StyledText Value { get; }
+        internal InlineDocument Draft { get; }
 
         internal Layout(RichTextBox box)
         {
             var value = new StyledText.Builder();
+            var images = new List<InlinePicture>();
             origin = box.Document.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
             TextPointer? pending = null;
             int offset = 0;
@@ -147,11 +154,18 @@ internal static class RichFlow
                     case TextPointerContext.ElementStart:
                         if (p.GetAdjacentElement(LogicalDirection.Forward) is InlineUIContainer { Tag: InlinePicture picture } figure)
                         {
-                            if (picture.Length == 0) break;
-                            runs.Add((offset, picture.Length, figure.ElementStart, figure.ElementEnd, true));
-                            offset += picture.Length;
-                            value.Add(new string('\uFFFC', picture.Length));
+                            // Preview uses the original Unicode text offsets.
+                            // An editable object is one atomic symbol even
+                            // when the browser supplied a long caption.
+                            int length = box.IsReadOnly ? picture.Length : 1;
+                            if (length == 0) break;
+                            if (!box.IsReadOnly) images.Add(picture.AtSymbol(offset));
+                            runs.Add((offset, length, figure.ElementStart, figure.ElementEnd, true));
+                            offset += length;
+                            value.Add(new string('\uFFFC', length));
                         }
+                        else if (p.GetAdjacentElement(LogicalDirection.Forward) is InlineUIContainer)
+                            throw new System.IO.InvalidDataException(Words.ImageSaveFailed);
                         else if (p.GetAdjacentElement(LogicalDirection.Forward) is LineBreak line)
                             Break(line.ElementStart, line.ElementEnd);
                         else if (pending != null && p.GetAdjacentElement(LogicalDirection.Forward) is Paragraph next)
@@ -166,6 +180,7 @@ internal static class RichFlow
                 }
             }
             Value = value.Build();
+            Draft = new InlineDocument(Value, images.ToArray());
         }
 
         private TextPointer At(int index, bool end)

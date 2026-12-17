@@ -79,6 +79,8 @@ public static partial class Words
         ? "命中 {0:N0} 次  ·  {1:MM-dd HH:mm}"
         : "Matches {0:N0}  ·  {1:MM-dd HH:mm}";
     public static string ImageLoadError => IsChinese ? "无法加载图片" : "Can't load image";
+    public static string CountPictures(int count) => !IsChinese && count == 1 ? "1 image" :
+        string.Format(ImageGroupCaption, count);
     public static string ImageSaveFailed => IsChinese
         ? "无法完整保存图文，草稿已保留。请检查图片和文字的位置。"
         : "Couldn't preserve all images and text. Your draft is still open. Check the placement of the pictures.";
@@ -125,8 +127,8 @@ public static partial class Words
     public static string Red => IsChinese ? "红色" : "Red";
     public static string RemoveRule => IsChinese ? "删除规则…" : "Delete rule…";
     public static string RemoveStyles => IsChinese
-        ? "移除全部文字样式  ·  Ctrl+Z 可撤销"
-        : "Remove all text styles  ·  Ctrl+Z to undo";
+        ? "移除文字样式和内嵌图片  ·  Ctrl+Z 可撤销"
+        : "Remove styles and embedded pictures  ·  Ctrl+Z to undo";
     public static string ReplacePng => IsChinese ? "替换为 PNG" : "Save as PNG";
     public static string ReplaceSvgQuestion => IsChinese ? "将 SVG 替换为 PNG？" : "Replace SVG with PNG?";
     public static string ReplaceVectorWarning => IsChinese

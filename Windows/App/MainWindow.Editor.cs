@@ -18,9 +18,10 @@ public partial class MainWindow
     private int editorRevision, opening;
     private bool requestingExit;
 
-    internal TextEditorWindow CreateTextEditor(Clip? source, StyledText value, bool rich = false, ClipGroup? group = null)
+    internal TextEditorWindow CreateTextEditor(Clip? source, StyledText value, bool rich = false,
+        ClipGroup? group = null, InlinePreview? pictures = null)
     {
-        var view = new TextEditorWindow(this, source, value, rich, group, history.IsDemo);
+        var view = new TextEditorWindow(this, source, value, rich, group, history.IsDemo, pictures);
         editors.Add(view);
         view.Closed += (_, _) =>
         {
@@ -42,14 +43,15 @@ public partial class MainWindow
         int query = request, ticket = ++opening;
         try
         {
-            var text = source == null ? StyledText.Plain("") : await ReadStyles(source);
+            var preview = source?.HasFormatting == true ? await ReadPreview(source, default) : null;
+            var text = preview?.Document.Value ?? StyledText.Plain(source?.Text ?? "");
             if (exiting || requestingExit || choosingFile || writing || ticket != opening ||
                 source != null && !items.Any(c => c.Id == source.Id && c.Digest == source.Digest)) return;
             // Independent previews have their own selection. A background read
             // from the history list stops when the user has moved elsewhere.
             if (origin == null && (!IsVisible || current != Page.Content || selection != SelectedId ||
                 query != request || destination.Key != ActiveGroup.Key) || origin?.IsVisible == false) return;
-            var view = CreateTextEditor(source, text, rich, source == null ? destination : null);
+            var view = CreateTextEditor(source, text, rich, source == null ? destination : null, preview);
             var anchor = new WindowInteropHelper(origin ?? this).Handle;
             if (origin is PinnedPreview { Topmost: true } || Topmost) view.Topmost = true;
             PanelPlacement.PlacePreview(new WindowInteropHelper(view).EnsureHandle(), anchor,
@@ -61,7 +63,7 @@ public partial class MainWindow
         catch (Exception error) { if (!exiting) ReportExport(origin, FailureMessage(error)); }
     }
 
-    internal async Task SaveDraft(Clip? source, StyledText value, string? group)
+    internal async Task SaveDraft(Clip? source, InlineDocument value, string? group)
     {
         var saved = await ModifyLibrary(store =>
         {

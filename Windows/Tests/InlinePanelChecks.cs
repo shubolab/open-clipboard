@@ -137,6 +137,7 @@ internal static partial class Program
         small.ReleasePreview();
         Check(small.InlineContent == null && small.RichBody.Document.Blocks.Count == 0, "release embedded buffers on suspension");
         host.ShowHistory();
+        CheckInlineEditor(host, history, row, screenshots);
         host.Hide();
         host.Disconnect();
         host.Close();

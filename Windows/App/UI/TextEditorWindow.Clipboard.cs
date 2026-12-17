@@ -60,10 +60,11 @@ public partial class TextEditorWindow
         transferring = true;
         try
         {
-            var content = ContentValue;
-            var (start, length) = RichFlow.Selection(Editor, content.Text.Length);
+            var content = Draft;
+            var (start, length) = Layout.Selection(Editor);
             if (length == 0) return;
-            await panel.CopyFragment(content.Slice(start, length), () => token.IsCancellationRequested);
+            var range = content.Slice(start, length, p => p.Start >= start && p.Start < start + length);
+            await panel.CopyInline(range, token);
             if (!closed && revision == Revision && cut) Editor.Selection.Text = "";
         }
         catch (Exception error) { if (!closed) Notice(MainWindow.FailureMessage(error)); }
@@ -94,7 +95,7 @@ public partial class TextEditorWindow
     internal void Insert(StyledText fragment, bool focus = true)
     {
         var content = fragment.WindowsLines();
-        var (start, length) = RichFlow.Selection(Editor, Layout.Value.Text.Length);
+        var (start, length) = Layout.Selection(Editor);
         if ((long)Layout.Value.Text.Length - length + content.Text.Length > Core.Clip.MaxText)
             throw new InvalidDataException(Words.TooLongAfterPaste);
         if (focus) Editor.Focus();
