@@ -2,6 +2,15 @@ namespace OpenClipboard;
 
 public static partial class Words
 {
+    public static string HistoryDamaged => IsChinese
+        ? "当前历史数据库已损坏或文件格式无效。"
+        : "The current history database is damaged or has an invalid file format.";
+    public static string HistoryPointerInvalid => IsChinese
+        ? "无法确认当前历史库的位置或设置。请检查数据文件夹及 active-history-name 文件。"
+        : "Cannot verify the active database or its settings. Check the history folder and active-history-name.";
+    public static string HistoryChanged => IsChinese
+        ? "历史数据库或日志已改变。请重新打开 Open Clipboard。"
+        : "The history database or its logs changed. Reopen Open Clipboard.";
     public static string UnavailableClips => IsChinese
         ? "已隔离 {0:N0} 条记录"
         : "Clips set aside ({0:N0})";

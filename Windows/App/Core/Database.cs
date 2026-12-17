@@ -5,6 +5,12 @@ using System.Text;
 
 namespace OpenClipboard.Core;
 
+internal sealed class DatabaseFailure(string format, int code) : IOException(string.Format(format, code))
+{
+    // sqlite.org/rescode.html. The primary code occupies the low byte.
+    internal bool Damage => (code & 0xff) is 11 or 26; // SQLITE_CORRUPT, SQLITE_NOTADB
+}
+
 // Windows supplies SQLite. All calls for a connection run on the same worker.
 internal sealed class Database : IDisposable
 {
@@ -16,7 +22,7 @@ internal sealed class Database : IDisposable
         if (code != 0)
         {
             Dispose();
-            throw new IOException(string.Format(Words.DbOpen, code));
+            throw new DatabaseFailure(Words.DbOpen, code);
         }
         sqlite3_busy_timeout(handle, 2500);
     }
@@ -67,7 +73,7 @@ internal sealed class Database : IDisposable
 
     private static void Check(int code)
     {
-        if (code != 0) throw new IOException(string.Format(Words.DbError, code));
+        if (code != 0) throw new DatabaseFailure(Words.DbError, code);
     }
 
     internal sealed class Statement : IDisposable
@@ -101,7 +107,7 @@ internal sealed class Database : IDisposable
             int code = sqlite3_step(stmt);
             if (code == 100) return true;
             if (code == 101) return false;
-            throw new IOException(string.Format(Words.DbReadWrite, code));
+            throw new DatabaseFailure(Words.DbReadWrite, code);
         }
 
         internal void ExecutePair(long first, long second)

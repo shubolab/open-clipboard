@@ -25,11 +25,13 @@ internal sealed partial class History : IDisposable
     private static byte[] Unprotect(byte[] bytes) =>
         ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser);
 
-    public History(string folder) : this(folder, false) { }
+    public History(string folder) : this(HistoryLocation.Active(folder)) { }
+
+    internal bool RecoveredDatabase { get; }
 
     public static History Demo(IEnumerable<Entry> examples)
     {
-        var demo = new History("", true);
+        var demo = new History(location: null);
         try
         {
             demo.Save(new Preferences { Paused = true, FloatInTaskbar = true, HideExtraGroups = true });
@@ -39,22 +41,28 @@ internal sealed partial class History : IDisposable
         catch { demo.Dispose(); throw; }
     }
 
-    private History(string folder, bool demo)
+    internal History(HistoryLocation? location)
     {
-        IsDemo = demo;
-        if (!demo) Directory.CreateDirectory(folder);
-        string path = demo ? ":memory:" : Path.Combine(folder, "history.sqlite");
-        bool firstRun = !demo && !File.Exists(path);
-        db = new Database(path);
+        IsDemo = location == null;
+        RecoveredDatabase = location?.Replacement == true;
+        bool firstRun = location is { Existing: false };
+        db = location?.Open() ?? new Database(":memory:");
         try
         {
             db.Execute("PRAGMA secure_delete=ON");
+            // A replacement is published only after its privacy settings
+            // have committed. A missing preference row is not a first run.
+            if (!firstRun && RecoveredDatabase)
+            {
+                using var verify = db.Prepare("SELECT 1 FROM preferences WHERE id=1");
+                if (!verify.Read()) throw new InvalidDataException(Words.HistoryPointerInvalid);
+            }
             db.Execute("CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY AUTOINCREMENT, copied INTEGER NOT NULL," +
                 " pinned INTEGER NOT NULL, info BLOB NOT NULL, image BLOB)");
             db.Execute("CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY, data BLOB NOT NULL)");
             PrepareGroups();
             PrepareLayout();
-            PrepareUsage(demo ? null : path);
+            PrepareUsage(location?.FilePath);
             bool hasPreferences;
             using (var query = db.Prepare("SELECT data FROM preferences WHERE id=1"))
             {
@@ -70,11 +78,27 @@ internal sealed partial class History : IDisposable
             // An older client can create pins while the navigation tab is absent.
             if (Groups.Any(g => g.Removed) && items.Any(c => c.Pinned)) SaveGroups(Groups);
             // No silent time-based deletion on upgrades, including pre-settings builds.
-            if (firstRun) Save(new Preferences
+            if (firstRun)
             {
-                Limit = 2000, Retention = 30, WelcomePending = true, Anchor = PanelAnchor.Taskbar, HideExtraGroups = true
-            });
-            else if (!demo) Prune(DateTime.UtcNow);
+                if (RecoveredDatabase)
+                {
+                    // Old links are numeric, including ones saved outside the
+                    // app. Start a fresh, sparse range below the JSON safe limit.
+                    long first = (0x100000000L + BitConverter.ToUInt32(Guid.NewGuid().ToByteArray(), 0)) << 19;
+                    db.Execute("INSERT INTO sqlite_sequence(name,seq) VALUES ('history',?)", first);
+                }
+                Save(new Preferences
+                {
+                    Limit = 2000, Retention = 30, WelcomePending = !RecoveredDatabase, Paused = RecoveredDatabase,
+                    Anchor = PanelAnchor.Taskbar, HideExtraGroups = true
+                });
+            }
+            else if (!IsDemo) Prune(DateTime.UtcNow);
+        }
+        catch (DatabaseFailure error) when (error.Damage && location is { Existing: true })
+        {
+            db.Dispose();
+            throw new DamagedHistory(location, error);
         }
         catch
         {

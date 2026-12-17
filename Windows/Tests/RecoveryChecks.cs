@@ -115,6 +115,7 @@ internal static partial class Program
             Check(FirstInteger(db, "SELECT count(*) FROM history") + FirstInteger(db, "SELECT count(*) FROM annotations") +
                 FirstInteger(db, "SELECT count(*) FROM file_images") == 0, "explicit reset is complete");
         CheckRecoveryPolicy(Path.Combine(root, "policy"));
+        CheckHistorySwitch(Path.Combine(root, "switch"));
     }
 
     private static void CheckRecoveryPolicy(string path)
