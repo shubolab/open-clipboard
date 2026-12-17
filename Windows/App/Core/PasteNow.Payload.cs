@@ -12,6 +12,12 @@ internal static partial class PasteNow
 {
     private static readonly UnicodeEncoding LittleEndian = new(false, false, true);
     private static readonly UnicodeEncoding BigEndian = new(true, false, true);
+    private static readonly string[] TextTypes = [PlainType, "public.text", "public.utf16-plain-text",
+        "public.utf16-external-plain-text", "public.plain-text"];
+    internal static string? ReadPlain(Dictionary<string, byte[]> formats) => ReadText(formats, TextTypes);
+    internal static bool IsImageType(string type) => type is "public.image" or "public.png" or "public.jpeg" or
+        "public.tiff" or "com.compuserve.gif" or "com.microsoft.bmp" or Raster.IconType or "public.heic" or
+        "public.heif" or PdfData.Apple or SvgDocument.Apple;
 
     internal static string? ReadText(Dictionary<string, byte[]> formats, params string[] order)
     {
@@ -21,7 +27,7 @@ internal static partial class PasteNow
             try
             {
                 bool wide = type is "public.utf16-plain-text" or "public.utf16-external-plain-text" ||
-                    type == BrowserLinks.Title && bytes.Length >= 2 &&
+                    type is BrowserLinks.Title or "public.plain-text" or "public.text" && bytes.Length >= 2 &&
                     (bytes[0] == 0xff && bytes[1] == 0xfe || bytes[0] == 0xfe && bytes[1] == 0xff);
                 bool big = wide && bytes.Length >= 2 && bytes[0] == 0xfe && bytes[1] == 0xff;
                 Encoding encoding = wide ? big ? BigEndian : LittleEndian : Utf8;
@@ -148,11 +154,18 @@ internal static partial class PasteNow
         ConvertFormats(Representations(input), input.baseUniformType, input.text, source, budget, token, out downgraded);
 
     internal static Entry? ConvertFormats(Dictionary<string, byte[]> formats, string primary, string? fallback,
-        string source, ImageBudget budget, CancellationToken token, out bool downgraded)
+        string source, ImageBudget budget, CancellationToken token, out bool downgraded, bool preferText = false)
     {
         downgraded = false;
         bool file = primary == "public.file-url" || formats.ContainsKey("public.file-url") ||
-            formats.ContainsKey("NSFilenamesPboardType");
+            formats.ContainsKey(PropertyList.FileNames);
+        if (!formats.ContainsKey("public.file-url") && formats.TryGetValue(PropertyList.FileNames, out var legacy))
+        {
+            // A fallback string may be a title or only the first path.
+            if (PropertyList.FileListText(legacy, token) is not { } paths) return null;
+            downgraded = true;
+            return new Entry(Clip.FromPlainText(paths, source));
+        }
         bool link = primary == "public.url";
         if (!file && (formats.TryGetValue(PropertyList.Links, out var list) || formats.TryGetValue(PropertyList.WebKit, out list)))
         {
@@ -168,7 +181,7 @@ internal static partial class PasteNow
 
         Entry? NativeLinks(Bookmark[] members)
         {
-            var raw = ReadText(formats, PlainType, "public.text", "public.utf16-plain-text", "public.utf16-external-plain-text");
+            var raw = ReadPlain(formats);
             formats.TryGetValue("public.html", out var page);
             formats.TryGetValue("public.rtf", out var formatted);
             return BrowserLinks.Imported(members, source, raw, page, formatted);
@@ -182,8 +195,7 @@ internal static partial class PasteNow
         // colorHex defaults to zero even for items without a color. Require
         // a real representation and never replace the user's explicit text.
         if (!file && !link && (formats.ContainsKey(NativeColor.Apple) || formats.ContainsKey(NativeColor.Gtk)) &&
-            !formats.Keys.Any(t => t is PlainType or "public.text" or "public.utf16-plain-text" or
-                "public.utf16-external-plain-text" or "public.url" or "public.rtf" or "public.html"))
+            !TextTypes.Any(formats.ContainsKey) && !formats.Keys.Any(t => t is "public.url" or "public.rtf" or "public.html"))
         {
             foreach (string type in new[] { NativeColor.Apple, NativeColor.Gtk })
             {
@@ -192,23 +204,19 @@ internal static partial class PasteNow
                 return new Entry(Clip.FromText(color.Hex, source));
             }
         }
-        bool image = primary is "public.image" or "public.png" or "public.jpeg" or "public.tiff"
-            or "com.compuserve.gif" or "com.microsoft.bmp" or Raster.IconType or "public.heic" or "com.adobe.pdf" or SvgDocument.Apple;
-        if (!file && !link && (image || formats.ContainsKey(Raster.IconType) || formats.ContainsKey(SvgDocument.Apple) || formats.ContainsKey("public.png") || formats.ContainsKey("public.jpeg") ||
-            formats.ContainsKey("public.tiff") || formats.ContainsKey("com.compuserve.gif") || formats.ContainsKey("com.microsoft.bmp")))
+        bool image = IsImageType(primary);
+        if (!file && !link && !preferText && (image || formats.Keys.Any(IsImageType)))
         {
             var picture = ReadImage(formats, source, budget, token);
             if (picture != null) return picture;
             if (image) return null; // An excerpt/filename is not a substitute for a picture.
         }
         string? text = file ? ReadText(formats, "public.file-url") : link ? ReadText(formats, "public.url") : null;
-        text ??= ReadText(formats, PlainType, "public.text", "public.utf16-plain-text", "public.utf16-external-plain-text", "public.url");
-        if (text == null && (file || link || primary is PlainType or "public.text" or "public.utf16-plain-text"
-            or "public.utf16-external-plain-text" or "public.rtf" or "public.html" or NativeColor.Apple
+        text ??= ReadPlain(formats) ?? ReadText(formats, "public.url");
+        if (text == null && (file || link || TextTypes.Contains(primary) || primary is "public.rtf" or "public.html" or NativeColor.Apple
             or "public.color" || formats.ContainsKey("public.rtf") || formats.ContainsKey("public.html")))
             text = fallback;
-        if (!file && !link && string.IsNullOrWhiteSpace(text) &&
-            !formats.Keys.Any(t => t is PlainType or "public.text" or "public.utf16-plain-text" or "public.utf16-external-plain-text"))
+        if (!file && !link && string.IsNullOrWhiteSpace(text) && !TextTypes.Any(formats.ContainsKey))
         {
             formats.TryGetValue("public.html", out var fragment);
             formats.TryGetValue("public.rtf", out var rich);

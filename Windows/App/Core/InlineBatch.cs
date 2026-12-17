@@ -18,13 +18,12 @@ internal sealed class InlineBatch
     internal void Append(Entry entry, bool plain, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (rows++ > 0) text.Add("\r\n");
         if (entry.Item.Kind == Kind.Image)
         {
             var pictures = InlineDocument.FromPictures(entry, token);
             if (pictures.Images[0].Width != entry.Item.Width || pictures.Images[0].Height != entry.Item.Height)
                 throw new InvalidDataException(Words.SelectImageAgain);
-            Add(pictures);
+            Append(pictures, plain, token);
             return;
         }
 
@@ -36,25 +35,27 @@ internal sealed class InlineBatch
             var document = StyledText.ReadInline(entry, token);
             if (document.Count > 0)
             {
-                Add(document);
+                Append(document, plain, token);
                 return;
             }
         }
+        if (rows++ > 0) text.Add("\r\n");
         text.Add(plain ? StyledText.Plain(TextOutput.Plain(entry.Item)) : StyledText.Read(entry));
+    }
 
-        void Add(InlineDocument block)
+    internal void Append(InlineDocument block, bool plain, CancellationToken token)
+    {
+        if (rows++ > 0) text.Add("\r\n");
+        foreach (var picture in block.Images)
         {
-            foreach (var picture in block.Images)
-            {
-                token.ThrowIfCancellationRequested();
-                if (images.Count >= PictureDocument.MaxImages ||
-                    (bytes += picture.Png.Length) > PictureDocument.MaxBytes ||
-                    (pixels += (long)picture.Width * picture.Height) > PictureDocument.MaxPixels)
-                    throw new InvalidOperationException(Words.EmbeddedImageLimit);
-                images.Add(picture.Shift(text.Length));
-            }
-            text.Add(plain ? StyledText.Plain(block.Value.Text) : block.Value);
+            token.ThrowIfCancellationRequested();
+            if (images.Count >= PictureDocument.MaxImages ||
+                (bytes += picture.Png.Length) > PictureDocument.MaxBytes ||
+                (pixels += (long)picture.Width * picture.Height) > PictureDocument.MaxPixels)
+                throw new InvalidOperationException(Words.EmbeddedImageLimit);
+            images.Add(picture.Shift(text.Length));
         }
+        text.Add(plain ? StyledText.Plain(block.Value.Text) : block.Value);
     }
 
     internal InlineDocument Build() => new(text.Build(), images.ToArray());

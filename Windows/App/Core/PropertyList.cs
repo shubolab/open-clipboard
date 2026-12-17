@@ -14,11 +14,12 @@ namespace OpenClipboard.Core;
 internal static partial class PropertyList
 {
     internal const int Limit = 256 * 1024;
+    internal const string FileNames = "NSFilenamesPboardType";
     internal const string Links = "WebURLsWithTitlesPboardType";
     internal const string WebKit = "dyn.ah62d4rv4gu8zs3pcnzme2641rf4guzdmsv0gn64uqm10c6xenv61a3k";
     internal static readonly string[] Names = ["com.apple.property-list", "com.apple.xml-property-list",
         "com.apple.binary-property-list", "application/x-plist", "application/x-apple-binary-plist",
-        "NSFilenamesPboardType", Links, WebKit];
+        FileNames, Links, WebKit];
 
     private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
     private static readonly Encoding Little = new UnicodeEncoding(false, false, true);
@@ -116,6 +117,25 @@ internal static partial class PropertyList
         }
         catch (Exception error) when (error is XmlException or InvalidDataException or ArgumentException or
             FormatException or OverflowException) { return null; }
+    }
+
+    // Old Finder data is an array of POSIX path strings. Keep it as inert
+    // text, in order, with duplicates. Never resolve, open or stat a path.
+    // Parse charges expanded strings, including repeated binary references.
+    internal static string? FileListText(byte[] bytes, CancellationToken token = default)
+    {
+        if (Parse(bytes, token, out bool cut) is not List<object> paths || cut || paths.Count == 0) return null;
+        var output = new StringBuilder();
+        foreach (var value in paths)
+        {
+            token.ThrowIfCancellationRequested();
+            if (value is not string path || path.Length == 0 || path[0] != '/' ||
+                path.IndexOfAny(['\0', '\r', '\n']) >= 0) return null;
+            if (output.Length != 0) output.Append("\r\n");
+            if (output.Length + path.Length > Limit) return null;
+            output.Append(path);
+        }
+        return output.ToString();
     }
 
     internal static string? Preview(byte[] bytes, CancellationToken token = default)

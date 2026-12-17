@@ -75,6 +75,7 @@ internal static partial class Program
         File.WriteAllBytes(path, original);
         RejectMac<InvalidDataException>(() => Database.OpenMac(path, default).Dispose(), "newer schema");
         CheckMacMerge(temp);
+        CheckMacSelections(temp);
     }
 
     private static void CheckMacMerge(string temp)

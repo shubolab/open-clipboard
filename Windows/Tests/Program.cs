@@ -106,6 +106,13 @@ internal static partial class Program
                 OnTestDesktop(CheckPrivateDesktop);
                 return 0;
             }
+            if (args.Length == 2 && args[0] is "--mixed-in" or "--mixed-out")
+            {
+                string path = Path.GetFullPath(args[1]);
+                CheckMacSelections(temp, args[0] == "--mixed-out" ? path : null, args[0] == "--mixed-in" ? path : null);
+                Console.WriteLine($"PASS Swift selections ({checks} assertions)");
+                return 0;
+            }
             if (args.Length == 2 && args[0] == "--swift-in")
             {
                 CheckMacRoundTrip(Path.GetFullPath(args[1]));

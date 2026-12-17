@@ -100,7 +100,7 @@ internal sealed class InlineDocument(StyledText value, InlinePicture[] pictures,
 
 internal sealed partial class StyledText
 {
-    internal static InlineDocument ReadInline(Entry entry, CancellationToken token = default)
+    internal static InlineDocument ReadInline(Entry entry, CancellationToken token = default, Action<long>? pixelBudget = null)
     {
         bool omitted = false;
         if (entry.Item.HasFormatting && entry.Attachment != null)
@@ -167,7 +167,7 @@ internal sealed partial class StyledText
                     return index;
                 }
 
-                var group = pictures.ToEntry(entry.Item.Source, token: token);
+                var group = pictures.ToEntry(entry.Item.Source, pixelBudget, token);
                 if (group == null) return null;
                 var images = new InlinePicture[placements.Count];
                 for (int i = 0; i < images.Length; ++i)
