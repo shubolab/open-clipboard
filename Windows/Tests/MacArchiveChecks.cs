@@ -88,6 +88,16 @@ internal static partial class Program
             Find(1).CopiedUtc == new DateTime(2023,11,14,22,13,21,250,DateTimeKind.Utc), "actual body, custom title and fractional UTC");
         Check(Find(2).Hidden && Find(2).HasFormatting && StyledText.Read(batch.Entries.Single(e => e.Item.Id == 2)).Styled,
             "hidden formatted item retains bold");
+        var (html, _) = TextFormats.Unpack(batch.Entries.Single(e => e.Item.Id == 2).Attachment!);
+        Check(Encoding.UTF8.GetString(TextFormats.Fragment(html)!) == "<strong>春潮</strong>来信",
+            "prevent a synthetic trailing Chromium line in a single inline selection");
+        string Inline(string content, string text) =>
+            Encoding.UTF8.GetString(MacArchive.InlineFragment(Encoding.UTF8.GetBytes(content), text));
+        const string link = "<a href=\"https://example.org/\"><b>甲</b>&amp;乙</a>";
+        Check(Inline("<div>" + link + "</div>", "甲&乙") == link, "keep link and exact inline formatting");
+        foreach (string protectedHtml in new[] { "<p>甲</p><p>乙</p>", "<p><br/>甲乙</p>", "<p style='color:red'>甲乙</p>",
+            "<p><div>甲乙</div></p>", "<p>甲</p>", "<p><span>甲乙</p>", "<p>甲乙<img/></p>" })
+            Check(Inline(protectedHtml, "甲乙") == protectedHtml, "leave meaningful or unmatched content intact");
         Check(Find(3).Bookmarks.Single().Title == "Spring" && Find(3).Kind == Kind.Link, "named URL");
         Check(Find(4).Text == "北岸\r\n南岸" && Find(5).Kind == Kind.Color, "multi-object selection and color");
         Check(Find(6).Kind == Kind.Text && Find(6).Text.StartsWith("file:///Users/") && Find(6).Paths.Length == 0 &&

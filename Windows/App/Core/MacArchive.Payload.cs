@@ -2,12 +2,58 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
+using System.Xml;
 
 namespace OpenClipboard.Core;
 
 internal static partial class MacArchive
 {
+    // A bare paragraph pasted into the middle of a contenteditable selection
+    // can leave a trailing <br> in Chromium, despite looking like one line.
+    // Only unwrap one unstyled block with inline children and a matching
+    // plain representation. Preserve the exact bytes of its contents.
+    internal static byte[] InlineFragment(byte[] fragment, string? plain)
+    {
+        if (string.IsNullOrEmpty(plain) || plain!.IndexOfAny(['\r', '\n']) >= 0 ||
+            fragment.Length is < 8 or > TextFormats.Limit) return fragment;
+        try
+        {
+            const StringComparison cmp = StringComparison.OrdinalIgnoreCase;
+            var utf8 = new UTF8Encoding(false, true);
+            string html = utf8.GetString(fragment).Trim();
+            int tag = html.StartsWith("<p>", cmp) && html.EndsWith("</p>", cmp) ? 3 :
+                html.StartsWith("<div>", cmp) && html.EndsWith("</div>", cmp) ? 5 : 0;
+            if (tag == 0 || html.Length <= 2 * tag + 1) return fragment;
+            using var reader = XmlReader.Create(new StringReader(html), new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = TextFormats.Limit
+            });
+            int offset = 0, nodes = 0;
+            while (reader.Read())
+            {
+                if (reader.Depth > 32 || ++nodes > 65536) return fragment;
+                if (reader.NodeType == XmlNodeType.Element)
+                {
+                    if (reader.Depth > 0 && reader.Name.ToLowerInvariant() is not ("a" or "span" or "b" or
+                        "strong" or "i" or "em" or "u" or "s" or "strike" or "del" or "code" or "font" or
+                        "small" or "mark" or "sup" or "sub")) return fragment;
+                }
+                else if (reader.NodeType is XmlNodeType.Text or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
+                {
+                    string value = reader.Value;
+                    if (offset + value.Length > plain.Length ||
+                        string.CompareOrdinal(plain, offset, value, 0, value.Length) != 0) return fragment;
+                    offset += value.Length;
+                }
+                else if (reader.NodeType != XmlNodeType.EndElement) return fragment;
+            }
+            return offset == plain.Length ? utf8.GetBytes(html.Substring(tag, html.Length - 2 * tag - 1)) : fragment;
+        }
+        catch (Exception e) when (e is XmlException or DecoderFallbackException) { return fragment; }
+    }
+
     private static Entry? ConvertPayload(byte[] bytes, string kind, string source, PasteNow.ImageBudget budget,
         CancellationToken token, out bool fallback)
     {
@@ -33,6 +79,9 @@ internal static partial class MacArchive
             };
             // Only a real representation may supply the text. Search excerpts
             // in a Swift archive may be incomplete or contain unrelated metadata.
+            if (formats.TryGetValue("public.html", out var html))
+                formats["public.html"] = InlineFragment(html, PasteNow.ReadText(formats, "public.utf8-plain-text",
+                    "public.text", "public.utf16-plain-text", "public.utf16-external-plain-text"));
             var entry = PasteNow.ConvertFormats(formats, primary, null, source, budget, token, out bool plain);
             if (entry == null) return null;
             fallback |= plain;

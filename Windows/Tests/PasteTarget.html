@@ -344,6 +344,21 @@
           (raw === '速写本' ? ' · ' + (styles.some(style => style.color === 'rgb(10, 101, 101)' &&
             style.backgroundColor === 'rgb(255, 235, 172)') ? '选区的文字和底色原样保留' : '检查选区文字和底色') : '') +
           ' · 链接 ' + (id === 'rich' ? $('rich').querySelectorAll('a[href]').length : 0);
+        // A trailing empty block in contenteditable can change innerText
+        // even if the accessible value and a subsequent copy look identical.
+        // Report structure for our own fixture without logging any content.
+        if (id === 'rich' && !exact && raw.startsWith('OC-WIN-621-') && !images.length) {
+          setTimeout(() => {
+            if (eventId !== count) return;
+            const area = $('rich'), actual = area.innerText, wanted = 'before[' + expected + ']after';
+            const variant = actual === wanted ? '稳定后逐字一致' :
+              actual.trimEnd() === wanted ? '多出末尾空白' :
+              actual.trimStart() === wanted ? '多出开头空白' : '内部差异';
+            $('trace').textContent += ' · ' + variant + ' · 字符差 ' + (actual.length - wanted.length) +
+              ' · 文本节点一致 ' + (area.textContent === wanted) +
+              ' · 段落 ' + area.querySelectorAll('p,div').length + ' · 换行 ' + area.querySelectorAll('br').length;
+          }, 180);
+        }
       });
     });
   }

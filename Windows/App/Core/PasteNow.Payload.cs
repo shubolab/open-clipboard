@@ -13,7 +13,7 @@ internal static partial class PasteNow
     private static readonly UnicodeEncoding LittleEndian = new(false, false, true);
     private static readonly UnicodeEncoding BigEndian = new(true, false, true);
 
-    private static string? ReadText(Dictionary<string, byte[]> formats, params string[] order)
+    internal static string? ReadText(Dictionary<string, byte[]> formats, params string[] order)
     {
         foreach (string type in order)
         {
