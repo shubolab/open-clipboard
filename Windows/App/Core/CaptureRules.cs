@@ -167,6 +167,7 @@ internal sealed class CaptureInput(string source, string[] formats)
     internal (byte[] Bytes, bool WebKit)? LinkList { get; set; }
     internal (string Name, byte[] Bytes)? ColorData { get; set; }
     public byte[]? Html { get; set; }
+    internal bool HtmlFragment { get; set; }
     public byte[]? Rtf { get; set; }
     public (string Name, byte[] Bytes)? Pdf { get; set; }
     public byte[]? Bitmap { get; set; }
@@ -182,6 +183,13 @@ internal sealed class CaptureInput(string source, string[] formats)
         CaptureResult Skip(string message) => new(message, Formats);
         if (settings.Paused) return Skip(Words.CaptureStopped);
         if (settings.IsExcluded(Source)) return Skip(Source == "" ? Words.UnknownSource : Words.ExcludedSource);
+        bool compactSheet = !settings.KeepLargeExcel && Source.Equals("EXCEL", StringComparison.OrdinalIgnoreCase) &&
+            (Html?.Length > 100000 || Html == null && Formats.Any(f => f.Equals("HTML Format", StringComparison.OrdinalIgnoreCase) ||
+                TextRepresentations.Matches(TextRepresentations.Html, f)));
+        // Convert companion HTML only after releasing the clipboard / OLE source.
+        if (!compactSheet && HtmlFragment && Html != null && Text != null)
+            return new CaptureInput(Source, Formats)
+                { Text = Text, Html = AlternativeText.WrapHtml(Html, Text), Rtf = Rtf }.Filter(settings);
         if (LinkList is { } list && Paths.Length == 0)
         {
             var links = list.WebKit ? PropertyList.ReadLinks(list.Bytes) : BrowserLinks.ReadUris(list.Bytes);
@@ -219,8 +227,6 @@ internal sealed class CaptureInput(string source, string[] formats)
         if (Clip.PathLength(Paths) > Clip.MaxPathText) return Skip(Words.PathLimit);
         if (Text?.Length > Clip.MaxCapturedText) return Skip(Words.TextTooLong);
         bool longText = Text?.Length > Clip.MaxText;
-        bool compactSheet = !settings.KeepLargeExcel && Source.Equals("EXCEL", StringComparison.OrdinalIgnoreCase)
-            && Html?.Length > 100000;
         if (!longText && !compactSheet && Paths.Length == 0 && !string.IsNullOrWhiteSpace(Text) && Html != null &&
             EmbeddedPictures.HasImageTag(Html) && StyledText.PicturesOnly(Html, null) is { } selected &&
             selected.MatchesLabels(Text!))

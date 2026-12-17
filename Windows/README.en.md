@@ -53,6 +53,8 @@ When a selected clip scrolls out of view, click **Show selection** in the footer
 
 ## Long text
 
+The clipboard, OLE drops and inspector also recognize [Mac text formats and UTF-8 MIME aliases](App/Core/TextRepresentations.cs), including UTF-16 with a byte order mark, HTML and RTF. Windows Unicode text takes priority. If a plain representation is broken, the app skips text recovery from alternate markup. Alias reads are limited to about 2 MiB each.
+
 Copy, drop or import a plain record up to **6,291,456 UTF-16 code units** (12 MiB). Your clip and history limits still apply. Above 524,288 units only the plain representation is saved. Archives containing these records use v10 and require Windows 0.77.0 or newer.
 
 Search for `cafe42`, press **Space** to [jump to Café４２](Docs/long-capture.png) and use **Ctrl+G** or **Ctrl+Shift+G** to navigate matches. Copy or paste the record to use the full text. Select text manually to copy a fragment.

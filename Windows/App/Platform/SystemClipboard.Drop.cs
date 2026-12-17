@@ -34,12 +34,13 @@ internal static partial class SystemClipboard
         {
             new(DropFiles, "CF_HDROP"), new(UnicodeText, "CF_UNICODETEXT"), new(Html, "HTML Format"),
             new(Rtf, "Rich Text Format"),
-            new(PlainMime, "text/plain"), new(Utf8String, "UTF8_STRING"), new(HtmlMime, "text/html"),
-            new(RtfMime, "text/rtf"), new(RtfApplication, "application/rtf"),
             new(1, "CF_TEXT"), new(WebUrl, "UniformResourceLocatorW"),
             new(RegisterClipboardFormat("UniformResourceLocator"), "UniformResourceLocator"),
             new(UriList, "text/uri-list")
         };
+        formats.AddRange(PlainAliases);
+        formats.AddRange(HtmlAliases);
+        formats.AddRange(RtfAliases);
         formats.AddRange(PdfFormats);
         formats.AddRange(ImageFormats);
         formats.AddRange(VectorFormats);

@@ -14,7 +14,7 @@ internal static class FormatHints
     private static readonly HashSet<string> Common = new(StringComparer.OrdinalIgnoreCase)
     {
         "Text", "UnicodeText", "OEMText", "Locale", "HTML Format", "Rich Text Format", "Rich Text Format Without Objects",
-        "UTF8_STRING", "text/plain", "text/html", "text/rtf", "application/rtf", "text/uri-list", "CSV", "XML Spreadsheet", "DataObject",
+        "text/uri-list", "CSV", "XML Spreadsheet", "DataObject",
         "Bitmap", SvgDocument.Mime, "SVG", "image/svg", SvgDocument.Apple, "PNG", "JPEG", "JFIF", "GIF", "TIFF", "DIB", "DeviceIndependentBitmap", "image/png", "image/jpeg",
         "FileDrop", "UniformResourceLocator", "UniformResourceLocatorW", PropertyList.Links, PropertyList.WebKit,
         "FileName", "FileNameW", "FileContents",
@@ -25,6 +25,14 @@ internal static class FormatHints
         "ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "Clipboard Viewer Ignore",
         "CanUploadToCloudClipboard", "Cloud Clipboard", "InShellDragLoop", "UsingDefaultDragImage"
     };
+
+    static FormatHints()
+    {
+        Common.UnionWith(TextRepresentations.Plain);
+        Common.UnionWith(TextRepresentations.Html);
+        Common.UnionWith(TextRepresentations.Rtf);
+        Common.UnionWith(PrivacyMarkers.Names);
+    }
 
     private static bool Valid(string name)
     {

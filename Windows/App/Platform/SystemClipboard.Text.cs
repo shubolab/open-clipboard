@@ -1,15 +1,16 @@
 using System;
+using System.IO;
 using OpenClipboard.Core;
 
 namespace OpenClipboard.Platform;
 
 internal static partial class SystemClipboard
 {
-    private static readonly uint PlainMime = RegisterClipboardFormat("text/plain");
-    private static readonly uint Utf8String = RegisterClipboardFormat("UTF8_STRING");
-    private static readonly uint HtmlMime = RegisterClipboardFormat("text/html");
-    private static readonly uint RtfMime = RegisterClipboardFormat("text/rtf");
-    private static readonly uint RtfApplication = RegisterClipboardFormat("application/rtf");
+    private static ClipFormat[] RegisterText(string[] names) =>
+        Array.ConvertAll(names, name => new ClipFormat(RegisterClipboardFormat(name), name));
+    private static readonly ClipFormat[] PlainAliases = RegisterText(TextRepresentations.Plain);
+    private static readonly ClipFormat[] HtmlAliases = RegisterText(TextRepresentations.Html);
+    private static readonly ClipFormat[] RtfAliases = RegisterText(TextRepresentations.Rtf);
     private static readonly uint WebKitUrls = RegisterClipboardFormat(PropertyList.Links);
     private static readonly uint DynamicUrls = RegisterClipboardFormat(PropertyList.WebKit);
     private static readonly uint UriList = RegisterClipboardFormat("text/uri-list");
@@ -32,22 +33,42 @@ internal static partial class SystemClipboard
     private static uint WebKitType(Func<uint, bool> has) =>
         has(WebKitUrls) ? WebKitUrls : has(DynamicUrls) ? DynamicUrls : 0;
 
+    private static ClipFormat? Preferred(ClipFormat[] aliases, Func<uint, bool> has) =>
+        Array.Find(aliases, f => f.Id != 0 && has(f.Id));
+
     private static bool OffersTextAlternative(Func<uint, bool> has) =>
-        has(Html) || has(Rtf) || has(PlainMime) || has(Utf8String) || has(HtmlMime) || has(RtfMime) || has(RtfApplication);
+        has(Html) || has(Rtf) || Preferred(PlainAliases, has) != null ||
+        Preferred(HtmlAliases, has) != null || Preferred(RtfAliases, has) != null;
+
+    private static (byte[]? Html, bool Fragment, byte[]? Rtf, bool HtmlOffered) ReadStyles(
+        Func<uint, bool> has, Func<uint, byte[]?> read)
+    {
+        bool native = has(Html);
+        var fragment = native ? null : Preferred(HtmlAliases, has);
+        var html = native ? read(Html) : fragment != null ? read(fragment.Id) : null;
+        var rich = read(Rtf);
+        foreach (var alias in RtfAliases)
+            if (rich == null && alias.Id != 0) rich = read(alias.Id);
+        return (html, fragment != null, rich, native || fragment != null);
+    }
 
     private static AlternativeText? ReadTextAlternative(Func<uint, bool> has, Func<uint, byte[]?> read,
-        bool picturesOnly = false)
+        bool picturesOnly = false, string[]? advertised = null)
     {
         // An explicitly empty, broken or over-limit plain value is never
         // permission to recover other, potentially unrelated, markup.
-        uint plain = has(PlainMime) ? PlainMime : has(Utf8String) ? Utf8String : 0;
-        byte[]? text = plain == 0 ? null : read(plain);
-        if (plain != 0 && text == null) return null;
-        bool native = has(Html), fragment = !native && has(HtmlMime);
-        var html = native ? read(Html) : fragment ? read(HtmlMime) : null;
-        var rich = read(Rtf) ?? read(RtfMime) ?? read(RtfApplication);
+        var plain = Preferred(PlainAliases, has);
+        // EnumFormatEtc can list plain text for which QueryGetData later
+        // declines an HGLOBAL. Never infer that this is a rich-only drop.
+        if (plain == null && advertised != null && Array.Exists(advertised, name =>
+            name is "CF_UNICODETEXT" or "CF_TEXT" or "CF_OEMTEXT" ||
+            TextRepresentations.Matches(TextRepresentations.Plain, name))) throw new InvalidDataException(Words.UnreadableDrop);
+        byte[]? text = plain == null ? null : read(plain.Id);
+        if (plain != null && text == null && advertised != null) throw new InvalidDataException(Words.UnreadableDrop);
+        if (plain != null && text == null) return null;
+        var (html, fragment, rich, offered) = ReadStyles(has, read);
         return text == null && html == null && rich == null
-            ? null : new AlternativeText(text, html, fragment, rich, native || fragment, picturesOnly);
+            ? null : new AlternativeText(text, html, fragment, rich, offered, picturesOnly, plain?.Name ?? "UTF8_STRING");
     }
 
     // Do not treat a truncated or internally NUL-separated text value as

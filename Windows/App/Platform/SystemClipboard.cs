@@ -92,8 +92,8 @@ internal static partial class SystemClipboard
                     if (!string.IsNullOrWhiteSpace(text))
                     {
                         input.Text = text;
-                        input.Html = OptionalTextFormat(Html);
-                        input.Rtf = OptionalTextFormat(Rtf);
+                        (input.Html, input.HtmlFragment, input.Rtf, _) =
+                            ReadStyles(IsClipboardFormatAvailable, OptionalTextFormat);
                     }
                     else blank = BlankCompanion(text, bytes, 2);
                 }

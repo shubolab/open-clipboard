@@ -23,6 +23,7 @@ internal static partial class Program
     {
         CheckEmbeddedPictures();
         CheckInlineDocuments();
+        CheckTextAliases();
         var html = FormattedHtml(Article);
         var page = StyledText.Recover(html, null)!.Value;
         Check(page.Text == Prose && page.Html!.SequenceEqual(html) && page.Rtf == null, "HTML blocks, cells, pre and hidden tags");
@@ -101,6 +102,7 @@ internal static partial class Program
     {
         CheckNativeEmbeddedPictures(owner);
         CheckNativeInline(owner);
+        CheckLiveTextAliases(owner);
         uint Id(string format) => SystemClipboard.RegisterClipboardFormat(format);
         uint Put(params (uint Type, byte[] Bytes)[] formats) =>
             SystemClipboard.WriteFormats(owner, formats.ToDictionary(f => f.Type, f => f.Bytes), SystemClipboard.Sequence);
@@ -108,15 +110,15 @@ internal static partial class Program
             new Preferences { Rules = rules }, IntPtr.Zero);
         var html = FormattedHtml(Article);
         var rtf = RtfDoc(@"\b Note\b0\par \u20013?\u25991?");
-        foreach (string type in new[] { "HTML Format", "text/html" })
+        foreach (string type in new[] { "HTML Format", "text/html", "public.html", "text/html; charset=utf-8", "text/html;charset=utf-8" })
         {
-            byte[] data = type == "text/html" ? Encoding.UTF8.GetBytes(Article + "\0") : html;
+            byte[] data = type != "HTML Format" ? Encoding.UTF8.GetBytes(Article + "\0") : html;
             uint stamp = Put((Id(type), data));
             var result = Read();
             var item = result.Entries.Single();
             Check(result.Formats.Contains(type) && !result.Formats.Contains("CF_UNICODETEXT") &&
                 item.Item.Text == Prose && item.Item.HasFormatting && TextFormats.Unpack(item.Attachment!).Html!.SequenceEqual(
-                    type == "text/html" ? TextFormats.Html(Encoding.UTF8.GetBytes(Article))! : html), "native HTML only " + type);
+                    type != "HTML Format" ? TextFormats.Html(Encoding.UTF8.GetBytes(Article))! : html), "native HTML only " + type);
             Check(SystemClipboard.ReadDraft(stamp, true).Styled && !SystemClipboard.ReadDraft(stamp, false).Styled &&
                 SystemClipboard.ReadDraft(stamp, false).Text == Prose, "HTML-only edit and paste as plain");
             var textRule = new Exclusion(ExclusionField.Text, Comparison.Contains, "山色 & 湖畔");
@@ -128,7 +130,7 @@ internal static partial class Program
             SystemClipboard.Write(owner, item, SystemClipboard.Sequence, true);
             Check(Clipboard.GetText() == Prose && !Clipboard.ContainsData(DataFormats.Html), "plain paste contains only extracted text");
         }
-        foreach (string type in new[] { "Rich Text Format", "text/rtf", "application/rtf" })
+        foreach (string type in new[] { "Rich Text Format", "text/rtf", "application/rtf", "public.rtf" })
         {
             var stamp = Put((Id(type), rtf));
             var item = Read().Entries.Single();

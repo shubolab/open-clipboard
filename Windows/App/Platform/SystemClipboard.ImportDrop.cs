@@ -153,8 +153,8 @@ internal static partial class SystemClipboard
         if (unicode != null) input.Text = DragString(unicode, true);
         if (!string.IsNullOrWhiteSpace(input.Text))
         {
-            input.Html = Optional(Html, TextFormats.Limit + 16);
-            input.Rtf = Optional(Rtf, TextFormats.Limit + 16);
+            (input.Html, input.HtmlFragment, input.Rtf, _) =
+                ReadStyles(id => Offers(source, id), id => Optional(id, TextFormats.Limit + 16));
             return input;
         }
         bool blank = unicode != null && BlankCompanion(input.Text!, unicode, 2);
@@ -182,7 +182,8 @@ internal static partial class SystemClipboard
             OfferedColor(id => Offers(source, id)) is { } color)
             input.ColorData = (color.Name, Optional(color.Id, color.Limit) ?? []);
         else if (unicode == null)
-            input.Alternative = ReadTextAlternative(id => Offers(source, id), id => Optional(id, TextFormats.Limit + 16));
+            input.Alternative = ReadTextAlternative(id => Offers(source, id), id => Optional(id, TextFormats.Limit + 16),
+                advertised: names);
         if (blank && settings.Images && !Offers(source, WebUrl) && !Offers(source, UriList))
         {
             input.Text = null;

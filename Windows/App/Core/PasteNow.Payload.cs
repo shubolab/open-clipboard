@@ -10,10 +10,7 @@ namespace OpenClipboard.Core;
 
 internal static partial class PasteNow
 {
-    private static readonly UnicodeEncoding LittleEndian = new(false, false, true);
-    private static readonly UnicodeEncoding BigEndian = new(true, false, true);
-    private static readonly string[] TextTypes = [PlainType, "public.text", "public.utf16-plain-text",
-        "public.utf16-external-plain-text", "public.plain-text"];
+    private static string[] TextTypes => TextRepresentations.MacPlain;
     internal static string? ReadPlain(Dictionary<string, byte[]> formats) => ReadText(formats, TextTypes);
     internal static bool IsImageType(string type) => type is "public.image" or "public.png" or "public.jpeg" or
         "public.tiff" or "com.compuserve.gif" or "com.microsoft.bmp" or Raster.IconType or "public.heic" or
@@ -24,17 +21,8 @@ internal static partial class PasteNow
         foreach (string type in order)
         {
             if (!formats.TryGetValue(type, out var bytes)) continue;
-            try
-            {
-                bool wide = type is "public.utf16-plain-text" or "public.utf16-external-plain-text" ||
-                    type is BrowserLinks.Title or "public.plain-text" or "public.text" && bytes.Length >= 2 &&
-                    (bytes[0] == 0xff && bytes[1] == 0xfe || bytes[0] == 0xfe && bytes[1] == 0xff);
-                bool big = wide && bytes.Length >= 2 && bytes[0] == 0xfe && bytes[1] == 0xff;
-                Encoding encoding = wide ? big ? BigEndian : LittleEndian : Utf8;
-                var value = encoding.GetString(bytes).TrimStart('\uFEFF').TrimEnd('\0');
-                if (!string.IsNullOrWhiteSpace(value) && value.IndexOf('\0') < 0) return value;
-            }
-            catch (DecoderFallbackException) { }
+            string? value = TextRepresentations.Decode(type, bytes);
+            if (!string.IsNullOrWhiteSpace(value)) return value;
         }
         return null;
     }

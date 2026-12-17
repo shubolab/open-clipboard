@@ -138,6 +138,7 @@ $check.ExitCode
 - 多条文字、链接和颜色按列表从上到下的顺序合并，用换行分隔，一次粘贴最多 **32 MiB 的 UTF-8 文字**。保留原文首尾空白，分隔换行和展开的书签地址计入上限。合并后不超过 524,288 个 UTF-16 单元时可同时保留常见行内样式。多组文件按同样顺序合并，最多 10,000 个路径，合计不超过 32 MiB。重复项保留，超限会整批取消，原剪贴板不变。格式过大或无法识别时仍会保留文字。历史中各条原格式不变。多选时按回车、双击选区或用右键操作，数字快选仍只取一条。图片可多选后逐张粘贴、合并复制、保存或拖出。
 - 默认保留 HTML、RTF 和来源应用提供的 Unicode 文本。设置可改为默认使用纯文本，也可以从右键菜单临时选择另一种格式。搜索框和编辑器中的 **Ctrl + V** 仍用于输入文字。预览中按 **Enter** 取用整条记录，选中文字后按 **Ctrl + C** 只复制选区。
 - 没有普通文本时，可从单独的 HTML 或 RTF 提取可搜索的正文，用于历史、拖入和编辑器粘贴。支持 Windows 标准格式、`text/html`、`text/rtf`、`application/rtf`，也支持 UTF-8 的 `text/plain`、`UTF8_STRING`。优先已有的文件、链接、PDF 和图片。纯文本明确为空或超限时跳过富文本恢复，Excel 大表格仍遵循精简设置。
+- 系统剪贴板、拖放和查看器也识别 `public.utf8-plain-text`、`public.utf16-plain-text`、`public.utf16-external-plain-text`、`public.plain-text`、`public.text`、`public.html`、`public.rtf` 和带 `charset=utf-8` 的 `text/plain` 与 `text/html`。可读取带字节序标记的 UTF-16。优先保留 Windows Unicode 正文，支持的配套样式转换成 Windows 格式。已有纯文本但数据不完整时不会从备用 HTML 推测正文。以上别名按单份约 2 MiB 读取，原生 Windows Unicode 文字另按长文上限处理。
 - 仅分析选中的 HTML 片段和常见 RTF 文字控制符，不加载网页或外部资源。保留段落、表格制表符和预格式空白，跳过脚本和部分隐藏标记。未解析外部样式表，结果可能和网页排版不同。收录时对提取的正文和识别的书签检查排除规则。原始格式可能含未显示的元数据。
 - 在[格式切换键](Docs/format-keys.png)里选择 Shift、Alt、Ctrl 或关闭。选取时按住该键双击或加 Enter，临时切换到另一种格式。切换键选 Shift 时，Shift + Enter 和 Ctrl + Shift + C 都会切换。选其他键或关闭时，这两个组合固定为纯文本。
 - Ctrl + C 始终按默认格式复制。格式切换键选 Alt 时按 Ctrl + Alt + C 复制另一种格式。设为 Ctrl 时，Ctrl + Enter 仍能切换，复制另一种格式可用右键菜单。数据库和独立预览也遵循这些复制规则。

@@ -54,12 +54,14 @@ internal static class PasteNowCondition
     // unfamiliar identifier or the contents of a custom binary format.
     private static readonly Dictionary<string, string[]> Types = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["public.utf8-plain-text"] = ["CF_UNICODETEXT", "CF_TEXT", "CF_OEMTEXT", "text/plain", "UTF8_STRING"],
-        ["public.plain-text"] = ["CF_UNICODETEXT", "CF_TEXT", "CF_OEMTEXT", "text/plain", "UTF8_STRING"],
-        ["public.text"] = ["CF_UNICODETEXT", "CF_TEXT", "CF_OEMTEXT", "text/plain", "UTF8_STRING", "Rich Text Format",
-            "HTML Format", "text/html", "text/rtf", "application/rtf"],
-        ["public.html"] = ["HTML Format", "text/html"],
-        ["public.rtf"] = ["Rich Text Format", "text/rtf", "application/rtf"],
+        ["public.utf8-plain-text"] = ["CF_UNICODETEXT", "CF_TEXT", "CF_OEMTEXT", .. TextRepresentations.Utf8Names],
+        ["public.utf16-plain-text"] = ["CF_UNICODETEXT", "public.utf16-plain-text", "public.utf16-external-plain-text"],
+        ["public.utf16-external-plain-text"] = ["public.utf16-external-plain-text"],
+        ["public.plain-text"] = ["CF_UNICODETEXT", "CF_TEXT", "CF_OEMTEXT", .. TextRepresentations.Plain],
+        ["public.text"] = ["CF_UNICODETEXT", "CF_TEXT", "CF_OEMTEXT", .. TextRepresentations.Plain,
+            "Rich Text Format", "HTML Format", .. TextRepresentations.Html, .. TextRepresentations.Rtf],
+        ["public.html"] = ["HTML Format", .. TextRepresentations.Html],
+        ["public.rtf"] = ["Rich Text Format", .. TextRepresentations.Rtf],
         ["public.file-url"] = ["CF_HDROP"],
         ["public.url"] = ["UniformResourceLocator", "UniformResourceLocatorW", "text/uri-list", PropertyList.Links, PropertyList.WebKit, "CF_HDROP"],
         ["public.png"] = ["PNG", "image/png"],

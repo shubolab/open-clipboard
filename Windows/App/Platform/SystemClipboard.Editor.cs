@@ -19,6 +19,7 @@ internal static partial class SystemClipboard
         token.ThrowIfCancellationRequested();
         byte[]? html = null, rtf = null, files = null;
         AlternativeText? alternative = null;
+        bool fragment = false;
         CaptureInput? image = null;
         string text = "";
         Open(IntPtr.Zero);
@@ -32,11 +33,7 @@ internal static partial class SystemClipboard
                 text = Encoding.Unicode.GetString(bytes);
                 int end = text.IndexOf('\0');
                 if (end >= 0) text = text.Substring(0, end);
-                if (rich)
-                {
-                    html = OptionalTextFormat(Html);
-                    rtf = OptionalTextFormat(Rtf);
-                }
+                if (rich) (html, fragment, rtf, _) = ReadStyles(IsClipboardFormatAvailable, OptionalTextFormat);
             }
             else if (!rich || !OffersImage(IsClipboardFormatAvailable))
                 alternative = ReadTextAlternative(IsClipboardFormatAvailable, OptionalTextFormat);
@@ -52,6 +49,7 @@ internal static partial class SystemClipboard
         }
         finally { CloseClipboard(); }
         token.ThrowIfCancellationRequested();
+        if (fragment && html != null) html = AlternativeText.WrapHtml(html, text);
         if (image != null)
         {
             var result = image.Filter(new Preferences());

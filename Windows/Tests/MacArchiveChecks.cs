@@ -123,7 +123,7 @@ internal static partial class Program
         Check(Encoding.UTF8.GetString(TextFormats.Fragment(html)!) == "<strong>春潮</strong>来信",
             "prevent a synthetic trailing Chromium line in a single inline selection");
         string Inline(string content, string text) =>
-            Encoding.UTF8.GetString(MacArchive.InlineFragment(Encoding.UTF8.GetBytes(content), text));
+            Encoding.UTF8.GetString(TextRepresentations.InlineFragment(Encoding.UTF8.GetBytes(content), text));
         const string link = "<a href=\"https://example.org/\"><b>甲</b>&amp;乙</a>";
         Check(Inline("<div>" + link + "</div>", "甲&乙") == link, "keep link and exact inline formatting");
         foreach (string protectedHtml in new[] { "<p>甲</p><p>乙</p>", "<p><br/>甲乙</p>", "<p style='color:red'>甲乙</p>",

@@ -27,17 +27,20 @@ internal sealed class ClipFormat(uint id, string name, int page = 0)
     internal bool Plist { get; } = id is >= 0xc000 and <= 0xffff &&
         Array.Exists(PropertyList.Names, n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
     internal bool DetectList => !Files && !Image && !Pdf && !Url && !Color &&
-        (Id is 1 or 7 or 13 || Id is >= 0xc000 and <= 0xffff && (!Text || Name is "text/plain" or "UTF8_STRING"));
+        (Id is 1 or 7 or 13 || Id is >= 0xc000 and <= 0xffff && (!Text || Plain));
     public bool Url => Id is >= 0xc000 and <= 0xffff && Name is "UniformResourceLocator" or "UniformResourceLocatorW" or "text/uri-list";
-    public bool Text => Id is 1 or 7 or 13 || Name is "HTML Format" or "Rich Text Format" or
-        "UniformResourceLocator" or "UniformResourceLocatorW" or "text/plain" or "UTF8_STRING" or "text/html" or
-        "text/rtf" or "application/rtf" or "text/uri-list";
+    internal bool Plain { get; } = id is >= 0xc000 and <= 0xffff && TextRepresentations.Matches(TextRepresentations.Plain, name);
+    internal bool Rtf { get; } = id is >= 0xc000 and <= 0xffff &&
+        (name.Equals("Rich Text Format", StringComparison.OrdinalIgnoreCase) || TextRepresentations.Matches(TextRepresentations.Rtf, name));
+    internal bool Html { get; } = id is >= 0xc000 and <= 0xffff &&
+        (name.Equals("HTML Format", StringComparison.OrdinalIgnoreCase) || TextRepresentations.Matches(TextRepresentations.Html, name));
+    public bool Text => Id is 1 or 7 or 13 || Plain || Rtf || Html || Url;
     // Only these predefined IDs and registered clipboard formats carry
     // HGLOBAL data. Never treat a bitmap, GDI object or private handle as bytes.
     public bool Memory => Id is 1 or 4 or 5 or 6 or 7 or 8 or 10 or 11 or 12 or 13 or 15 or 16 or 17 or >= 0xc000 and <= 0xffff;
     public string Icon => Image ? "Image" : Files ? "Files" : Pdf ? "Pdf" : Url ? "Link" : Color ? "Color" : Text ? "Text" : "Database";
     public string Category => Pdf ? "PDF" : Vector ? "SVG" : Image ? Words.Picture : Files ? Words.FileList : Id == 16 ? Words.Locale :
-        Url ? Words.Url : Name is "HTML Format" or "text/html" ? "HTML" : Name is "Rich Text Format" or "text/rtf" or "application/rtf" ? "RTF" :
+        Url ? Words.Url : Html ? "HTML" : Rtf ? "RTF" :
         Text ? Words.Text : Color ? Words.Color : Plist ? Words.Plist : Memory ? Words.Binary : Words.SystemObject;
     public string Label => Category + "  ·  " + Code;
     public int Limit => Pdf ? PdfData.Limit : Vector ? SvgDocument.Limit + 64 : Image ? FormatPreview.ImageLimit :
@@ -163,10 +166,12 @@ internal sealed class FormatPreview
                     13 => Encoding.Unicode,
                     1 => Encoding.Default,
                     7 => Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage),
+                    _ when format.Plain => TextRepresentations.Codec(format.Name, data, preview: true),
+                    _ when format.Rtf => Encoding.Default,
                     _ => format.Name switch
                     {
                         "UniformResourceLocatorW" => Encoding.Unicode,
-                        "UniformResourceLocator" or "Rich Text Format" or "text/rtf" or "application/rtf" => Encoding.Default,
+                        "UniformResourceLocator" => Encoding.Default,
                         _ => Encoding.UTF8
                     }
                 };
