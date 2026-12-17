@@ -28,6 +28,7 @@ internal sealed partial class History : IDisposable
     public History(string folder) : this(HistoryLocation.Active(folder)) { }
 
     internal bool RecoveredDatabase { get; }
+    internal bool CreatedReplacement { get; }
 
     public static History Demo(IEnumerable<Entry> examples)
     {
@@ -46,6 +47,7 @@ internal sealed partial class History : IDisposable
         IsDemo = location == null;
         RecoveredDatabase = location?.Replacement == true;
         bool firstRun = location is { Existing: false };
+        CreatedReplacement = firstRun && RecoveredDatabase;
         db = location?.Open() ?? new Database(":memory:");
         try
         {

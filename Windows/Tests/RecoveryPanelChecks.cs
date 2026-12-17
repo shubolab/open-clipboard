@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using OpenClipboard.Core;
 using OpenClipboard.Platform;
 using OpenClipboard.UI;
@@ -84,6 +86,94 @@ internal static partial class Program
         host.Hide();
         host.Disconnect();
         host.Close();
+        Theme.Apply("Light");
+        CheckRecoveryDialog(Path.Combine(path, "unavailable"), worker, screenshots);
+    }
+
+    private static void CheckRecoveryDialog(string folder, SerialWorker worker, bool screenshots)
+    {
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "history.sqlite");
+        File.WriteAllText(path, "damaged");
+        int prompts = 0;
+        bool consent = false;
+        bool Ask(DamagedHistory failure)
+        {
+            ++prompts;
+            var dialog = new RecoveryWindow(failure)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = -22000, Top = -22000,
+                ShowInTaskbar = false
+            };
+            dialog.ContentRendered += (_, _) =>
+            {
+                try
+                {
+                    var ui = dialog.Surface;
+                    Check(dialog.FileName.Text == "history.sqlite" && dialog.Quit.IsDefault && dialog.Quit.IsCancel &&
+                        !dialog.Create.IsDefault && dialog.Reveal.IsVisible, "quit is safe default, file can be located");
+                    Check(dialog.Body.ScrollableHeight < 1 && dialog.Create.ActualWidth > 100 && ui.ActualHeight > 250,
+                        "recovery dialog fits including consent");
+                    if (screenshots)
+                    {
+                        var bitmap = new RenderTargetBitmap((int)ui.ActualWidth, (int)ui.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                        bitmap.Render(ui);
+                        string name = consent ? "new-history-dark" : "new-history";
+                        File.WriteAllBytes(".build/previews/" + name + ".png", Pictures.AsPng(bitmap));
+                    }
+                    (consent ? dialog.Create : dialog.Quit).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                finally { if (dialog.IsVisible) dialog.Close(); }
+            };
+            return dialog.ShowDialog() == true;
+        }
+        History? Open(bool interactive)
+        {
+            var task = App.OpenHistory(folder, worker, interactive, Ask);
+            WaitFor(() => task.IsCompleted, "startup recovery finishes");
+            return task.GetAwaiter().GetResult();
+        }
+        Check(Open(false) == null && prompts == 0 && Directory.GetFiles(folder).Length == 1,
+            "background startup and links cannot request a switch");
+        Check(Open(true) == null && prompts == 1 && File.ReadAllText(path) == "damaged" &&
+            Directory.GetFiles(folder).Length == 1, "declining recovery writes nothing");
+        consent = true;
+        Theme.Apply("Dark");
+        using (var store = Open(true)!)
+        {
+            Check(prompts == 2 && store.CreatedReplacement && store.Settings.Paused && File.ReadAllText(path) == "damaged",
+                "new history only on explicit confirmation");
+            var panel = new MainWindow(store, worker)
+            {
+                Left = -22000, Top = -22000, Width = 436, Height = 644, ShowInTaskbar = false,
+                WindowStartupLocation = WindowStartupLocation.Manual, ShowActivated = false
+            };
+            panel.Show();
+            Pump();
+            panel.Launch();
+            WaitFor(() => panel.Page.Content is SettingsPage { FreshCard.IsVisible: true, FreshStatus.IsVisible: true },
+                "show paused state and next steps after switch");
+            var settings = (SettingsPage)panel.Page.Content;
+            Check(settings.FreshBackup.IsEnabled && settings.FreshPrivacy.IsEnabled && !settings.RecoveryCard.IsVisible,
+                "archive and privacy controls available");
+            RenderExample(panel, "new-history-settings", screenshots);
+            panel.Width = 366;
+            panel.Height = 478;
+            RenderExample(panel, "new-history-small", screenshots);
+            Check(settings.Scroll.ScrollableWidth == 0 && settings.FreshCard.ActualHeight < settings.Scroll.ViewportHeight,
+                "new history warning fits narrow panels");
+            settings.FreshPrivacy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(settings.Privacy.IsVisible && store.Settings.Paused, "review does not enable recording");
+            panel.ShowHistory();
+            panel.Launch();
+            Check(panel.Page.Content == null, "do not keep forcing the new database page");
+            panel.Hide();
+            panel.Disconnect();
+            panel.Close();
+        }
+        using var reopened = Open(true)!;
+        Check(prompts == 2 && reopened.RecoveredDatabase && !reopened.CreatedReplacement && reopened.Settings.Paused,
+            "subsequent launches use the confirmed database and remain paused");
         Theme.Apply("Light");
     }
 }

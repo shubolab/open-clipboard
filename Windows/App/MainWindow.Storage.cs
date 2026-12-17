@@ -27,7 +27,11 @@ public partial class MainWindow
     private void RecoveryClicked(object sender, RoutedEventArgs e)
     {
         ClearNotice();
-        if (history.Unavailable == 0) return;
+        if (history.Unavailable > 0) OpenDataSettings();
+    }
+
+    private void OpenDataSettings()
+    {
         lastSettings.Current = SettingsSection.Data;
         lastSettings.Offsets[(int)SettingsSection.Data] = 0;
         Settings();
@@ -73,6 +77,7 @@ public partial class MainWindow
         if (exiting) return;
         page.RecoveryCard.Visibility = history.Unavailable > 0 ? Visibility.Visible : Visibility.Collapsed;
         page.RecoveryCount.Text = string.Format(Words.UnavailableClips, history.Unavailable);
+        page.FreshCard.Visibility = history.RecoveredDatabase ? Visibility.Visible : Visibility.Collapsed;
         try
         {
             var (counts, bytes, path) = await worker.Run(history.Inspect);

@@ -130,11 +130,18 @@ public partial class MainWindow
 
     // Only an explicit launcher action presents the tour. Background startup
     // and a global hotkey must never steal the user's first paste.
+    private bool presentedFreshHistory;
+
     internal void Launch()
     {
         Open();
         if (!IsVisible || Page.Content != null || choosingFile || history.IsDemo) return;
-        if (preferences.WelcomePending) Guide(GuideSection.Welcome, true);
+        if (history.CreatedReplacement && !presentedFreshHistory)
+        {
+            presentedFreshHistory = true;
+            OpenDataSettings();
+        }
+        else if (preferences.WelcomePending) Guide(GuideSection.Welcome, true);
         else if (CanSuggestRestart) SuggestRestart();
     }
 

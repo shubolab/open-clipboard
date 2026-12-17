@@ -320,6 +320,21 @@
               <TextBlock Style="{StaticResource Small}" Text="{x:Static res:Words.RecoveryAdvice}" Margin="0,6,0,4"/>
             </StackPanel>
           </Border>
+          <Border x:Name="FreshCard" Style="{StaticResource Group}" Margin="0,0,0,8" Visibility="Collapsed">
+            <StackPanel>
+              <DockPanel Margin="0,2,0,8">
+                <ui:Symbol Kind="Database" Width="18" Height="18" Margin="0,0,8,0" Foreground="{DynamicResource Accent}"/>
+                <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Text="{x:Static res:Words.FreshHistory}"/>
+              </DockPanel>
+              <TextBlock x:Name="FreshStatus" TextWrapping="Wrap" LineHeight="21" Text="{x:Static res:Words.FreshPaused}"/>
+              <TextBlock Text="{x:Static res:Words.FreshHelp}" Style="{StaticResource Small}" Margin="0,6,0,9"/>
+              <UniformGrid Columns="2" Margin="0,1,0,3">
+                <Button x:Name="FreshBackup" Click="RestoreClicked" Content="{x:Static res:Words.ImportArchive}" Margin="0,0,4,0" Padding="5,0"/>
+                <Button x:Name="FreshPrivacy" Content="{x:Static res:Words.ReviewExclusions}" Margin="4,0,0,0" Padding="5,0"
+                        Foreground="{DynamicResource Accent}" Background="{DynamicResource AccentSoft}"/>
+              </UniformGrid>
+            </StackPanel>
+          </Border>
           <TextBlock Style="{StaticResource Label}" Text="{x:Static res:Words.Retention}"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>

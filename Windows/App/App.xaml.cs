@@ -65,7 +65,10 @@ public partial class App : Application
             if (demo) Words.Configure(e.Args.Contains("--lang=en") ? UiLanguage.English :
                 e.Args.Contains("--lang=zh") ? UiLanguage.Chinese : UiLanguage.System);
             var samples = demo ? Examples.Demo(DateTime.Now) : null;
-            history = await worker.Run(() => samples == null ? new History(path) : History.Demo(samples));
+            history = samples == null
+                ? await OpenHistory(path, worker, link == null && !e.Args.Contains("--background"), ConfirmRecovery)
+                : await worker.Run(() => History.Demo(samples));
+            if (history == null) { Shutdown(1); return; }
             if (!demo) Words.Configure(history.Settings.Language);
             Theme.Apply(history.Settings.Theme);
             if (!demo && link == null && !history.Settings.OfferRestart && !history.Settings.SkipRestartSuggestions)
@@ -96,6 +99,23 @@ public partial class App : Application
             MessageBox.Show(Words.StartupFailed + error.GetBaseException().Message,
                 "Open Clipboard", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
+        }
+    }
+
+    private static bool ConfirmRecovery(DamagedHistory failure)
+    {
+        Theme.Apply("System");
+        return new RecoveryWindow(failure).ShowDialog() == true;
+    }
+
+    internal static async Task<History?> OpenHistory(string path, SerialWorker worker, bool interactive,
+        Func<DamagedHistory, bool> confirm)
+    {
+        try { return await worker.Run(() => new History(path)); }
+        catch (DamagedHistory failure)
+        {
+            if (!interactive || !confirm(failure)) return null;
+            return await worker.Run(failure.StartFresh);
         }
     }
 

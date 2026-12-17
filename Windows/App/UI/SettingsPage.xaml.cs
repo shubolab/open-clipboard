@@ -53,6 +53,7 @@ public partial class SettingsPage : UserControl
             Themes.Children.Add(button);
         }
         ManageApps.Click += (_, _) => panel.ManageExcludedApps();
+        FreshPrivacy.Click += (_, _) => SelectSection(SettingsSection.Privacy);
         var sample = new StyledText.Builder();
         sample.Add(Words.Memo, new LetterStyle { Bold = true, Ink = 0x294EAD, Paper = 0xEBEFFA });
         sample.Add("  ");
@@ -111,6 +112,7 @@ public partial class SettingsPage : UserControl
 
     private void Render()
     {
+        FreshStatus.Visibility = prefs.Paused ? Visibility.Visible : Visibility.Collapsed;
         foreach (Button button in Themes.Children) Highlight(button, (string)button.Tag == prefs.Theme);
         ShowRestart();
         AdaptRich.IsChecked = !prefs.OriginalRichColors;
