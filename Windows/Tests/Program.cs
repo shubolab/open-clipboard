@@ -21,6 +21,7 @@ internal static partial class Program
         Directory.CreateDirectory(temp);
         try
         {
+            if (args.Length == 1 && args[0] == "--review-recovery") return ReviewRecovery(temp);
             if (args.Length == 2 && args[0] == "--link-peer")
                 return SendLinkFromPeer(Guid.ParseExact(args[1], "N"));
             if (args.Length == 3 && args[0] == "--test-sign-in")

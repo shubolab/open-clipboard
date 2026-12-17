@@ -12,6 +12,51 @@ namespace OpenClipboard.Tests;
 
 internal static partial class Program
 {
+    // Optional manual check on the interactive desktop. Use the production
+    // startup and dialog against a temporary folder, without a tray, hotkeys,
+    // clipboard listener, protocol registration or access to the real store.
+    private static int ReviewRecovery(string temp)
+    {
+        string file = Path.Combine(temp, "history.sqlite");
+        File.WriteAllText(file, "test-only");
+        File.WriteAllText(file + "-wal", "test-wal");
+        using var worker = new SerialWorker();
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
+        });
+        Exception? error = null;
+        app.Startup += async (_, _) =>
+        {
+            try
+            {
+                Theme.Apply("System");
+                using var result = await App.OpenHistory(temp, worker, true, problem =>
+                {
+                    var dialog = new RecoveryWindow(problem) { Title = "Open Clipboard · 仅测试临时历史库" };
+                    dialog.Folder.Text = @"%TEMP%\OpenClipboard.Tests";
+                    return dialog.ShowDialog() == true;
+                });
+                Check(File.ReadAllText(file) == "test-only" && File.ReadAllText(file + "-wal") == "test-wal", "original files unchanged");
+                if (result == null)
+                    Check(Directory.GetFiles(temp).Length == 2, "declining created no files");
+                else
+                {
+                    Check(result.CreatedReplacement && result.Settings.Paused, "created paused replacement");
+                    using var reopened = new History(temp);
+                    Check(reopened.Inspect().Path == result.Inspect().Path && reopened.Settings.Paused, "pointer retained on reopen");
+                }
+                Console.WriteLine(result == null ? "PASS declined / unchanged" : "PASS created / paused / reopened / original intact");
+            }
+            catch (Exception ex) { error = ex; }
+            finally { app.Shutdown(); }
+        };
+        app.Run();
+        if (error != null) throw error;
+        return 0;
+    }
+
     private static void CheckRecoveryPanel(string path, SerialWorker worker, bool screenshots)
     {
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
