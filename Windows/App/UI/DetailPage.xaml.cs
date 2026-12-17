@@ -72,6 +72,7 @@ public partial class DetailPage : UserControl
         internal int Section { get; } = page.current;
         internal int Image { get; } = page.ImageIndex;
         internal (int Start, int Length) Selection { get; } = page.PreviewSelection;
+        internal (int Start, int Length, int First, int Last)? Inline { get; } = page.SelectedPictures();
         internal double Offset { get; } = page.resumeOffset ?? page.ActiveText.VerticalOffset;
         internal bool Automatic { get; } = page.autoSelected;
         internal bool Styled { get; } = page.formatted == null ? page.useStyle : page.FormattedView;
@@ -117,6 +118,7 @@ public partial class DetailPage : UserControl
         {
             formatted = null;
             richLayout = null;
+            InlineContent = null;
             RichCard.Visibility = Visibility.Collapsed;
             PreviewColors.Clear(RichBody);
             // UI Automation owns the rich control's original text container
@@ -186,6 +188,7 @@ public partial class DetailPage : UserControl
         if (resume)
         {
             useStyle = from!.Styled;
+            resumeImages = from.Inline;
             if (from.ResumeStyled) resumeOffset = offset;
             int page = from.Section;
             Display(page, sections.Start(page) + start + length);

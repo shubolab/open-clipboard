@@ -20,6 +20,8 @@ public partial class DetailPage
     internal void CancelPicture()
     {
         pictureRequest?.Cancel();
+        inlineRequest?.Cancel();
+        fragmentCopy?.Cancel();
         copyRequest?.Cancel();
         strip?.Clear();
         pictureHost = null;

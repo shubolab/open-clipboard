@@ -78,7 +78,7 @@ internal static class RichFlow
         return result;
     }
 
-    internal static void Show(RichTextBox box, StyledText text)
+    internal static void Show(RichTextBox box, StyledText text, InlinePreview? preview = null)
     {
         var paragraph = new Paragraph { Margin = new Thickness(0) };
         var document = new FlowDocument(paragraph) { PagePadding = new Thickness(0) };
@@ -86,7 +86,7 @@ internal static class RichFlow
         {
             Setters = { new Setter(Block.MarginProperty, new Thickness(0)) }
         };
-        if (box.IsReadOnly) PreviewColors.Bind(box, paragraph.Inlines, text);
+        if (box.IsReadOnly) PreviewColors.Bind(box, paragraph.Inlines, text, pictures: preview);
         else
         {
             bool dark = Dark;
@@ -145,7 +145,14 @@ internal static class RichFlow
                         offset += part.Length;
                         break;
                     case TextPointerContext.ElementStart:
-                        if (p.GetAdjacentElement(LogicalDirection.Forward) is LineBreak line)
+                        if (p.GetAdjacentElement(LogicalDirection.Forward) is InlineUIContainer { Tag: InlinePicture picture } figure)
+                        {
+                            if (picture.Length == 0) break;
+                            runs.Add((offset, picture.Length, figure.ElementStart, figure.ElementEnd, true));
+                            offset += picture.Length;
+                            value.Add(new string('\uFFFC', picture.Length));
+                        }
+                        else if (p.GetAdjacentElement(LogicalDirection.Forward) is LineBreak line)
                             Break(line.ElementStart, line.ElementEnd);
                         else if (pending != null && p.GetAdjacentElement(LogicalDirection.Forward) is Paragraph next)
                         {
@@ -172,10 +179,35 @@ internal static class RichFlow
                 if (delta < 0 || end && delta == 0 && mid > 0) high = mid - 1;
                 else if (delta > run.Length || !end && delta == run.Length && mid + 1 < runs.Count) low = mid + 1;
                 else if (delta == 0) return run.Start;
+                else if (run.Break && !end && delta < run.Length &&
+                    run.Start.GetAdjacentElement(LogicalDirection.Forward) is InlineUIContainer) return run.Start;
                 else if (run.Break || delta == run.Length) return run.End;
                 else return run.Start.GetPositionAtOffset(delta, end ? LogicalDirection.Backward : LogicalDirection.Forward);
             }
             return runs.Count == 0 || index <= 0 ? origin : runs[runs.Count - 1].End;
+        }
+
+        // InlineUIContainer contributes a WPF object symbol regardless of
+        // its alt text. Compare actual pointers against the same ranges we
+        // used for search rather than assuming TextRange.Text has its width.
+        private int Offset(TextPointer pointer)
+        {
+            int low = 0, high = runs.Count - 1;
+            while (low <= high)
+            {
+                int mid = (high + low) / 2;
+                var run = runs[mid];
+                if (pointer.CompareTo(run.Start) < 0) high = mid - 1;
+                else if (pointer.CompareTo(run.End) >= 0) low = mid + 1;
+                else return run.Offset + (run.Break ? 0 : run.Start.GetOffsetToPosition(pointer));
+            }
+            return low < runs.Count ? runs[low].Offset : Value.Text.Length;
+        }
+
+        internal (int Start, int Length) Selection(RichTextBox box)
+        {
+            int start = Offset(box.Selection.Start);
+            return (start, Math.Max(0, Offset(box.Selection.End) - start));
         }
 
         internal TextRange Range(int start, int length)

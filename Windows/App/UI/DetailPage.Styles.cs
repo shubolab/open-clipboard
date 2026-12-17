@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
@@ -10,12 +11,23 @@ namespace OpenClipboard.UI;
 public partial class DetailPage
 {
     private StyledText? formatted;
+    private CancellationTokenSource? inlineRequest, fragmentCopy;
+    internal InlinePreview? InlineContent { get; private set; }
+    private (int Start, int Length, int First, int Last)? resumeImages;
+    private (int Start, int Length, int First, int Last)? SelectedPictures()
+    {
+        var (start, length) = PreviewSelection;
+        if (FormattedView)
+            return InlineContent?.Endpoints(RichBody.Selection) is { } ends ? (start, length, ends.First, ends.Last) : null;
+        return resumeImages is { } previous && previous.Start == start && previous.Length == length ? previous : null;
+    }
     private bool useStyle = true;
     private double? resumeOffset;
     private RichFlow.Layout? richLayout;
     private TextBoxBase ActiveText => FormattedView ? RichBody : Body;
     private (int Start, int Length) PreviewSelection => FormattedView
-        ? RichFlow.Selection(RichBody, fullText.Length) : (Body.SelectionStart, Body.SelectionLength);
+        ? InlineContent != null ? richLayout!.Selection(RichBody) : RichFlow.Selection(RichBody, fullText.Length)
+        : (Body.SelectionStart, Body.SelectionLength);
 
     private int SearchOrigin(bool previous)
     {
@@ -56,34 +68,59 @@ public partial class DetailPage
             async (_, e) =>
             {
                 e.Handled = true;
-                if (formatted == null || RichBody.Selection.IsEmpty) return;
+                if (formatted == null || RichBody.Selection.IsEmpty || fragmentCopy != null) return;
+                using var request = fragmentCopy = new CancellationTokenSource();
                 try
                 {
-                    var (start, length) = RichFlow.Selection(RichBody, formatted.Text.Length);
-                    if (length == 0) return;
-                    await panel.CopyFragment(formatted.Slice(start, length), () => false);
-                    if (IsVisible) Length.Text = string.Format(Words.CopiedChars, length);
+                    if (InlineContent != null)
+                    {
+                        var slice = InlineContent.Selected(RichBody, richLayout!);
+                        if (slice.Count == 0 && slice.Value.Text.Length == 0) return;
+                        await panel.CopyInline(slice, request.Token);
+                        if (!request.IsCancellationRequested && IsVisible)
+                            Length.Text = slice.Count > 0 ? Words.CopiedOk : string.Format(Words.CopiedChars, slice.Value.Text.Length);
+                    }
+                    else
+                    {
+                        var (start, length) = RichFlow.Selection(RichBody, formatted.Text.Length);
+                        if (length == 0) return;
+                        await panel.CopyFragment(formatted.Slice(start, length), () => request.IsCancellationRequested);
+                        if (!request.IsCancellationRequested && IsVisible) Length.Text = string.Format(Words.CopiedChars, length);
+                    }
                 }
+                catch (OperationCanceledException) { }
                 catch (Exception error) { if (IsVisible) Length.Text = MainWindow.FailureMessage(error); }
+                finally { fragmentCopy = null; }
             }, (_, e) => { e.CanExecute = !RichBody.Selection.IsEmpty; e.Handled = true; }));
         Loaded += Load;
 
         async void Load(object sender, RoutedEventArgs e)
         {
             Loaded -= Load;
+            using var request = inlineRequest = new CancellationTokenSource();
             try
             {
-                var content = await panel.ReadStyles(row.Clip);
-                if (!IsLoaded || !content.Styled || Digest != row.Clip.Digest) return;
-                formatted = content.WindowsLines();
+                var preview = await panel.ReadPreview(row.Clip, request.Token);
+                var content = preview.Document.Value;
+                if (request.IsCancellationRequested || !IsLoaded || Digest != row.Clip.Digest ||
+                    !content.Styled && preview.Document.Count == 0) return;
+                formatted = content;
                 if (formatted.Text != fullText) { formatted = null; return; }
-                RichFlow.Show(RichBody, formatted);
+                InlineContent = preview.Document.Count > 0 ? preview : null;
+                RichFlow.Show(RichBody, formatted, InlineContent);
+                if (InlineContent != null)
+                {
+                    InlineContent.Fit(RichBody.ActualWidth);
+                    RichBody.SizeChanged += (_, _) => InlineContent?.Fit(RichBody.ActualWidth);
+                }
                 richLayout = new RichFlow.Layout(RichBody);
                 ViewChoice.Visibility = Visibility.Visible;
                 if (useStyle && (!HasManualSelection || resumeOffset.HasValue))
                     ViewStyles(true);
             }
+            catch (OperationCanceledException) { }
             catch (Exception error) { if (IsVisible) Info.ToolTip = MainWindow.FailureMessage(error); }
+            finally { if (inlineRequest == request) inlineRequest = null; }
         }
     }
 
@@ -96,6 +133,7 @@ public partial class DetailPage
         if (formatted == null || display == FormattedView) return;
         bool focus = RichBody.IsKeyboardFocusWithin || Body.IsKeyboardFocusWithin || ViewChoice.IsKeyboardFocusWithin;
         var (start, length) = PreviewSelection;
+        var figures = SelectedPictures();
         bool automatic = autoSelected;
         double offset = resumeOffset ?? ActiveText.VerticalOffset;
         resumeOffset = null;
@@ -104,6 +142,8 @@ public partial class DetailPage
         ViewChoice.Content = display ? Words.ShowPlain : Words.ShowFormatting;
         ViewChoice.ToolTip = display ? Words.ShowPlainHelp : Words.ShowStyledHelp;
         SelectPreview(start, length);
+        if (display && figures.HasValue) InlineContent?.Restore(RichBody.Selection, figures.Value.First, figures.Value.Last);
+        resumeImages = display ? null : figures;
         autoSelected = automatic;
         if (focus) ActiveText.Focus();
         ActiveText.UpdateLayout();

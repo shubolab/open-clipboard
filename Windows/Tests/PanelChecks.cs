@@ -43,6 +43,11 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--inline"))
+        {
+            CheckInlinePanel(worker, screenshots);
+            return;
+        }
         if (options.Contains("--images"))
         {
             CheckImageGroupPanel(Path.Combine(path, "多页图片"), worker, screenshots);
@@ -644,6 +649,7 @@ internal static partial class Program
         CheckSearchCaptions(worker, screenshots);
         CheckBulkGroups(worker, screenshots);
         CheckMany(history, worker);
+        CheckInlinePanel(worker, screenshots);
         CheckImageGroupPanel(Path.Combine(path, "多页图片"), worker, screenshots);
         CheckImageSetPanel(Path.Combine(path, "图片组"), screenshots);
         CheckLinkPanel(Path.Combine(path, "条目链接"), screenshots);

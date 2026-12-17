@@ -1,8 +1,10 @@
 using System;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using OpenClipboard.Core;
 using OpenClipboard.Platform;
+using OpenClipboard.UI;
 
 namespace OpenClipboard;
 
@@ -21,6 +23,25 @@ public partial class MainWindow
             if (entry.Item.Digest != key.Digest) throw new InvalidOperationException(Words.ReopenClip);
             return StyledText.Read(entry);
         }));
+    }
+
+    internal Task<InlinePreview> ReadPreview(Clip source, CancellationToken token) => worker.Run(() =>
+    {
+        token.ThrowIfCancellationRequested();
+        var entry = history.Get(source.Id);
+        if (entry.Item.Digest != source.Digest) throw new InvalidOperationException(Words.ReopenClip);
+        token.ThrowIfCancellationRequested();
+        return new InlinePreview(StyledText.ReadInline(entry, token), token);
+    });
+
+    internal async Task CopyInline(InlineDocument value, CancellationToken token)
+    {
+        if (value.Count == 0) { await CopyFragment(value.Value, () => token.IsCancellationRequested); return; }
+        if (writing || exiting) throw new InvalidOperationException(Words.RetrySoon);
+        uint sequence = SystemClipboard.Sequence;
+        writing = true;
+        try { await worker.Run(() => SystemClipboard.WriteInline(handle, value, sequence, token)); }
+        finally { writing = false; }
     }
 
     internal async Task CopyFragment(StyledText value, Func<bool> cancelled)

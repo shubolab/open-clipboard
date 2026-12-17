@@ -123,7 +123,8 @@ internal static class PreviewColors
         run.SetResourceReference(TextElement.BackgroundProperty, "Highlight");
     }
 
-    internal static void Bind(FrameworkElement element, InlineCollection inlines, StyledText value, string[]? terms = null)
+    internal static void Bind(FrameworkElement element, InlineCollection inlines, StyledText value,
+        string[]? terms = null, InlinePreview? pictures = null)
     {
         Clear(element);
         var runs = new List<(Run, LetterStyle)>(value.Pieces.Count);
@@ -147,7 +148,8 @@ internal static class PreviewColors
                 next = start + length;
             }
         }
-        if (next == 0) Append(value, false);
+        if (pictures is { Document.Count: > 0 }) pictures.Render(inlines, Append);
+        else if (next == 0) Append(value, false);
         else if (next < value.Text.Length) Append(value.Slice(next, value.Text.Length - next), false);
         var preview = new Preview(runs, element is CaptionBlock { HistoryCard: true } ? UniformPaper(value) : null);
         element.SetResourceReference(ModeProperty, ModeKey);
