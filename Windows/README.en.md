@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · Windows preview for x64
 
-[Download the 0.76.0 installer](https://github.com/shubolab/open-clipboard/releases/download/windows-0.76.0-preview/Open-Clipboard-0.76.0-Windows-x64.msi) · [ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.76.0-preview/Open-Clipboard-0.76.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.76.0-preview)
+[Download the 0.77.0 installer](https://github.com/shubolab/open-clipboard/releases/download/windows-0.77.0-preview/Open-Clipboard-0.77.0-Windows-x64.msi) · [ZIP](https://github.com/shubolab/open-clipboard/releases/download/windows-0.77.0-preview/Open-Clipboard-0.77.0-Windows-x64.zip) · [Release notes and SHA-256 checksums](https://github.com/shubolab/open-clipboard/releases/tag/windows-0.77.0-preview)
 
 <p align="center">
   <img src="Docs/history-en.png" width="330" alt="Searchable clipboard history with a pinned note, links, an image and a color">
@@ -42,6 +42,14 @@ To explore without adding to local history, quit the app and run `OpenClipboard.
 | Open [settings](Docs/settings-en.png) | Ctrl+, |
 
 When a selected clip scrolls out of view, click **Show selection** in the footer. With multiple clips selected, click the [offscreen count](Docs/selection-en.png) to jump to a selected clip outside the current view. The keyboard anchor and paste order stay the same.
+
+## Long text
+
+Copy, drop or import a plain record up to **6,291,456 UTF-16 code units** (12 MiB). Your clip and history limits still apply. Above 524,288 units only the plain representation is saved. Archives containing these records use v10 and require Windows 0.77.0 or newer.
+
+Search for `cafe42`, press **Space** to [jump to Café４２](Docs/long-capture.png) and use **Ctrl+G** or **Ctrl+Shift+G** to navigate matches. Copy or paste the record to use the full text. Select text manually to copy a fragment.
+
+Press **Ctrl+E** to [edit from the current selection](Docs/long-editor.png). Use **Ctrl+Page Up / Page Down** to browse sections, **Ctrl+Home / End** to reach the ends and **Ctrl+A** to select this section. Leaving a section groups its changes into one undo step. Find, Replace All and Save apply to the whole record. Editing uses exact matches.
 
 ## Image groups
 
