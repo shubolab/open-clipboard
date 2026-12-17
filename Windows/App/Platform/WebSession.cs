@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -17,6 +18,9 @@ internal sealed class WebSession : IDisposable
     private CoreWebView2? core;
     private bool disposed, initializing, automatic, reported;
     private ulong latest;
+    private Uri? navigation;
+    private ulong? attachment;
+    private CancellationTokenSource? pendingFailure;
     internal WebView2 View { get; }
     internal event Action<string>? Failed;
     internal event Action<Uri, bool>? Progress;
@@ -114,6 +118,23 @@ internal sealed class WebSession : IDisposable
         page.ScreenCaptureStarting += (_, e) => { e.Cancel = true; e.Handled = true; };
         page.NotificationReceived += (_, e) => e.Handled = true;
         page.SaveAsUIShowing += (_, e) => { e.Cancel = true; e.SuppressDefaultDialog = true; };
+        page.WebResourceResponseReceived += (_, e) =>
+        {
+            if (disposed || reported || navigation == null) return;
+            try
+            {
+                if (!SameResource(navigation, e.Request.Uri)) return;
+                var headers = e.Response.Headers;
+                if (headers.Contains("Content-Disposition") && Attachment(headers.GetHeader("Content-Disposition")))
+                    attachment = latest;
+            }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or
+                ArgumentException or InvalidOperationException)
+            {
+                // Missing response metadata must never disable the independent
+                // download cancellation handler below.
+            }
+        };
         page.DownloadStarting += (_, e) =>
         {
             e.Cancel = true;
@@ -143,7 +164,10 @@ internal sealed class WebSession : IDisposable
                 Error(Words.RedirectStopped);
                 return;
             }
+            pendingFailure?.Cancel();
             latest = e.NavigationId;
+            navigation = address;
+            attachment = null;
             Later(() => Progress?.Invoke(address, true));
         };
         page.SourceChanged += (_, e) =>
@@ -177,19 +201,39 @@ internal sealed class WebSession : IDisposable
         View.Dispatcher.BeginInvoke(new Action(() => { if (!disposed) action(); }));
     }
 
+    internal static bool SameResource(Uri navigation, string url) =>
+        WebAddress.Parse(url) is Uri address && navigation.Equals(address);
+
+    internal static bool Attachment(string header)
+    {
+        int end = header.IndexOf(';');
+        return (end == -1 ? header : header.Substring(0, end)).Trim().Equals("attachment", StringComparison.OrdinalIgnoreCase);
+    }
+
     private async Task NavigationFailed(ulong id)
     {
-        // Chromium reports ConnectionAborted before raising DownloadStarting.
-        // Give the download handler time to cancel the transfer and report
-        // the specific reason before tearing down the browser.
-        await Task.Delay(250);
-        if (!disposed && id == latest) Error(Words.PageFailed);
+        // Attachment navigation is reported as ConnectionAborted. DownloadStarting
+        // can arrive much later. Keep its cancellation handler alive instead of
+        // tearing down the view with a misleading network error after 250 ms.
+        pendingFailure?.Cancel();
+        using var request = pendingFailure = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(250, request.Token);
+            if (disposed || reported || id != latest) return;
+            if (attachment != id) { Error(Words.PageFailed); return; }
+            await Task.Delay(TimeSpan.FromSeconds(12), request.Token);
+            if (!disposed && !reported && id == latest) Error(Words.NoDownload);
+        }
+        catch (OperationCanceledException) { }
+        finally { if (pendingFailure == request) pendingFailure = null; }
     }
 
     private void Error(string message)
     {
         if (reported || disposed) return;
         reported = true;
+        pendingFailure?.Cancel();
         Later(() => Failed?.Invoke(message));
     }
 
@@ -197,6 +241,7 @@ internal sealed class WebSession : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        pendingFailure?.Cancel();
         Progress = null;
         Closed = null;
         TitleChanged = null;

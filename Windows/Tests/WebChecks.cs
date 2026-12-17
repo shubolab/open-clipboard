@@ -22,6 +22,14 @@ internal static partial class Program
 {
     private static void CheckWebAddresses()
     {
+        var doc = new Uri("https://example.org/file?name=a#overview");
+        Check(WebSession.SameResource(doc, "https://example.org/file?name=a") &&
+            !WebSession.SameResource(doc, "https://example.org/file?name=b") &&
+            !WebSession.SameResource(doc, "https://example.org/FILE?name=a") &&
+            !WebSession.SameResource(doc, "https://sub.example.org/file?name=a"), "match only the top-level document, ignoring fragment");
+        Check(WebSession.Attachment("Attachment  ; filename=\"preview.txt\"") && WebSession.Attachment(" attachment ") &&
+            !WebSession.Attachment("inline; filename=attachment") && !WebSession.Attachment("attachmentXYZ"),
+            "require an explicit attachment disposition");
         foreach (var bad in new[] { "file:///C:/foo", "https://a:b@example.org/", "ftp://example.org", "http://",
             @"https://other\host", "https://example.org/\u202e", "data:text/html,x", "https://a b/",
             "mailto:user@example.org", "openclipboard://demo/1", "https://example.org:0/", "http://a/\n" })
@@ -118,10 +126,19 @@ internal static partial class Program
             }
             displayed = null;
             bool cancelledTransfer = false;
-            browser.DownloadStarting += (_, e) => cancelledTransfer = e.Cancel && e.Handled;
+            var timing = Stopwatch.StartNew();
+            string completion = "pending", transfer = "pending";
+            browser.NavigationCompleted += (_, e) => completion = $"{e.WebErrorStatus} at {timing.ElapsedMilliseconds} ms";
+            browser.DownloadStarting += (_, e) =>
+            {
+                cancelledTransfer = e.Cancel && e.Handled;
+                transfer = $"cancel={e.Cancel} handled={e.Handled} at {timing.ElapsedMilliseconds} ms";
+            };
             browser.Navigate(site.Page("download").AbsoluteUri);
             AwaitWeb(() => failed != null, "cancel download with feedback");
-            Check(cancelledTransfer && failed!.Contains("下载") && !browser.IsDefaultDownloadDialogOpen, "download suppressed and reported");
+            Console.WriteLine($"WebView2 transfer: {completion}, {transfer}, message={failed}");
+            Check(cancelledTransfer && failed == Words.NoDownload && !browser.IsDefaultDownloadDialogOpen,
+                "download suppressed and reported");
             using (var cancelled = new WebSession(root))
             {
                 surface.Children.Add(cancelled.View);
