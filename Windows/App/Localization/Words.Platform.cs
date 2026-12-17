@@ -116,8 +116,8 @@ public static partial class Words
     public static string LastCapture => IsChinese ? "最近收录检查" : "Latest capture check";
     public static string LastPaste => IsChinese ? "最近外部回贴" : "Last external paste";
     public static string LaunchHelp => IsChinese
-        ? "开启后，登录当前账户时在托盘后台运行。"
-        : "When enabled, Open Clipboard starts in the tray at sign-in.";
+        ? "开启后，登录当前账户时在后台运行。"
+        : "When enabled, Open Clipboard starts in the background at sign-in.";
     public static string LinkFailed => IsChinese ? "无法打开此链接。" : "Can't open this link.";
     public static string LocalImageLimit => IsChinese ? "请选择最多 64 张本机图片。" : "Choose up to 64 local images.";
     public static string LocalOnly => IsChinese

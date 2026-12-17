@@ -1,10 +1,14 @@
-# Run with Windows PowerShell or pwsh -STA after changing Brand.xaml.
+# Run with Windows PowerShell or pwsh -STA after changing Brand.xaml,
+# or add -Paused after editing the paused tray artwork.
+param([switch]$Paused)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework
 $art = Join-Path $PSScriptRoot '../App/Art'
-$brand = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $art 'Brand.xaml')))
+$inputName = if ($Paused) { 'Paused.xaml' } else { 'Brand.xaml' }
+$outputName = if ($Paused) { 'Paused.ico' } else { 'OpenClipboard.ico' }
+$brand = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $art $inputName)))
 $sizes = @(16, 20, 24, 32, 40, 48, 64, 128, 256)
-$writer = [IO.BinaryWriter]::new([IO.File]::Create((Join-Path $art 'OpenClipboard.ico')))
+$writer = [IO.BinaryWriter]::new([IO.File]::Create((Join-Path $art $outputName)))
 try {
     $writer.Write([uint16]0)
     $writer.Write([uint16]1)

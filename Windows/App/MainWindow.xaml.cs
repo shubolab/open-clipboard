@@ -529,8 +529,10 @@ public partial class MainWindow : Window
         RecordStatus.Text = preferences.Paused ? Words.PausedShort : Words.Recording;
         RecordButton.ToolTip = preferences.Paused ? Words.ResumeClipboard : Words.PauseClipboard;
         System.Windows.Automation.AutomationProperties.SetName(RecordButton, (string)RecordButton.ToolTip);
-        tray?.Update(Shortcut, preferences.Paused, ActiveBinding(GlobalAction.Pause), ActiveBinding(GlobalAction.ClearClipboard),
-            ActiveBinding(GlobalAction.Inspector), preferences.Watch);
+        tray?.Update(Shortcut, preferences, ActiveBinding(GlobalAction.Pause), ActiveBinding(GlobalAction.ClearClipboard),
+            ActiveBinding(GlobalAction.Inspector));
+        HideWindow.ToolTip = preferences.TrayVisible(Shortcut) ? Words.HideTip : Words.HideBackgroundTip;
+        System.Windows.Automation.AutomationProperties.SetName(HideWindow, (string)HideWindow.ToolTip);
         if (Page.Content is SettingsPage settings) settings.Sync(preferences);
         if (Page.Content is ShortcutPage shortcuts) shortcuts.Sync(preferences);
         if (Page.Content is PrivacyPage rules) rules.Sync(preferences);

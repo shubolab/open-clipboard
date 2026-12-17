@@ -46,8 +46,8 @@ public partial class GuidePage : UserControl
         string key = panel.ActiveKey;
         Subtitle.Text = demo ? Words.DemoClears : Words.WelcomeMessage;
         CaptureTitle.Text = current.Paused ? Words.WelcomePaused : Words.WelcomeCopy;
-        CaptureHint.Text = current.Paused ? Words.WelcomeResume :
-            Words.WelcomeOtherApp;
+        CaptureHint.Text = !current.Paused ? Words.WelcomeOtherApp :
+            current.TrayVisible(key) ? Words.WelcomeResume : Words.WelcomePanelResume;
         HotKey.Text = key == "" ? Words.FromTray : key;
         HistoryHint.Text = key == "" ? Words.WelcomeBusy :
             current.RecallStandalone ? Words.WelcomeStandalone :

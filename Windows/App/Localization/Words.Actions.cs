@@ -94,8 +94,8 @@ public static partial class Words
     public static string ExcludedSource => IsChinese ? "已排除来源应用" : "Source app excluded";
     public static string ExistingSamples => IsChinese ? "示例已经存在" : "Samples already exist";
     public static string ExitBeforeDemo => IsChinese
-        ? "请先从托盘退出 Open Clipboard，再打开示例空间。"
-        : "Quit Open Clipboard from the system tray before opening the sample workspace.";
+        ? "请先退出 Open Clipboard，再打开示例空间。"
+        : "Quit Open Clipboard before opening the sample workspace.";
     public static string ExportCanceled => IsChinese ? "已取消导出" : "Export canceled";
     public static string ExportDiagnostics => IsChinese ? "导出本机诊断报告" : "Export local diagnostics";
     public static string ExportFailed => IsChinese ? "无法导出，请换个位置重试" : "Export failed. Try a different folder.";

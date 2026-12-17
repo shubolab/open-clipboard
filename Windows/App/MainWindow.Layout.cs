@@ -113,6 +113,8 @@ public partial class MainWindow
             Command(menu, standalone ? Words.Float : Words.Standalone, SwitchWindowMode, "Ctrl+Shift+Space");
             Command(menu, (string)StayButton.ToolTip, TogglePin);
             Command(menu, preferences.Paused ? Words.ResumeClipboard : Words.PauseClipboard, TogglePause, ActiveBinding(GlobalAction.Pause));
+            Command(menu, Words.SaveClipboardNow, SaveCurrent);
+            Command(menu, Words.ClearCurrentMenu, () => ConfirmClear(true), ActiveBinding(GlobalAction.ClearClipboard));
             menu.Items.Add(new Separator());
             Command(menu, Words.Settings, Settings, "Ctrl+,");
             Command(menu, Words.CommonActions, () => Guide(GuideSection.Keys), "F1");

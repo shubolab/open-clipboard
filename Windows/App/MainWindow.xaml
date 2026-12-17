@@ -60,7 +60,7 @@
               <ui:Symbol x:Name="MaximizeIcon" Kind="Maximize" Width="15" Height="15"/>
             </Button>
           </StackPanel>
-          <Button Style="{StaticResource Icon}" Click="CloseClicked" ToolTip="{x:Static res:Words.HideTip}">
+          <Button x:Name="HideWindow" Style="{StaticResource Icon}" Click="CloseClicked" ToolTip="{x:Static res:Words.HideTip}">
             <ui:Symbol Kind="Close"/>
           </Button>
         </StackPanel>

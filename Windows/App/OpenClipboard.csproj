@@ -24,6 +24,7 @@
     <EmbeddedResource Include="../Packaging/Notes/*.md">
       <LogicalName>OpenClipboard.Notes.%(Filename).md</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="Art/Paused.ico" LogicalName="OpenClipboard.Art.Paused.ico"/>
     <Reference Include="System.Drawing"/>
     <Reference Include="System.Numerics"/>
     <Reference Include="System.Windows.Forms"/>

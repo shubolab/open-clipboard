@@ -144,6 +144,17 @@ public partial class SettingsPage : UserControl
               (prefs.FormatKey == TextModifier.Control ? Words.ControlHelp
                 : string.Format(Words.ModifiedCopy, format.Name, format.Alternate)) +
               (format.Shared ? string.Format(Words.QuickFormat, format.Alternate) : "");
+        bool trayVisible = prefs.TrayVisible(panel.ActiveKey);
+        ShowTray.IsChecked = !prefs.HideTrayIcon;
+        if (TrayPreview.Tag is not bool paused || paused != prefs.Paused)
+        {
+            TrayPreview.Source = Examples.Art(prefs.Paused ? "Paused" : "Brand");
+            TrayPreview.Tag = prefs.Paused;
+        }
+        TrayNote.Text = !prefs.HideTrayIcon
+            ? Words.TrayActiveHelp + (prefs.Anchor == PanelAnchor.Taskbar ? " " + Words.TrayPositionChange : "")
+            : trayVisible ? Words.TrayFallbackHelp : string.Format(Words.TrayHiddenHelp, panel.ActiveKey);
+        Record.ToolTip = trayVisible ? Words.CaptureHelp : Words.CaptureKeys;
         AnchorLabel.Text = AnchorChoices[(int)prefs.Anchor];
         AutomationProperties.SetItemStatus(AnchorButton, AnchorLabel.Text);
         AnchorNote.Text = prefs.Anchor switch
@@ -158,9 +169,8 @@ public partial class SettingsPage : UserControl
         FloatInTaskbar.IsChecked = prefs.FloatInTaskbar;
         ExtraGroups.IsChecked = !prefs.HideExtraGroups;
         RecallStandalone.IsChecked = prefs.RecallStandalone;
-        RecallNote.Text = prefs.RecallStandalone
-            ? Words.StandaloneHelp
-            : Words.FloatHelp;
+        RecallNote.Text = !prefs.RecallStandalone ? Words.FloatHelp :
+            trayVisible ? Words.StandaloneHelp : Words.RecallWithoutTray;
         Record.IsChecked = !prefs.Paused;
         PauseNote.Visibility = prefs.Paused ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetItemStatus(Record, prefs.Paused ? Words.PausedShort : Words.Recording);
@@ -303,13 +313,15 @@ public partial class SettingsPage : UserControl
     private void ChooseInterval(object sender, RoutedEventArgs e) =>
         ChooseEnum<WatchMode>(Interval, ClipboardWatch.Label, choice => Change(p => p.Watch = choice));
 
+    private void TrayClicked(object sender, RoutedEventArgs e) => Change(p => p.HideTrayIcon = ShowTray.IsChecked != true);
+
     private static readonly string[] AnchorChoices = [Words.LastPosition, Words.Pointer, Words.NearTaskbar, Words.Center];
     private static readonly string[] HexChoices = [Words.HasHash, Words.HexOrBare, Words.Off];
     private void ChooseHexMode(object sender, RoutedEventArgs e) =>
         ChooseEnum<HexRecognition>(HexMode, m => HexChoices[(int)m], choice => Change(p => p.HexMode = choice));
 
     private void ChooseAnchor(object sender, RoutedEventArgs e) =>
-        ChooseEnum<PanelAnchor>(AnchorButton, a => AnchorChoices[(int)a], choice => Change(p => p.Anchor = choice));
+        Choices(AnchorButton, prefs.AnchorOptions, a => AnchorChoices[(int)a], choice => Change(p => p.Anchor = choice)).IsOpen = true;
 
     private static readonly string[] ResumeChoices = [Words.ResetIfNew, Words.RestoreAlways, Words.ResetAlways];
     private void ChooseResume(object sender, RoutedEventArgs e) =>

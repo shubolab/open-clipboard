@@ -76,6 +76,15 @@
               <TextBlock x:Name="LoginNote" Style="{StaticResource Small}" Margin="0,0,0,6"
                          AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
               <Border Style="{StaticResource SeparatorLine}"/>
+              <CheckBox x:Name="ShowTray" Style="{StaticResource Switch}" Click="TrayClicked"
+                        AutomationProperties.Name="{x:Static res:Words.ShowTray}" AutomationProperties.HelpText="{Binding Text, ElementName=TrayNote}">
+                <DockPanel>
+                  <Image x:Name="TrayPreview" Width="18" Height="18" Margin="0,0,8,0"/>
+                  <TextBlock Text="{x:Static res:Words.ShowTray}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                </DockPanel>
+              </CheckBox>
+              <TextBlock x:Name="TrayNote" Style="{StaticResource Small}" Margin="0,0,0,6" AutomationProperties.LiveSetting="Polite"/>
+              <Border Style="{StaticResource SeparatorLine}"/>
               <CheckBox x:Name="Restart" Style="{StaticResource Switch}" Content="{x:Static res:Words.OfferRestart}"
                         ToolTipService.ShowOnDisabled="True"/>
               <TextBlock x:Name="RestartNote" Style="{StaticResource Small}" Margin="0,0,0,6"

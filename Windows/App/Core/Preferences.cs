@@ -34,10 +34,30 @@ internal sealed class Preferences
     // near-pointer toggle from an explicit new placement preference.
     [DataMember] private bool NearPointer { get; set; }
     [DataMember(EmitDefaultValue = false)] private PanelAnchor? placement;
+    [DataMember(EmitDefaultValue = false)] private bool hideTrayIcon;
+    public bool HideTrayIcon
+    {
+        get => hideTrayIcon;
+        set
+        {
+            hideTrayIcon = value;
+            if (value && Anchor == PanelAnchor.Taskbar) Anchor = PanelAnchor.Pointer;
+        }
+    }
+    // Keep the tray accessible until the user's own shortcut works again.
+    // A fallback chord is not necessarily known to the user.
+    internal bool TrayVisible(string shortcut) => !hideTrayIcon || shortcut.Length == 0 || shortcut != HotKey;
+    internal IEnumerable<PanelAnchor> AnchorOptions => hideTrayIcon
+        ? [PanelAnchor.Previous, PanelAnchor.Pointer, PanelAnchor.Center]
+        : [PanelAnchor.Previous, PanelAnchor.Pointer, PanelAnchor.Taskbar, PanelAnchor.Center];
     public PanelAnchor Anchor
     {
         get => placement ?? (NearPointer ? PanelAnchor.Pointer : PanelAnchor.Previous);
-        set { placement = value; NearPointer = value == PanelAnchor.Pointer; }
+        set
+        {
+            placement = hideTrayIcon && value == PanelAnchor.Taskbar ? PanelAnchor.Pointer : value;
+            NearPointer = placement == PanelAnchor.Pointer;
+        }
     }
     [DataMember] public bool FloatInTaskbar { get; set; }
     [DataMember(EmitDefaultValue = false)] public bool RecallStandalone { get; set; }
@@ -115,6 +135,7 @@ internal sealed class Preferences
         if (!Enum.IsDefined(typeof(CaptureTone), Tone)) Tone = CaptureTone.Drop;
         if (!Enum.IsDefined(typeof(ResumeMode), Resume)) Resume = ResumeMode.UnlessCopied;
         if (!Enum.IsDefined(typeof(PanelAnchor), Anchor)) Anchor = PanelAnchor.Previous;
+        if (hideTrayIcon && Anchor == PanelAnchor.Taskbar) Anchor = PanelAnchor.Pointer;
         if (!Enum.IsDefined(typeof(HexRecognition), HexMode)) HexMode = HexRecognition.WithHash;
         if (Theme is not ("Light" or "Dark")) Theme = "System";
         if (!Enum.IsDefined(typeof(UiLanguage), Language)) Language = UiLanguage.System;

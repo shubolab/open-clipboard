@@ -43,6 +43,11 @@ internal static partial class Program
             Source = new Uri("/OpenClipboard;component/UI/HistoryList.xaml", UriKind.Relative)
         });
         Theme.Apply("Light");
+        if (options.Contains("--tray"))
+        {
+            CheckTrayOptions(Path.Combine(path, "tray"), worker, screenshots);
+            return;
+        }
         if (options.Contains("--recovery"))
         {
             CheckRecoveryPanel(Path.Combine(path, "recovery"), worker, screenshots);
@@ -666,6 +671,7 @@ internal static partial class Program
         CheckBulkGroups(worker, screenshots);
         CheckMany(history, worker);
         CheckLongPanel(worker, screenshots);
+        CheckTrayOptions(Path.Combine(path, "tray"), worker, screenshots);
         CheckRecoveryPanel(Path.Combine(path, "recovery"), worker, screenshots);
         CheckInlinePanel(worker, screenshots);
         CheckImageGroupPanel(Path.Combine(path, "多页图片"), worker, screenshots);

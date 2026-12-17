@@ -87,8 +87,8 @@ public static partial class Words
     public static string InstantCapture => IsChinese ? "收到系统通知后立即记录。" : "Capture on clipboard changes.";
     public static string InstantEnabled => IsChinese ? "保留即时通知。" : "Instant notifications stay active.";
     public static string InterruptedRestart => IsChinese
-        ? "上次可能未正常退出。可开启系统提示，确认后回到托盘。"
-        : "The app may have closed unexpectedly. Windows can offer to restart it in the tray.";
+        ? "上次可能未正常退出。可开启系统提示，确认后在后台运行。"
+        : "The app may have closed unexpectedly. Windows can offer to restart it in the background.";
     public static string IntervalHelp => IsChinese
         ? "每 {0} 检查一次，仅在内容变化时读取。"
         : " Checks every {0} and reads only new content.";
@@ -160,8 +160,8 @@ public static partial class Words
         ? "按下组合键即可保存。Esc 取消，退格键重置此项。"
         : "Press a combination to save. Esc cancels. Backspace resets this shortcut.";
     public static string RegisteredReady => IsChinese
-        ? "已向 Windows 注册。运行满 1 分钟后，系统可能提示重新打开。确认后回到托盘。"
-        : "Registered. Windows can offer to reopen the app in the tray after one minute of use.";
+        ? "已向 Windows 注册。运行满 1 分钟后，系统可能提示重新打开。确认后在后台运行。"
+        : "Registered. Windows can offer to reopen the app in the background after one minute of use.";
     public static string RegisteredThisRun => IsChinese
         ? "本次运行仍已注册。请重试关闭，或手动退出应用。"
         : "Still registered for this session. Retry turning it off, or quit manually.";

@@ -10,6 +10,7 @@ namespace OpenClipboard.Platform;
 internal sealed class Tray : IDisposable
 {
     private readonly Icon icon;
+    private readonly Icon pausedIcon;
     private readonly NotifyIcon tray;
     private readonly ContextMenuStrip menu = new();
     private readonly ToolStripMenuItem show = new(Words.OpenHistory);
@@ -20,12 +21,21 @@ internal sealed class Tray : IDisposable
     private readonly ToolStripMenuItem recovery = new(Words.RestartMenu) { Visible = false };
     private readonly ToolStripMenuItem inspect = new(Words.Inspector);
     internal Point? LastClick { get; private set; }
+    internal bool Visible => tray.Visible;
+    internal bool ShowsPause => tray.Icon == pausedIcon;
+
+    internal static Icon PausedIcon()
+    {
+        using var stream = typeof(Tray).Assembly.GetManifestResourceStream("OpenClipboard.Art.Paused.ico");
+        return new Icon(stream, SystemInformation.SmallIconSize);
+    }
 
     public Tray(Dispatcher dispatcher, Action open, Action standalone, Action toggle, Action settings, Action record,
         Action saveCurrent, Action clearCurrent, Action database, Action inspector, Action<GuideSection> guide,
         Action<WatchMode> monitor, Action refreshLogin, Action toggleLogin, Action reviewRestart, Action exit)
     {
         icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        pausedIcon = PausedIcon();
         show.Click += (_, _) => dispatcher.BeginInvoke(open);
         pause.Click += (_, _) => dispatcher.BeginInvoke(record);
         menu.ShowImageMargin = false;
@@ -58,7 +68,9 @@ internal sealed class Tray : IDisposable
         menu.Items.Add(Words.Changes, null, (_, _) => dispatcher.BeginInvoke(guide, GuideSection.Changes));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Words.Quit, null, (_, _) => dispatcher.BeginInvoke(exit));
-        tray = new NotifyIcon { Icon = icon, Text = "Open Clipboard", ContextMenuStrip = menu, Visible = true };
+        // Publish only after Update has applied the persisted capture state
+        // and checked whether the preferred global shortcut was registered.
+        tray = new NotifyIcon { Text = "Open Clipboard", ContextMenuStrip = menu };
         tray.MouseDown += (_, _) => LastClick = Cursor.Position;
         tray.MouseClick += (_, e) =>
         {
@@ -66,15 +78,25 @@ internal sealed class Tray : IDisposable
         };
     }
 
-    public void Update(string shortcut, bool paused, string pauseKey, string clearKey, string inspectKey, WatchMode mode)
+    public void Update(string shortcut, Preferences preferences, string pauseKey, string clearKey, string inspectKey)
     {
-        foreach (ToolStripMenuItem option in interval.DropDownItems) option.Checked = (WatchMode)option.Tag == mode;
+        bool paused = preferences.Paused;
+        bool visible = preferences.TrayVisible(shortcut);
+        if (!visible && tray.Visible)
+        {
+            tray.Visible = false;
+            LastClick = null;
+        }
+        foreach (ToolStripMenuItem option in interval.DropDownItems) option.Checked = (WatchMode)option.Tag == preferences.Watch;
         show.ShortcutKeyDisplayString = shortcut;
         pause.ShortcutKeyDisplayString = pauseKey;
         clear.ShortcutKeyDisplayString = clearKey;
         inspect.ShortcutKeyDisplayString = inspectKey;
         pause.Text = paused ? Words.Resume : Words.Pause;
-        tray.Text = "Open Clipboard" + (paused ? Words.PausedSuffix : " · " + shortcut);
+        tray.Text = "Open Clipboard" + (paused ? Words.PausedSuffix : "") + (shortcut.Length == 0 ? "" : " · " + shortcut);
+        var badge = paused ? pausedIcon : icon;
+        if (tray.Icon != badge) tray.Icon = badge;
+        if (visible && !tray.Visible) tray.Visible = true;
     }
 
     internal void SuggestRestart(bool show) => recovery.Visible = show;
@@ -87,7 +109,10 @@ internal sealed class Tray : IDisposable
         login.ToolTipText = state.Note;
     }
 
-    public void Notice(string message) => tray.ShowBalloonTip(2200, "Open Clipboard", message, ToolTipIcon.Info);
+    public void Notice(string message)
+    {
+        if (tray.Visible) tray.ShowBalloonTip(2200, "Open Clipboard", message, ToolTipIcon.Info);
+    }
 
     public void Dispose()
     {
@@ -95,5 +120,6 @@ internal sealed class Tray : IDisposable
         tray.Dispose();
         menu.Dispose();
         icon.Dispose();
+        pausedIcon.Dispose();
     }
 }

@@ -68,8 +68,8 @@ public static partial class Words
         ? "运行至少 1 分钟后，系统才可能提示。暂停记录会保持暂停，未保存的编辑内容无法恢复。"
         : "Windows can offer to restart after one minute of use. Paused recording stays paused. Unsaved edits cannot be recovered.";
     public static string RestartOffer => IsChinese
-        ? "要在应用意外退出或无响应时，让 Windows 提示重新打开吗？确认后，应用将在托盘中继续运行。"
-        : "Let Windows offer to restart the app if it crashes or stops responding? The app will keep running in the system tray.";
+        ? "要在应用意外退出或无响应时，让 Windows 提示重新打开吗？确认后，应用将在后台继续运行。"
+        : "Let Windows offer to restart the app if it crashes or stops responding? The app will keep running in the background.";
     public static string ReturnToTransfer => IsChinese ? "返回正在处理文件的窗口" : "Return to the file transfer window";
     public static string SaveImage => IsChinese ? "保存图片" : "Save image";
     public static string SaveSelectionTip => IsChinese
